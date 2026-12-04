@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>餐廳營運中樞</title>
+<meta name="description" content="把排班、庫存叫貨、營收、評論與 SOP 串在一起的餐廳營運中樞（示範）。">
+<meta name="theme-color" content="#9e1d16">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="top" id="top">
+  <div class="brand">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M11 4c-1.5 2 1.5 3 0 6M16 3c-1.5 2 1.5 3 0 6M21 4c-1.5 2 1.5 3 0 6" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" opacity=".8"/><path d="M3 14h26c0 7-5.5 12-13 12S3 21 3 14z" fill="#fff"/><path d="M10 28h12" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><path d="M6 17.5h20" stroke="#9e1d16" stroke-width="1.6" opacity=".5"/></svg>
+    <span>日日麵飯館 <small>營運中樞・信義店（示範）</small></span>
+  </div>
+  <div class="clock">
+    <span class="time" id="time">12:30</span><span class="phase" id="phase">午間尖峰</span>
+    <span id="sim" style="display:flex;gap:6px;flex-wrap:wrap"></span>
+  </div>
+  <div class="seg" role="group" aria-label="切換角色">
+    <button data-act="role" data-r="staff" aria-pressed="false">員工</button>
+    <button data-act="role" data-r="manager" aria-pressed="true">店長</button>
+    <button data-act="role" data-r="owner" aria-pressed="false">老闆</button>
+  </div>
+  <button class="tb bell" data-act="log" aria-label="打開聯動紀錄">聯動紀錄<b id="logn" hidden>0</b></button>
+</header>
+<div class="shell">
+  <nav class="nav" id="nav" aria-label="模組"></nav>
+  <main id="main" tabindex="-1"><p style="padding:24px 0">載入營運資料中…</p></main>
+</div>
+<div class="scrim" id="scrim" hidden></div>
+<aside class="drawer" id="drawer" hidden aria-label="聯動紀錄">
+  <header><h2>聯動紀錄</h2><button class="btn sm" data-act="log-close">關閉</button></header>
+  <p class="note" style="padding:8px 16px 0">每個動作牽動了哪些模組，從上到下依時間排。</p>
+  <div class="body" id="log"></div>
+</aside>
+<div class="modal" id="modal" hidden></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="tip" id="tip" hidden></div>
+<script src="js/data.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/charts.js"></script>
+<script src="js/views.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

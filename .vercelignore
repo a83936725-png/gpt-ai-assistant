@@ -3,3 +3,8 @@ mom-app/tests
 mom-app/docs
 mom-app/README.md
 mom-app/.eslintrc.cjs
+# 餐廳營運中樞: tests and internal docs are not deployed
+restaurant-os/tests
+restaurant-os/docs
+restaurant-os/README.md
+restaurant-os/.eslintrc.cjs

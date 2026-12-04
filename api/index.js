@@ -35,6 +35,13 @@ app.use('/mom-app', (req, res, next) => {
 });
 app.use('/mom-app', express.static(path.join(process.cwd(), 'mom-app')));
 
+// 餐廳營運中樞（示範）：純前端的靜態網站，測試與文件不公開
+app.use('/restaurant-os', (req, res, next) => {
+  if (/^\/(tests|docs)(\/|$)|\.(md|cjs|mjs)$|(^|\/)\./i.test(req.path)) { res.sendStatus(404); return; }
+  next();
+});
+app.use('/restaurant-os', express.static(path.join(process.cwd(), 'restaurant-os')));
+
 // The customer service knowledge base, for the staff Q&A page on the expo SOP site. It holds only
 // what the bot already tells customers, so any site may read it.
 app.get('/knowledge.json', (req, res) => {

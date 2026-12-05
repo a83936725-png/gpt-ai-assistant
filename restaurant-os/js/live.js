@@ -20,6 +20,7 @@
   L.ROLE = { staff: '員工', manager: '店長', owner: '老闆' };
   L.AREA = { owner: '老闆', manager: '管理', kitchen: '廚房', floor: '外場' };
   L.KEEP_DAYS = 120;
+  L.MIN_WAGE = 196; // 2026 年基本工資（時薪，2026-01-01 起）；低於這個只提醒、不擋
 
   /* ---------- 時間：一律用台灣時間（UTC+8），伺服器在哪個時區都一樣 ---------- */
   // offset：試用模式把「現在」移到別的時間（毫秒）；正式營運一直是 0
@@ -42,7 +43,7 @@
   L.dueText = (p, now) => { const m = L.due(p, now); return m <= now.min ? '預計已到' : m < 1440 ? `預計 ${OS.hm(m)} 到` : m < 2880 ? '預計明天到' : `預計 ${L.md(L.addDays(now.date, Math.floor(m / 1440)))} 到`; };
 
   /* ---------- 建立門市 ---------- */
-  // o: { store, ownerName, ownerPin（已雜湊）, sample, samplePin（已雜湊） }
+  // o: { store, ownerName, ownerPin（已雜湊）, sample, samplePins（每位範例員工一組臨時 PIN，已雜湊）或 samplePin（大家同一組，試用模式用） }
   L.create = function create(o, ts) {
     const now = L.clock(ts);
     const st = {
@@ -55,16 +56,17 @@
       seq: { u: 1, shift: 0, swap: 0, leave: 0, att: 0, po: 0, count: 0, note: 0, msg: 0, log: 0, task: 100, doc: 0, ing: 0, qa: 0 },
     };
     if (o.sample) {
-      S.staff.forEach((s) => {
+      S.staff.forEach((s, i) => {
         st.seq.u += 1;
         const id = `u${st.seq.u}`;
-        st.staff.push({ id, name: s.name, title: s.title, area: s.area, role: s.area === 'manager' ? 'manager' : 'staff', wage: s.wage, ft: !!s.ft, cap: s.cap || 0, pin: o.samplePin, pinTemp: true, tv: 1, active: true });
+        const pin = (o.samplePins && o.samplePins[i]) || o.samplePin;
+        st.staff.push({ id, name: s.name, title: s.title, area: s.area, role: s.area === 'manager' ? 'manager' : 'staff', wage: s.wage, ft: !!s.ft, cap: s.cap || 0, pin, pinTemp: true, tv: 1, active: true });
         if (S.avail[s.id]) st.avail[id] = S.avail[s.id].slice();
       });
       st.ing = S.ing.map((i) => ({ ...i }));
       st.seq.ing = st.ing.length;
     }
-    log(st, now, null, `建立門市「${st.store.name}」`, [o.sample ? '已載入範例員工、食材與 SOP（範例 PIN 都一樣，請每個人登入後改掉）' : '從空白開始：先到「員工」新增人員']);
+    log(st, now, null, `建立門市「${st.store.name}」`, [o.sample ? '已載入範例員工、食材與 SOP（每位範例員工有一組臨時 PIN，第一次登入要改成自己的）' : '從空白開始：先到「員工」新增人員']);
     notify(st, now, 'all', `【歡迎】${st.store.name} 營運中樞開通了：打卡、班表、任務、請假換班都在這裡`);
     return st;
   };
@@ -119,9 +121,13 @@
     st.shifts.forEach((sh) => { const p = where(sh.date); if (p) shifts.push({ ...sh, w: p.w, d: p.d }); });
     const leaves = [];
     st.leaves.forEach((l) => { const p = where(l.date); if (p) leaves.push({ ...l, w: p.w, d: p.d }); });
+    // 本週以前兩週的班（已發布的）：連續上班要跨週算，g＝離本週一幾天（上週日＝-1）
+    const prior = [];
+    const from = L.addDays(mon0, -14);
+    st.shifts.forEach((sh) => { if (sh.date < mon0 && sh.date >= from && !sh.draft) prior.push({ sid: sh.sid, g: Math.round((Date.parse(sh.date) - Date.parse(mon0)) / 864e5) }); });
     const actor = staffOf(st, me);
     return {
-      staff: L.crew(st), avail: st.avail, shifts, leaves, swaps: st.swaps, seq: st.seq, log: [], msgs: [],
+      staff: L.crew(st), avail: st.avail, shifts, leaves, prior, swaps: st.swaps, seq: st.seq, log: [], msgs: [],
       dow: now.dow, clock: now.min, role: 'staff', me, actorName: actor ? actor.name : '',
       pubW: [!!st.pub[mon0], !!st.pub[L.addDays(mon0, 7)]], mon0, dates,
       fcFn: (w, d, h) => L.hourForecast(st, dates[w][d], h),
@@ -668,6 +674,7 @@
   });
 
   /* 員工與設定 */
+  L.lowWage = (s) => !!s && s.role !== 'owner' && s.wage < L.MIN_WAGE;
   def('staffSave', 'manager', (st, a, c) => {
     const myRank = rankOf(st, c.me);
     const role = L.RANK[a.role] ? a.role : 'staff';
@@ -688,8 +695,9 @@
     Object.assign(s, { name, title: txt(a.title, 10) || L.ROLE[role], area: role === 'owner' ? 'owner' : area === 'owner' ? 'manager' : area, role, wage: Math.max(0, Math.round(num(a.wage))), ft: !!a.ft, cap: a.ft ? 0 : Math.max(0, Math.round(num(a.cap, 24))) });
     if (a.pinHash) { s.pin = a.pinHash; s.pinTemp = true; s.tv = (s.tv || 1) + 1; }
     if (isNew) notify(st, c.now, s.id, `【歡迎】${name}，用你的名字和 PIN 登入；第一次登入請改成自己的 PIN`);
-    log(st, c.now, c.who.name, `${c.who.name} ${isNew ? '新增' : '修改'}人員：${name}`, [`${L.ROLE[role]}・${L.AREA[s.area]}・${s.ft ? '全職' : `兼職每週 ≤${s.cap}h`}・時薪 ${OS.money(s.wage)}`, a.pinHash && !isNew ? 'PIN 已重設，舊的登入失效' : ''].filter(Boolean));
-    return `已儲存 ${name}`;
+    const low = L.lowWage(s) ? `注意：時薪 ${OS.money(s.wage)} 低於 2026 年基本工資 ${OS.money(L.MIN_WAGE)}` : '';
+    log(st, c.now, c.who.name, `${c.who.name} ${isNew ? '新增' : '修改'}人員：${name}`, [`${L.ROLE[role]}・${L.AREA[s.area]}・${s.ft ? '全職' : `兼職每週 ≤${s.cap}h`}・時薪 ${OS.money(s.wage)}`, low, a.pinHash && !isNew ? 'PIN 已重設，舊的登入失效' : ''].filter(Boolean));
+    return low ? `已儲存 ${name}（${low}）` : `已儲存 ${name}`;
   });
   def('staffRemove', 'manager', (st, a, c) => {
     const s = staffOf(st, a.id) || no('找不到這個人');
@@ -747,6 +755,8 @@
   L.act = function act(st, type, arg, me, ts) {
     if (!A[type]) no('不支援的動作');
     if (!L.can(st, me, type)) no('你的角色不能做這件事');
+    // 臨時 PIN（範例員工、店長幫忙設的、還原時新出現的人）：先改成自己的 PIN 才能做別的事
+    if (type !== 'setPin' && staffOf(st, me).pinTemp) no('請先把臨時 PIN 改成你自己的 PIN');
     const now = L.clock(ts);
     S.capacity = st.store.capacity || S.capacity;
     const msg = A[type](st, arg || {}, { me, now, who: staffOf(st, me) });
@@ -783,8 +793,68 @@
     out.msgs = L.msgFor(st, me);
     return out;
   };
-  L.loginList = (st) => L.active(st).map((s) => ({ id: s.id, name: s.name, title: s.title, role: s.role }));
+  // 登入名單：沒登入的人也看得到，只給點名字需要的（老闆、店長排前面，但不給角色）
+  L.loginList = (st) => L.active(st).map((s, i) => ({ s, i })).sort((a, b) => (L.RANK[b.s.role] || 0) - (L.RANK[a.s.role] || 0) || a.i - b.i).map(({ s }) => ({ id: s.id, name: s.name, title: s.title }));
 
-  // 備份還原時檢查形狀（只接受這個系統匯出的檔案）
-  L.validate = (x) => !!x && x.v === 1 && Array.isArray(x.staff) && x.staff.some((s) => s.role === 'owner' && s.active) && Array.isArray(x.shifts) && x.store && typeof x.sales === 'object';
+  /* ---------- 備份還原：嚴格檢查形狀（只接受這個系統匯出的檔案） ----------
+     少了欄位的檔案以前也能還原，還原後每個動作都出錯；最小的 JSON 也會把整家店換掉。
+     L.checkBackup 回傳問題（空字串＝沒問題），L.validate 回傳能不能還原。 */
+  const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+  const KIND = {
+    s: (x) => typeof x === 'string',
+    n: (x) => typeof x === 'number' && Number.isFinite(x),
+    b: (x) => typeof x === 'boolean',
+    d: (x) => L.isDate(x),
+    o: isObj,
+    a: Array.isArray,
+    role: (x) => !!L.RANK[x],
+    area: (x) => !!L.AREA[x],
+  };
+  L.SEQ = ['u', 'shift', 'swap', 'leave', 'att', 'po', 'count', 'note', 'msg', 'log', 'task', 'doc', 'ing', 'qa'];
+  // 每種紀錄一定要有、而且型別要對的欄位（s 字串、n 數字、b 是非、d 日期、o 物件、a 陣列）
+  const NEED = {
+    staff: { id: 's', name: 's', title: 's', role: 'role', area: 'area', wage: 'n', active: 'b' },
+    shifts: { id: 's', sid: 's', date: 'd', s: 'n', e: 'n' },
+    leaves: { id: 's', sid: 's', date: 'd', st: 's' },
+    swaps: { id: 's', shift: 's', from: 's', to: 's', st: 's' },
+    att: { id: 's', sid: 's', date: 'd', in: 'n' },
+    tasks: { id: 's', title: 's', due: 'n', area: 's' },
+    ing: { id: 's', name: 's', unit: 's', stock: 'n', safety: 'n', par: 'n' },
+    pos: { id: 's', iid: 's', date: 'd', st: 's', qty: 'n', eta: 'n' },
+    counts: { date: 'd', vals: 'o', usage: 'o' },
+    notes: { id: 's', title: 's', read: 'a' },
+    docs: { id: 's', title: 's' },
+    qa: { id: 's', q: 's' },
+    msgs: { id: 'n', date: 'd', to: 's', text: 's' },
+    log: { id: 'n', date: 'd', text: 's', chain: 'a' },
+  };
+  L.checkBackup = function checkBackup(x) {
+    if (!isObj(x) || x.v !== 1) return '不是這個系統匯出的檔案';
+    if (!isObj(x.store) || !KIND.s(x.store.name) || !['target', 'capacity', 'base'].every((k) => KIND.n(x.store[k]))) return '門市設定不完整';
+    if (!isObj(x.seq)) return '少了編號（seq）';
+    const badSeq = L.SEQ.find((k) => !KIND.n(x.seq[k]) || x.seq[k] < 0);
+    if (badSeq) return `編號 seq.${badSeq} 不對`;
+    const list = Object.keys(NEED).find((k) => !Array.isArray(x[k]));
+    if (list) return `少了 ${list}`;
+    const map = ['avail', 'pub', 'done', 'sales'].find((k) => !isObj(x[k]));
+    if (map) return `少了 ${map}`;
+    let bad = '';
+    Object.keys(NEED).some((k) => x[k].some((r, i) => {
+      const f = isObj(r) ? Object.keys(NEED[k]).find((key) => !KIND[NEED[k][key]](r[key])) : '（整筆）';
+      if (f) bad = `${k} 第 ${i + 1} 筆的 ${f} 不對`;
+      return !!f;
+    }));
+    if (bad) return bad;
+    const ids = x.staff.map((s) => s.id);
+    if (new Set(ids).size !== ids.length) return '人員有重複的 id';
+    if (!x.staff.some((s) => s.role === 'owner' && s.active)) return '沒有老闆帳號';
+    const maxU = Math.max(0, ...ids.map((id) => (/^u\d+$/.test(id) ? Number(id.slice(1)) : 0)));
+    if (x.seq.u < maxU) return '人員編號 seq.u 比現有的人小';
+    const sale = Object.keys(x.sales).find((d) => !L.isDate(d) || !isObj(x.sales[d]) || !KIND.n(x.sales[d].rev) || !KIND.n(x.sales[d].orders));
+    if (sale) return `日結 ${sale} 不對`;
+    if (Object.keys(x.done).some((d) => !isObj(x.done[d]))) return '任務完成紀錄不對';
+    if (Object.keys(x.avail).some((id) => !Array.isArray(x.avail[id]))) return '可上班時段不對';
+    return '';
+  };
+  L.validate = (x) => !L.checkBackup(x);
 })(typeof window !== 'undefined' ? window : globalThis);

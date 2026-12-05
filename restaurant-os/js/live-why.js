@@ -137,20 +137,22 @@
     };
   });
 
+  // 加班加成：每天加班前 2 小時 ×0.34（合計 1.34 倍）、第 3 小時起 ×0.67（合計 1.67 倍）
+  const otText = (p, wage) => (p.ot ? ` ＋ 加班 ${p.ot1} 小時 × ${money(wage)} × 0.34${p.ot2 ? ` ＋ ${p.ot2} 小時 × ${money(wage)} × 0.67` : ''}` : '');
   def('wkCost', 2, (st, D, a) => {
     const w = +a || 0;
     const per = Sch.law(D.v, w).per;
     const crew = L.crew(st).filter((s) => per[s.id] && per[s.id].hours);
     const cost = sum(crew, (s) => per[s.id].pay);
     const orders = wkFc(st, D, w);
-    const lines = crew.sort((x, y) => per[y.id].pay - per[x.id].pay).map((s) => { const p = per[s.id]; return `${s.name}：${p.hours} 小時 × ${money(s.wage)}${p.ot ? ` ＋ 加班 ${p.ot} 小時 × ${money(s.wage)} × 0.34` : ''} ＝ ${money(p.pay)}`; });
+    const lines = crew.sort((x, y) => per[y.id].pay - per[x.id].pay).map((s) => { const p = per[s.id]; return `${s.name}：${p.hours} 小時 × ${money(s.wage)}${otText(p, s.wage)} ＝ ${money(p.pay)}`; });
     const perOrder = cost / Math.max(1, orders);
     const ticket = D.month.avgTicket;
     return {
       title: `${w ? '下週' : '本週'}人力成本（依排班預估）`,
       value: money(cost),
       calc: [...(lines.length ? lines : ['還沒有排班']), `合計 ${money(cost)}`, `÷ ${w ? '下週' : '本週'}預估 ${orders} 單 ＝ 每單 ${money(perOrder)}`,
-        '工時已扣休息：一班超過 4 小時扣 30 分鐘、超過 8.5 小時扣 1 小時；加班以 1.34 倍估。'],
+        '工時已扣休息：一班超過 4 小時扣 30 分鐘、超過 8.5 小時扣 1 小時；加班（每天超過 8 小時、每週超過 40 小時）每天前 2 小時以 1.34 倍、第 3–4 小時以 1.67 倍估。'],
       from: [ref('wkShifts', w, '排了幾個班', ''), ref('wkFc', w, `${w ? '下週' : '本週'}預估單量`, `${orders} 單`)],
       to: [ref('mLabor', '', '本月人力成本（打卡）', money(D.month.labor))],
       why: [ticket ? `每單人力成本 ${money(perOrder)}，約占客單價 ${money(ticket)} 的 ${pct(perOrder / ticket)}。常見的人力成本是營收的 25%–35%。` : '有了日結之後，可以和客單價比較每單人力成本合不合理（常見 25%–35%）。',
@@ -488,7 +490,7 @@
     return {
       title: `我${w ? '下週' : '本週'}的工時與薪資`,
       value: `${p.hours} 小時・${money(p.pay)}`,
-      calc: [...mine.map((x) => `${L.dayLabel(D.dates[w][x.d])} ${hm(x.s)}–${hm(x.e)}：有薪 ${OS.workH(x)} 小時`), `合計 ${p.hours} 小時 × 時薪 ${money(me.wage)}${p.ot ? ` ＋ 加班 ${p.ot} 小時 × ${money(me.wage)} × 0.34` : ''} ＝ ${money(p.pay)}`],
+      calc: [...mine.map((x) => `${L.dayLabel(D.dates[w][x.d])} ${hm(x.s)}–${hm(x.e)}：有薪 ${OS.workH(x)} 小時`), `合計 ${p.hours} 小時 × 時薪 ${money(me.wage)}${otText(p, me.wage)} ＝ ${money(p.pay)}`],
       from: [],
       to: [ref('wkCost', w, '全店人力成本', '')],
       why: ['一班超過 4 小時扣 30 分鐘休息、超過 8.5 小時扣 1 小時；這是依班表的預估，實際薪資以打卡時間為準。'],

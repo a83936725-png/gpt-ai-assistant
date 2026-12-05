@@ -1,5 +1,6 @@
 /* 正式營運版的外殼：登入、資料同步、路由、事件。
-   有伺服器（/restaurant-os/api）時全店共用一份資料；直接打開檔案或在預覽裡，就存在這台裝置（單機模式）。 */
+   有伺服器（/restaurant-os/api）時全店共用一份資料。只有直接打開檔案或網址加 ?local=1 才存在這台裝置（單機模式）；
+   部署的網站連不上伺服器時不會悄悄改成單機模式（那樣登記的資料永遠不會同步），而是顯示「連不上伺服器」和重試。 */
 (function () {
   const OS = window.OS;
   const L = OS.live;
@@ -33,9 +34,10 @@
   let toastT = 0;
   let lastFocus = null;
   let lastMin = -1;
-  let pinAsked = false;
-  let noDb = false;
-  let dbWhere = null; // 伺服器回報自己是哪個 Vercel 專案、哪種環境、哪一次部署（沒接資料庫時用來指路）
+  let temp = null; // 還在用臨時 PIN：{ name, title }，只能改 PIN 或登出
+  let down = null; // 開啟時連不上伺服器：{ status } 或 { noDb, where }（沒接資料庫時伺服器回報是哪個 Vercel 專案、環境、部署）
+  let syncedAt = null; // 最後一次成功拿到資料的時間（L.clock()）
+  let offline = false; // 最近一次同步失敗
   let whyStack = []; // 數字說明裡一路點下去的路徑，給「上一個」用
   let whyCur = null;
 
@@ -57,8 +59,14 @@
     data.forEach((b) => { h ^= b; h = Math.imul(h, 16777619) >>> 0; });
     return `fnv$${salt}$${h.toString(16)}`;
   }
+  // 臨時 PIN：隨機 6 位數，只顯示一次
+  const randomPin = () => String(crypto.getRandomValues(new Uint32Array(1))[0] % 1e6).padStart(6, '0');
+  async function tempPins(n) { const out = []; for (let i = 0; i < n; i += 1) { const pin = randomPin(); out.push({ pin, hash: await hashPin(pin) }); } return out; }
+  // 還在用臨時 PIN 的人：只給改 PIN 畫面要的名字
+  const sessionOf = (x, sid) => { const s = x.staff.find((y) => y.id === sid); return s.pinTemp ? { me: sid, pinTemp: true, who: { name: s.name, title: s.title } } : { me: sid, state: L.visible(x, sid), pinTemp: false }; };
   async function prepPin(arg) {
     const a = { ...arg };
+    delete a.pinHash; // 雜湊一律在這裡算，不收外面給的
     if (a.pin != null && a.pin !== '') {
       if (!PINOK.test(a.pin)) throw new Error('PIN 要 4–8 位數字');
       a.pinHash = await hashPin(a.pin);
@@ -73,13 +81,14 @@
     where: () => '這台裝置',
     load() { try { return JSON.parse(localStorage.getItem(LKEY)); } catch (e) { return null; } },
     save(x) { localStorage.setItem(LKEY, JSON.stringify(x)); },
-    async config() { const x = this.load(); return { ready: !!x, store: x ? x.store.name : '', staff: x ? L.loginList(x) : [], persistent: true, sample: !!x && x.staff.some((s) => s.pinTemp && s.role !== 'owner') }; },
+    async config() { const x = this.load(); return { ready: !!x, store: x ? x.store.name : '', staff: x ? L.loginList(x) : [], persistent: true }; },
     async setup(o) {
       if (this.load()) throw new Error('這台裝置已經開通過了');
-      const x = L.create({ store: o.store, ownerName: o.name, ownerPin: await hashPin(o.pin), sample: o.sample, samplePin: await hashPin('1234') });
+      const sample = o.sample ? await tempPins(OS.SEED.staff.length) : [];
+      const x = L.create({ store: o.store, ownerName: o.name, ownerPin: await hashPin(o.pin), sample: o.sample, samplePins: sample.map((t) => t.hash) });
       this.save(x);
       localStorage.setItem(MEKEY, 'u1');
-      return this.session();
+      return { ...(await this.session()), tempPins: x.staff.slice(1).map((s, i) => ({ id: s.id, name: s.name, title: s.title, pin: sample[i].pin })) };
     },
     async login(sid, pin) {
       const x = this.load();
@@ -93,7 +102,7 @@
       const x = this.load();
       const sid = localStorage.getItem(MEKEY);
       const s = x && x.staff.find((y) => y.id === sid && y.active);
-      return s ? { me: sid, state: L.visible(x, sid), pinTemp: !!s.pinTemp } : null;
+      return s ? sessionOf(x, sid) : null;
     },
     async act(type, arg) {
       const x = this.load();
@@ -104,18 +113,22 @@
       return { msg, ...(await this.session()) };
     },
     async restore(obj) {
-      if (!L.validate(obj)) throw new Error('這不是這個系統的備份檔');
+      const bad = L.checkBackup(obj);
+      if (bad) throw new Error(`這不是這個系統的備份檔，或檔案不完整（${bad}），沒有還原`);
       const cur = this.load();
-      const tmp = await hashPin('1234');
+      const fresh = await tempPins(obj.staff.filter((s) => !(cur && cur.staff.some((y) => y.id === s.id))).length);
+      const given = [];
       obj.staff.forEach((s) => {
         const old = cur && cur.staff.find((y) => y.id === s.id);
-        Object.assign(s, { pin: (old && old.pin) || tmp, tv: (old && old.tv) || 1 });
-        if (!old) s.pinTemp = true;
         delete s.hasPin;
+        if (old) { Object.assign(s, { pin: old.pin, tv: old.tv || 1, pinTemp: !!old.pinTemp }); return; }
+        const t = fresh.shift();
+        Object.assign(s, { pin: t.hash, tv: 1, pinTemp: true });
+        if (s.active) given.push({ id: s.id, name: s.name, title: s.title, pin: t.pin });
       });
       obj.rev = (cur ? cur.rev : 0) + 1;
       this.save(obj);
-      return this.session();
+      return { ...(await this.session()), tempPins: given };
     },
     async wipe() { localStorage.removeItem(LKEY); localStorage.removeItem(MEKEY); },
     logout() { localStorage.removeItem(MEKEY); },
@@ -180,10 +193,19 @@
     async req(path, body) {
       const headers = { 'Content-Type': 'application/json' };
       if (this.tok()) headers.Authorization = `Bearer ${this.tok()}`;
-      const r = await fetch(`api/${path}`, { method: body ? 'POST' : 'GET', headers, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
+      const ctl = new AbortController();
+      const t = setTimeout(() => ctl.abort(), 15000);
+      let r = null;
+      try {
+        r = await fetch(`api/${path}`, { method: body ? 'POST' : 'GET', headers, body: body ? JSON.stringify(body) : undefined, cache: 'no-store', signal: ctl.signal });
+      } catch (err) {
+        const e = new Error('連不上伺服器，請確認網路後再試一次');
+        e.offline = true;
+        throw e;
+      } finally { clearTimeout(t); }
       const j = await r.json().catch(() => ({}));
       if (r.status === 401) { localStorage.removeItem(TOKKEY); localStorage.removeItem(MEKEY); }
-      if (!r.ok) { const e = new Error(j.error || `伺服器沒有回應（${r.status}）`); e.status = r.status; throw e; }
+      if (!r.ok) { const e = new Error(j.error || `伺服器沒有回應（${r.status}）`); e.status = r.status; e.code = j.code; throw e; }
       return j;
     },
     keep(j) { if (j.token) localStorage.setItem(TOKKEY, j.token); if (j.me) localStorage.setItem(MEKEY, j.me); return j; },
@@ -197,19 +219,21 @@
     logout() { this.req('logout', {}).catch(() => {}); localStorage.removeItem(TOKKEY); localStorage.removeItem(MEKEY); },
   };
 
+  // 單機模式只給直接打開的檔案或明確加了 ?local=1；其他情況一律用伺服器，連不上就記在 down，顯示重試畫面
   async function detect() {
     if (/[?&]demo=1/.test(location.search)) return demo;
     if (location.protocol === 'file:' || /[?&]local=1/.test(location.search)) return local;
+    down = null;
     try {
       const ctl = new AbortController();
-      const t = setTimeout(() => ctl.abort(), 4000);
+      const t = setTimeout(() => ctl.abort(), 8000);
       const r = await fetch('api/config', { cache: 'no-store', signal: ctl.signal });
       clearTimeout(t);
       const j = await r.json().catch(() => null);
       if (r.ok && j && j.ok) { cfg = j; return server; }
-      if (j && j.error === 'no_database') { noDb = true; dbWhere = j; }
-    } catch (e) { /* 沒有伺服器：用這台裝置 */ }
-    return local;
+      down = j && j.error === 'no_database' ? { noDb: true, where: j } : { status: r.status };
+    } catch (e) { down = { status: 0 }; }
+    return server;
   }
 
   /* ---------- 畫面 ---------- */
@@ -224,11 +248,6 @@
   const seen = () => { try { return JSON.parse(localStorage.getItem(seenKey())) || {}; } catch (e) { return {}; } };
   function storageNote() {
     if (api.mode === 'demo') return '';
-    if (api.mode === 'local' && noDb) {
-      const w = dbWhere || {};
-      const where = w.project ? `<br><small>要接的地方：Vercel 上網域是 <b>${esc(w.project)}</b> 的專案 → Storage → 連 Upstash（KV），環境勾 <b>${esc(w.env === 'production' ? 'Production' : w.env || 'Production')}</b> → 重新部署。目前的部署：${esc(w.deployment || '—')}</small>` : '';
-      return `<p class="banner bad">伺服器還沒接資料庫（Vercel KV／Upstash），所以先用單機模式：資料只存在這台裝置。接好資料庫後重新整理，就會變成全店共用。${where}</p>`;
-    }
     if (api.mode === 'local') return '<p class="banner">單機模式：資料只存在這台裝置的瀏覽器，換手機看不到。要讓全店手機共用，請把網站部署到伺服器（說明在 docs/LIVE.md）。</p>';
     if (cfg.persistent === false) return '<p class="banner bad">伺服器還沒接資料庫（Vercel KV／Upstash）：資料可能在伺服器重啟後消失，請先完成設定再正式使用。</p>';
     return '';
@@ -269,12 +288,46 @@
     renderClock();
     renderTop();
     renderNav(views);
-    main.innerHTML = `${storageNote()}${V[view](st, D)}<p class="foot"><span>資料在${esc(api.where())}・${hm(D.now.min)} 更新</span></p>`;
+    main.innerHTML = `${storageNote()}${V[view](st, D)}<p class="foot" id="foot">${footHtml()}</p>`;
+  }
+  // 頁尾：最後一次「成功」同步的時間；同步失敗時標示離線（畫面上的資料可能不是最新的）
+  function footHtml() {
+    const now = L.clock();
+    const t = syncedAt ? `${syncedAt.date !== now.date ? `${L.md(syncedAt.date)} ` : ''}${hm(syncedAt.min)}` : '—';
+    return `<span>資料在${esc(api.where())}・最後同步 ${t}</span>${offline ? '<b class="off">離線：連不上伺服器，畫面上的資料可能不是最新的，恢復連線後會自動更新</b>' : ''}`;
+  }
+  function renderFoot() { const f = $('#foot'); if (f) f.innerHTML = footHtml(); }
+  function synced(ok) {
+    if (ok) { syncedAt = L.clock(); offline = false; } else offline = true;
+    renderFoot();
+  }
+  // 開啟時連不上伺服器（出錯、逾時、沒接資料庫）：不改用單機模式，請他重試
+  function downScreen() {
+    st = null; D = null; me = null;
+    nav.hidden = true;
+    renderTop();
+    const w = down.where || {};
+    const where = w.project ? `<br><small>要接的地方：Vercel 上網域是 <b>${esc(w.project)}</b> 的專案 → Storage → 連 Upstash（KV），環境勾 <b>${esc(w.env === 'production' ? 'Production' : w.env || 'Production')}</b> → 重新部署。目前的部署：${esc(w.deployment || '—')}</small>` : '';
+    const body = down.noDb
+      ? `<p class="banner bad">伺服器還沒接資料庫（Vercel KV／Upstash），資料存不起來，所以先停用，不讓你在會遺失的地方輸入資料。接好資料庫、重新部署後按「重試」。${where}</p>`
+      : `<p class="note">現在連不到門市的伺服器${down.status ? `（${down.status}）` : ''}。為了不讓資料只存在這支手機、之後對不起來，連上之前不能登記；請確認網路後按「重試」。</p>`;
+    main.innerHTML = `<section class="login"><h1>${down.noDb ? '伺服器還沒接資料庫' : '連不上伺服器'}</h1>${body}
+      <div class="mt"><button class="btn p big" data-act="retry">重試</button></div>
+      <p class="note mt">只是想看看？<a href="?demo=1">進入試用模式</a>（範例店，不會動到正式資料）</p></section>`;
   }
   function loginScreen() {
     st = null; D = null; me = null;
     nav.hidden = true;
     renderTop();
+    if (!cfg.ready && cfg.noKey) {
+      // 正式主機沒設定開通碼：伺服器不讓開通，這裡寫出要去哪裡設
+      const envName = cfg.env === 'preview' ? 'Preview' : 'Production';
+      main.innerHTML = `<section class="login"><h1>開通你的門市</h1>
+        <p class="banner bad">正式主機還沒設定開通碼，為了不讓別人搶先開通，現在還不能開通。<br><small>要設定的地方：Vercel 上${cfg.project ? `網域是 <b>${esc(cfg.project)}</b> 的` : '這個'}專案 → Settings → Environment Variables → 新增 <b>RESTAURANT_SETUP_KEY</b>（值自己訂一組不好猜的開通碼），環境勾 <b>${envName}</b> → 重新部署。開通時輸入這組開通碼。目前的部署：${esc(cfg.deployment || '—')}</small></p>
+        <div class="mt"><button class="btn p big" data-act="retry">設定好了，重新檢查</button></div>
+        <div class="try mt"><b>還沒準備好？先試用範例店</b><p class="note">4 週的範例資料，可以直接切換老闆／店長／外場／廚房，和一天裡不同的時間，不會動到正式資料。</p><a class="btn big" href="?demo=1">進入試用模式</a></div></section>`;
+      return;
+    }
     if (!cfg.ready) {
       main.innerHTML = `<section class="login"><h1>開通你的門市</h1><p class="note">第一次使用：建立門市和老闆帳號。之後員工、店長、老闆都用「名字＋PIN」登入。</p>
         ${storageNote()}
@@ -282,29 +335,49 @@
           <label class="field">門市名稱<input id="su-store" maxlength="24" required placeholder="例如：日日麵飯館 信義店"></label>
           <label class="field">你的名字（老闆）<input id="su-name" maxlength="12" required placeholder="例如：林老闆"></label>
           <div class="two"><label class="field">PIN（4–8 位數字）<input id="su-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password" required></label><label class="field">再輸入一次<input id="su-pin2" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password" required></label></div>
-          ${cfg.needKey ? '<label class="field">開通碼（部署時設定的 RESTAURANT_SETUP_KEY）<input id="su-key" autocomplete="off"></label>' : ''}
-          <label class="field row"><input type="checkbox" id="su-sample" checked> 先放範例員工、食材與 SOP（之後可以修改或停用；範例員工的 PIN 都是 1234）</label>
+          ${cfg.needKey ? '<label class="field">開通碼（部署時設定的 RESTAURANT_SETUP_KEY）<input id="su-key" autocomplete="off" required></label>' : ''}
+          <label class="field row"><input type="checkbox" id="su-sample" checked> 先放範例員工、食材與 SOP（之後可以修改或停用；每位範例員工會拿到一組臨時 PIN，開通後只顯示一次）</label>
           <div class="mt"><button class="btn p big" type="submit">開通</button></div>
         </form>
         <div class="try mt"><b>還沒準備好？先試用範例店</b><p class="note">4 週的範例資料，可以直接切換老闆／店長／外場／廚房，和一天裡不同的時間，不會動到正式資料。</p><a class="btn big" href="?demo=1">進入試用模式</a></div></section>`;
       return;
     }
-    const groups = ['owner', 'manager', 'staff'].map((r) => ({ r, list: cfg.staff.filter((s) => s.role === r) })).filter((g) => g.list.length);
     const p = picked && cfg.staff.find((s) => s.id === picked);
     main.innerHTML = `<section class="login"><h1>${p ? `嗨，${esc(p.name)}` : '誰要登入？'}</h1><p class="note">${p ? '輸入你的 PIN。' : '點你的名字，再輸入 PIN。'}</p>
       ${storageNote()}
       ${p ? `<form data-form="login" class="mt"><input id="pin" class="pin" type="password" inputmode="numeric" maxlength="8" autocomplete="current-password" aria-label="PIN" placeholder="PIN"><div class="mt" style="display:flex;gap:8px"><button class="btn p big" type="submit">登入</button><button class="btn big" type="button" data-act="unpick">換人</button></div></form>`
-    : groups.map((g) => `<h2 class="mt" style="font-size:15px">${L.ROLE[g.r]}</h2><div class="people">${g.list.map((s) => `<button class="person" data-act="pick" data-id="${esc(s.id)}"><b>${esc(s.name)}</b><span>${esc(s.title)}</span></button>`).join('')}</div>`).join('')}
-      ${cfg.sample && !p ? '<p class="note mt">範例員工的 PIN 都是 1234，第一次登入會請他改成自己的。</p>' : ''}
+    : `<div class="people mt">${cfg.staff.map((s) => `<button class="person" data-act="pick" data-id="${esc(s.id)}"><b>${esc(s.name)}</b><span>${esc(s.title)}</span></button>`).join('')}</div>`}
       ${p ? '' : '<p class="note mt">想先看看每個角色的畫面？<a href="?demo=1">進入試用模式</a>（範例店，不會動到正式資料）</p>'}</section>`;
     const pin = $('#pin');
     if (pin) pin.focus();
   }
 
+  // 臨時 PIN：伺服器只准改 PIN，所以整個畫面就是改 PIN（不是可以關掉的對話框）
+  function pinScreen() {
+    st = null; D = null;
+    nav.hidden = true;
+    closeModal();
+    renderTop();
+    main.innerHTML = `<section class="login"><h1>嗨，${esc(temp.name)}</h1><p class="note">你現在用的是臨時 PIN。請先改成只有你知道的 4–8 位數字，改好就能開始用。</p>
+      <form data-form="pin" class="mt" autocomplete="off"><div class="two"><label class="field">新 PIN<input id="pn-1" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password"></label><label class="field">再輸入一次<input id="pn-2" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password"></label></div>
+      <div class="mt" style="display:flex;gap:8px"><button class="btn p big" type="submit">儲存新 PIN</button><button class="btn big" type="button" data-act="logout">換人</button></div></form></section>`;
+    const f = $('#pn-1');
+    if (f) f.focus();
+  }
   function take(res) {
-    st = res.state;
     me = res.me || me;
-    if (res.pinTemp && !pinAsked) { pinAsked = true; setTimeout(() => openModal(V.pinModal(st, L.derive(st, me), true)), 50); }
+    synced(true);
+    if (res.pinTemp && !res.state) { temp = res.who || { name: '', title: '' }; pinScreen(); return; }
+    temp = null;
+    st = res.state;
+  }
+  // 開通或還原後，把臨時 PIN 給老闆看這一次
+  function showTempPins(res, why) { if (res && res.tempPins && res.tempPins.length) openModal(V.tempPins(res.tempPins, why)); }
+  function savePin() {
+    const a = val('#pn-1');
+    if (!PINOK.test(a)) { toast('PIN 要 4–8 位數字'); return; }
+    if (a !== val('#pn-2')) { toast('兩次輸入的 PIN 不一樣'); return; }
+    run('setPin', { pin: a });
   }
   async function refreshCfg() { cfg = await api.config().catch(() => cfg); }
 
@@ -337,7 +410,7 @@
   async function logout() {
     api.logout();
     picked = null;
-    pinAsked = false;
+    temp = null;
     closeModal();
     await refreshCfg();
     loginScreen();
@@ -368,7 +441,9 @@
       if (ui.closing && CLOSE_ACT[type]) closeNext(res.msg); else ui.closing = false;
     } catch (e) {
       toast(e.message || '沒有成功，請再試一次');
+      if (e.offline || e.status >= 500) synced(false);
       if (e.status === 401) { await refreshCfg(); loginScreen(); }
+      if (e.code === 'pin_temp') { const res = await api.session().catch(() => null); if (res) take(res); }
     } finally { busy = false; }
   }
   const sure = (msg) => window.confirm(msg);
@@ -431,6 +506,7 @@
       case 'pick': picked = d.id; loginScreen(); break;
       case 'unpick': picked = null; loginScreen(); break;
       case 'logout': logout(); break;
+      case 'retry': location.reload(); break;
       case 'account': m(api.mode === 'demo' ? `<h2>${esc(D.me.name)}</h2><p class="note">${L.ROLE[D.me.role]}・${esc(D.me.title)}・試用模式</p><p class="note">試用模式不用登入：用上方的試用列直接切換角色和時間。</p><div class="acts"><button class="btn" data-act="demoExit">離開試用</button><button class="btn p" data-act="close">關閉</button></div>` : `<h2>${esc(D.me.name)}</h2><p class="note">${L.ROLE[D.me.role]}・${esc(D.me.title)}・資料在${esc(api.where())}</p><div class="acts" style="justify-content:flex-start"><button class="btn" data-act="pin">改我的 PIN</button><button class="btn p" data-act="logout">登出／換人</button><button class="btn" data-act="close">關閉</button></div>`); break;
       case 'inbox': {
         const s = seen();
@@ -491,14 +567,8 @@
       case 'staffEdit': m(V.staffModal(st, D, d.id)); break;
       case 'staffSave': run('staffSave', { id: d.id || null, name: val('#sf-name'), title: val('#sf-title'), role: val('#sf-role'), area: val('#sf-area'), wage: val('#sf-wage'), ft: val('#sf-ft') === '1', cap: val('#sf-cap'), pin: val('#sf-pin') }); break;
       case 'staffOff': if (sure('停用後他就不能登入，之後的班也會移除（打卡紀錄保留）。確定嗎？')) run('staffRemove', { id: d.id }); break;
-      case 'pin': m(V.pinModal(st, D, false)); break;
-      case 'pinSave': {
-        const a = val('#pn-1');
-        if (!PINOK.test(a)) { toast('PIN 要 4–8 位數字'); return; }
-        if (a !== val('#pn-2')) { toast('兩次輸入的 PIN 不一樣'); return; }
-        run('setPin', { pin: a });
-        break;
-      }
+      case 'pin': m(V.pinModal(st, D)); break;
+      case 'pinSave': savePin(); break;
       case 'fixAtt': run('fixAtt', { id: d.id, out: +val(`#fx-${d.id}`) }); break;
       case 'doc': m(V.docModal(st, D, d.id, false)); break;
       case 'docNew': m(V.docModal(st, D, null, true)); break;
@@ -556,7 +626,7 @@
         let obj = null;
         try { obj = JSON.parse(txt); } catch (err) { toast('檔案讀不出來'); return; }
         if (!sure('還原會用備份檔取代現在的資料，確定嗎？')) return;
-        api.restore(obj).then((res) => { if (res && res.state) { take(res); render(); toast('已還原備份'); } else logout(); }).catch((err) => toast(err.message));
+        api.restore(obj).then((res) => { if (res && res.state) { take(res); render(); toast('已還原備份'); showTempPins(res, '備份裡有現在沒有的人。'); } else logout(); }).catch((err) => toast(err.message));
       });
     }
   });
@@ -565,6 +635,7 @@
     if (!f) return;
     e.preventDefault();
     if (f.dataset.form === 'ask') { ask(f.querySelector('input').value); return; }
+    if (f.dataset.form === 'pin') { savePin(); return; }
     if (busy) return;
     busy = true;
     try {
@@ -580,7 +651,7 @@
         res = await api.setup({ store: val('#su-store'), name: val('#su-name'), pin, sample: $('#su-sample').checked, key: val('#su-key') });
         toast('開通完成！先到「人員」把大家的名字和 PIN 設好');
       }
-      if (res) { take(res); picked = null; view = 'today'; if (location.hash !== '#today') location.hash = 'today'; route(); }
+      if (res) { take(res); picked = null; view = 'today'; if (location.hash !== '#today') location.hash = 'today'; route(); showTempPins(res, '這些是範例員工的臨時 PIN。'); }
     } catch (err) {
       toast(err.message || '沒有成功');
       const pin = $('#pin');
@@ -600,8 +671,9 @@
     try {
       const res = await api.session();
       if (!res) { await refreshCfg(); loginScreen(); return; }
-      if (res.state.rev !== st.rev) { take(res); render(); }
-    } catch (e) { /* 離線時下次再試 */ }
+      if (res.pinTemp && !res.state) { take(res); return; }
+      if (res.state.rev !== st.rev) { take(res); render(); } else synced(true);
+    } catch (e) { synced(false); } // 離線：頁尾標示，下次再試
   }
   function tick() {
     const now = renderClock();
@@ -619,8 +691,11 @@
     OS.lapp = { mode: api.mode, where: api.where };
     if (api === demo) { L.offset = Number(localStorage.getItem(DOFFKEY)) || 0; renderClock(); }
     if (api === local || api === demo) cfg = await api.config();
-    const res = await api.session().catch(() => null);
-    if (res && res.state) { take(res); route(); } else loginScreen();
+    if (down) downScreen();
+    else {
+      const res = await api.session().catch(() => null);
+      if (res && (res.state || res.pinTemp)) { take(res); route(); } else loginScreen();
+    }
     setInterval(tick, 15000);
     setInterval(sync, api.mode === 'server' ? 20000 : 60000);
   }());

@@ -1,6 +1,7 @@
 /* 排班中心：每週人力需求、勞基法檢查、AI 自動排班。
    規則（台灣勞基法，簡化版）：每日工時含加班不超過 12 小時、兩班間隔至少 11 小時、
-   每 7 天至少 1 天例假、每週正常工時 40 小時（超過算加班，每月加班上限 46 小時）。 */
+   每 7 天至少 1 天例假＝最多連續上班 6 天（跨週也算，第 36 條）、每天 8 小時／每週 40 小時以上算加班
+   （每月加班上限 46 小時；加班費每天前 2 小時 ×1.34、第 3–4 小時 ×1.67，第 24 條）。 */
 (function (root) {
   const OS = root.OS;
   const S = OS.SEED;
@@ -9,6 +10,33 @@
   const Sch = (OS.sched = {});
   const hm = (m) => OS.hm(m);
   const day = (w, d) => `${w ? '下週' : '週'}${OS.WEEK[d]}`;
+  // 連續上班跨週算：g＝第幾天（本週一 0、下週一 7、上週日 -1）。st.prior 是本週以前的班（live.js 的週視圖提供）
+  const dayName = (g) => (g < 0 ? `上週${OS.WEEK[(g % 7 + 7) % 7]}` : day(g >= 7 ? 1 : 0, g % 7));
+  // 這個人有班的日子；list 有給時，第 w 週改用 list（AI 排班正在排的那週）
+  function workedDays(st, sid, list, w) {
+    const set = new Set();
+    (st.prior || []).forEach((x) => { if (x.sid === sid) set.add(x.g); });
+    st.shifts.forEach((x) => { if (x.sid === sid && !(list && (x.w || 0) === w)) set.add((x.w || 0) * 7 + x.d); });
+    (list || []).forEach((x) => { if (x.sid === sid) set.add(w * 7 + x.d); });
+    return set;
+  }
+  // 包含第 g 天的連續上班：{ a 第一天, n 天數 }
+  const runOf = (set, g) => { let a = g; let b = g; while (set.has(a - 1)) a -= 1; while (set.has(b + 1)) b += 1; return { a, n: b - a + 1 }; };
+  Sch.MAX_RUN = 6;
+  // 加班費（第 24 條）：每天超過 8 小時的部分，加上這週正常工時滿 40 小時之後的部分；
+  // 每天的加班前 2 小時加給 1/3（×1.34），第 3 小時起加給 2/3（×1.67）
+  Sch.overtime = function overtime(dayH) {
+    let reg = 0; let ot1 = 0; let ot2 = 0;
+    dayH.forEach((h) => {
+      const r = Math.min(h, 8);
+      const over = Math.max(0, Math.min(r, reg + r - 40));
+      reg += r;
+      const o = h - r + over;
+      ot1 += Math.min(o, 2);
+      ot2 += Math.max(0, o - 2);
+    });
+    return { ot: ot1 + ot2, ot1, ot2, prem: ot1 * 0.34 + ot2 * 0.67 };
+  };
 
   // 預估：有 fcFn 用它，沒有就用基準來客曲線 × 星期比例
   Sch.WF = WF;
@@ -57,6 +85,9 @@
     const days = new Set(mine.map((x) => x.d));
     days.add(d);
     if (days.size > (opt.maxDays || 6)) return '本週要休 1 天';
+    const worked = workedDays(st, sid, list, w);
+    worked.add(w * 7 + d);
+    if (runOf(worked, w * 7 + d).n > Sch.MAX_RUN) return '會連續上班超過 6 天';
     const first = Math.min(s, ...ds.map((x) => x.s));
     const last = Math.max(e, ...ds.map((x) => x.e));
     const prev = d > 0 ? mine.filter((x) => x.d === d - 1) : prevSun.filter((x) => x.sid === sid);
@@ -77,7 +108,9 @@
       const days = OS.WEEK.map((_, d) => mine.filter((x) => x.d === d).sort((a, b) => a.s - b.s));
       const dayH = days.map((ds) => sum(ds, OS.workH));
       const hours = sum(dayH);
-      const ot = Math.max(sum(dayH, (h) => Math.max(0, h - 8)), hours - 40);
+      const O = Sch.overtime(dayH);
+      const ot = O.ot;
+      const otPay = O.prem * s.wage;
       const worked = dayH.filter((h) => h > 0).length;
       const add = (d, lvl, rule, text, id) => issues.push({ sid: s.id, w, d, lvl, rule, text, id });
       dayH.forEach((h, d) => { if (h > 12) add(d, 'bad', '單日工時超過 12 小時', `${day(w, d)} 排了 ${h} 小時`, days[d][0].id); });
@@ -89,15 +122,27 @@
           if (gap < 660) add(d, 'bad', '兩班間隔不到 11 小時', `${d > 0 ? day(w, d - 1) : '上週日'} ${hm(end)} 下班、${day(w, d)} ${hm(days[d][0].s)} 上班，只隔 ${(gap / 60).toFixed(1)} 小時`, days[d][0].id);
         }
       }
-      if (worked === 7) add(6, 'bad', '7 天都有班', '每 7 天至少要有 1 天例假', days[6][0].id);
+      // 連續上班：連上週和另一週一起看，第 7 天起就違規；同一段只標一次（標在這週第一個超過的日子）
+      const set = workedDays(st, s.id);
+      const seen = new Set();
+      days.forEach((ds, d) => {
+        const g = w * 7 + d;
+        if (!ds.length) return;
+        const r = runOf(set, g);
+        if (r.n <= Sch.MAX_RUN || g - r.a < Sch.MAX_RUN || seen.has(r.a)) return;
+        seen.add(r.a);
+        add(d, 'bad', '連續上班超過 6 天', `從${dayName(r.a)}起連續 ${r.n} 天有班，每 7 天至少要有 1 天例假`, ds[0].id);
+      });
       if (ot > 10.5) add(null, 'bad', '加班可能超過每月 46 小時', `本週加班 ${ot} 小時`);
-      else if (ot > 0) add(null, 'warn', '有加班', `本週 ${hours} 小時，加班 ${ot} 小時，加班費約 ${OS.money(ot * s.wage * 0.34)}`);
+      else if (ot > 0) add(null, 'warn', '有加班', `本週 ${hours} 小時，加班 ${ot} 小時，加班費加成約 ${OS.money(otPay)}（每天加班前 2 小時 ×1.34、第 3–4 小時 ×1.67）`);
       if (!s.ft && s.cap && hours > s.cap) add(null, 'warn', '超過兼職約定時數', `約定每週最多 ${s.cap} 小時，排了 ${hours} 小時`);
       mine.forEach((x) => {
         if ((w > 0 || x.d > st.dow) && !OS.availOk(st.avail, s.id, x.d, x.s, x.e)) add(x.d, 'warn', '超出可上班時段', `${day(w, x.d)} 登記「${S.availName[st.avail[s.id][x.d]]}」，排了 ${hm(x.s)}–${hm(x.e)}`, x.id);
         if (st.leaves.some((l) => l.sid === s.id && l.w === w && l.d === x.d && l.st === 'ok')) add(x.d, 'bad', '請假當天有班', `${day(w, x.d)} 已核准請假`, x.id);
       });
-      per[s.id] = { hours, ot, worked, dayH, pay: hours * s.wage + ot * s.wage * 0.34 };
+      per[s.id] = {
+        hours, ot, ot1: O.ot1, ot2: O.ot2, otPay, worked, dayH, pay: hours * s.wage + otPay,
+      };
     });
     return { issues, per };
   };

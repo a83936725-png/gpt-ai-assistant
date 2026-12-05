@@ -22,18 +22,33 @@ app.get('/images/:name', (req, res) => {
   }
   res.set('Content-Type', image.contentType);
   res.set('Cache-Control', 'public, max-age=3600');
+  // AI-made SVGs are served from the same site as the web apps: never let one run script or load anything here
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox");
   res.send(image.buffer);
 });
 
 // 易家做媽媽：member API (mounted before the global JSON parser so its own 20 kb limit applies)
 // + the static web app (on Vercel the static files are served by the CDN first)
-app.use('/mom-app/api', createMomRouter());
+// 載入失敗只關掉這個 API，不影響 LINE bot 與其他服務（和餐廳 API 一樣）
+let momApi;
+try {
+  momApi = createMomRouter();
+} catch (err) {
+  console.error('[mom-api] disabled:', err && err.message);
+  momApi = (req, res) => res.status(503).json({ error: 'unavailable' });
+}
+app.use('/mom-app/api', momApi);
 // only the app itself is public: tests, internal docs and notes stay private (.vercelignore keeps them out of the
-// Vercel deployment as well)
-app.use('/mom-app', (req, res, next) => {
-  if (/^\/(tests|docs)(\/|$)|\.(md|cjs|mjs)$|(^|\/)\./i.test(req.path)) { res.sendStatus(404); return; }
+// Vercel deployment as well). The path is checked decoded, as express.static will read it (%64ocs = docs).
+const PRIVATE_PATH = /^\/(tests|docs)(\/|$)|\.(md|cjs|mjs)$|(^|\/)\./i;
+const hidePrivate = (req, res, next) => {
+  let decoded;
+  try { decoded = decodeURIComponent(req.path); } catch (err) { decoded = null; }
+  if (decoded === null || PRIVATE_PATH.test(decoded)) { res.sendStatus(404); return; }
   next();
-});
+};
+app.use('/mom-app', hidePrivate);
 app.use('/mom-app', express.static(path.join(process.cwd(), 'mom-app')));
 
 // 餐廳營運中樞：正式營運版的 API（全店共用一份資料，掛在全域 JSON parser 之前，用它自己的大小限制）
@@ -47,10 +62,7 @@ try {
   restaurantApi = (req, res) => res.status(503).json({ ok: false, error: 'unavailable' });
 }
 app.use('/restaurant-os/api', restaurantApi);
-app.use('/restaurant-os', (req, res, next) => {
-  if (/^\/(tests|docs)(\/|$)|\.(md|cjs|mjs)$|(^|\/)\./i.test(req.path)) { res.sendStatus(404); return; }
-  next();
-});
+app.use('/restaurant-os', hidePrivate);
 app.use('/restaurant-os', express.static(path.join(process.cwd(), 'restaurant-os')));
 
 // The customer service knowledge base, for the staff Q&A page on the expo SOP site. It holds only
@@ -82,7 +94,8 @@ app.get('/', async (req, res) => {
     return;
   }
   const currentVersion = getVersion();
-  const latestVersion = await fetchVersion();
+  // GitHub 連不上時照樣回 OK，不讓首頁卡住
+  const latestVersion = await fetchVersion().catch(() => null);
   res.status(200).send({ status: 'OK', currentVersion, latestVersion });
 });
 
@@ -99,6 +112,21 @@ app.post(config.APP_WEBHOOK_PATH, validateLineSignature, async (req, res) => {
   }
   if (config.APP_DEBUG) printPrompts();
 });
+
+// 最後一道防線：任何路由沒接住的錯誤都在這裡記下來，回簡短的 JSON，不把錯誤細節送到瀏覽器
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  const status = Number.isInteger(err && err.status) && err.status >= 400 && err.status < 600 ? err.status : 500;
+  if (status >= 500) console.error(`[${req.method} ${req.path}]`, err && (err.stack || err.message));
+  if (res.headersSent) return;
+  res.status(status).json({ error: status >= 500 ? 'server_error' : 'bad_request' });
+});
+
+// Express 4 does not catch errors thrown in async routes: log them instead of letting one request end the process
+// (on Docker that would take the LINE bot and every other service down with it).
+if (!process.listenerCount('unhandledRejection')) {
+  process.on('unhandledRejection', (err) => console.error('[unhandledRejection]', err && (err.stack || err.message || err)));
+}
 
 if (config.APP_PORT) {
   app.listen(config.APP_PORT);

@@ -789,6 +789,65 @@
   // 登入名單：沒登入的人也看得到，只給點名字需要的（老闆、店長排前面，但不給角色）
   L.loginList = (st) => L.active(st).map((s, i) => ({ s, i })).sort((a, b) => (L.RANK[b.s.role] || 0) - (L.RANK[a.s.role] || 0) || a.i - b.i).map(({ s }) => ({ id: s.id, name: s.name, title: s.title }));
 
-  // 備份還原時檢查形狀（只接受這個系統匯出的檔案）
-  L.validate = (x) => !!x && x.v === 1 && Array.isArray(x.staff) && x.staff.some((s) => s.role === 'owner' && s.active) && Array.isArray(x.shifts) && x.store && typeof x.sales === 'object';
+  /* ---------- 備份還原：嚴格檢查形狀（只接受這個系統匯出的檔案） ----------
+     少了欄位的檔案以前也能還原，還原後每個動作都出錯；最小的 JSON 也會把整家店換掉。
+     L.checkBackup 回傳問題（空字串＝沒問題），L.validate 回傳能不能還原。 */
+  const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+  const KIND = {
+    s: (x) => typeof x === 'string',
+    n: (x) => typeof x === 'number' && Number.isFinite(x),
+    b: (x) => typeof x === 'boolean',
+    d: (x) => L.isDate(x),
+    o: isObj,
+    a: Array.isArray,
+    role: (x) => !!L.RANK[x],
+    area: (x) => !!L.AREA[x],
+  };
+  L.SEQ = ['u', 'shift', 'swap', 'leave', 'att', 'po', 'count', 'note', 'msg', 'log', 'task', 'doc', 'ing', 'qa'];
+  // 每種紀錄一定要有、而且型別要對的欄位（s 字串、n 數字、b 是非、d 日期、o 物件、a 陣列）
+  const NEED = {
+    staff: { id: 's', name: 's', title: 's', role: 'role', area: 'area', wage: 'n', active: 'b' },
+    shifts: { id: 's', sid: 's', date: 'd', s: 'n', e: 'n' },
+    leaves: { id: 's', sid: 's', date: 'd', st: 's' },
+    swaps: { id: 's', shift: 's', from: 's', to: 's', st: 's' },
+    att: { id: 's', sid: 's', date: 'd', in: 'n' },
+    tasks: { id: 's', title: 's', due: 'n', area: 's' },
+    ing: { id: 's', name: 's', unit: 's', stock: 'n', safety: 'n', par: 'n' },
+    pos: { id: 's', iid: 's', date: 'd', st: 's', qty: 'n', eta: 'n' },
+    counts: { date: 'd', vals: 'o', usage: 'o' },
+    notes: { id: 's', title: 's', read: 'a' },
+    docs: { id: 's', title: 's' },
+    qa: { id: 's', q: 's' },
+    msgs: { id: 'n', date: 'd', to: 's', text: 's' },
+    log: { id: 'n', date: 'd', text: 's', chain: 'a' },
+  };
+  L.checkBackup = function checkBackup(x) {
+    if (!isObj(x) || x.v !== 1) return '不是這個系統匯出的檔案';
+    if (!isObj(x.store) || !KIND.s(x.store.name) || !['target', 'capacity', 'base'].every((k) => KIND.n(x.store[k]))) return '門市設定不完整';
+    if (!isObj(x.seq)) return '少了編號（seq）';
+    const badSeq = L.SEQ.find((k) => !KIND.n(x.seq[k]) || x.seq[k] < 0);
+    if (badSeq) return `編號 seq.${badSeq} 不對`;
+    const list = Object.keys(NEED).find((k) => !Array.isArray(x[k]));
+    if (list) return `少了 ${list}`;
+    const map = ['avail', 'pub', 'done', 'sales'].find((k) => !isObj(x[k]));
+    if (map) return `少了 ${map}`;
+    let bad = '';
+    Object.keys(NEED).some((k) => x[k].some((r, i) => {
+      const f = isObj(r) ? Object.keys(NEED[k]).find((key) => !KIND[NEED[k][key]](r[key])) : '（整筆）';
+      if (f) bad = `${k} 第 ${i + 1} 筆的 ${f} 不對`;
+      return !!f;
+    }));
+    if (bad) return bad;
+    const ids = x.staff.map((s) => s.id);
+    if (new Set(ids).size !== ids.length) return '人員有重複的 id';
+    if (!x.staff.some((s) => s.role === 'owner' && s.active)) return '沒有老闆帳號';
+    const maxU = Math.max(0, ...ids.map((id) => (/^u\d+$/.test(id) ? Number(id.slice(1)) : 0)));
+    if (x.seq.u < maxU) return '人員編號 seq.u 比現有的人小';
+    const sale = Object.keys(x.sales).find((d) => !L.isDate(d) || !isObj(x.sales[d]) || !KIND.n(x.sales[d].rev) || !KIND.n(x.sales[d].orders));
+    if (sale) return `日結 ${sale} 不對`;
+    if (Object.keys(x.done).some((d) => !isObj(x.done[d]))) return '任務完成紀錄不對';
+    if (Object.keys(x.avail).some((id) => !Array.isArray(x.avail[id]))) return '可上班時段不對';
+    return '';
+  };
+  L.validate = (x) => !L.checkBackup(x);
 })(typeof window !== 'undefined' ? window : globalThis);

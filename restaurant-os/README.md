@@ -88,7 +88,7 @@ node restaurant-os/tests/live.playwright.cjs
 node restaurant-os/tests/demo.playwright.cjs
 ```
 
-- `api.test.js`：伺服器（開通、登入、權限、改 PIN、照建議叫貨、同時寫入、還原、清除）。
+- `api.test.js`：伺服器（開通與開通碼、登入、臨時 PIN 只准改 PIN、權限、改 PIN、照建議叫貨、同時寫入、還原與備份檔檢查、還原／清除前的自動備份、清除）。
 - `demo.test.js`：試用模式的範例資料（4 週紀錄、可重現、時間往後撥、打烊三步、一天兩個班的打卡）。
-- `live.playwright.cjs`：起一個伺服器，老闆（電腦）、店長（平板）、員工（手機）各自登入跑完整流程。
+- `live.playwright.cjs`：起一個伺服器，老闆（電腦）、店長（平板）、員工（手機）各自登入跑完整流程；也測連不上伺服器、沒接資料庫、沒設開通碼的畫面和頁尾離線標示。
 - `demo.playwright.cjs`：試用模式 4 個角色 × 5 個時間 × 每一頁 × 數字說明全部切一遍，再照流程走一天（驗收、補任務、核准、打烊三步），手機版、離開試用。

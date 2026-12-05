@@ -6,6 +6,8 @@
  *   POST /action   → {type, arg}：打卡、任務、排班、請假換班、叫貨、盤點、日結……權限在 live.js 判斷
  *   POST /restore  → 老闆用備份檔還原（PIN 沿用；新出現的人給隨機臨時 PIN，只在回應裡出現一次）
  *   POST /wipe     → 老闆輸入 PIN 後清除全部資料
+ * 還原、清除之前，先把原本的整份資料存到 ros:bak:<時間>-<rev>（保留最近 10 份），清單在 ros:baks；
+ * 備份存不了就不還原、不清除。救回來的方法見 docs/LIVE.md。
  * 臨時 PIN（範例員工、還原新出現的人、店長幫忙設的 PIN）：登入後只能改 PIN，其他一律 403 pin_temp，
  * /state 也只回名字；改成自己的 PIN 之後才拿得到資料。
  * 營運規則全部在 restaurant-os/js/live.js，瀏覽器的單機模式和這裡跑的是同一份程式。
@@ -25,6 +27,8 @@ import {
 
 const KEY = 'ros:state';
 const LOCK = 'ros:lock';
+const BAKS = 'ros:baks'; // 自動備份清單（新的在前）：[{ key, at, why, rev, store }]
+const BAK_KEEP = 10;
 const TTL = 30 * 86400;
 const PIN = /^\d{4,8}$/;
 const ENGINE = ['data.js', 'engine.js', 'schedule.js', 'live.js'];
@@ -145,6 +149,19 @@ export function createRestaurantRouter({
     if (s.pinTemp && !temp) throw new HttpError(403, '請先把臨時 PIN 改成你自己的 PIN', 'pin_temp');
     return { st, s };
   }
+  // 還原、清除之前的安全網：原本的整份資料（含 PIN 雜湊和 epoch）原封不動存一份，只留最近 10 份
+  async function backup(cur, why) {
+    if (!cur) return;
+    const at = now();
+    const key = `ros:bak:${at}-${cur.rev}`;
+    await store.setJson(key, cur);
+    const list = ((await store.getJson(BAKS)) || []).filter((b) => b && b.key !== key);
+    list.unshift({
+      key, at, why, rev: cur.rev, store: cur.store && cur.store.name,
+    });
+    await store.setJson(BAKS, list.slice(0, BAK_KEEP));
+    await Promise.all(list.slice(BAK_KEEP).map((b) => store.del(b.key)));
+  }
   const pinOf = (v) => {
     const p = String(v == null ? '' : v);
     if (!PIN.test(p)) throw new HttpError(400, 'PIN 要 4–8 位數字');
@@ -225,7 +242,8 @@ export function createRestaurantRouter({
     const { s } = await auth(req);
     if (s.role !== 'owner') throw new HttpError(403, '只有老闆可以還原備份');
     const obj = req.body && req.body.state;
-    if (!L.validate(obj)) throw new HttpError(400, '這不是這個系統的備份檔');
+    const bad = L.checkBackup(obj);
+    if (bad) throw new HttpError(400, `這不是這個系統的備份檔，或檔案不完整（${bad}），沒有還原`);
     // 備份裡新出現的人：先在鎖外把臨時 PIN 雜湊好（雜湊很慢）；拿到鎖之後真的是新的人才用
     const before = await load();
     const isNew = (cur, x) => !(cur && cur.staff.some((y) => y.id === x.id));
@@ -252,9 +270,11 @@ export function createRestaurantRouter({
       });
       const me = obj.staff.find((x) => x.id === s.id && x.active && x.role === 'owner');
       if (!me) throw new HttpError(400, '備份裡沒有你的老闆帳號，不能用這個帳號還原');
+      delete obj.demo; // 試用模式匯出的範例資料：還原成正式資料
       obj.epoch = cur ? cur.epoch : crypto.randomBytes(9).toString('base64url');
       obj.rev = (cur ? cur.rev : 0) + 1;
       try { L.derive(obj, s.id, now()); } catch (e) { throw new HttpError(400, '備份檔內容有問題，沒有還原'); }
+      await backup(cur, 'restore');
       await store.setJson(KEY, obj);
       return obj;
     });
@@ -268,7 +288,10 @@ export function createRestaurantRouter({
     if (!(await verifyPassword(String((req.body || {}).pin || '').slice(0, 8), s.pin))) throw new HttpError(403, 'PIN 不對');
     await locked(async () => {
       const cur = await load();
-      if (cur && cur.epoch === st.epoch) await store.del(KEY);
+      if (cur && cur.epoch === st.epoch) {
+        await backup(cur, 'wipe');
+        await store.del(KEY);
+      }
     });
     res.json({ ok: true });
   }));

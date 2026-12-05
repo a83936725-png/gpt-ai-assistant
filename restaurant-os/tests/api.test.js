@@ -25,15 +25,16 @@ const T0 = Date.parse('2026-12-03T10:00:00+08:00');
 
 function flows(label, makeStore) {
   describe(`正式營運版 API（${label}）`, () => {
-    let srv; let base; let clock = T0;
+    let srv; let base; let db; let clock = T0;
     const tok = {};
     const ids = {};
     const temp = {}; // 開通時拿到的臨時 PIN
     const post = (p, body, t) => api.post(`${base}/${p}`, body, t ? auth(t) : undefined);
     const act = (who, type, arg = {}) => post('action', { type, arg }, tok[who]);
     beforeAll(async () => {
+      db = makeStore();
       ({ server: srv, base } = await serve(createRestaurantRouter({
-        store: makeStore(), env: { NODE_ENV: 'test', RESTAURANT_AUTH_SECRET: 'r'.repeat(40) }, now: () => clock, OS,
+        store: db, env: { NODE_ENV: 'test', RESTAURANT_AUTH_SECRET: 'r'.repeat(40) }, now: () => clock, OS,
       })));
     });
     afterAll(() => close(srv));
@@ -246,10 +247,38 @@ function flows(label, makeStore) {
       expect(again.data.error).toMatch(/沒有建議叫貨/);
     });
 
+    test('還原：格式不對的備份一律 400，原本的資料不動', async () => {
+      const own = (await api.get(`${base}/state`, auth(tok.owner))).data.state;
+      const { seq, ...noSeq } = own;
+      const bad = [
+        noSeq, // 少了 seq：以前會還原成功，之後每個動作都 500
+        { ...own, seq: { ...seq, shift: 'x' } },
+        { // 最小的 JSON：以前會把整家店換成空的
+          v: 1, store: { name: '空店' }, staff: [{ id: 'u1', name: '林老闆', role: 'owner', active: true }], shifts: [], sales: {},
+        },
+        { ...own, att: null },
+        { ...own, sales: { '2026-12-02': 'x' } },
+        { ...own, staff: own.staff.map((x, i) => (i === 1 ? { ...x, role: 'boss' } : x)) },
+        { ...own, staff: own.staff.concat([{ ...own.staff[1] }]) }, // 重複的 id
+        { ...own, shifts: own.shifts.concat([{ id: 'sh999', sid: 'u2', date: '12/3', s: 600, e: 900 }]) },
+        { ...own, seq: { ...seq, u: 1 } }, // 新增人員會撞到已有的 id
+      ];
+      const rs = await Promise.all(bad.map((state) => post('restore', { state }, tok.owner)));
+      rs.forEach((r) => {
+        expect(r.status).toBe(400);
+        expect(r.data.error).toMatch(/備份檔/);
+      });
+      const after = await api.get(`${base}/state`, auth(tok.owner));
+      expect(after.data.state.store.name).toBe(own.store.name);
+      expect(after.data.state.rev).toBe(own.rev);
+      expect((await act('mei', 'task', { id: 't6', done: true })).status).toBe(200); // 還是可以正常用
+    });
+
     test('還原：只有老闆；PIN 沿用', async () => {
       const own = (await api.get(`${base}/state`, auth(tok.owner))).data.state;
       expect((await post('restore', { state: own }, tok.mgr)).status).toBe(403);
       expect((await post('restore', { state: { v: 1 } }, tok.owner)).status).toBe(400);
+      const before = await db.getJson('ros:state');
       const changed = { ...own, store: { ...own.store, name: '日日麵飯館 還原測試' } };
       // 備份裡多一個現在沒有的人：拿到隨機臨時 PIN（只在這次回應裡），登入後要先改
       changed.staff = own.staff.concat([{
@@ -267,6 +296,12 @@ function flows(label, makeStore) {
       expect((await post('action', { type: 'clockIn' }, nu.data.token)).data.code).toBe('pin_temp');
       expect((await post('login', { sid: ids['王小美'], pin: '2468' })).status).toBe(200);
       expect((await api.get(`${base}/state`, auth(tok.owner))).status).toBe(200);
+      // 還原之前先把原本的整份資料（含 PIN 雜湊）存一份到 ros:bak:<時間>
+      const baks = await db.getJson('ros:baks');
+      expect(baks[0]).toMatchObject({ why: 'restore', at: clock, rev: before.rev });
+      expect(baks[0].key).toMatch(new RegExp(`^ros:bak:${clock}`));
+      expect(await db.getJson(baks[0].key)).toEqual(before);
+      expect((await act('mei', 'task', { id: 't7', done: true })).status).toBe(200);
     });
 
     test('猜 PIN：同一個人 10 分鐘最多 10 次', async () => {
@@ -280,7 +315,13 @@ function flows(label, makeStore) {
     test('清除：要老闆和正確 PIN；清除後舊 token 全部失效，可以重新開通', async () => {
       expect((await post('wipe', { pin: '5678' }, tok.mgr)).status).toBe(403);
       expect((await post('wipe', { pin: '0000' }, tok.owner)).status).toBe(403);
+      const before = await db.getJson('ros:state');
       expect((await post('wipe', { pin: '5678' }, tok.owner)).status).toBe(200);
+      // 清除之前先備份一份
+      const baks = await db.getJson('ros:baks');
+      expect(baks[0]).toMatchObject({ why: 'wipe', at: clock });
+      expect(await db.getJson(baks[0].key)).toEqual(before);
+      expect(baks[1].why).toBe('restore');
       expect((await api.get(`${base}/config`)).data.ready).toBe(false);
       expect((await api.get(`${base}/state`, auth(tok.owner))).status).toBe(401);
       clock += 1000;
@@ -308,6 +349,41 @@ describe('正式主機沒有接資料庫', () => {
     });
     expect(JSON.stringify(r.data)).not.toMatch(/secret/);
     await close(server);
+  });
+});
+
+describe('還原／清除前的自動備份', () => {
+  test('只留最近 10 份，舊的刪掉；備份失敗就不還原', async () => {
+    const db = new MemoryStore();
+    let clock = T0;
+    const { server, base } = await serve(createRestaurantRouter({
+      store: db, env: { NODE_ENV: 'test', RESTAURANT_AUTH_SECRET: 'b'.repeat(40) }, now: () => clock, OS,
+    }));
+    try {
+      const s = await api.post(`${base}/setup`, { store: '備份測試店', name: '林老闆', pin: '5678' });
+      const t = auth(s.data.token);
+      const keys = [];
+      for (let i = 0; i < 12; i += 1) {
+        clock += 60e3;
+        const own = (await api.get(`${base}/state`, t)).data.state;
+        const r = await api.post(`${base}/restore`, { state: { ...own, store: { ...own.store, name: `第 ${i + 1} 次` } } }, t);
+        expect(r.status).toBe(200);
+        keys.push((await db.getJson('ros:baks'))[0].key);
+      }
+      const baks = await db.getJson('ros:baks');
+      expect(baks).toHaveLength(10);
+      expect(baks.map((b) => b.key)).toEqual(keys.slice(2).reverse());
+      expect(await db.getJson(keys[0])).toBeNull();
+      expect(await db.getJson(keys[1])).toBeNull();
+      expect((await db.getJson(keys[11])).store.name).toBe('第 11 次');
+      // 存不了備份：不還原、不清除
+      const setJson = db.setJson.bind(db);
+      db.setJson = async (key, ...rest) => { if (key.startsWith('ros:bak:')) throw new Error('disk full'); return setJson(key, ...rest); };
+      const own = (await api.get(`${base}/state`, t)).data.state;
+      expect((await api.post(`${base}/restore`, { state: { ...own, store: { ...own.store, name: '不該出現' } } }, t)).status).toBe(500);
+      expect((await api.post(`${base}/wipe`, { pin: '5678' }, t)).status).toBe(500);
+      expect((await api.get(`${base}/state`, t)).data.state.store.name).toBe('第 12 次');
+    } finally { await close(server); }
   });
 });
 

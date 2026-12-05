@@ -113,7 +113,8 @@
       return { msg, ...(await this.session()) };
     },
     async restore(obj) {
-      if (!L.validate(obj)) throw new Error('這不是這個系統的備份檔');
+      const bad = L.checkBackup(obj);
+      if (bad) throw new Error(`這不是這個系統的備份檔，或檔案不完整（${bad}），沒有還原`);
       const cur = this.load();
       const fresh = await tempPins(obj.staff.filter((s) => !(cur && cur.staff.some((y) => y.id === s.id))).length);
       const given = [];

@@ -73,7 +73,7 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   await owner.fill('#su-pin2', '5678');
   await owner.locator('[data-form=setup] button[type=submit]').click();
   await owner.waitForSelector('#nav a');
-  ok((await owner.locator('#nav a').count()) === 7, '老闆有 7 個功能（數字地圖在報表裡）');
+  ok((await owner.locator('#nav a').count()) === 8, '老闆有 8 個功能（數字地圖在報表裡、財務自己一頁）');
   ok(/林老闆・老闆/.test(await owner.locator('#who').innerText()), '右上角是老闆');
 
   // 員工（手機）：第一次登入要改 PIN → 打卡 → 勾任務 → 請假
@@ -100,7 +100,7 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
 
   // 店長（平板）：核准請假、AI 排下週並發布、叫貨、驗收、盤點、日結
   await login(mgr, url, '陳怡君', '1234', '1357');
-  ok((await mgr.locator('#nav a').count()) === 7, '店長有 7 個功能');
+  ok((await mgr.locator('#nav a').count()) === 8, '店長有 8 個功能');
   ok(/請假/.test(await mgr.locator('main').innerText()), '店長首頁看到請假待處理');
   // 公告併在通知裡：店長從通知發布
   await mgr.locator('.bell').click();
@@ -155,6 +155,16 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   await mgr.fill('#dc-rev', '48200');
   await mgr.fill('#dc-orders', '231');
   ok(await act(mgr, '[data-act=dayClose]') === 200, '日結');
+  // 財務：店長登記支出；看不到固定成本和淨利
+  await mgr.goto(`${url}#finance`);
+  await mgr.waitForSelector('#ex-amt');
+  await mgr.selectOption('#ex-cat', 'supply');
+  await mgr.fill('#ex-amt', '3600');
+  await mgr.fill('#ex-note', '外帶餐盒');
+  ok(await act(mgr, '[data-act=expAdd]') === 200, '店長登記支出');
+  ok(/外帶餐盒/.test(await mgr.locator('.exl').innerText()), '支出紀錄看得到剛登記的');
+  ok((await mgr.locator('.plr').count()) === 6 && !(await mgr.locator('#fixed').count()), '店長的損益到「扣掉變動成本後」，看不到固定成本和淨利');
+  await shot(mgr, '04c-manager-finance-tablet');
   await mgr.goto(`${url}#team`);
   await mgr.waitForSelector('[data-act=staffNew]');
   await mgr.locator('[data-act=staffNew]').click();
@@ -197,6 +207,19 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   ok(await mei.evaluate(() => !(window.OS.lD.month && window.OS.lD.month.rev)), '員工端看不到營收');
   await owner.goto(`${url}#today`);
   await shot(owner, '08-owner-today');
+  // 財務：老闆看到店長登記的支出；設定固定成本後淨利重算
+  await owner.goto(`${url}#finance`);
+  await owner.waitForSelector('#fixed');
+  ok(/外帶餐盒/.test(await owner.locator('main').innerText()), '老闆看到店長登記的支出');
+  ok(/【支出】/.test(await owner.evaluate(() => window.OS.lD.msgs.map((m) => m.text).join())), '3,000 元以上的支出通知老闆');
+  await owner.locator('#fixed .fx-n').first().fill('房租');
+  await owner.locator('#fixed .fx-a').first().fill('150000');
+  await owner.locator('[data-act=finRow]').click();
+  ok((await owner.locator('#fixed [data-fx]:not([hidden])').count()) === 4, '再加一項：多出一列');
+  ok(await act(owner, '[data-act=finSave]') === 200, '老闆儲存固定成本');
+  ok(/150,000/.test(await owner.locator('#fixed h2').innerText()), '固定成本合計更新');
+  ok((await owner.locator('.plr').count()) === 8, '老闆的損益有 8 列（含固定成本、淨利）');
+  await shot(owner, '08b-owner-finance');
 
   // 數字說明：每張數字卡都能點開；說明裡相連的數字可以一路點下去再回上一個
   const openWhy = async (page, loc, label) => {
@@ -207,7 +230,7 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
     await page.locator('#modal [data-act=close]').last().click();
     ok(await page.locator('#modal').isHidden(), `${label} 說明可以關閉`);
   };
-  for (const v of ['today', 'schedule', 'stock']) {
+  for (const v of ['today', 'schedule', 'stock', 'finance']) {
     await owner.goto(`${url}#${v}`);
     await owner.waitForSelector('main .kpis');
     const cards = owner.locator('main button.kpi');
@@ -239,6 +262,14 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   ok(nn >= 18, `老闆的數字地圖有 ${nn} 個點`);
   await shot(owner, '10-owner-map');
   for (let k = 0; k < nn; k += 1) await openWhy(owner, nodes.nth(k), `數字地圖第 ${k + 1} 點`);
+  await owner.goto(`${url}#finance`);
+  await owner.waitForSelector('.plr');
+  const pls = owner.locator('.plr');
+  for (let k = 0; k < (await pls.count()); k += 1) await openWhy(owner, pls.nth(k), `損益第 ${k + 1} 列`);
+  // 員工：沒有財務頁（網址打 #finance 也只回到今天）
+  await mei.goto(`${url}#finance`);
+  await mei.waitForSelector('#nav a');
+  ok(!(await mei.locator('.plr, #ex-amt').count()), '員工打不開財務頁');
   // 員工：沒有報表；預估和老闆看到的一樣
   await mei.goto(`${url}#sales`);
   await mei.waitForSelector('#nav a');

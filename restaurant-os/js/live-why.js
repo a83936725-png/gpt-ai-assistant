@@ -29,6 +29,12 @@
     return null;
   };
   const wkFc = (st, D, w) => sum(D.dates[w], (date) => L.dayForecast(st, date).n);
+  // 財務：arg 是 'YYYY-MM' 就看那個月，沒給就是本月
+  const isMon = (a) => /^\d{4}-\d{2}$/.test(String(a || ''));
+  const fm = (st, D, a) => (isMon(a) && a !== D.month.pre ? L.finOf(st, D.now, a) : { M: D.month, F: D.fin || L.fin(st, D.now, D.month), past: false });
+  const mName = (D, M) => (M.pre === D.month.pre ? '本月' : `${+M.pre.slice(5)} 月`);
+  const ma = (D, M) => (M.pre === D.month.pre ? '' : M.pre);
+  const per100 = (x, rev) => (rev ? Math.round((x / rev) * 100) : 0);
 
   /* ================= 需求：日結 → 預估 → 每小時 → 需要人數 → 排班 ================= */
   def('fc', 1, (st, D, a) => {
@@ -374,7 +380,7 @@
       value: mgr ? `${money(x.rev)}・${x.orders} 單` : `${x.orders} 單`,
       calc: [mgr ? `營收 ${money(x.rev)}、${x.orders} 單（${name(st, x.by)} ${hm(x.at)} 登記）` : `${x.orders} 單`,
         ...(mgr ? [`客單價 ＝ 營收 ÷ 單數 ＝ ${money(x.orders ? x.rev / x.orders : 0)}`, `達成率 ＝ 營收 ÷ 每日目標 ${money(tgt)} ＝ ${pct(x.rev / Math.max(1, tgt))}`,
-          x.ch.some(Boolean) ? `內用 ${x.ch[0]}、外帶 ${x.ch[1]}、外送 ${x.ch[2]}` : ''] : []),
+          x.ch.some(Boolean) ? `內用 ${money(x.ch[0])}、外帶 ${money(x.ch[1])}、外送 ${money(x.ch[2])}` : ''] : []),
         `當天的預估是 ${f.n} 單，實際${diff >= 0 ? '多' : '少'} ${pct(Math.abs(diff))}`].filter(Boolean),
       from: [ref('fc', date, '當天預估', `${f.n} 單`), ...(mgr ? [ref('setTarget', '', '每日營收目標', money(tgt))] : [])],
       to: [...next.filter((d) => d > D.now.date || d === D.now.date).slice(0, 4).map((d) => ref('fc', d, `${L.dayLabel(d)} 預估`, `${L.dayForecast(st, d).n} 單`)),
@@ -384,19 +390,20 @@
     };
   });
 
-  def('mRev', 2, (st, D) => {
-    const M = D.month;
+  def('mRev', 2, (st, D, a) => {
+    const { M } = fm(st, D, a);
+    const cur = M.pre === D.month.pre;
     const vals = M.days.map((d) => ({ d, r: st.sales[d].rev }));
     const hi = vals.reduce((b, x) => (!b || x.r > b.r ? x : b), null);
     const lo = vals.reduce((b, x) => (!b || x.r < b.r ? x : b), null);
     return {
-      title: '本月營收',
+      title: `${mName(D, M)}營收`,
       value: money(M.rev),
-      calc: [`本月已日結 ${M.days.length} 天，營收加總 ${money(M.rev)}`, ...(hi ? [`最高 ${L.dayLabel(hi.d)} ${money(hi.r)}、最低 ${L.dayLabel(lo.d)} ${money(lo.r)}`, `平均每天 ${money(M.rev / M.days.length)}、客單價 ${money(M.avgTicket)}`] : []),
+      calc: [`${mName(D, M)}已日結 ${M.days.length} 天，營收加總 ${money(M.rev)}`, ...(hi ? [`最高 ${L.dayLabel(hi.d)} ${money(hi.r)}、最低 ${L.dayLabel(lo.d)} ${money(lo.r)}`, `平均每天 ${money(M.rev / M.days.length)}、客單價 ${money(M.avgTicket)}`] : []),
         `目標 ＝ 每日 ${money(st.store.target)} × ${M.dim} 天 ＝ ${money(M.target)}，已達成 ${pct(M.rev / Math.max(1, M.target))}`],
       from: M.days.slice(-6).map((d) => ref('sale', d, L.dayLabel(d), money(st.sales[d].rev))),
-      to: [ref('mProj', '', '月底預估', M.days.length ? money(M.proj) : '—'), ref('mLabor', '', '人力成本占營收', ''), ref('prime', '', '主要成本率', '')],
-      why: ['只算有日結的日子。漏了日結，本月營收就會偏低。'],
+      to: [...(cur ? [ref('mProj', '', '月底預估', M.days.length ? money(M.proj) : '—')] : []), ref('mLabor', ma(D, M), '人力成本占營收', ''), ref('mFood', ma(D, M), '食材成本占營收', ''), ref('fee', ma(D, M), '外送平台抽成', ''), ref('pl', ma(D, M), `${mName(D, M)}淨利`, ''), ref('contrib', ma(D, M), '扣掉變動成本後', '')],
+      why: ['只算有日結的日子。漏了日結，營收就會偏低，成本占比會偏高。'],
       todo: [],
     };
   });
@@ -430,37 +437,42 @@
     };
   });
 
-  def('mLabor', 2, (st, D) => {
-    const M = D.month;
+  def('mLabor', 2, (st, D, a) => {
+    const { M } = fm(st, D, a);
     const crew = L.crew(st).filter((s) => M.hours[s.id]).sort((x, y) => M.hours[y.id] * y.wage - M.hours[x.id] * x.wage);
     const r = M.rev ? M.labor / M.rev : null;
+    const cur = M.pre === D.month.pre;
     return {
-      title: '本月人力成本（打卡）',
+      title: `${mName(D, M)}人力成本（打卡）`,
       value: money(M.labor),
       calc: [...crew.map((s) => `${s.name}：${h1(M.hours[s.id])} 小時 × ${money(s.wage)} ＝ ${money(M.hours[s.id] * s.wage)}`), `合計 ${money(M.labor)}`,
         r != null ? `占營收 ＝ ${money(M.labor)} ÷ ${money(M.rev)} ＝ ${pct(r, 1)}` : '還沒有營收資料，無法算占比'],
-      from: [ref('laborToday', '', '今天人力成本', ''), ref('wkCost', 0, '本週排班預估', ''), ref('mRev', '', '本月營收', money(M.rev))],
-      to: [ref('prime', '', '主要成本率', '')],
-      why: [r == null ? '依實際上下班時間 × 時薪；休息時間依規則扣除。' : r > 0.35 ? `人力成本占 ${pct(r, 1)}，比常見的 25%–35% 高：看排班的「多 2 人以上」時段能不能縮短，或營收是否偏低。` : r < 0.2 ? `人力成本占 ${pct(r, 1)}，偏低：注意尖峰是否缺人、出餐變慢。` : `人力成本占 ${pct(r, 1)}，在常見的 25%–35% 附近。`],
+      from: [...(cur ? [ref('laborToday', '', '今天人力成本', ''), ref('wkCost', 0, '本週排班預估', '')] : []), ref('mRev', ma(D, M), `${mName(D, M)}營收`, money(M.rev))],
+      to: [...(cur ? [ref('prime', '', '主要成本率', '')] : []), ref('pl', ma(D, M), '淨利', ''), ref('contrib', ma(D, M), '扣掉變動成本後', '')],
+      why: [r == null ? '依實際上下班時間 × 時薪；休息時間依規則扣除。' : r > 0.35 ? `人力成本占 ${pct(r, 1)}，比常見的 25%–35% 高：看排班的「多 2 人以上」時段能不能縮短，或營收是否偏低。` : r < 0.2 ? `人力成本占 ${pct(r, 1)}，偏低：注意尖峰是否缺人、出餐變慢。` : `人力成本占 ${pct(r, 1)}，在常見的 25%–35% 附近。`,
+        '這裡只有時薪人員的打卡薪資；老闆自己的薪資、勞健保雇主負擔請放在「固定成本」。'],
       todo: [],
     };
   });
 
-  def('mFood', 2, (st, D) => {
-    const M = D.month;
+  def('mFood', 2, (st, D, a) => {
+    const { M, F } = fm(st, D, a);
     const pos = st.pos.filter((p) => p.date.startsWith(M.pre));
     const byIng = {};
     pos.forEach((p) => { byIng[p.iid] = (byIng[p.iid] || 0) + p.cost; });
     const ing = (id) => st.ing.find((x) => x.id === id) || { name: '?' };
+    const buys = F.exp.filter((e) => e.cat === 'food');
     const r = M.rev ? M.food / M.rev : null;
+    const cur = M.pre === D.month.pre;
     return {
-      title: '本月進貨成本',
+      title: `${mName(D, M)}食材成本`,
       value: money(M.food),
-      calc: [`本月叫貨 ${pos.length} 張，金額加總 ${money(M.food)}`, ...Object.entries(byIng).sort((x, y) => y[1] - x[1]).slice(0, 6).map(([id, c]) => `${ing(id).name}：${money(c)}`),
+      calc: [`叫貨 ${pos.length} 張 ${money(M.po)} ＋ 臨時採購 ${buys.length} 筆 ${money(M.buy)} ＝ ${money(M.food)}`, ...Object.entries(byIng).sort((x, y) => y[1] - x[1]).slice(0, 6).map(([id, c]) => `${ing(id).name}：${money(c)}`),
         r != null ? `占營收 ＝ ${money(M.food)} ÷ ${money(M.rev)} ＝ ${pct(r, 1)}` : '還沒有營收資料，無法算占比', M.loss ? `盤點發現的異常用量約 ${money(M.loss)}` : ''].filter(Boolean),
-      from: Object.keys(byIng).slice(0, 6).map((id) => ref('ing', id, ing(id).name, money(byIng[id]))),
-      to: [ref('prime', '', '主要成本率', '')],
-      why: [r == null ? '以叫貨單的金額計算（叫貨數量 × 單價）。' : r > 0.38 ? `進貨占 ${pct(r, 1)}，比常見的 28%–35% 高：看「用量異常」的食材、份量和報廢。` : `進貨占 ${pct(r, 1)}${r < 0.25 ? '，偏低：可能月初先叫了很多，或有叫貨沒登記' : '，在常見範圍內'}。`],
+      from: [...Object.keys(byIng).sort((x, y) => byIng[y] - byIng[x]).slice(0, 5).map((id) => ref('ing', id, ing(id).name, money(byIng[id]))), ...(buys.length ? [ref('expCat', `food|${ma(D, M)}`, '臨時採購', money(M.buy))] : [])],
+      to: [...(cur ? [ref('prime', '', '主要成本率', '')] : []), ref('pl', ma(D, M), '淨利', ''), ref('contrib', ma(D, M), '扣掉變動成本後', '')],
+      why: [r == null ? '以叫貨單的金額（叫貨數量 × 單價）加上市場臨時採購計算。' : r > 0.38 ? `食材占 ${pct(r, 1)}，比常見的 28%–35% 高：看「用量異常」的食材、份量和報廢。` : `食材占 ${pct(r, 1)}${r < 0.25 ? '，偏低：可能月初先叫了很多，或有叫貨沒登記' : '，在常見範圍內'}。`,
+        M.buy && M.food ? `臨時採購占食材的 ${pct(M.buy / M.food)}：常補的東西改成固定叫貨，通常比較便宜，也會進庫存。` : ''].filter(Boolean),
       todo: [],
     };
   });
@@ -469,12 +481,190 @@
     const M = D.month;
     const r = M.rev ? (M.labor + M.food) / M.rev : null;
     return {
-      title: '主要成本率（人力＋進貨）',
+      title: '主要成本率（人力＋食材）',
       value: r == null ? '—' : pct(r, 1),
-      calc: [`人力 ${money(M.labor)} ＋ 進貨 ${money(M.food)} ＝ ${money(M.labor + M.food)}`, r != null ? `÷ 營收 ${money(M.rev)} ＝ ${pct(r, 1)}` : '還沒有營收資料'],
-      from: [ref('mLabor', '', '人力成本', money(M.labor)), ref('mFood', '', '進貨成本', money(M.food)), ref('mRev', '', '本月營收', money(M.rev))],
-      to: [],
-      why: [r == null ? '有日結之後才會算。' : r > 0.65 ? `超過常見的 60%–65%：扣掉租金和其他費用後，利潤會很薄。先看占比較高的那一項。` : '在常見的 60%–65% 以內，成本控制得不錯。'],
+      calc: [`人力 ${money(M.labor)} ＋ 食材 ${money(M.food)} ＝ ${money(M.labor + M.food)}`, r != null ? `÷ 營收 ${money(M.rev)} ＝ ${pct(r, 1)}` : '還沒有營收資料'],
+      from: [ref('mLabor', '', '人力成本', money(M.labor)), ref('mFood', '', '食材成本', money(M.food)), ref('mRev', '', '本月營收', money(M.rev))],
+      to: [ref('contrib', '', '扣掉變動成本後', ''), ref('breakEven', '', '損益兩平', '')],
+      why: [r == null ? '有日結之後才會算。' : r > 0.65 ? '超過常見的 60%–65%：扣掉租金和其他費用後，利潤會很薄。先看占比較高的那一項。' : '在常見的 60%–65% 以內，成本控制得不錯。'],
+      todo: [],
+    };
+  });
+
+  /* ================= 財務：抽成、支出、固定成本、淨利、損益兩平 ================= */
+  def('fee', 2, (st, D, a) => {
+    const { M, F } = fm(st, D, a);
+    return {
+      title: `${mName(D, M)}外送平台抽成`,
+      value: money(F.fee),
+      calc: [`外送營收 ${money(F.delivRev)}（日結時填的「外送」金額加總，${M.days.length} 天）`, `× 抽成 ${pct(F.rate)} ＝ ${money(F.fee)}`,
+        M.rev ? `外送占營收 ${pct(F.delivRev / M.rev)}；抽成占營收 ${pct(F.fee / M.rev, 1)}` : ''].filter(Boolean),
+      from: [ref('mRev', ma(D, M), `${mName(D, M)}營收`, money(M.rev))],
+      to: [ref('pl', ma(D, M), '淨利', ''), ref('contrib', ma(D, M), '扣掉變動成本後', ''), ref('breakEven', ma(D, M), '損益兩平', '')],
+      why: ['抽成率由老闆在財務頁設定，要包含平台佣金和金流手續費。', F.delivRev ? '外送每賣 100 元要先給平台一部分：外送菜單價格通常會比店內高 10%–15%，或多推自取。' : '日結沒有填外送金額，抽成就算成 0。有做外送的話，日結記得分開填。'],
+      todo: [],
+    };
+  });
+
+  const CAT_WHY = {
+    food: '市場臨時補的食材，和叫貨單一起算進食材成本。常常補同一樣，可以改成固定叫貨。',
+    util: '水電瓦斯常常月初或隔月才收到帳單，月中看起來偏低是正常的。',
+    supply: '外帶盒、餐具、清潔用品。外帶外送越多，這項越高。',
+    repair: '設備維修通常是一次性的，不會每個月都有；大筆的可以考慮保養合約。',
+    mkt: '廣告、外送平台活動、印刷。可以看投放後那幾天的營收有沒有變化。',
+    misc: '其他小額支出。金額大的建議分到正確類別，比較好追。',
+  };
+  def('expCat', 2, (st, D, a) => {
+    const [cat, mon] = String(a || '').split('|');
+    const { M, F } = fm(st, D, mon);
+    if (!L.EXP[cat]) return null;
+    const list = F.exp.filter((e) => e.cat === cat);
+    const tot = sum(list, (e) => e.amt);
+    return {
+      title: `${mName(D, M)}${L.EXP[cat]}`,
+      value: money(tot),
+      calc: [...list.slice(0, 10).map((e) => `${L.md(e.date)} ${e.note || L.EXP[cat]}：${money(e.amt)}（${name(st, e.by)}）`), ...(list.length > 10 ? [`……還有 ${list.length - 10} 筆`] : []), `${list.length} 筆，合計 ${money(tot)}`,
+        M.rev ? `占營收 ${pct(tot / M.rev, 1)}` : ''].filter(Boolean),
+      from: [],
+      to: cat === 'food' ? [ref('mFood', ma(D, M), '食材成本', money(M.food))] : [ref('expM', ma(D, M), '其他支出', money(F.other))],
+      why: [CAT_WHY[cat]],
+      todo: [],
+    };
+  });
+
+  def('expM', 2, (st, D, a) => {
+    const { M, F, past } = fm(st, D, a);
+    const cats = Object.keys(L.EXP).filter((c) => c !== 'food' && F.byCat[c]).sort((x, y) => F.byCat[y] - F.byCat[x]);
+    const r = M.rev ? F.other / M.rev : null;
+    return {
+      title: `${mName(D, M)}其他支出`,
+      value: money(F.other),
+      calc: [...cats.map((c) => `${L.EXP[c]}：${money(F.byCat[c])}（${F.exp.filter((e) => e.cat === c).length} 筆）`), `合計 ${money(F.other)}`,
+        r != null ? `占營收 ${pct(r, 1)}` : '', M.buy ? `臨時採購（食材）${money(M.buy)} 不算在這裡，算進食材成本` : '',
+        !past && F.prevOther ? `上個月其他支出 ${money(F.prevOther)}` : ''].filter(Boolean),
+      from: cats.map((c) => ref('expCat', `${c}|${ma(D, M)}`, L.EXP[c], money(F.byCat[c]))),
+      to: [ref('pl', ma(D, M), '淨利', ''), ref('contrib', ma(D, M), '扣掉變動成本後', ''), ...(past ? [] : [ref('plProj', '', '月底預估淨利', '')]), ref('breakEven', ma(D, M), '損益兩平', '')],
+      why: ['店長和老闆在財務頁登記：水電瓦斯、耗材、維修、行銷、雜支。房租這類每月固定的金額不要在這裡登記，放在「固定成本」。', past ? '' : '帳單不會每天平均出現，所以預估月底時不照天數放大，用上個月的金額估。'].filter(Boolean),
+      todo: [{ text: '去登記支出', view: 'finance', rank: 2 }],
+    };
+  });
+
+  def('contrib', 2, (st, D, a) => {
+    const { M, F } = fm(st, D, a);
+    const left = M.rev - F.varCost;
+    return {
+      title: `${mName(D, M)}扣掉變動成本後`,
+      value: money(left),
+      calc: [`營收 ${money(M.rev)}`, `− 食材 ${money(M.food)} − 人力 ${money(M.labor)} − 外送抽成 ${money(F.fee)} − 其他支出 ${money(F.other)}`, `＝ ${money(left)}${M.rev ? `（每收 100 元剩 ${per100(left, M.rev)} 元）` : ''}`],
+      from: [ref('mRev', ma(D, M), '營收', money(M.rev)), ref('mFood', ma(D, M), '食材', money(M.food)), ref('mLabor', ma(D, M), '人力', money(M.labor)), ref('fee', ma(D, M), '外送抽成', money(F.fee)), ref('expM', ma(D, M), '其他支出', money(F.other))],
+      to: [ref('pl', ma(D, M), '淨利', '')],
+      why: ['這是現場可以控制的部分：食材份量、排班、耗材都會影響。', '還要再付房租、老闆薪資這類固定成本，剩下的才是淨利（只有老闆看得到）。'],
+      todo: [],
+    };
+  });
+
+  def('fixedM', 3, (st, D, a) => {
+    const { M, F } = fm(st, D, a);
+    return {
+      title: '每月固定成本',
+      value: money(F.fixedM),
+      calc: F.items.length ? [...F.items.map((f) => `${f.name}：${money(f.amt)}`), `合計每月 ${money(F.fixedM)}`, `${mName(D, M)}已日結 ${F.n} 天：${money(F.fixedM)} × ${F.n} ÷ ${M.dim} 天 ＝ ${money(F.fixed)}（算進到目前為止的淨利）`] : ['還沒有設定固定成本'],
+      from: [],
+      to: [ref('pl', ma(D, M), '淨利', ''), ref('breakEven', ma(D, M), '損益兩平', '')],
+      why: ['房租、老闆薪資、設備攤提、勞健保雇主負擔這類不管生意好壞都要付的錢。', '照天數攤提：月中看的淨利是「到今天為止」，不會因為月初先付房租就看起來大虧。'],
+      todo: [{ text: '去修改固定成本', view: 'finance', rank: 3 }],
+    };
+  });
+
+  def('pl', 3, (st, D, a) => {
+    const { M, F, past } = fm(st, D, a);
+    const r = M.rev ? F.net / M.rev : null;
+    const rows = [['食材', M.food], ['人力', M.labor], ['抽成', F.fee], ['其他', F.other], ['固定', F.fixed]];
+    return {
+      title: `${mName(D, M)}淨利${past ? '' : '（到目前）'}`,
+      value: money(F.net),
+      calc: [`營收 ${money(M.rev)}（已日結 ${F.n} 天）`,
+        `− 食材 ${money(M.food)}（叫貨 ${money(M.po)}＋臨時採購 ${money(M.buy)}）`,
+        `− 人力 ${money(M.labor)}（打卡工時 × 時薪）`,
+        `− 外送抽成 ${money(F.fee)}（外送營收 ${money(F.delivRev)} × ${pct(F.rate)}）`,
+        `− 其他支出 ${money(F.other)}`,
+        `− 固定成本 ${money(F.fixed)}（每月 ${money(F.fixedM)} × ${F.n} ÷ ${M.dim} 天）`,
+        `＝ ${money(F.net)}${r != null ? `，淨利率 ${pct(r, 1)}` : ''}`,
+        F.pend ? `其中 ${F.pend.dates.map((x) => L.md(x)).join('、')} 還沒日結：成本 ${money(F.pend.cost)} 已經扣了，營收還沒加` : '',
+        M.rev ? `每收 100 元：${rows.map(([l, v]) => `${l} ${per100(v, M.rev)}`).join('、')}，剩 ${per100(F.net, M.rev)} 元` : ''].filter(Boolean),
+      from: [ref('mRev', ma(D, M), '營收', money(M.rev)), ref('mFood', ma(D, M), '食材', money(M.food)), ref('mLabor', ma(D, M), '人力', money(M.labor)), ref('fee', ma(D, M), '外送抽成', money(F.fee)), ref('expM', ma(D, M), '其他支出', money(F.other)), ref('fixedM', ma(D, M), '固定成本', money(F.fixed))],
+      to: [...(past ? [] : [ref('plProj', '', '月底預估淨利', '')]), ref('breakEven', ma(D, M), '損益兩平', '')],
+      why: [r == null ? '還沒有日結，無法算淨利。' : r < 0 ? '目前是虧損：先看「每收 100 元」裡最大的那幾項，跟常見範圍比（食材 28–35、人力 25–35）。' : r < 0.08 ? `淨利率 ${pct(r, 1)}，偏薄：一筆維修或一個雨天就可能變虧損。` : r <= 0.2 ? `淨利率 ${pct(r, 1)}，在小餐廳常見的 8%–20% 之間。` : `淨利率 ${pct(r, 1)}，表現很好；確認固定成本都有填（例如老闆自己的薪資）。`,
+        F.items.length ? '' : '還沒設定房租等固定成本，淨利會被高估。'].filter(Boolean),
+      todo: F.items.length ? [] : [{ text: '設定固定成本', view: 'finance', rank: 3 }],
+    };
+  });
+
+  def('plProj', 3, (st, D) => {
+    const M = D.month;
+    const F = D.fin;
+    if (!F || F.projNet == null) return { title: '月底預估淨利', value: '—', calc: ['本月還沒有日結，無法估'], from: [ref('mRev', '', '本月營收', money(0))], to: [], why: ['做了日結之後才會算。'], todo: [{ text: '去日結', view: 'sales', rank: 2 }] };
+    const v = Math.round(M.proj * F.vr);
+    return {
+      title: '月底預估淨利',
+      value: money(F.projNet),
+      calc: [`月底營收預估 ${money(M.proj)}（平均每天 ${money(M.rev / F.n)} × ${M.dim} 天）`,
+        `食材＋人力＋抽成占營收 ${pct(F.vr, 1)} → ${money(v)}`,
+        `其他支出估 ${money(F.otherM)}（${F.prevOther ? `上個月 ${money(F.prevOther)}、本月已花 ${money(F.other)}，取比較大的` : `本月已花 ${money(F.other)}，照天數放大`}）`,
+        `固定成本整個月 ${money(F.fixedM)}`,
+        `${money(M.proj)} − ${money(v)} − ${money(F.otherM)} − ${money(F.fixedM)} ＝ ${money(F.projNet)}`],
+      from: [ref('mProj', '', '月底營收預估', money(M.proj)), ref('pl', '', '到目前的淨利', money(F.net)), ref('expM', '', '其他支出', money(F.other)), ref('fixedM', '', '固定成本', money(F.fixedM))],
+      to: [ref('breakEven', '', '損益兩平', '')],
+      why: [F.projNet < 0 ? `照目前的速度會虧 ${money(-F.projNet)}：每天平均要再多 ${money(Math.max(0, F.beDay - M.rev / F.n))} 營收，或把成本降下來。` : `照目前的速度，月底大約賺 ${money(F.projNet)}（淨利率 ${pct(F.projNet / Math.max(1, M.proj), 1)}）。`,
+        '越接近月底越準；月初只有幾天資料，一兩天特別好或特別差都會讓預估跳很多。'],
+      todo: [],
+    };
+  });
+
+  def('breakEven', 3, (st, D, a) => {
+    const { M, F } = fm(st, D, a);
+    if (F.be == null) return { title: '損益兩平', value: '—', calc: ['還沒有營收資料，無法算'], from: [], to: [], why: ['做了日結之後才會算。'], todo: [{ text: '去日結', view: 'sales', rank: 2 }] };
+    const avg = F.n ? M.rev / F.n : 0;
+    const keep = 100 - Math.round(F.vr * 100);
+    return {
+      title: '損益兩平：每天要做到多少',
+      value: `${money(F.beDay)}／天`,
+      calc: [`每個月一定要付：固定成本 ${money(F.fixedM)} ＋ 其他支出 ${money(F.otherM)} ＝ ${money(F.fixedM + F.otherM)}`,
+        `每賣 100 元，食材、人力、抽成用掉 ${100 - keep} 元，剩 ${keep} 元拿去付上面這些`,
+        `一個月要做到 ${money(F.fixedM + F.otherM)} ÷ ${pct(1 - F.vr, 1)} ＝ ${money(F.be)}`,
+        `÷ ${M.dim} 天 ＝ 每天 ${money(F.beDay)}；現在平均每天 ${money(avg)}`],
+      from: [ref('fixedM', ma(D, M), '固定成本', money(F.fixedM)), ref('expM', ma(D, M), '其他支出', money(F.other)), ref('mRev', ma(D, M), '營收', money(M.rev))],
+      to: [ref('pl', ma(D, M), '淨利', '')],
+      why: [avg >= F.beDay ? `現在平均比損益兩平多 ${pct((avg - F.beDay) / avg)}：營收掉超過這個比例才會虧（安全邊際）。` : `現在平均比損益兩平少 ${money(F.beDay - avg)}／天，照這樣會虧。`,
+        '人力其實有一部分是固定的（生意再差也要有人顧店），所以實際的損益兩平會比這裡再高一點。'],
+      todo: [],
+    };
+  });
+
+  def('finDay', 2, (st, D, a) => {
+    const date = L.isDate(a) ? a : D.now.date;
+    const { F } = fm(st, D, date.slice(0, 7));
+    const x = F.days.find((d) => d.date === date);
+    if (!x) return null;
+    const own = D.rank >= 3 && !F.hidden;
+    if (x.rev == null) {
+      return {
+        title: `${L.dayLabel(date)} 損益`, value: '還沒日結',
+        calc: [`已經發生的成本：食材 ${money(x.food)}、人力 ${money(x.labor)}${x.other ? `、其他 ${money(x.other)}` : ''}，共 ${money(x.pend)}`, '營收要等日結後才知道'],
+        from: [ref('sale', date, '當天日結', '還沒做')], to: [ref(own ? 'pl' : 'contrib', ma(D, { pre: date.slice(0, 7) }), own ? '當月淨利' : '當月扣掉變動成本後', '')],
+        why: ['成本一發生就算進當月，營收要日結才加進來：還沒日結的日子，當月淨利會暫時偏低。'],
+        todo: [{ text: '去日結', view: 'sales', rank: 2 }],
+      };
+    }
+    const left = x.rev - x.food - x.labor - x.fee - x.other;
+    return {
+      title: `${L.dayLabel(date)} 損益`,
+      value: money(own ? x.net : left),
+      calc: [`營收 ${money(x.rev)}`, `− 食材 ${money(x.food)}（當天叫貨＋臨時採購）`, `− 人力 ${money(x.labor)}（當天打卡）`, `− 外送抽成 ${money(x.fee)}`, `− 其他支出 ${money(x.other)}`,
+        own ? `− 固定成本 ${money(x.fixed)}（每月 ${money(F.fixedM)} ÷ ${L.dim(date)} 天）` : '', `＝ ${money(own ? x.net : left)}${own ? '' : '（還沒扣固定成本）'}`].filter(Boolean),
+      from: [ref('sale', date, '當天日結', money(x.rev))],
+      to: [ref(own ? 'pl' : 'contrib', ma(D, { pre: date.slice(0, 7) }), own ? '當月淨利' : '當月扣掉變動成本後', '')],
+      why: ['食材是「叫貨那天」算進去的，不是用掉那天：叫貨多的日子看起來會比較差，看整個月比較準。'],
       todo: [],
     };
   });
@@ -524,6 +714,7 @@
   // 數字地圖：四條因果鏈，每個點都是可以點開的數字
   L.map = function map(st, D) {
     const M = D.month;
+    const F = D.fin;
     const today = D.now.date;
     const p = peakH(st, today);
     const c = cell(D, today, p);
@@ -550,20 +741,30 @@
         ref('laborToday', '', '今天人力成本', money(sum(D.attToday, (x) => L.attCost(st, x, D.now)))),
         D.me && D.me.area !== 'owner' ? ref('myWeek', 0, '我本週工時', '') : null,
       ] },
-      { title: '庫存 → 進貨成本', note: '盤點 → 帳上庫存與用量 → 低於安全量 → 叫貨建議 → 在途 → 驗收入庫；叫貨金額 → 進貨成本', nodes: [
+      { title: '庫存 → 食材成本', note: '盤點 → 帳上庫存與用量 → 低於安全量 → 叫貨建議 → 在途 → 驗收入庫；叫貨金額＋臨時採購 → 食材成本', nodes: [
         ref('lastCount', '', '上次盤點', lastC ? L.md(lastC.date) : '還沒盤'),
         worst ? bad(ref('ing', worst.id, `${worst.name}（最緊）`, qty(Math.max(0, worst.stock), worst.unit)), worst.status === 'out' || worst.status === 'low') : null,
         bad(ref('invLow', '', '要處理的食材', `${lowN} 項`), lowN > 0),
         bad(ref('oddN', '', '用量異常', `${D.inv.filter((i) => i.odd).length} 項`), D.inv.some((i) => i.odd)),
         ref('inbound', '', '叫貨在途', `${st.pos.filter((x) => x.st === 'sent').length} 張`),
-        ref('mFood', '', '本月進貨成本', money(M.food)),
+        ref('mFood', '', '本月食材成本', money(M.food)),
       ] },
-      { title: '營收 → 獲利', note: '每天日結 → 本月營收 → 月底預估對目標；人力成本＋進貨成本 ÷ 營收 → 主要成本率', nodes: [
+      { title: '營收 → 目標', note: '每天日結 → 本月營收 → 月底預估對目標', nodes: [
         ref('mRev', '', '本月營收', money(M.rev)),
         bad(ref('mProj', '', '月底預估', M.days.length ? money(M.proj) : '—'), M.days.length && M.proj < M.target),
         ref('mTarget', '', '本月目標', money(M.target)),
+      ] },
+      { title: '成本 → 淨利', note: '食材（叫貨＋臨時採購）＋人力（打卡）＋外送抽成＋其他支出 → 扣掉之後剩多少 → 再扣固定成本 → 淨利 → 每天要做到多少才不虧', nodes: [
+        ref('mFood', '', '食材成本', money(M.food)),
         ref('mLabor', '', '人力成本', money(M.labor)),
         bad(ref('prime', '', '主要成本率', M.rev ? pct((M.labor + M.food) / M.rev, 1) : '—'), M.rev && (M.labor + M.food) / M.rev > 0.65),
+        F ? ref('fee', '', '外送抽成', money(F.fee)) : null,
+        F ? ref('expM', '', '其他支出', money(F.other)) : null,
+        F && D.rank < 3 ? ref('contrib', '', '扣掉變動成本後', money(M.rev - F.varCost)) : null,
+        F ? ref('fixedM', '', '固定成本', money(F.fixedM)) : null,
+        F ? bad(ref('pl', '', '淨利（到目前）', money(F.net)), F.net < 0) : null,
+        F && F.projNet != null ? bad(ref('plProj', '', '月底預估淨利', money(F.projNet)), F.projNet < 0) : null,
+        F && F.be != null ? bad(ref('breakEven', '', '損益兩平', `${money(F.beDay)}／天`), F.n && M.rev / F.n < F.beDay) : null,
       ] },
     ];
     return rows.map((r) => ({ ...r, nodes: r.nodes.filter((x) => x && N[x.k] && D.rank >= L.whyRank(x.k)).map((x) => fill(st, D, x)) })).filter((r) => r.nodes.length);

@@ -505,6 +505,23 @@
       case 'docEdit': m(V.docModal(st, D, d.id, true)); break;
       case 'docSave': run('docSave', { id: d.id || null, title: val('#dc-title'), cat: val('#dc-cat'), steps: $('#dc-steps').value, kw: val('#dc-kw') }); break;
       case 'qa': ask(d.q); break;
+      case 'finMonth': ui.finPrev = d.v === 'prev'; render(); break;
+      case 'expAdd': {
+        const amt = Number(val('#ex-amt'));
+        if (!amt || amt <= 0) { toast('請填金額'); $('#ex-amt').focus(); return; }
+        ui.finPrev = val('#ex-date').slice(0, 7) < D.now.date.slice(0, 7);
+        run('expAdd', { date: val('#ex-date'), cat: val('#ex-cat'), amt, note: val('#ex-note') });
+        break;
+      }
+      case 'expDel': if (sure('確定刪除這筆支出？')) run('expDel', { id: d.id }); break;
+      case 'finRow': {
+        const row = document.querySelector('[data-fx][hidden]');
+        if (!row) { toast('固定成本最多 12 項'); return; }
+        row.hidden = false;
+        row.querySelector('input').focus();
+        break;
+      }
+      case 'finSave': run('finSet', { fixed: Array.from(document.querySelectorAll('[data-fx]')).map((r) => ({ name: r.querySelector('.fx-n').value, amt: r.querySelector('.fx-a').value })), deliv: val('#fx-deliv') }); break;
       case 'settings': run('settings', { name: val('#set-name'), target: val('#set-target'), base: val('#set-base'), capacity: val('#set-cap') }); break;
       case 'taskNew': m(V.taskModal(st, D, null)); break;
       case 'taskEdit': m(V.taskModal(st, D, d.id)); break;

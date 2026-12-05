@@ -28,7 +28,7 @@ function watch(page, who) {
 }
 const shot = async (page, name, full = true) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png`, fullPage: full }); };
 const toast = (page) => page.locator('#toast').innerText();
-const ROLES = [['u1', '林老闆', 7], ['u2', '陳怡君', 7], ['u4', '王小美', 4], ['u3', '林志豪', 4]];
+const ROLES = [['u1', '林老闆', 8], ['u2', '陳怡君', 8], ['u4', '王小美', 4], ['u3', '林志豪', 4]];
 const TIMES = ['09:35', '12:15', '15:00', '18:30', '21:05'];
 
 (async () => {
@@ -103,7 +103,7 @@ const TIMES = ['09:35', '12:15', '15:00', '18:30', '21:05'];
       if (i === 1 || i === 4) await shot(page, `demo-02-${TIMES[i].replace(':', '')}-${name}`, false);
     }
   }
-  ok(pages >= 5 * (7 + 7 + 4 + 4), `每個角色每一頁都打開（${pages} 頁）`);
+  ok(pages >= 5 * (8 + 8 + 4 + 4), `每個角色每一頁都打開（${pages} 頁）`);
   ok(whys >= 60, `數字說明都打得開（${whys} 次）`);
 
   /* ---------- 3. 時間有意義：同一天不同時間，狀況不一樣 ---------- */

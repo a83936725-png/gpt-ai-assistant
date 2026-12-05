@@ -318,3 +318,46 @@ button.kpi:hover{background:var(--sf2)}
 .pn[id]{scroll-margin-top:calc(var(--toph,58px) + 64px)}
 @media(max-width:600px){.demo{flex-wrap:wrap;overflow:visible;gap:6px}.demo .seg button{min-height:36px;padding:2px 9px}.demo .roles small{display:none}.demo .tools{order:2}.demo .times{order:3}.demo .times span{display:none}.demo .times small{font-size:13.5px;opacity:1}}
 .demo[hidden]{display:none}
+/* 財務：損益表（每列可以點）、每 100 元、支出分類、固定成本 */
+.plh,.plr{display:grid;grid-template-columns:minmax(7.5em,1.3fr) minmax(40px,1fr) 4.2em 6.8em 8.6em;align-items:center;gap:10px}
+.plh{font-size:12.5px;color:var(--mute);padding:0 8px 6px;border-bottom:1px solid var(--line)}
+.plh .p,.plh .v,.plr .p,.plr .v{text-align:right}
+.pl{display:flex;flex-direction:column}
+.plr{all:unset;box-sizing:border-box;display:grid;grid-template-columns:minmax(7.5em,1.3fr) minmax(40px,1fr) 4.2em 6.8em 8.6em;align-items:center;gap:10px;padding:9px 8px;border-bottom:1px solid var(--line);cursor:pointer;border-radius:6px}
+.plr:hover{background:var(--sf)}
+.plr:focus-visible{outline:2px solid var(--red);outline-offset:-2px}
+.plr .t{display:flex;flex-direction:column;line-height:1.3;font-weight:500}
+.plr .t small{font-weight:400;font-size:12px;color:var(--mute)}
+.plr .bar{height:10px;border-radius:4px;background:var(--sf2);position:relative;overflow:hidden}
+.plr .bar i{position:absolute;inset:0 auto 0 0;border-radius:4px;background:var(--mute)}
+.plr.top .bar i{background:var(--fc)}
+.plr.sub .bar i,.plr.tot .bar i{background:var(--s2)}
+.plr .bar i.neg{background:var(--s1)}
+.plr .p{font:500 14px var(--num);color:var(--mute)}
+.plr .v{font:600 16px var(--num)}
+.plr .f{display:flex;gap:6px;align-items:center;justify-content:flex-end;flex-wrap:wrap}
+.plr .f small{font-size:11.5px;color:var(--mute)}
+.plr.sub{background:var(--sf)}
+.plr.tot{border-bottom:0;border-top:2px solid var(--ink)}
+.plr.tot .t,.plr.tot .v{font-size:17px;font-weight:700}
+.plr.tot.neg .v{color:var(--red)}
+.per100{margin:12px 0 0;font-size:14px;line-height:1.7}
+.proj{display:flex;gap:6px 16px;align-items:baseline;flex-wrap:wrap;margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--sf);font-size:14px}
+.proj button{margin-left:auto}
+.sw{display:inline-block;width:12px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+button.row.lnk{text-decoration:none;width:100%;box-sizing:border-box;padding:3px 4px;border-radius:6px}
+button.row.lnk:hover{background:var(--sf)}
+.fx{display:flex;flex-direction:column;gap:6px}
+.fxr{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:8px}
+.fxr[hidden]{display:none}
+.fxr input{border:1px solid var(--line);border-radius:8px;min-height:40px;padding:0 10px;background:var(--bg);width:100%}
+@media(max-width:600px){
+.plh{display:none}
+.plr{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"t v" "b p" "f f";gap:4px 10px}
+.plr .t{grid-area:t}.plr .v{grid-area:v}.plr .bar{grid-area:b}.plr .p{grid-area:p}.plr .f{grid-area:f;justify-content:flex-start}
+.plr .f:empty{display:none}
+}
+.exl .amt{font:600 16px var(--num);white-space:nowrap}
+.exl .del-sp{width:52px}
+.exl .m p{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+@media(min-width:1080px){.exl{display:block;columns:2;column-gap:32px}.exl .li{break-inside:avoid}}

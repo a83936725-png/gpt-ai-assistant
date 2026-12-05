@@ -26,6 +26,11 @@
   const OWNER = 'u1';
   const PIN = 'demo$-$-'; // 試用模式不用 PIN 登入
   const OFF = { u2: [1, 0, 2], u3: [0, 3, 2], u4: [2, 1, 3] }; // 想休的日子（0＝週一），取前兩個不是今天的
+  // 每月固定成本（老闆在財務頁設定）
+  const FIXED = [
+    { name: '房租', amt: 150000 }, { name: '老闆薪資', amt: 80000 }, { name: '裝潢設備攤提', amt: 45000 }, { name: '勞健保（雇主負擔）', amt: 21000 }, { name: '年終獎金提撥', amt: 20000 },
+    { name: '會計記帳', amt: 4000 }, { name: '病媒防治', amt: 3000 }, { name: '店面保險', amt: 2500 }, { name: '網路電話', amt: 1399 }, { name: 'POS 月租', amt: 1200 },
+  ];
 
   // 同一天、同一個人、同一件事 → 同一個亂數：重新產生時資料一樣
   const rnd = (...k) => {
@@ -127,6 +132,21 @@
       ev(21 * 60 + 25, () => run(st, 'orderAll', {}, boss(st, date), date, 21 * 60 + 25));
     } else if (k === 0) st.demo.fill[date] = S;
 
+    // 支出（店長登記；店長休假的日子老闆登記）：每天市場補貨、每週醬料和耗材、每 10 天瓦斯、每月水電和廣告、偶爾維修
+    const dom = +date.slice(8);
+    const amt = (lo, hi, key) => Math.round((lo + (hi - lo) * rnd(date, 'exp', key)) / 10) * 10;
+    const spend = (min, cat, v, note) => ev(min, () => run(st, 'expAdd', { date, cat, amt: v, note }, boss(st, date), date, min));
+    const lastM = +L.prevMonth(date).slice(5);
+    spend(13 * 60 + 10, 'food', amt(2800, 4600, 'mk'), '市場補貨：蔥薑蒜、香菜、辣椒、豆芽');
+    if (dow === 0) spend(13 * 60 + 20, 'food', amt(7000, 9500, 'sauce'), '醬料、飲料補貨');
+    if (dow === 1) spend(13 * 60 + 30, 'supply', amt(3600, 5200, 'box'), '外帶餐盒、提袋、免洗筷');
+    if (dow === 4) spend(13 * 60 + 40, 'misc', amt(800, 1500, 'clean'), '清潔用品、垃圾清運');
+    if (dom % 10 === 3) spend(14 * 60, 'util', amt(4000, 4600, 'gas'), '瓦斯桶 ×3');
+    if (dom === 2) { spend(14 * 60 + 10, 'util', amt(13800, 16200, 'elec'), `${lastM} 月電費`); spend(14 * 60 + 15, 'util', amt(1400, 1900, 'water'), `${lastM} 月水費`); }
+    if (dom === 1) spend(14 * 60 + 20, 'mkt', 2000, 'IG 廣告（月）');
+    if (k === -18) spend(15 * 60, 'repair', 6500, '冷凍庫壓縮機維修');
+    if (k === -9) spend(15 * 60, 'mkt', 3000, 'Google 商家廣告');
+
     // 一次性的事：請假、換班、公告、問答（都相對於「今天」）
     const once = {
       '-12': [[14 * 60, () => run(st, 'ask', { q: '冷藏溫度要幾度' }, 'u5', date, 14 * 60)]],
@@ -177,6 +197,7 @@
       const off = days.filter((d) => d !== today).slice(0, 2);
       st.avail[sid] = OS.WEEK.map((_, d) => (off.includes(d) ? 'off' : 'all'));
     });
+    run(st, 'finSet', { fixed: FIXED, deliv: 30 }, OWNER, from, 7 * 60 + 30);
     run(st, 'autoSchedule', { w: 0 }, MGR, from, 8 * 60);
     run(st, 'publish', { w: 0 }, MGR, from, 8 * 60 + 5);
     return DEMO.advance(st, at(from, 8 * 60 + 5), targetTs);

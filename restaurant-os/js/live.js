@@ -10,6 +10,7 @@
   const pad = (n) => String(n).padStart(2, '0');
   const clone = (o) => JSON.parse(JSON.stringify(o));
   const num = (x, d) => { const v = Number(x); return Number.isFinite(v) ? v : (d || 0); };
+  const pad4 = (m) => String(m || 0).padStart(4, '0');
   const plain = (x) => Array.from(String(x == null ? '' : x)).map((ch) => (ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127 ? ' ' : ch)).join('').trim();
   const txt = (x, max) => Array.from(plain(x)).slice(0, max || 40).join('');
   class Oops extends Error {}
@@ -19,6 +20,8 @@
   L.RANK = { staff: 1, manager: 2, owner: 3 };
   L.ROLE = { staff: '員工', manager: '店長', owner: '老闆' };
   L.AREA = { owner: '老闆', manager: '管理', kitchen: '廚房', floor: '外場' };
+  // 支出類別：臨時採購算進食材成本，其他算進「其他支出」；房租這類每月固定的在財務頁設定
+  L.EXP = { food: '臨時採購（食材）', util: '水電瓦斯', supply: '耗材包材', repair: '維修設備', mkt: '行銷廣告', misc: '雜支' };
   L.KEEP_DAYS = 120;
 
   /* ---------- 時間：一律用台灣時間（UTC+8），伺服器在哪個時區都一樣 ---------- */
@@ -52,7 +55,8 @@
       avail: {}, shifts: [], pub: {}, leaves: [], swaps: [], att: [],
       tasks: S.tasks.map(({ id, phase, title, due, area, sop }) => ({ id, phase, title, due, area, sop })),
       done: {}, ing: [], pos: [], counts: [], sales: {}, notes: [], docs: clone(S.docs), qa: [], msgs: [], log: [],
-      seq: { u: 1, shift: 0, swap: 0, leave: 0, att: 0, po: 0, count: 0, note: 0, msg: 0, log: 0, task: 100, doc: 0, ing: 0, qa: 0 },
+      exp: [], fin: { fixed: [], deliv: 0.3 },
+      seq: { u: 1, shift: 0, swap: 0, leave: 0, att: 0, po: 0, count: 0, note: 0, msg: 0, log: 0, task: 100, doc: 0, ing: 0, qa: 0, exp: 0 },
     };
     if (o.sample) {
       S.staff.forEach((s) => {
@@ -187,6 +191,7 @@
     D.pendingSwaps = st.swaps.filter((s) => s.st === 'pending');
     D.closed = !!st.sales[now.date];
     D.month = L.month(st, now);
+    D.fin = D.mgr ? L.fin(st, now, D.month) : null;
     D.msgs = L.msgFor(st, me);
     D.alerts = alerts(st, D);
     return D;
@@ -200,7 +205,9 @@
     const orders = sum(days, (d) => st.sales[d].orders);
     const att = st.att.filter((a) => a.date.startsWith(pre));
     const labor = sum(att, (a) => L.attCost(st, a, now));
-    const food = sum(st.pos.filter((p) => p.date.startsWith(pre)), (p) => p.cost);
+    const po = sum(st.pos.filter((p) => p.date.startsWith(pre)), (p) => p.cost);
+    const buy = sum((st.exp || []).filter((e) => e.cat === 'food' && e.date.startsWith(pre)), (e) => e.amt); // 臨時採購
+    const food = po + buy;
     const loss = sum(st.counts.filter((c) => c.date.startsWith(pre)), (c) => c.lossCost || 0);
     const target = st.store.target * dim;
     const proj = days.length ? (rev / days.length) * dim : 0;
@@ -209,7 +216,58 @@
     for (let i = 1; i <= dim; i += 1) { const d = `${pre}-${pad(i)}`; perDay.push({ date: d, rev: st.sales[d] ? st.sales[d].rev : null, future: d > now.date }); }
     const hours = {};
     att.forEach((a) => { hours[a.sid] = (hours[a.sid] || 0) + OS.workH({ s: 0, e: L.workMin(a, now) }); });
-    return { pre, dim, days, rev, orders, labor, food, loss, target, proj, lateN, perDay, hours, avgTicket: orders ? rev / orders : 0 };
+    return { pre, dim, days, rev, orders, labor, food, po, buy, loss, target, proj, lateN, perDay, hours, avgTicket: orders ? rev / orders : 0 };
+  };
+
+  // 某個月（'YYYY-MM'）的月結與損益：本月用現在的時間，過去的月份用那個月的最後一天
+  L.finOf = function finOf(st, now, pre) {
+    const n = !pre || pre >= now.date.slice(0, 7) ? now : { ...now, date: `${pre}-${pad(L.dim(`${pre}-01`))}`, min: 1440 };
+    const M = L.month(st, n);
+    return { M, F: L.fin(st, n, M, n !== now), past: n !== now };
+  };
+  L.prevMonth = (date) => { const [y, m] = parts(date); return m === 1 ? `${y - 1}-12` : `${y}-${pad(m - 1)}`; };
+  /* ---------- 財務：本月損益（到目前、月底預估）、損益兩平、每日損益、供應商 ---------- */
+  // 營收 − 食材（叫貨＋臨時採購）− 人力（打卡）− 外送平台抽成 − 其他支出 − 固定成本（依已日結天數攤提）＝ 淨利
+  L.fin = function fin(st, now, M, past) {
+    const F = st.fin || { fixed: [], deliv: 0.3 };
+    const exp = (st.exp || []).filter((e) => e.date.startsWith(M.pre)).sort((a, b) => b.date.localeCompare(a.date) || (b.at || 0) - (a.at || 0) || num(String(b.id).slice(1)) - num(String(a.id).slice(1)));
+    const byCat = {};
+    exp.forEach((e) => { byCat[e.cat] = (byCat[e.cat] || 0) + e.amt; });
+    const other = sum(exp.filter((e) => e.cat !== 'food'), (e) => e.amt);
+    const rate = Math.min(0.6, Math.max(0, num(F.deliv, 0)));
+    const delivRev = sum(M.days, (d) => (st.sales[d].ch || [])[2] || 0);
+    const fee = Math.round(delivRev * rate);
+    const fixedM = sum(F.fixed || [], (f) => f.amt);
+    const n = M.days.length;
+    const fixed = Math.round((fixedM * n) / M.dim);
+    const sv = M.food + M.labor + fee; // 跟著營收變動的成本
+    const varCost = sv + other;
+    const net = M.rev - varCost - fixed;
+    const k = n ? M.dim / n : 0;
+    // 其他支出（水電、耗材、維修）不跟營收等比例：用上個月的金額估，本月已經超過就用實際
+    const prevOther = sum((st.exp || []).filter((e) => e.cat !== 'food' && e.date.startsWith(L.prevMonth(`${M.pre}-01`))), (e) => e.amt);
+    const otherM = past ? other : prevOther ? Math.max(other, prevOther) : Math.round(other * k);
+    const vr = M.rev ? sv / M.rev : null; // 變動成本率
+    const projNet = n ? Math.round(M.proj * (1 - vr) - otherM - fixedM) : null;
+    const be = vr != null && vr < 1 ? Math.round((fixedM + otherM) / (1 - vr)) : null; // 一個月要做到多少營收才不虧
+    const fx = fixedM / M.dim;
+    // 每日損益；有成本、還沒日結的日子（通常是今天）也列出來，營收等日結後才加進來
+    const costDays = new Set([...M.days, ...st.pos.filter((p) => p.date.startsWith(M.pre)).map((p) => p.date), ...exp.map((e) => e.date),
+      ...st.att.filter((a) => a.date.startsWith(M.pre)).map((a) => a.date)].filter((d) => d <= now.date));
+    const days = [...costDays].sort().reverse().map((d) => {
+      const s = st.sales[d];
+      const food = sum(st.pos.filter((p) => p.date === d), (p) => p.cost) + sum(exp.filter((e) => e.date === d && e.cat === 'food'), (e) => e.amt);
+      const labor = sum(st.att.filter((a) => a.date === d), (a) => L.attCost(st, a, now));
+      const o = sum(exp.filter((e) => e.date === d && e.cat !== 'food'), (e) => e.amt);
+      if (!s) return { date: d, rev: null, food, labor, fee: 0, other: o, fixed: 0, net: null, pend: food + labor + o };
+      const f = Math.round(((s.ch || [])[2] || 0) * rate);
+      return { date: d, rev: s.rev, food, labor, fee: f, other: o, fixed: fx, net: s.rev - food - labor - f - o - fx };
+    });
+    const pd = days.filter((d) => d.pend != null);
+    const pend = pd.length ? { n: pd.length, dates: pd.map((d) => d.date), food: sum(pd, (d) => d.food), labor: sum(pd, (d) => d.labor), other: sum(pd, (d) => d.other), cost: sum(pd, (d) => d.pend) } : null;
+    const sup = {};
+    st.pos.filter((p) => p.date.startsWith(M.pre)).forEach((p) => { const x = p.sup || '其他'; sup[x] = sup[x] || { n: 0, cost: 0 }; sup[x].n += 1; sup[x].cost += p.cost; });
+    return { exp, byCat, other, prevOther, otherM, rate, delivRev, fee, fixedM, fixed, sv, varCost, net, projNet, vr, be, beDay: be != null ? be / M.dim : null, days, pend, sup, n, hidden: !!F.hidden, items: F.fixed || [] };
   };
 
   function alerts(st, D) {
@@ -232,6 +290,10 @@
     const od = D.myTasks.filter((t) => t.overdue);
     if (od.length) add('mid', 'today', `${od.length} 項任務逾時`, od.slice(0, 2).map((t) => t.title).join('、'), 1);
     if (!D.closed && D.now.min >= (st.store.close || OS.END) - 30) add('mid', 'sales', '今天還沒日結', '打烊後輸入營收與單數，報表與預估才會準', 2);
+    // 財務（只有老闆）：照目前速度會虧、還沒設定固定成本
+    const F = D.fin;
+    if (F && D.rank >= 3 && F.projNet != null && F.projNet < 0) add('high', 'finance', `照目前的速度，本月會虧 ${OS.money(-F.projNet)}`, F.beDay ? `每天要做到 ${OS.money(F.beDay)} 才不虧，現在平均 ${OS.money(D.month.rev / F.n)}` : '看財務頁哪一項成本偏高', 3);
+    if (F && D.rank >= 3 && !F.items.length && D.month.days.length >= 3) add('info', 'finance', '還沒設定房租等固定成本', '到「財務」填好，淨利和損益兩平才算得準', 3);
     const nextPub = st.pub[L.addDays(D.mon0, 7)];
     if (!nextPub && D.now.dow >= 3) add('mid', 'schedule', '下週班表還沒發布', '依 HR-01，班表每週四公布', 2);
     return A;
@@ -725,6 +787,41 @@
     log(st, c.now, s.name, `${s.name} 更改了自己的 PIN`, ['其他裝置需要重新登入']);
     return 'PIN 已更新';
   });
+  /* 財務：支出、固定成本 */
+  def('expAdd', 'manager', (st, a, c) => {
+    const date = L.isDate(a.date) ? a.date : c.now.date;
+    if (date > c.now.date || date < L.addDays(c.now.date, -62)) no('只能登記今天和過去 62 天');
+    if (!L.EXP[a.cat]) no('請選支出類別');
+    const amt = Math.round(num(a.amt, 0));
+    if (amt <= 0 || amt > 1000000) no('金額要在 1 到 1,000,000 元之間');
+    st.exp = st.exp || [];
+    st.seq.exp = (st.seq.exp || 0) + 1;
+    const e = { id: `e${st.seq.exp}`, date, cat: a.cat, amt, note: txt(a.note, 40), by: c.me, at: c.now.min };
+    st.exp.push(e);
+    const what = `${L.EXP[e.cat]} ${OS.money(amt)}${e.note ? `（${e.note}）` : ''}`;
+    if (c.who.role !== 'owner' && amt >= 3000) notify(st, c.now, 'owner', `【支出】${c.who.name}登記 ${L.dayLabel(date)} ${what}`);
+    log(st, c.now, c.who.name, `${c.who.name} 登記支出：${what}`, [L.dayLabel(date), e.cat === 'food' ? '算進食材成本（和叫貨單一起）' : '算進其他支出', '本月損益、損益兩平跟著重算', ...(c.who.role !== 'owner' && amt >= 3000 ? ['3,000 元以上通知老闆'] : [])]);
+    return `已記下 ${what}`;
+  });
+  def('expDel', 'manager', (st, a, c) => {
+    const e = (st.exp || []).find((x) => x.id === a.id) || no('找不到這筆支出');
+    if (rankOf(st, c.me) < 3 && e.by !== c.me) no('只能刪除自己登記的支出');
+    st.exp = st.exp.filter((x) => x !== e);
+    log(st, c.now, c.who.name, `${c.who.name} 刪除支出：${L.EXP[e.cat] || e.cat} ${OS.money(e.amt)}`, [`${L.dayLabel(e.date)}${e.note ? `・${e.note}` : ''}`]);
+    return '已刪除這筆支出';
+  });
+  def('finSet', 'owner', (st, a, c) => {
+    const list = Array.isArray(a.fixed) ? a.fixed : [];
+    if (list.length > 12) no('固定成本最多 12 項');
+    const fixed = list.map((f) => ({ name: txt(f && f.name, 12), amt: Math.round(num(f && f.amt, 0)) })).filter((f) => f.name && f.amt > 0);
+    if (fixed.some((f) => f.amt > 2000000)) no('單項固定成本太大了');
+    const old = st.fin || { deliv: 0.3 };
+    const has = a.deliv !== '' && a.deliv != null && Number.isFinite(Number(a.deliv));
+    const deliv = has ? Math.min(0.6, Math.max(0, Number(a.deliv) / 100)) : num(old.deliv, 0.3);
+    st.fin = { fixed, deliv };
+    log(st, c.now, c.who.name, `${c.who.name} 修改固定成本`, [fixed.length ? `${fixed.map((f) => `${f.name} ${OS.money(f.amt)}`).join('、')}，每月 ${OS.money(sum(fixed, (f) => f.amt))}` : '沒有固定成本', `外送平台抽成 ${Math.round(deliv * 100)}%`]);
+    return '固定成本已儲存';
+  });
   def('settings', 'manager', (st, a, c) => {
     const s = st.store;
     s.name = txt(a.name, 24) || s.name;
@@ -773,6 +870,7 @@
     st.att = st.att.filter((x) => x.date >= cut);
     st.leaves = st.leaves.filter((x) => x.date >= cut);
     st.pos = st.pos.filter((x) => x.date >= cut);
+    if (st.exp) st.exp = st.exp.filter((x) => x.date >= L.addDays(now.date, -400)); // 支出留 13 個月，可以和去年同月比
     st.tasks = st.tasks.filter((t) => !t.date || t.date >= L.addDays(now.date, -7));
     Object.keys(st.done).forEach((d) => { if (d < L.addDays(now.date, -31)) delete st.done[d]; });
     st.swaps = st.swaps.filter((w) => st.shifts.some((x) => x.id === w.shift) || w.st === 'pending');
@@ -792,6 +890,11 @@
       out.msgs = L.msgFor(st, me);
       out.qa = out.qa.filter((q) => q.who === me);
       if (out.demo) out.demo.fill = {};
+      out.exp = [];
+      out.fin = { fixed: [], deliv: 0, hidden: true };
+    } else if (r < 3) {
+      // 店長：看得到支出和成本，看不到房租這類固定成本與淨利（老闆設定）
+      out.fin = { deliv: 0.3, ...(out.fin || {}), fixed: [], hidden: true };
     }
     out.msgs = L.msgFor(st, me);
     return out;

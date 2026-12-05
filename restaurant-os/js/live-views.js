@@ -8,7 +8,7 @@
   const ui = (OS.lui = { week: 0, ans: null, stockTab: 'list' });
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   OS.esc = esc;
-  const { hm, money, pct, qty } = OS;
+  const { hm, money, pct, qty, sum } = OS;
   const nm = (st, id) => { const s = L.staffOf(st, id); return s ? esc(s.name) : '（已離職）'; };
   // why = [key, arg]：整張卡片變成按鈕，點開看這個數字怎麼算、跟哪些數字相連（live-why.js）
   const whyAttr = (k, a) => `data-act="why" data-k="${k}" data-a="${esc(a == null ? '' : a)}"`;
@@ -24,10 +24,10 @@
 
   V.NAV = {
     staff: ['today', 'schedule', 'stock', 'sop'],
-    manager: ['today', 'schedule', 'stock', 'sales', 'team', 'sop', 'settings'],
-    owner: ['today', 'sales', 'schedule', 'stock', 'team', 'sop', 'settings'],
+    manager: ['today', 'schedule', 'stock', 'sales', 'finance', 'team', 'sop', 'settings'],
+    owner: ['today', 'sales', 'finance', 'schedule', 'stock', 'team', 'sop', 'settings'],
   };
-  V.NAME = { today: '今天', schedule: '排班', stock: '庫存叫貨', sales: '報表', team: '人員', sop: '知識中心', settings: '設定' };
+  V.NAME = { today: '今天', schedule: '排班', stock: '庫存叫貨', sales: '報表', finance: '財務', team: '人員', sop: '知識中心', settings: '設定' };
 
   function head(st, D, title, sub, right) {
     return `<div class="head"><div><h1>${title}</h1><p>${L.dayLabel(D.now.date)}・${esc(st.store.name)}・${esc(phaseOf(D.now.min).name)}${sub ? `・${sub}` : ''}</p></div>${right ? `<div class="r">${right}</div>` : ''}</div>`;
@@ -258,7 +258,7 @@
       <section class="pn"><h2>日結<span class="r">${today ? '今天已完成' : '打烊後填'}</span></h2>
         <label class="field">日期<select id="dc-date">${Array.from({ length: 8 }, (_, k) => L.addDays(D.now.date, -k)).map((d) => `<option value="${d}" ${d === sel ? 'selected' : ''}>${L.dayLabel(d)}${st.sales[d] ? '・已登記' : ''}</option>`).join('')}</select></label>
         <div class="two"><label class="field">營收（元）<input id="dc-rev" type="number" inputmode="numeric" min="0" value="${cur ? cur.rev : ''}" placeholder="例如 48200"></label><label class="field">單數<input id="dc-orders" type="number" inputmode="numeric" min="0" value="${cur ? cur.orders : ''}" placeholder="例如 231"></label></div>
-        <div class="three"><label class="field">內用<input id="dc-dine" type="number" inputmode="numeric" min="0" value="${cur ? cur.ch[0] || '' : ''}" placeholder="選填"></label><label class="field">外帶<input id="dc-take" type="number" inputmode="numeric" min="0" value="${cur ? cur.ch[1] || '' : ''}" placeholder="選填"></label><label class="field">外送<input id="dc-deliv" type="number" inputmode="numeric" min="0" value="${cur ? cur.ch[2] || '' : ''}" placeholder="選填"></label></div>
+        <div class="three"><label class="field">內用（元）<input id="dc-dine" type="number" inputmode="numeric" min="0" value="${cur ? cur.ch[0] || '' : ''}" placeholder="選填"></label><label class="field">外帶（元）<input id="dc-take" type="number" inputmode="numeric" min="0" value="${cur ? cur.ch[1] || '' : ''}" placeholder="選填"></label><label class="field">外送（元）<input id="dc-deliv" type="number" inputmode="numeric" min="0" value="${cur ? cur.ch[2] || '' : ''}" placeholder="選填"></label></div>
         <label class="field">備註<input id="dc-note" maxlength="80" value="${cur ? esc(cur.note) : ''}" placeholder="例如：下雨、附近有活動"></label>
         <div class="mt"><button class="btn p" data-act="dayClose">${cur ? '更新日結' : '完成日結'}</button></div>
         <p class="note mt">照抄 POS 日結表；單數會讓預估、排班和叫貨越來越準。</p></section>
@@ -266,6 +266,125 @@
         <div class="scroll mt"><table><thead><tr><th>日期</th><th class="n">營收</th><th class="n">單數</th><th class="n">客單價</th><th class="n">達成</th><th class="n">當天預估</th><th>備註</th></tr></thead><tbody>${recent.length ? recent.map((d) => { const x = st.sales[d]; const f = L.dayForecast(st, d).n; return `<tr><td>${L.dayLabel(d)}</td><td class="n"><button class="lnk" ${whyAttr('sale', d)}>${money(x.rev)}</button></td><td class="n">${x.orders}</td><td class="n">${money(x.orders ? x.rev / x.orders : 0)}</td><td class="n" style="color:${x.rev >= st.store.target ? 'var(--green)' : 'var(--red)'}">${pct(x.rev / Math.max(1, st.store.target))}</td><td class="n"><button class="lnk" ${whyAttr('fc', d)}>${f} 單</button>${x.orders ? `<span class="note">（${x.orders >= f ? '+' : ''}${pct((x.orders - f) / Math.max(1, f))}）</span>` : ''}</td><td>${esc(x.note)}</td></tr>`; }).join('') : '<tr><td colspan="7" class="empty">還沒有日結紀錄。</td></tr>'}</tbody></table></div></section>
     </div>
     ${V.mapSection(st, D)}`;
+  };
+
+  /* ================= 財務（損益、支出、固定成本） ================= */
+  // 每一列：金額、占營收、跟常見範圍比；點下去看怎麼算
+  const plRow = (o) => {
+    const r = o.rev ? o.v / o.rev : 0;
+    const w = Math.min(100, Math.abs(r) * 100);
+    const flag = o.lo != null && o.rev && o.wait ? '<span class="chip">月底再看</span>' : o.lo != null && o.rev ? (o.up ? (r > o.hi ? '<span class="chip green">很好</span>' : r < o.lo ? `<span class="chip ${r < 0 ? 'red' : 'amber'}">${r < 0 ? '虧損' : '偏薄'}</span>` : '<span class="chip green">正常</span>') : r > o.hi ? '<span class="chip amber">偏高</span>' : r < o.lo ? '<span class="chip">偏低</span>' : '<span class="chip green">正常</span>') : '';
+    return `<button class="plr${o.cls ? ` ${o.cls}` : ''}" ${whyAttr(o.k, o.a)}><span class="t">${o.label}${o.sub ? `<small>${o.sub}</small>` : ''}</span><span class="bar"><i class="${o.neg ? 'neg' : ''}" style="width:${w.toFixed(1)}%"></i></span><span class="p">${o.rev ? pct(r, 1) : '—'}</span><span class="v">${o.minus ? '−' : ''}${money(o.v)}</span><span class="f">${o.lo != null ? `<small>常見 ${Math.round(o.lo * 100)}–${Math.round(o.hi * 100)}%</small>${flag}` : ''}</span></button>`;
+  };
+  function netChart(F, M, own) {
+    const W = 720;
+    const H = 170;
+    const pl = 46;
+    const pb = 24;
+    const vals = F.days.filter((d) => d.rev != null).map((d) => ({ date: d.date, v: own ? d.net : d.rev - d.food - d.labor - d.fee - d.other }));
+    const pos = Math.max(1000, ...vals.map((x) => x.v));
+    const neg = Math.max(0, ...vals.map((x) => -x.v));
+    const top = 10;
+    const sc = (H - pb - top) / (pos + neg);
+    const zero = top + pos * sc;
+    const bw = (W - pl - 8) / M.dim;
+    const lab = (t) => (Math.abs(t) >= 10000 ? `${(t / 10000).toFixed(t % 10000 ? 1 : 0)}萬` : `${t}`);
+    const step = (v) => Math.max(1000, Math.floor(v / 1000) * 1000);
+    let g = [step(pos), 0, ...(neg * sc > 28 ? [-step(neg)] : [])].map((t) => `<line x1="${pl}" x2="${W - 4}" y1="${(zero - t * sc).toFixed(1)}" y2="${(zero - t * sc).toFixed(1)}" stroke="var(--line)"/><text x="${pl - 6}" y="${(zero - t * sc + 4).toFixed(1)}" text-anchor="end">${lab(t)}</text>`).join('');
+    for (let k = 0; k < M.dim; k += 1) {
+      const date = `${M.pre}-${String(k + 1).padStart(2, '0')}`;
+      const x = pl + k * bw;
+      const d = vals.find((y) => y.date === date);
+      if (d) {
+        const h = Math.max(1, Math.abs(d.v) * sc);
+        g += `<rect x="${(x + bw * 0.15).toFixed(1)}" y="${(d.v >= 0 ? zero - h : zero).toFixed(1)}" width="${(bw * 0.7).toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="${d.v >= 0 ? 'var(--s2)' : 'var(--s1)'}"><title>${L.md(date)} ${d.v >= 0 ? '賺' : '虧'} ${money(Math.abs(d.v))}</title></rect>`;
+      }
+      if ((k + 1) % 5 === 0 || k === 0) g += `<text x="${(x + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle">${k + 1}</text>`;
+    }
+    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="每日${own ? '淨利' : '扣掉變動成本後'}，藍色賺、紅色虧" style="width:100%;height:auto;display:block">${g}</svg>`;
+  }
+  V.finance = function finance(st, D) {
+    const prev = ui.finPrev ? L.prevMonth(D.now.date) : null;
+    const { M, F, past } = prev ? L.finOf(st, D.now, prev) : { M: D.month, F: D.fin, past: false };
+    const own = D.rank >= 3 && !F.hidden;
+    const a = past ? M.pre : '';
+    const mn = past ? `${+M.pre.slice(5)} 月` : '本月';
+    const avg = F.n ? M.rev / F.n : 0;
+    const left = M.rev - F.varCost;
+    const seg = `<div class="filters" role="group" aria-label="切換月份" style="margin:0"><button data-act="finMonth" data-v="cur" aria-pressed="${!past}">本月</button><button data-act="finMonth" data-v="prev" aria-pressed="${past}">上個月</button></div>`;
+    const kp = own ? `
+      ${kpi(`${mn}營收`, money(M.rev), `已日結 ${F.n} 天・平均每天 ${money(avg)}`, null, ['mRev', a])}
+      ${kpi(`${mn}淨利${past ? '' : '（到目前）'}`, `${F.net < 0 ? '−' : ''}${money(Math.abs(F.net))}`, M.rev ? `${F.net < 0 ? '<b class="dn">虧損</b>・' : ''}淨利率 ${pct(F.net / M.rev, 1)}` : '還沒有日結', null, ['pl', a])}
+      ${past ? kpi('每收 100 元剩', M.rev ? `${Math.round((F.net / M.rev) * 100)} 元` : '—', '扣掉所有成本之後', null, ['pl', a]) : kpi('月底預估淨利', F.projNet == null ? '—' : `${F.projNet < 0 ? '−' : ''}${money(Math.abs(F.projNet))}`, F.projNet == null ? '做了日結才會算' : F.projNet < 0 ? '<b class="dn">照這個速度會虧</b>' : `預估營收 ${money(M.proj)}`, null, ['plProj'])}
+      ${kpi('損益兩平', F.beDay == null ? '—' : `${money(F.beDay)}／天`, F.beDay == null ? '做了日結才會算' : avg >= F.beDay ? `現在平均高 ${pct((avg - F.beDay) / Math.max(1, avg))}` : `<b class="dn">現在平均少 ${money(F.beDay - avg)}</b>`, F.beDay ? avg / F.beDay : null, ['breakEven', a])}`
+      : `
+      ${kpi(`${mn}營收`, money(M.rev), `已日結 ${F.n} 天・平均每天 ${money(avg)}`, null, ['mRev', a])}
+      ${kpi('主要成本率', M.rev ? pct((M.food + M.labor) / M.rev, 1) : '—', '食材＋人力，常見 65% 以內', null, past ? ['mFood', a] : ['prime'])}
+      ${kpi('扣掉變動成本後', money(left), M.rev ? `每收 100 元剩 ${Math.round((left / M.rev) * 100)} 元` : '還沒有日結', null, ['contrib', a])}
+      ${kpi(`${mn}其他支出`, money(F.other), `${F.exp.filter((e) => e.cat !== 'food').length} 筆・水電、耗材、維修…`, null, ['expM', a])}`;
+    const rows = [
+      plRow({ label: '營收', sub: `${F.n} 天日結`, v: M.rev, rev: M.rev, k: 'mRev', a, cls: 'top' }),
+      plRow({ label: '食材', sub: `叫貨 ${money(M.po)}・臨時採購 ${money(M.buy)}`, v: M.food, rev: M.rev, k: 'mFood', a, minus: 1, lo: 0.28, hi: 0.35 }),
+      plRow({ label: '人力', sub: '打卡工時 × 時薪', v: M.labor, rev: M.rev, k: 'mLabor', a, minus: 1, lo: 0.25, hi: 0.35 }),
+      plRow({ label: '外送抽成', sub: `外送 ${money(F.delivRev)} × ${pct(F.rate)}`, v: F.fee, rev: M.rev, k: 'fee', a, minus: 1 }),
+      plRow({ label: '其他支出', sub: '水電、耗材、維修、行銷', v: F.other, rev: M.rev, k: 'expM', a, minus: 1, lo: 0.03, hi: 0.1, wait: !past }),
+      plRow({ label: '扣掉變動成本後', sub: '現場能控制的部分', v: left, rev: M.rev, k: 'contrib', a, cls: 'sub', neg: left < 0 }),
+      ...(own ? [
+        plRow({ label: '固定成本', sub: `每月 ${money(F.fixedM)} × ${F.n}/${M.dim} 天`, v: F.fixed, rev: M.rev, k: 'fixedM', a, minus: 1 }),
+        plRow({ label: '淨利', sub: past ? '整個月' : '到目前為止', v: F.net, rev: M.rev, k: 'pl', a, cls: `tot ${F.net < 0 ? 'neg' : ''}`, neg: F.net < 0, lo: 0.08, hi: 0.2, up: 1 }),
+      ] : []),
+    ].join('');
+    const p100 = (x) => (M.rev ? Math.round((x / M.rev) * 100) : 0);
+    const coins = M.rev ? [['食材', M.food], ['人力', M.labor], ['抽成', F.fee], ['其他', F.other], ...(own ? [['固定', F.fixed]] : [])] : [];
+    const cats = Object.keys(L.EXP).filter((c) => F.byCat[c]).sort((x, y) => F.byCat[y] - F.byCat[x]);
+    const catMax = Math.max(1, ...cats.map((c) => F.byCat[c]));
+    const canDel = (e) => D.rank >= 3 || e.by === D.me.id;
+    const expRows = F.exp.slice(0, 40);
+    const sup = Object.entries(F.sup).sort((x, y) => y[1].cost - x[1].cost);
+    const items = F.items || [];
+    const slots = Array.from({ length: 12 }, (_, i) => items[i] || { name: '', amt: '' });
+    const dayCols = own ? '<th class="n">固定</th><th class="n">淨利</th>' : '<th class="n">扣掉後</th>';
+    return `${head(st, D, '財務', `${M.pre.slice(0, 4)} 年 ${+M.pre.slice(5)} 月・${past ? '整個月' : `已日結 ${F.n} 天`}`, seg)}
+    <section class="kpis">${kp}</section>
+    ${past || !own ? '' : alertList(D, 'finance')}
+    <div class="g g21${past || !own || !D.alerts.some((x) => x.view === 'finance') ? '' : ' mt'}">
+      <section class="pn"><h2>${mn}損益<span class="r">點任何一列看怎麼算</span></h2>
+        ${M.rev ? `<div class="plh"><span>項目</span><span></span><span class="p">占營收</span><span class="v">金額</span><span class="f">常見範圍</span></div><div class="pl">${rows}</div>
+        <p class="per100"><b>每收 100 元：</b>${coins.map(([l, v]) => `${l} ${p100(v)} 元`).join('・')}・<b class="${(own ? F.net : left) < 0 ? 'dn' : ''}">${own ? '最後剩' : '扣掉後剩'} ${p100(own ? F.net : left)} 元</b></p>
+        ${!past && own && F.projNet != null ? `<div class="proj"><b>照目前速度，月底</b><span>營收 ${money(M.proj)}</span><span>淨利 <b class="${F.projNet < 0 ? 'dn' : ''}">${F.projNet < 0 ? '−' : ''}${money(Math.abs(F.projNet))}</b></span><button class="lnk" ${whyAttr('plProj', '')}>怎麼估 ›</button></div>` : ''}
+        ${F.pend ? `<p class="note mt">${F.pend.dates.includes(D.now.date) && F.pend.n === 1 ? '今天還沒日結' : `${F.pend.dates.map((x) => L.md(x)).join('、')} 還沒日結`}：食材 ${money(F.pend.food)}、人力 ${money(F.pend.labor)}${F.pend.other ? `、其他 ${money(F.pend.other)}` : ''} 已經算進成本，營收要等日結後才加進來，所以${own ? '淨利' : '上面的數字'}暫時偏低。</p>` : ''}
+        ${own ? '' : '<p class="note mt">房租、老闆薪資這類固定成本和淨利，只有老闆看得到。</p>'}`
+    : `<p class="empty">${mn}還沒有日結，損益要有營收才算得出來。</p>`}
+      </section>
+      <section class="pn" id="expform"><h2>登記支出<span class="r">店長、老闆</span></h2>
+        <label class="field">類別<select id="ex-cat">${Object.entries(L.EXP).map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select></label>
+        <div class="two"><label class="field">金額（元）<input id="ex-amt" type="number" inputmode="numeric" min="1" placeholder="例如 3200"></label><label class="field">日期<input id="ex-date" type="date" value="${D.now.date}" min="${L.prevMonth(D.now.date)}-01" max="${D.now.date}"></label></div>
+        <label class="field">說明<input id="ex-note" maxlength="40" placeholder="例如：市場補青蔥、十一月電費"></label>
+        <div class="mt"><button class="btn p" data-act="expAdd">登記</button></div>
+        <p class="note mt">臨時採購算進食材成本；其他類別算進其他支出。房租這類每月固定的，${own ? '在下方「固定成本」設定' : '由老闆設定'}。${D.rank < 3 ? '3,000 元以上會通知老闆。' : ''}</p>
+        <h3 class="mt" style="font-size:15px;margin-bottom:8px">${mn}支出分類</h3>
+        ${cats.length ? `<div class="rows">${cats.map((c) => `<button class="row lnk" ${whyAttr('expCat', `${c}|${a}`)}><span class="t">${L.EXP[c]}</span><span class="bar"><i style="width:${((F.byCat[c] / catMax) * 100).toFixed(1)}%;background:${c === 'food' ? 'var(--s3)' : 'var(--s2)'}"></i></span><span class="v">${money(F.byCat[c])}</span></button>`).join('')}</div><p class="note mt"><span class="sw" style="background:var(--s3)"></span>算進食材　<span class="sw" style="background:var(--s2)"></span>算進其他支出</p>` : '<p class="empty">還沒有支出紀錄。</p>'}
+      </section>
+    </div>
+    <section class="pn mt"><h2>支出紀錄<span class="r">${F.exp.length} 筆・${money(sum(F.exp, (e) => e.amt))}</span></h2>
+      ${F.exp.length ? `<div class="list exl">${expRows.map((e) => `<div class="li"><span class="tm">${L.md(e.date)}</span><div class="m"><b>${esc(e.note) || L.EXP[e.cat] || esc(e.cat)}</b><p><span class="chip ${e.cat === 'food' ? 'amber' : ''}">${L.EXP[e.cat] || esc(e.cat)}</span> ${nm(st, e.by)} ${hm(e.at || 0)} 登記</p></div><b class="amt">${money(e.amt)}</b>${canDel(e) ? `<button class="btn sm" data-act="expDel" data-id="${esc(e.id)}" aria-label="刪除 ${L.md(e.date)} ${money(e.amt)}">刪除</button>` : '<span class="del-sp"></span>'}</div>`).join('')}</div>${F.exp.length > expRows.length ? `<p class="note mt">只列最近 ${expRows.length} 筆，其他 ${F.exp.length - expRows.length} 筆都有算進合計。</p>` : ''}` : `<p class="empty">${mn}還沒有支出紀錄。用上方「登記支出」記下市場採購、水電、耗材。</p>`}
+    </section>
+    ${F.days.length ? `<section class="pn mt"><h2>每日損益<span class="r"><span class="sw" style="background:var(--s2)"></span>賺　<span class="sw" style="background:var(--s1)"></span>虧</span></h2>
+      ${netChart(F, M, own)}
+      <div class="scroll mt"><table><thead><tr><th>日期</th><th class="n">營收</th><th class="n">食材</th><th class="n">人力</th><th class="n">抽成</th><th class="n">其他</th>${dayCols}</tr></thead><tbody>${F.days.map((d) => { if (d.rev == null) return `<tr><td><button class="lnk" ${whyAttr('finDay', d.date)}>${L.dayLabel(d.date)}</button></td><td class="n"><span class="chip amber">還沒日結</span></td><td class="n">${money(d.food)}</td><td class="n">${money(d.labor)}</td><td class="n">—</td><td class="n">${d.other ? money(d.other) : '—'}</td>${own ? '<td class="n">—</td>' : ''}<td class="n"><span class="note">日結後算</span></td></tr>`; const v = own ? d.net : d.rev - d.food - d.labor - d.fee - d.other; return `<tr><td><button class="lnk" ${whyAttr('finDay', d.date)}>${L.dayLabel(d.date)}</button></td><td class="n">${money(d.rev)}</td><td class="n">${money(d.food)}</td><td class="n">${money(d.labor)}</td><td class="n">${money(d.fee)}</td><td class="n">${d.other ? money(d.other) : '—'}</td>${own ? `<td class="n">${money(d.fixed)}</td>` : ''}<td class="n" style="color:${v < 0 ? 'var(--red)' : 'var(--green)'}"><b>${v < 0 ? '−' : ''}${money(Math.abs(v))}</b></td></tr>`; }).join('')}</tbody></table></div>
+      <p class="note mt">食材算在叫貨那天，不是用掉那天：叫貨多的日子看起來會比較差，看整個月比較準。</p></section>` : ''}
+    <div class="g g2 mt">
+      <section class="pn"><h2>供應商<span class="r">${mn}叫貨</span></h2>
+        ${sup.length ? `<div class="scroll"><table><thead><tr><th>供應商</th><th class="n">張數</th><th class="n">金額</th><th class="n">占叫貨</th></tr></thead><tbody>${sup.map(([n, x]) => `<tr><td>${esc(n)}</td><td class="n">${x.n}</td><td class="n">${money(x.cost)}</td><td class="n">${pct(x.cost / Math.max(1, M.po))}</td></tr>`).join('')}</tbody><tfoot><tr><td><b>合計</b></td><td class="n">${sum(sup, (x) => x[1].n)}</td><td class="n"><button class="lnk" ${whyAttr('mFood', a)}><b>${money(M.po)}</b></button></td><td></td></tr></tfoot></table></div>` : '<p class="empty">這個月還沒有叫貨。</p>'}
+      </section>
+      ${own ? `<section class="pn" id="fixed"><h2>固定成本<span class="r">每月 <button class="lnk" ${whyAttr('fixedM', a)}><b>${money(F.fixedM)}</b></button></span></h2>
+        <p class="note">不管生意好壞每個月都要付的錢：房租、老闆薪資、設備攤提、勞健保雇主負擔、保險。淨利會照已日結的天數攤提。</p>
+        <div class="fx mt">${slots.map((f, i) => `<div class="fxr" data-fx ${i >= Math.max(3, items.length + 1) ? 'hidden' : ''}><input class="fx-n" maxlength="12" value="${esc(f.name)}" placeholder="${['房租', '老闆薪資', '設備攤提'][i] || '項目'}" aria-label="第 ${i + 1} 項名稱"><input class="fx-a" type="number" inputmode="numeric" min="0" value="${f.amt}" placeholder="每月金額" aria-label="第 ${i + 1} 項每月金額"></div>`).join('')}</div>
+        <p class="mt"><button class="btn sm" data-act="finRow">＋ 再加一項</button></p>
+        <label class="field">外送平台抽成（%）<input id="fx-deliv" type="number" inputmode="decimal" min="0" max="60" step="0.5" value="${Math.round(F.rate * 1000) / 10}"></label>
+        <div class="mt"><button class="btn p" data-act="finSave">儲存固定成本</button></div></section>`
+    : '<section class="pn"><h2>固定成本</h2><p class="note">房租、老闆薪資這類固定成本和淨利由老闆設定，只有老闆看得到。這裡看到的「扣掉變動成本後」，是現場可以控制的部分：食材份量、排班、耗材。</p></section>'}
+    </div>`;
   };
 
   /* ================= 人員 ================= */
@@ -460,7 +579,7 @@
     const f = (id, label, x, ph) => `<label class="field">${label}<input id="cm-${id}" type="number" inputmode="numeric" min="0" value="${x == null || x === 0 ? '' : x}" placeholder="${ph}"></label>`;
     return `<h2>日結：${L.dayLabel(D.now.date)}</h2><p class="note">照抄 POS 日結表。今天預估 ${D.fc.n} 單${fill ? '・試用模式先帶入範例數字，可以直接送出' : ''}。</p>
       <div class="two">${f('rev', '營收（元）', v.rev, '例如 48200')}${f('orders', '單數', v.orders, `例如 ${D.fc.n}`)}</div>
-      <div class="three">${f('dine', '內用', v.dine, '選填')}${f('take', '外帶', v.take, '選填')}${f('deliv', '外送', v.deliv, '選填')}</div>
+      <div class="three">${f('dine', '內用（元）', v.dine, '選填')}${f('take', '外帶（元）', v.take, '選填')}${f('deliv', '外送（元）', v.deliv, '選填')}</div>
       <label class="field">備註<input id="cm-note" maxlength="80" value="${esc(v.note || '')}" placeholder="例如：下雨、附近有活動"></label>
       <div class="acts"><button class="btn" data-act="close">取消</button><button class="btn p" data-act="closeSend">${cur ? '更新日結' : '完成日結'}</button></div>`;
   };

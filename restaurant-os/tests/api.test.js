@@ -187,6 +187,24 @@ function flows(label, makeStore) {
       expect(again.data.error).toMatch(/沒有建議叫貨/);
     });
 
+    test('財務：店長登記支出；員工看不到支出；固定成本只有老闆能改、也只有老闆看得到', async () => {
+      expect((await act('mei', 'expAdd', { cat: 'util', amt: 4200 })).status).toBe(400);
+      const r = await act('mgr', 'expAdd', { cat: 'util', amt: 4200, note: '11 月瓦斯' });
+      expect(r.status).toBe(200);
+      expect((await act('mgr', 'finSet', { fixed: [{ name: '房租', amt: 150000 }] })).status).toBe(400);
+      expect((await act('owner', 'finSet', { fixed: [{ name: '房租', amt: 150000 }], deliv: 32 })).status).toBe(200);
+      const mei = (await api.get(`${base}/state`, auth(tok.mei))).data.state;
+      expect(mei.exp).toEqual([]);
+      expect(mei.fin.fixed).toEqual([]);
+      const mgr = (await api.get(`${base}/state`, auth(tok.mgr))).data.state;
+      expect(mgr.exp.map((e) => e.amt)).toEqual([4200]);
+      expect(mgr.fin.fixed).toEqual([]);
+      expect(mgr.fin.deliv).toBe(0.32);
+      const own = (await api.get(`${base}/state`, auth(tok.owner))).data.state;
+      expect(own.fin.fixed).toEqual([{ name: '房租', amt: 150000 }]);
+      expect(own.msgs.some((m) => /【支出】.*瓦斯/.test(m.text))).toBe(true);
+    });
+
     test('還原：只有老闆；PIN 沿用', async () => {
       const own = (await api.get(`${base}/state`, auth(tok.owner))).data.state;
       expect((await post('restore', { state: own }, tok.mgr)).status).toBe(403);

@@ -279,6 +279,18 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   await shot(nd, '13-no-database-phone');
   await ndCtx.close();
 
+  // 正式主機沒設定開通碼：不出現開通表單，紅色提醒寫出要加的 Vercel 環境變數和專案
+  const nkCtx = await browser.newContext({ ...devices['iPhone 13'] });
+  await nkCtx.route(/\/restaurant-os\/api\/config/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, ready: false, staff: [], persistent: true, needKey: true, noKey: true, project: 'shop.example.app', env: 'production', deployment: 'AbCd1234' }) }));
+  const nk = await nkCtx.newPage();
+  await nk.goto(url);
+  await nk.waitForSelector('[data-act=retry]');
+  const nkBanner = await nk.locator('.banner.bad').first().innerText();
+  ok(/RESTAURANT_SETUP_KEY/.test(nkBanner) && /shop\.example\.app/.test(nkBanner) && /Production/.test(nkBanner), '沒設定開通碼時提醒寫出要加的環境變數和專案');
+  ok(!(await nk.locator('[data-form=setup]').count()), '沒設定開通碼時沒有開通表單');
+  await shot(nk, '14-no-setup-key-phone');
+  await nkCtx.close();
+
   await browser.close();
   server.close();
   if (errors.length) { console.error(errors.join('\n')); process.exit(1); }

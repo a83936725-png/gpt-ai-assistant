@@ -285,6 +285,15 @@
     st = null; D = null; me = null;
     nav.hidden = true;
     renderTop();
+    if (!cfg.ready && cfg.noKey) {
+      // 正式主機沒設定開通碼：伺服器不讓開通，這裡寫出要去哪裡設
+      const envName = cfg.env === 'preview' ? 'Preview' : 'Production';
+      main.innerHTML = `<section class="login"><h1>開通你的門市</h1>
+        <p class="banner bad">正式主機還沒設定開通碼，為了不讓別人搶先開通，現在還不能開通。<br><small>要設定的地方：Vercel 上${cfg.project ? `網域是 <b>${esc(cfg.project)}</b> 的` : '這個'}專案 → Settings → Environment Variables → 新增 <b>RESTAURANT_SETUP_KEY</b>（值自己訂一組不好猜的開通碼），環境勾 <b>${envName}</b> → 重新部署。開通時輸入這組開通碼。目前的部署：${esc(cfg.deployment || '—')}</small></p>
+        <div class="mt"><button class="btn p big" data-act="retry">設定好了，重新檢查</button></div>
+        <div class="try mt"><b>還沒準備好？先試用範例店</b><p class="note">4 週的範例資料，可以直接切換老闆／店長／外場／廚房，和一天裡不同的時間，不會動到正式資料。</p><a class="btn big" href="?demo=1">進入試用模式</a></div></section>`;
+      return;
+    }
     if (!cfg.ready) {
       main.innerHTML = `<section class="login"><h1>開通你的門市</h1><p class="note">第一次使用：建立門市和老闆帳號。之後員工、店長、老闆都用「名字＋PIN」登入。</p>
         ${storageNote()}
@@ -292,7 +301,7 @@
           <label class="field">門市名稱<input id="su-store" maxlength="24" required placeholder="例如：日日麵飯館 信義店"></label>
           <label class="field">你的名字（老闆）<input id="su-name" maxlength="12" required placeholder="例如：林老闆"></label>
           <div class="two"><label class="field">PIN（4–8 位數字）<input id="su-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password" required></label><label class="field">再輸入一次<input id="su-pin2" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password" required></label></div>
-          ${cfg.needKey ? '<label class="field">開通碼（部署時設定的 RESTAURANT_SETUP_KEY）<input id="su-key" autocomplete="off"></label>' : ''}
+          ${cfg.needKey ? '<label class="field">開通碼（部署時設定的 RESTAURANT_SETUP_KEY）<input id="su-key" autocomplete="off" required></label>' : ''}
           <label class="field row"><input type="checkbox" id="su-sample" checked> 先放範例員工、食材與 SOP（之後可以修改或停用；每位範例員工會拿到一組臨時 PIN，開通後只顯示一次）</label>
           <div class="mt"><button class="btn p big" type="submit">開通</button></div>
         </form>
@@ -461,6 +470,7 @@
       case 'pick': picked = d.id; loginScreen(); break;
       case 'unpick': picked = null; loginScreen(); break;
       case 'logout': logout(); break;
+      case 'retry': location.reload(); break;
       case 'account': m(api.mode === 'demo' ? `<h2>${esc(D.me.name)}</h2><p class="note">${L.ROLE[D.me.role]}・${esc(D.me.title)}・試用模式</p><p class="note">試用模式不用登入：用上方的試用列直接切換角色和時間。</p><div class="acts"><button class="btn" data-act="demoExit">離開試用</button><button class="btn p" data-act="close">關閉</button></div>` : `<h2>${esc(D.me.name)}</h2><p class="note">${L.ROLE[D.me.role]}・${esc(D.me.title)}・資料在${esc(api.where())}</p><div class="acts" style="justify-content:flex-start"><button class="btn" data-act="pin">改我的 PIN</button><button class="btn p" data-act="logout">登出／換人</button><button class="btn" data-act="close">關閉</button></div>`); break;
       case 'inbox': {
         const s = seen();

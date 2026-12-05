@@ -311,6 +311,52 @@ describe('正式主機沒有接資料庫', () => {
   });
 });
 
+describe('正式主機開通要開通碼（RESTAURANT_SETUP_KEY）', () => {
+  const prod = {
+    NODE_ENV: 'production', VERCEL: '1', VERCEL_ENV: 'production', VERCEL_PROJECT_PRODUCTION_URL: 'shop.vercel.app', VERCEL_DEPLOYMENT_ID: 'dpl_abcdefgh12345678', RESTAURANT_AUTH_SECRET: 'p'.repeat(40),
+  };
+  const redis = () => new RedisRestStore({ url: 'https://kv.example', token: 't', http: fakeRedis() });
+  // 斷言失敗也要關掉伺服器，不然 jest 不會結束
+  const withServer = async (env, fn) => {
+    const { server, base } = await serve(createRestaurantRouter({ store: redis(), env, OS }));
+    try { await fn(base); } finally { await close(server); }
+  };
+
+  test('沒設定開通碼：不能開通，提醒寫出要加哪個 Vercel 環境變數', () => withServer(prod, async (base) => {
+    const c = await api.get(`${base}/config`);
+    expect(c.status).toBe(200);
+    expect(c.data).toMatchObject({
+      ready: false, needKey: true, noKey: true, project: 'shop.vercel.app', env: 'production', deployment: '12345678',
+    });
+    const r = await api.post(`${base}/setup`, { store: '搶先開通', name: '路人', pin: '1111' });
+    expect(r.status).toBe(403);
+    expect(r.data.code).toBe('no_setup_key');
+    expect(r.data.error).toMatch(/RESTAURANT_SETUP_KEY/);
+    expect(r.data.error).toMatch(/shop\.vercel\.app/);
+    expect((await api.get(`${base}/config`)).data.ready).toBe(false);
+  }));
+
+  test('有開通碼：要輸入對的才能開通；清除後重新開通也要', () => withServer({ ...prod, RESTAURANT_SETUP_KEY: 'open-sesame-2026' }, async (base) => {
+    const c = await api.get(`${base}/config`);
+    expect(c.data).toMatchObject({ ready: false, needKey: true });
+    expect(c.data.noKey).toBeFalsy();
+    expect(JSON.stringify(c.data)).not.toMatch(/open-sesame/);
+    expect((await api.post(`${base}/setup`, { store: '店', name: '路人', pin: '1111' })).status).toBe(403);
+    expect((await api.post(`${base}/setup`, {
+      store: '店', name: '路人', pin: '1111', key: 'wrong',
+    })).status).toBe(403);
+    const ok = await api.post(`${base}/setup`, {
+      store: '日日麵飯館', name: '林老闆', pin: '5678', key: 'open-sesame-2026',
+    });
+    expect(ok.status).toBe(201);
+    expect((await api.post(`${base}/wipe`, { pin: '5678' }, auth(ok.data.token))).status).toBe(200);
+    expect((await api.post(`${base}/setup`, { store: '搶先', name: '路人', pin: '1111' })).status).toBe(403);
+    expect((await api.post(`${base}/setup`, {
+      store: '日日麵飯館', name: '林老闆', pin: '5678', key: 'open-sesame-2026',
+    })).status).toBe(201);
+  }));
+});
+
 describe('資料庫設定的名稱', () => {
   test('標準名稱、Upstash 名稱、Vercel 自訂前綴都認得；標準名稱優先', () => {
     expect(redisRestEnv({ KV_REST_API_URL: 'https://a', KV_REST_API_TOKEN: 't' })).toEqual({ url: 'https://a', token: 't' });

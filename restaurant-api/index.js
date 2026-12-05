@@ -11,7 +11,8 @@
  * 營運規則全部在 restaurant-os/js/live.js，瀏覽器的單機模式和這裡跑的是同一份程式。
  * Env: KV_REST_API_URL + KV_REST_API_TOKEN（或 UPSTASH_REDIS_REST_URL/TOKEN，或 Vercel 自訂前綴的 *_REST_API_URL/TOKEN）存資料；
  *      RESTAURANT_AUTH_SECRET（≥32 字元；沒有就用 MOM_AUTH_SECRET，再沒有就自動產生一組存在資料庫）；
- *      RESTAURANT_SETUP_KEY（選填：開通時要輸入的開通碼，避免別人搶先開通）。 */
+ *      RESTAURANT_SETUP_KEY（開通時要輸入的開通碼，避免別人搶先開通；正式主機（Vercel／NODE_ENV=production）
+ *      一定要設，沒設就不能開通，網頁會用紅色提醒寫出要加在哪個 Vercel 專案；本機開發可以不設）。 */
 import express from 'express';
 import crypto from 'crypto';
 import fs from 'fs';
@@ -51,6 +52,10 @@ export function createRestaurantRouter({
   const prodLike = env.NODE_ENV === 'production' || !!env.VERCEL;
   // 正式主機沒有接資料庫：每個伺服器副本各存各的，資料會不見。這時回報 no_database，網頁改用單機模式並提醒
   const noDb = prodLike && store.kind === 'memory';
+  // 正式主機一定要有開通碼：不然新部署（或清除資料後）誰先打開網址誰就成了老闆
+  const noKey = prodLike && !env.RESTAURANT_SETUP_KEY;
+  // 這個網址是哪個 Vercel 專案（它的正式網址）、哪種環境、哪一次部署（每次重新部署都會變），都不是機密
+  const where = () => ({ project: env.VERCEL_PROJECT_PRODUCTION_URL || '', env: env.VERCEL_ENV || '', deployment: String(env.VERCEL_DEPLOYMENT_ID || '').slice(-8) });
   const strong = (s) => (s && s.length >= 32 ? s : '');
   let signer = null;
   async function tokens() {
@@ -101,7 +106,8 @@ export function createRestaurantRouter({
     store: st ? st.store.name : '',
     staff: st ? L.loginList(st) : [],
     persistent: store.kind !== 'memory',
-    needKey: !st && !!env.RESTAURANT_SETUP_KEY,
+    needKey: !st && (prodLike || !!env.RESTAURANT_SETUP_KEY),
+    ...(!st && noKey ? { noKey: true, ...where() } : {}),
   });
 
   router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
@@ -119,11 +125,9 @@ export function createRestaurantRouter({
   });
   router.use((req, res, next) => {
     // seen：伺服器看到的資料庫相關設定「名稱」（不含值），用來判斷是沒接上、接錯專案還是名稱不同
-    // where：這個網址是哪個 Vercel 專案（它的正式網址）、哪種環境、哪一次部署（每次重新部署都會變），都不是機密
     if (noDb) {
-      const where = { project: env.VERCEL_PROJECT_PRODUCTION_URL || '', env: env.VERCEL_ENV || '', deployment: String(env.VERCEL_DEPLOYMENT_ID || '').slice(-8) };
       res.status(503).json({
-        ok: false, error: 'no_database', seen: databaseEnvNames(env), ...where,
+        ok: false, error: 'no_database', seen: databaseEnvNames(env), ...where(),
       });
       return;
     }
@@ -152,6 +156,10 @@ export function createRestaurantRouter({
   router.post('/setup', h(async (req, res) => {
     await limit(`setup:${bucket(req)}`, 10, 3600);
     const b = req.body || {};
+    if (noKey) {
+      const w = where();
+      throw new HttpError(403, `正式主機還沒設定開通碼，為了不讓別人搶先開通，現在不能開通。請到 Vercel 上${w.project ? `網域是 ${w.project} 的` : '這個'}專案 → Settings → Environment Variables 新增 RESTAURANT_SETUP_KEY（值自己訂一組不好猜的開通碼），環境勾 ${w.env === 'preview' ? 'Preview' : 'Production'}，重新部署後再開通。`, 'no_setup_key');
+    }
     if (env.RESTAURANT_SETUP_KEY && !safeEqual(b.key || '', env.RESTAURANT_SETUP_KEY)) throw new HttpError(403, '開通碼不對');
     const pin = pinOf(b.pin);
     if (!String(b.store || '').trim() || !String(b.name || '').trim()) throw new HttpError(400, '請填門市名稱和你的名字');

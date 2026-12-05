@@ -6,8 +6,9 @@ import vm from 'vm';
 
 const dir = path.join(process.cwd(), 'restaurant-os', 'js');
 const ctx = vm.createContext({ console });
-['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-demo.js', 'live-why.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f }));
+['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-demo.js', 'live-why.js', 'live-advice.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f }));
 const L = ctx.OS.live;
+const OS = ctx.OS;
 const DAY = '2026-12-05'; // 週六
 const at = (h, m = 0) => L.demo.at(DAY, h * 60 + m);
 const LUNCH = at(12, 15);
@@ -288,5 +289,149 @@ describe('財務：支出、固定成本、損益', () => {
     expect(L.derive(st, 'u2', CLOSE).alerts.some((a) => a.view === 'finance')).toBe(false);
     L.act(st, 'finSet', { fixed: [] }, 'u1', CLOSE);
     expect(L.derive(st, 'u1', CLOSE).alerts.find((a) => a.view === 'finance').text).toMatch(/固定成本/);
+  });
+});
+
+describe('建議：用這家店自己的資料算出來', () => {
+  const fresh = () => L.demo.seed(CLOSE);
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const r100 = (x) => Math.round(x / 100) * 100;
+  const LV = { high: 0, mid: 1, low: 2 };
+  const find = (D, p) => D.advice.find((x) => x.id.startsWith(p));
+
+  test('範例店有缺人、弱的星期幾、用量異常、外送、臨時採購、遲到、客單價、多排、供應商、任務、SOP 這些建議', () => {
+    const st = fresh();
+    const D = L.derive(st, 'u1', CLOSE);
+    const kinds = D.advice.map((x) => x.id.split(':')[0]);
+    expect(kinds).toEqual(expect.arrayContaining(['short', 'dow', 'odd', 'deliv', 'buy', 'late', 'ticket', 'extra', 'sup', 'task', 'sop']));
+    expect(new Set(D.advice.map((x) => x.id)).size).toBe(D.advice.length);
+    D.advice.forEach((x) => {
+      expect(L.ADV_AREA[x.area]).toBeTruthy();
+      expect(L.ADV_LVL[x.lvl]).toBeTruthy();
+      expect(x.calc.length).toBeGreaterThan(0);
+      expect(x.how.length).toBeGreaterThan(0);
+      expect(x.go.text).toBeTruthy();
+      expect(x.go.act || x.go.view).toBeTruthy();
+      [x.title, x.text, ...x.calc, ...x.how].forEach((t) => expect(t).not.toMatch(/NaN|undefined|null|Infinity/));
+      if (x.kind === 'none') expect(x.imp).toBe(0);
+      else expect(x.imp).toBeGreaterThan(0);
+      if (x.why) expect(L.why(st, D, x.why[0], x.why[1])).not.toBeNull();
+      if (x.go.act === 'why') expect(L.why(st, D, x.go.k, x.go.a)).not.toBeNull();
+      expect(x.mark).toBeNull();
+      // 每一則都點得開「怎麼算」
+      const n = L.why(st, D, 'adv', x.id);
+      expect(n.calc).toEqual(x.calc);
+      expect(n.title).toContain(x.title);
+    });
+    // 先急的；同一級可以賺或省的照金額排
+    D.advice.slice(1).forEach((b, i) => {
+      const a = D.advice[i];
+      expect(LV[a.lvl]).toBeLessThanOrEqual(LV[b.lvl]);
+      if (a.lvl === b.lvl && a.kind === 'gain' && b.kind === 'gain') expect(a.imp).toBeGreaterThanOrEqual(b.imp);
+    });
+    expect(D.advice[0].id).toMatch(/^short:/);
+    expect(D.advice[0].lvl).toBe('high');
+    // 店長也看得到（不含只有老闆能看的）
+    expect(L.derive(st, 'u2', CLOSE).advice.map((x) => x.id)).toEqual(D.advice.map((x) => x.id));
+  });
+
+  test('金額怎麼算：月初資料太少就用上個月整月；外送、市場採購、供應商、用量異常都照公式', () => {
+    const st = fresh();
+    const D = L.derive(st, 'u1', CLOSE);
+    const { M, F } = L.finOf(st, L.clock(CLOSE), L.prevMonth(DAY));
+    expect(D.month.days.length).toBeLessThan(14);
+    const deliv = find(D, 'deliv:');
+    expect(deliv.id).toBe(`deliv:${M.pre}`);
+    expect(deliv.imp).toBe(r100(F.delivRev * 0.1 * (1 - F.rate)));
+    const buys = F.exp.filter((e) => e.cat === 'food');
+    const top = buys.reduce((o, e) => { o[e.note] = (o[e.note] || 0) + 1; return o; }, {});
+    const often = Object.keys(top).filter((k) => top[k] >= 8);
+    expect(find(D, 'buy:').imp).toBe(r100(buys.filter((e) => often.includes(e.note)).reduce((n, e) => n + e.amt, 0) * 0.1));
+    const sup = Object.values(F.sup).sort((a, b) => b.cost - a.cost)[0];
+    expect(sup.cost / M.po).toBeGreaterThanOrEqual(0.4);
+    expect(find(D, 'sup:').imp).toBe(r100(sup.cost * 0.02));
+    const veg = D.inv.find((i) => i.id === 'veg');
+    expect(find(D, 'odd:veg:').imp).toBe(r100((veg.last - veg.avg) * veg.cost * 30));
+    const short = find(D, 'short:');
+    expect(short.kind).toBe('cost');
+    expect(short.why).toEqual(['wkSlots', 1]);
+    const cov = OS.sched.coverage(D.v, 1).flat();
+    const ph = cov.reduce((n, c) => n + Math.max(0, c.short), 0);
+    expect(short.text).toContain(`共缺 ${ph} 人次`);
+    expect(short.imp).toBe(r100(ph * 196 * 4.33));
+  });
+
+  test('「多排」只動剛好在那個小時開始或結束的班：照建議改完，多排的格子變少，也不會變成缺人', () => {
+    const st = fresh();
+    const D = L.derive(st, 'u2', CLOSE);
+    const ex = find(D, 'extra:');
+    expect(ex.fix.length).toBeGreaterThan(0);
+    expect(new Set(ex.fix.map((f) => f.id)).size).toBe(ex.fix.length);
+    const before = OS.sched.coverage(D.v, 1).flat();
+    ex.fix.forEach((f) => L.act(st, 'editShift', { id: f.id, s: f.s, e: f.e }, 'u2', CLOSE));
+    const D2 = L.derive(st, 'u2', CLOSE);
+    const after = OS.sched.coverage(D2.v, 1).flat();
+    expect(find(D2, 'extra:')).toBeUndefined();
+    const extra = (cs) => cs.reduce((n, c) => n + Math.max(0, c.extra), 0);
+    const shortN = (cs) => cs.reduce((n, c) => n + Math.max(0, c.short), 0);
+    expect(extra(after)).toBeLessThan(extra(before));
+    expect(shortN(after)).toBe(shortN(before));
+    expect(after.every((c, i) => c.short <= before[i].short)).toBe(true);
+  });
+
+  test('只有店長和老闆有建議；員工連「已處理」的紀錄也看不到', () => {
+    const st = fresh();
+    L.act(st, 'adviceMark', { id: 'sop:x', st: 'skip', title: 'SOP' }, 'u2', CLOSE);
+    const staff = L.visible(clone(st), 'u4');
+    expect(staff.adv).toEqual({});
+    expect(L.derive(staff, 'u4', CLOSE).advice).toBeNull();
+    expect(L.derive(L.visible(clone(st), 'u3'), 'u3', CLOSE).advice).toBeNull();
+    expect(L.visible(clone(st), 'u2').adv).toEqual(st.adv);
+  });
+
+  test('採用、略過、放回：員工不行；標過的建議帶著是誰、哪天處理的', () => {
+    const st = fresh();
+    const id = L.derive(st, 'u2', CLOSE).advice[0].id;
+    expect(() => L.act(st, 'adviceMark', { id, st: 'done' }, 'u4', CLOSE)).toThrow(/角色/);
+    expect(() => L.act(st, 'adviceMark', { id, st: 'maybe' }, 'u2', CLOSE)).toThrow(/採用或略過/);
+    expect(() => L.act(st, 'adviceMark', { id: '', st: 'done' }, 'u2', CLOSE)).toThrow(/建議/);
+    expect(L.act(st, 'adviceMark', { id, st: 'done', title: '下週缺人' }, 'u2', CLOSE)).toMatch(/採用/);
+    expect(st.adv[id]).toEqual({ st: 'done', by: 'u2', date: DAY, title: '下週缺人' });
+    const D = L.derive(st, 'u1', CLOSE);
+    expect(D.advice.find((x) => x.id === id).mark.st).toBe('done');
+    expect(D.advice.filter((x) => !x.mark).length).toBe(D.advice.length - 1);
+    expect(st.log[0].text).toMatch(/採用建議/);
+    L.act(st, 'adviceMark', { id, st: 'skip' }, 'u1', CLOSE);
+    expect(st.adv[id].st).toBe('skip');
+    expect(L.act(st, 'adviceMark', { id, st: 'undo' }, 'u1', CLOSE)).toMatch(/待處理/);
+    expect(st.adv[id]).toBeUndefined();
+    // 90 天前的紀錄會清掉
+    st.adv.old = { st: 'done', by: 'u1', date: L.addDays(DAY, -120), title: 'x' };
+    L.act(st, 'adviceMark', { id, st: 'done' }, 'u1', CLOSE);
+    expect(st.adv.old).toBeUndefined();
+  });
+
+  test('漏了日結：有人上班卻沒登記營收，列成「先處理」', () => {
+    const st = fresh();
+    const y = L.addDays(DAY, -1);
+    delete st.sales[y];
+    const x = find(L.derive(st, 'u2', CLOSE), 'close:');
+    expect(x.id).toBe(`close:${y}`);
+    expect(x.lvl).toBe('high');
+    expect(x.go).toEqual({ text: '去補日結', view: 'sales' });
+  });
+
+  test('房租太高、星期幾低於損益兩平：只有老闆看得到', () => {
+    const st = fresh();
+    L.act(st, 'finSet', { fixed: [{ name: '房租', amt: 500000 }, { name: '其他', amt: 300000 }] }, 'u1', CLOSE);
+    const own = L.derive(st, 'u1', CLOSE);
+    const rent = find(own, 'rent:');
+    expect(rent.area).toBe('money');
+    expect(rent.title).toMatch(/房租占營收/);
+    expect(find(own, 'dow:').lvl).toBe('high');
+    expect(find(own, 'dow:').how[0]).toMatch(/公休/);
+    const mgr = L.derive(L.visible(clone(st), 'u2'), 'u2', CLOSE);
+    expect(find(mgr, 'rent:')).toBeUndefined();
+    expect(find(mgr, 'dow:').lvl).toBe('mid');
   });
 });

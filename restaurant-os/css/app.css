@@ -361,3 +361,25 @@ button.row.lnk:hover{background:var(--sf)}
 .exl .del-sp{width:52px}
 .exl .m p{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 @media(min-width:1080px){.exl{display:block;columns:2;column-gap:32px}.exl .li{break-inside:avoid}}
+/* 建議：一張卡一件事，影響金額可以點開看怎麼算 */
+.advs{display:grid;gap:12px;margin-top:4px}
+@media(min-width:1080px){.advs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.adv{border:1px solid var(--line);border-left:4px solid var(--line);border-radius:12px;padding:14px 16px;background:var(--bg);display:flex;flex-direction:column;gap:6px}
+.adv.high{border-left-color:var(--red)}
+.adv.mid{border-left-color:var(--s3)}
+.adv .ah{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.adv .no{font:700 15px var(--num);color:var(--mute);min-width:1.2em}
+.adv h3{font-size:17px;line-height:1.35;margin:2px 0 0}
+.adv .tx{font-size:14px;color:var(--ink);margin:0}
+.adv h4{font-size:13px;color:var(--mute);font-weight:500;margin:4px 0 0}
+.adv .how{margin:0;padding-left:1.3em;font-size:14px}
+.adv .how li{margin:2px 0}
+.adv .acts2{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px}
+.adv .acts2 .mk{display:flex;gap:6px;margin-left:auto}
+.adv .imp{all:unset;cursor:pointer;margin-left:auto;font:700 17px var(--num);display:flex;gap:6px;align-items:baseline;white-space:nowrap}
+.adv .imp.gain{color:var(--green)}
+.adv .imp.cost{color:var(--amber)}
+.adv .imp small{font:500 12px "Noto Sans TC",sans-serif;color:var(--red)}
+.adv .imp:focus-visible{outline:2px solid var(--red);outline-offset:2px;border-radius:4px}
+.adv .imp:hover small{text-decoration:underline}
+@media(max-width:600px){.adv .imp{margin-left:0;width:100%}}

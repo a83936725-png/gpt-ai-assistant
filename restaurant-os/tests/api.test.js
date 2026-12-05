@@ -205,6 +205,18 @@ function flows(label, makeStore) {
       expect(own.msgs.some((m) => /【支出】.*瓦斯/.test(m.text))).toBe(true);
     });
 
+    test('建議：店長、老闆可以採用或略過；員工不行，也看不到紀錄', async () => {
+      expect((await act('mei', 'adviceMark', { id: 'short:2026-12-07', st: 'done' })).status).toBe(400);
+      expect((await act('mgr', 'adviceMark', { id: 'short:2026-12-07', st: 'done', title: '下週缺人' })).status).toBe(200);
+      expect((await act('owner', 'adviceMark', { id: 'dow:2026-12', st: 'skip', title: '週一客人少' })).status).toBe(200);
+      const own = (await api.get(`${base}/state`, auth(tok.owner))).data.state;
+      expect(own.adv['short:2026-12-07']).toMatchObject({ st: 'done', title: '下週缺人' });
+      expect(own.adv['dow:2026-12'].st).toBe('skip');
+      expect((await api.get(`${base}/state`, auth(tok.mei))).data.state.adv).toEqual({});
+      expect((await act('owner', 'adviceMark', { id: 'dow:2026-12', st: 'undo' })).status).toBe(200);
+      expect((await api.get(`${base}/state`, auth(tok.mgr))).data.state.adv['dow:2026-12']).toBeUndefined();
+    });
+
     test('還原：只有老闆；PIN 沿用', async () => {
       const own = (await api.get(`${base}/state`, auth(tok.owner))).data.state;
       expect((await post('restore', { state: own }, tok.mgr)).status).toBe(403);

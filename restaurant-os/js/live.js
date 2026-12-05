@@ -55,7 +55,7 @@
       avail: {}, shifts: [], pub: {}, leaves: [], swaps: [], att: [],
       tasks: S.tasks.map(({ id, phase, title, due, area, sop }) => ({ id, phase, title, due, area, sop })),
       done: {}, ing: [], pos: [], counts: [], sales: {}, notes: [], docs: clone(S.docs), qa: [], msgs: [], log: [],
-      exp: [], fin: { fixed: [], deliv: 0.3 },
+      exp: [], fin: { fixed: [], deliv: 0.3 }, adv: {},
       seq: { u: 1, shift: 0, swap: 0, leave: 0, att: 0, po: 0, count: 0, note: 0, msg: 0, log: 0, task: 100, doc: 0, ing: 0, qa: 0, exp: 0 },
     };
     if (o.sample) {
@@ -194,6 +194,8 @@
     D.fin = D.mgr ? L.fin(st, now, D.month) : null;
     D.msgs = L.msgFor(st, me);
     D.alerts = alerts(st, D);
+    // 建議（live-advice.js，只在網頁和測試載入；伺服器不需要）
+    D.advice = L.advice && D.mgr ? L.advice(st, D) : null;
     return D;
   };
 
@@ -822,6 +824,22 @@
     log(st, c.now, c.who.name, `${c.who.name} 修改固定成本`, [fixed.length ? `${fixed.map((f) => `${f.name} ${OS.money(f.amt)}`).join('、')}，每月 ${OS.money(sum(fixed, (f) => f.amt))}` : '沒有固定成本', `外送平台抽成 ${Math.round(deliv * 100)}%`]);
     return '固定成本已儲存';
   });
+  /* 建議：採用、略過、復原（全店共用一份，店長和老闆都看得到誰處理了） */
+  def('adviceMark', 'manager', (st, a, c) => {
+    const id = txt(a.id, 60);
+    if (!id) no('找不到這個建議');
+    st.adv = st.adv || {};
+    const title = txt(a.title, 40);
+    if (a.st === 'undo') {
+      delete st.adv[id];
+      log(st, c.now, c.who.name, `${c.who.name} 把建議放回待處理：${title}`, []);
+      return '已放回待處理';
+    }
+    if (a.st !== 'done' && a.st !== 'skip') no('請選採用或略過');
+    st.adv[id] = { st: a.st, by: c.me, date: c.now.date, title };
+    log(st, c.now, c.who.name, `${c.who.name} ${a.st === 'done' ? '採用' : '略過'}建議：${title}`, [a.st === 'done' ? '移到「已處理」，全店的店長和老闆都看得到' : '先不做，下一週或下個月資料變了會再出現']);
+    return a.st === 'done' ? '已標成採用' : '已略過這個建議';
+  });
   def('settings', 'manager', (st, a, c) => {
     const s = st.store;
     s.name = txt(a.name, 24) || s.name;
@@ -871,6 +889,7 @@
     st.leaves = st.leaves.filter((x) => x.date >= cut);
     st.pos = st.pos.filter((x) => x.date >= cut);
     if (st.exp) st.exp = st.exp.filter((x) => x.date >= L.addDays(now.date, -400)); // 支出留 13 個月，可以和去年同月比
+    if (st.adv) Object.keys(st.adv).forEach((k) => { if (st.adv[k].date < L.addDays(now.date, -90)) delete st.adv[k]; });
     st.tasks = st.tasks.filter((t) => !t.date || t.date >= L.addDays(now.date, -7));
     Object.keys(st.done).forEach((d) => { if (d < L.addDays(now.date, -31)) delete st.done[d]; });
     st.swaps = st.swaps.filter((w) => st.shifts.some((x) => x.id === w.shift) || w.st === 'pending');
@@ -892,6 +911,7 @@
       if (out.demo) out.demo.fill = {};
       out.exp = [];
       out.fin = { fixed: [], deliv: 0, hidden: true };
+      out.adv = {};
     } else if (r < 3) {
       // 店長：看得到支出和成本，看不到房租這類固定成本與淨利（老闆設定）
       out.fin = { deliv: 0.3, ...(out.fin || {}), fixed: [], hidden: true };

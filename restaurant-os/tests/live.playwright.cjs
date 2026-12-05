@@ -73,7 +73,7 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   await owner.fill('#su-pin2', '5678');
   await owner.locator('[data-form=setup] button[type=submit]').click();
   await owner.waitForSelector('#nav a');
-  ok((await owner.locator('#nav a').count()) === 8, '老闆有 8 個功能（數字地圖在報表裡、財務自己一頁）');
+  ok((await owner.locator('#nav a').count()) === 9, '老闆有 9 個功能（數字地圖在報表裡、財務和建議各自一頁）');
   ok(/林老闆・老闆/.test(await owner.locator('#who').innerText()), '右上角是老闆');
 
   // 員工（手機）：第一次登入要改 PIN → 打卡 → 勾任務 → 請假
@@ -100,7 +100,7 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
 
   // 店長（平板）：核准請假、AI 排下週並發布、叫貨、驗收、盤點、日結
   await login(mgr, url, '陳怡君', '1234', '1357');
-  ok((await mgr.locator('#nav a').count()) === 8, '店長有 8 個功能');
+  ok((await mgr.locator('#nav a').count()) === 9, '店長有 9 個功能');
   ok(/請假/.test(await mgr.locator('main').innerText()), '店長首頁看到請假待處理');
   // 公告併在通知裡：店長從通知發布
   await mgr.locator('.bell').click();
@@ -220,6 +220,29 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   ok(/150,000/.test(await owner.locator('#fixed h2').innerText()), '固定成本合計更新');
   ok((await owner.locator('.plr').count()) === 8, '老闆的損益有 8 列（含固定成本、淨利）');
   await shot(owner, '08b-owner-finance');
+  // 建議：依資料算出來；採用後移到「已處理」，放回又出現；店長也看得到老闆採用的
+  await owner.goto(`${url}#advice`);
+  await owner.waitForSelector('main .adv, main .empty');
+  const advN = await owner.locator('main .adv').count();
+  ok(advN >= 1, `老闆有 ${advN} 則建議`);
+  ok(await owner.evaluate(() => window.OS.lD.advice.every((x) => x.how.length && x.calc.length)), '每則建議都有怎麼做和怎麼算');
+  const card = owner.locator('main .adv').first();
+  const advT = await card.locator('h3').innerText();
+  const why = card.locator('.imp, [data-k=adv]').first();
+  await why.click();
+  await owner.waitForSelector('#modal .why');
+  ok(/怎麼算/.test(await owner.locator('#modal').innerText()), '建議點得開怎麼算');
+  await owner.locator('#modal [data-act=close]').last().click();
+  ok(await act(owner, 'main .adv:first-of-type [data-act=advMark][data-st=done]') === 200, '老闆採用建議');
+  ok((await owner.locator('main .adv').count()) === advN - 1, '採用後卡片移走');
+  ok((await owner.locator('main .li', { hasText: advT }).count()) === 1, '已處理裡看得到');
+  await mgr.goto(`${url}#advice`);
+  await mgr.waitForSelector('main h1');
+  await mgr.waitForFunction((t) => [...document.querySelectorAll('main .li b')].some((b) => b.textContent === t), advT);
+  ok(true, '店長看得到老闆採用的建議');
+  ok(await act(owner, `main .li:has-text("${advT}") [data-act=advMark][data-st=undo]`) === 200, '放回待處理');
+  ok((await owner.locator('main .adv').count()) === advN, '放回後卡片回來');
+  await shot(owner, '08c-owner-advice');
 
   // 數字說明：每張數字卡都能點開；說明裡相連的數字可以一路點下去再回上一個
   const openWhy = async (page, loc, label) => {
@@ -270,6 +293,10 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   await mei.goto(`${url}#finance`);
   await mei.waitForSelector('#nav a');
   ok(!(await mei.locator('.plr, #ex-amt').count()), '員工打不開財務頁');
+  await mei.goto(`${url}#advice`);
+  await mei.waitForSelector('#nav a');
+  ok(!(await mei.locator('main .adv, #nav a[href="#advice"]').count()), '員工沒有建議頁');
+  ok(await mei.evaluate(() => window.OS.lD.advice === null), '員工端沒有建議資料');
   // 員工：沒有報表；預估和老闆看到的一樣
   await mei.goto(`${url}#sales`);
   await mei.waitForSelector('#nav a');

@@ -669,6 +669,22 @@
     };
   });
 
+  /* ================= 建議：影響金額怎麼算（live-advice.js） ================= */
+  def('adv', 2, (st, D, a) => {
+    const x = (D.advice || []).find((y) => y.id === a);
+    if (!x) return null;
+    const val = x.kind === 'gain' ? `每月約 +${money(x.imp)}` : x.kind === 'cost' ? `每月約多花 ${money(x.imp)}` : L.ADV_LVL[x.lvl];
+    return {
+      title: `建議：${x.title}`,
+      value: val,
+      calc: x.calc,
+      from: x.why ? [ref(x.why[0], x.why[1], '依據的數字', '')] : [],
+      to: [],
+      why: [x.text, x.kind === 'gain' ? '這是估計值：用保守的比例（例如 10%）算，實際要看做了之後的數字。' : x.kind === 'cost' ? '這是補上缺口要多花的錢；不補的話，代價是出餐變慢、客人流失。' : '這項不直接是錢，但會影響出餐、預估和人力。'],
+      todo: x.go && !x.go.act ? [{ text: x.go.text, view: x.go.view, rank: 2 }] : [],
+    };
+  });
+
   /* ================= 我自己：工時、薪資 ================= */
   def('myWeek', 1, (st, D, a) => {
     const w = +a || 0;

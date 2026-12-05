@@ -253,7 +253,7 @@
   function renderNav(views) {
     nav.hidden = false;
     nav.innerHTML = views.map((v) => {
-      const n = D.alerts.filter((a) => a.view === v).length;
+      const n = D.alerts.filter((a) => a.view === v).length + (v === 'advice' && D.advice ? D.advice.filter((x) => !x.mark && x.lvl === 'high').length : 0);
       return `<a href="#${v}" ${v === view ? 'aria-current="page"' : ''}>${V.NAME[v]}${n ? `<span class="n">${n}</span>` : ''}</a>`;
     }).join('') + `<div class="who">${esc(D.me.name)}<br>${L.ROLE[D.me.role]}・${esc(D.me.title)}</div>`;
     const cur = nav.querySelector('[aria-current]');
@@ -505,6 +505,8 @@
       case 'docEdit': m(V.docModal(st, D, d.id, true)); break;
       case 'docSave': run('docSave', { id: d.id || null, title: val('#dc-title'), cat: val('#dc-cat'), steps: $('#dc-steps').value, kw: val('#dc-kw') }); break;
       case 'qa': ask(d.q); break;
+      case 'advArea': ui.advArea = d.v; render(); break;
+      case 'advMark': run('adviceMark', { id: d.id, st: d.st, title: d.t }); break;
       case 'finMonth': ui.finPrev = d.v === 'prev'; render(); break;
       case 'expAdd': {
         const amt = Number(val('#ex-amt'));

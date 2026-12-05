@@ -24,10 +24,10 @@
 
   V.NAV = {
     staff: ['today', 'schedule', 'stock', 'sop'],
-    manager: ['today', 'schedule', 'stock', 'sales', 'finance', 'team', 'sop', 'settings'],
-    owner: ['today', 'sales', 'finance', 'schedule', 'stock', 'team', 'sop', 'settings'],
+    manager: ['today', 'schedule', 'stock', 'sales', 'finance', 'advice', 'team', 'sop', 'settings'],
+    owner: ['today', 'sales', 'finance', 'advice', 'schedule', 'stock', 'team', 'sop', 'settings'],
   };
-  V.NAME = { today: '今天', schedule: '排班', stock: '庫存叫貨', sales: '報表', finance: '財務', team: '人員', sop: '知識中心', settings: '設定' };
+  V.NAME = { today: '今天', schedule: '排班', stock: '庫存叫貨', sales: '報表', finance: '財務', advice: '建議', team: '人員', sop: '知識中心', settings: '設定' };
 
   function head(st, D, title, sub, right) {
     return `<div class="head"><div><h1>${title}</h1><p>${L.dayLabel(D.now.date)}・${esc(st.store.name)}・${esc(phaseOf(D.now.min).name)}${sub ? `・${sub}` : ''}</p></div>${right ? `<div class="r">${right}</div>` : ''}</div>`;
@@ -37,6 +37,14 @@
     if (!al.length) return '';
     return `<section class="pn mt"${id ? ` id="${id}"` : ''}><h2>需要處理<span class="r">${al.length} 項</span></h2><div class="list">${al.map((a) => `<div class="li"><span class="dot ${dot[a.lvl]}"></span><button class="m" data-act="go" data-v="${a.view}"><b>${esc(a.text)}</b><p>${esc(a.sub)}</p></button></div>`).join('')}</div></section>`;
   }
+
+  // 今天頁：前 3 個還沒處理的建議（店長、老闆）
+  const advTop = (D) => {
+    const open = (D.advice || []).filter((x) => !x.mark);
+    if (!open.length) return '';
+    const imp = (x) => (x.kind === 'gain' ? `每月約 +${money(x.imp)}` : x.kind === 'cost' ? `每月約多花 ${money(x.imp)}` : L.ADV_AREA[x.area]);
+    return `<section class="pn" id="advtop"><h2>建議<span class="r"><button class="lnk" data-act="go" data-v="advice">全部 ${open.length} 項 ›</button></span></h2><div class="list">${open.slice(0, 3).map((x) => `<div class="li"><span class="dot ${x.lvl === 'high' ? 'high' : x.lvl === 'mid' ? 'mid' : 'info'}"></span><button class="m" data-act="go" data-v="advice"><b>${esc(x.title)}</b><p>${imp(x)}</p></button></div>`).join('')}</div></section>`;
+  };
 
   /* ================= 今天 ================= */
   V.today = function today(st, D) {
@@ -74,6 +82,7 @@
       <div class="g">
         ${floor}
         ${alertList(D, null, 'alerts')}
+        ${advTop(D)}
       </div>
     </div>`;
   };
@@ -385,6 +394,43 @@
         <div class="mt"><button class="btn p" data-act="finSave">儲存固定成本</button></div></section>`
     : '<section class="pn"><h2>固定成本</h2><p class="note">房租、老闆薪資這類固定成本和淨利由老闆設定，只有老闆看得到。這裡看到的「扣掉變動成本後」，是現場可以控制的部分：食材份量、排班、耗材。</p></section>'}
     </div>`;
+  };
+
+  /* ================= 建議（live-advice.js 算好的） ================= */
+  const impText = (x) => (x.kind === 'gain' ? `每月約 +${money(x.imp)}` : x.kind === 'cost' ? `每月約多花 ${money(x.imp)}` : '');
+  const goBtn = (g) => {
+    if (!g) return '';
+    const attrs = g.act === 'why' ? whyAttr(g.k, g.a) : g.act ? `data-act="${esc(g.act)}"${g.w != null ? ` data-w="${g.w}"` : ''}` : `data-act="go" data-v="${esc(g.view)}"`;
+    return `<button class="btn sm p" ${attrs}>${esc(g.text)}</button>`;
+  };
+  const lvlChip = { high: 'red', mid: 'amber', low: '' };
+  const advCard = (x, i) => `<article class="adv ${x.lvl}" id="adv-${i + 1}">
+    <div class="ah"><span class="no">${i + 1}</span><span class="chip ${lvlChip[x.lvl]}">${L.ADV_LVL[x.lvl]}</span><span class="chip">${L.ADV_AREA[x.area]}</span>${x.kind !== 'none' ? `<button class="imp ${x.kind}" ${whyAttr('adv', x.id)}>${impText(x)}<small>怎麼算 ›</small></button>` : ''}</div>
+    <h3>${esc(x.title)}</h3><p class="tx">${esc(x.text)}</p>
+    <h4>怎麼做</h4><ol class="how">${x.how.map((h) => `<li>${esc(h)}</li>`).join('')}</ol>
+    <div class="acts2">${goBtn(x.go)}${x.why ? `<button class="btn sm" ${whyAttr(x.why[0], x.why[1])}>看依據的數字</button>` : ''}${x.kind === 'none' ? `<button class="btn sm" ${whyAttr('adv', x.id)}>怎麼判斷的</button>` : ''}<span class="mk"><button class="btn sm" data-act="advMark" data-id="${esc(x.id)}" data-st="done" data-t="${esc(x.title)}">✓ 採用</button><button class="btn sm" data-act="advMark" data-id="${esc(x.id)}" data-st="skip" data-t="${esc(x.title)}">略過</button></span></div>
+  </article>`;
+  V.advice = function advice(st, D) {
+    const all = D.advice || [];
+    const open = all.filter((x) => !x.mark);
+    const done = all.filter((x) => x.mark);
+    const f = ui.advArea && (ui.advArea === 'all' || open.some((x) => x.area === ui.advArea)) ? ui.advArea : 'all';
+    const list = open.filter((x) => f === 'all' || x.area === f);
+    const gains = open.filter((x) => x.kind === 'gain');
+    const cost = sum(open.filter((x) => x.kind === 'cost'), (x) => x.imp);
+    const high = open.filter((x) => x.lvl === 'high');
+    const areas = Object.keys(L.ADV_AREA).filter((k) => open.some((x) => x.area === k));
+    return `${head(st, D, '建議', '依這家店自己的資料算出來・先急的、再照金額排')}
+    <section class="kpis">
+      ${kpi('全部做到，每月約多', money(sum(gains, (x) => x.imp)), `${gains.length} 項可以多賺或省下`)}
+      ${kpi('要先處理', `${high.length} 項`, high.length ? esc(high[0].title) : '目前沒有急的')}
+      ${cost ? kpi('補上缺口要多花', money(cost), '每月；換到尖峰不缺人、出餐不慢') : ''}
+      ${kpi('已處理', `${done.length} 項`, done.length ? '採用或略過的在最下面' : '按「採用」或「略過」會移到下面')}
+    </section>
+    <p class="note">金額都是估計，用保守的比例（例如 10%）算；按金額旁的「怎麼算」看每一步帶入的數字。採用或略過，全店的店長和老闆都看得到；下週或下個月資料變了，會重新出現。</p>
+    ${open.length ? `<div class="filters mt" role="group" aria-label="建議分類">${[['all', '全部', open.length], ...areas.map((k) => [k, L.ADV_AREA[k], open.filter((x) => x.area === k).length])].map(([k, n, c]) => `<button data-act="advArea" data-v="${k}" aria-pressed="${f === k}">${n} ${c}</button>`).join('')}</div>
+    <div class="advs">${list.map(advCard).join('')}</div>` : '<section class="pn mt"><p class="empty">目前沒有新的建議。資料每天都在變，日結、打卡、盤點做得越完整，建議越準。</p></section>'}
+    ${done.length ? `<section class="pn mt"><h2>已處理<span class="r">${done.length} 項</span></h2><div class="list">${done.map((x) => `<div class="li"><span class="chip ${x.mark.st === 'done' ? 'green' : ''}">${x.mark.st === 'done' ? '採用' : '略過'}</span><div class="m"><b>${esc(x.title)}</b><p>${nm(st, x.mark.by)}・${L.md(x.mark.date)}${x.kind !== 'none' ? `・${impText(x)}` : ''}</p></div><button class="btn sm" data-act="advMark" data-id="${esc(x.id)}" data-st="undo" data-t="${esc(x.title)}">放回</button></div>`).join('')}</div></section>` : ''}`;
   };
 
   /* ================= 人員 ================= */

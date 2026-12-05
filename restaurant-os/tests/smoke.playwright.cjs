@@ -45,7 +45,7 @@ const shots = process.argv[2];
   ok(await page.evaluate(() => OS.D.st.tasks.find((t) => t.id === 't7').done), '任務打勾');
 
   // 所有頁面
-  for (const v of ['sales', 'ops', 'reviews', 'knowledge', 'flow']) {
+  for (const v of ['sales', 'schedule', 'ops', 'reviews', 'knowledge', 'flow']) {
     await page.goto(`${url}#${v}`);
     await page.waitForSelector('.head h1');
     if (shots) await page.screenshot({ path: `${shots}/${v}-manager.png` });
@@ -66,13 +66,36 @@ const shots = process.argv[2];
   await page.press('#q', 'Enter');
   ok(await page.evaluate(() => OS.D.tasks.some((t) => t.title.startsWith('補充 SOP')), '查不到變成補充 SOP 任務'));
 
-  // 排班編輯
-  await page.goto(`${url}#ops`);
+  // 今日情境：寒流 → 預估單量增加
+  await page.goto(`${url}#home`);
+  const fc0 = await page.evaluate(() => OS.D.hours.reduce((n, x) => n + x.f, 0));
+  await page.selectOption('select[data-factor="weather"]', 'cold');
+  ok(await page.evaluate((f) => OS.D.hours.reduce((n, x) => n + x.f, 0) > f, fc0), '寒流讓預估單量增加');
+  await page.selectOption('select[data-factor="weather"]', 'sun');
+
+  // 排班中心：手動加班
+  await page.goto(`${url}#schedule`);
+  ok((await page.locator('.heat td').count()) === 70, '人力需求熱圖 7 天 × 10 小時');
   await page.locator('button.add').first().click();
   await page.selectOption('#sh-s', String(17 * 60));
   await page.selectOption('#sh-e', String(20 * 60));
   await page.locator('[data-act="shift-save"]').click();
-  ok(await page.evaluate(() => OS.D.st.shifts.length > 0 && OS.D.st.log[0].text.includes('加排班')), '手動加班寫入紀錄');
+  ok(await page.evaluate(() => OS.D.st.log[0].text.includes('加排班')), '手動加班寫入紀錄');
+
+  // AI 排下週班表 → 草稿、沒有勞基法違規 → 發布、LINE 通知
+  await page.locator('[data-act="week"][data-w="1"]').first().click();
+  await page.locator('[data-act="auto"]').first().click();
+  ok(await page.evaluate(() => { const L = OS.sched.shifts(OS.D.st, 1); return L.length > 30 && L.every((x) => x.draft); }), 'AI 產生下週草稿');
+  ok(await page.evaluate(() => OS.sched.stats(OS.D.st, 1).bad === 0), '下週草稿沒有勞基法違規');
+  ok((await page.locator('.shift.draft').count()) > 30, '草稿以虛線顯示');
+  if (shots) await page.screenshot({ path: `${shots}/schedule-next-manager.png`, fullPage: true });
+  await page.locator('[data-act="publish"]').first().click();
+  ok(await page.evaluate(() => OS.D.st.pub && OS.D.st.msgs.some((m) => m.text.startsWith('【班表】'))), '發布並通知員工');
+
+  // 盤點 → 耗損紀錄、盤點任務完成
+  await page.goto(`${url}#ops`);
+  await page.locator('[data-act="count"]').click();
+  ok(await page.evaluate(() => OS.D.st.counts.length === 5 && OS.D.st.tasks.find((t) => t.id === 't13').done), '盤點寫入耗損、任務完成');
 
   // 老闆
   await page.locator('.seg button[data-r="owner"]').click();
@@ -90,23 +113,32 @@ const shots = process.argv[2];
   ok(!(await page.locator('#nav a[href="#overview"]').count()), '員工看不到營運總覽');
   await page.goto(`${url}#overview`);
   ok((await text('main')).includes('需要更高權限'), '員工進營運總覽被擋');
-  await page.goto(`${url}#ops`);
+  await page.goto(`${url}#schedule`);
+  ok(!(await page.locator('.heat').count()), '員工看不到人力成本熱圖');
   const own = page.locator('.shift.me[data-act="shift"]');
-  if (await own.count()) {
-    await own.first().click();
-    await page.locator('[data-act="swap-send"]').click();
-    ok(await page.evaluate(() => OS.D.pendingSwaps.length === 1), '換班申請送出');
-  }
+  ok(await own.count(), '員工看得到自己下週的班');
+  await own.first().click();
+  await page.locator('[data-act="swap-send"]').click();
+  ok(await page.evaluate(() => OS.D.pendingSwaps.length === 1), '換班申請送出');
+  await page.fill('#lv-why', '期末考');
+  await page.locator('[data-act="leave-send"]').click();
+  ok(await page.evaluate(() => OS.D.pendingLeaves.length === 1), '請假申請送出');
+  await page.selectOption('select[data-avail="6"]', 'off');
+  ok(await page.evaluate(() => OS.D.st.avail.s3[6] === 'off'), '可上班時段更新');
+  if (shots) await page.screenshot({ path: `${shots}/schedule-staff.png`, fullPage: true });
   await page.goto(`${url}#home`);
   if (shots) await page.screenshot({ path: `${shots}/home-staff.png` });
 
   // 店長核准換班，模擬到打烊
   await page.locator('.seg button[data-r="manager"]').click();
-  await page.goto(`${url}#ops`);
-  if (await page.locator('[data-act="swap"][data-ok="1"]').count()) {
-    await page.locator('[data-act="swap"][data-ok="1"]').click();
-    ok(await page.evaluate(() => OS.D.pendingSwaps.length === 0), '換班核准');
-  }
+  await page.goto(`${url}#schedule`);
+  await page.locator('[data-act="swap"][data-ok="1"]').first().click();
+  ok(await page.evaluate(() => OS.D.pendingSwaps.length === 0), '換班核准');
+  const sh0 = await page.evaluate(() => OS.D.st.shifts.length);
+  const had = await page.evaluate(() => { const l = OS.D.pendingLeaves[0]; return OS.D.st.shifts.filter((x) => x.sid === l.sid && (x.w || 0) === l.w && x.d === l.d).length; });
+  await page.locator('[data-act="leave"][data-ok="1"]').first().click();
+  ok(await page.evaluate((n) => OS.D.pendingLeaves.length === 0 && OS.D.st.shifts.length === n, sh0 - had), '請假核准、當天的班移除');
+  if (shots) await page.screenshot({ path: `${shots}/schedule-manager.png`, fullPage: true });
   await page.locator('[data-act="toclose"]').click();
   await page.waitForSelector('.modal .box');
   ok((await text('.modal .box')).includes('今日日結'), '打烊出現日結');
@@ -115,11 +147,14 @@ const shots = process.argv[2];
   await page.locator('[data-act="log"]').first().click();
   ok((await page.locator('.lg').count()) > 10, '聯動紀錄有內容');
   if (shots) await page.screenshot({ path: `${shots}/log.png` });
+  await page.locator('[data-act="dtab"][data-t="line"]').click();
+  ok((await page.locator('.msg').count()) > 5, 'LINE 通知預覽有內容');
+  if (shots) await page.screenshot({ path: `${shots}/line.png` });
 
   // 手機寬度
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
   phone.on('pageerror', (e) => errors.push(`phone: ${e.message}`));
-  for (const v of ['home', 'ops', 'flow']) {
+  for (const v of ['home', 'schedule', 'ops', 'flow']) {
     await phone.goto(`${url}#${v}`);
     await phone.waitForSelector('.head h1');
     const wide = await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

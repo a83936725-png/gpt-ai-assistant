@@ -130,6 +130,13 @@
       case 'role': setRole(a.arg); break;
       case 'sop': openModal(OS.views.sopModal(st, OS.D, a.arg)); break;
       case 'goto': go(a.arg); break;
+      case 'factor': commit(A.setFactor(st, a.arg)); break;
+      case 'leave': commit(A.leaveDecide(st, a.arg)); break;
+      case 'swap': commit(A.swapDecide(st, a.arg)); break;
+      case 'editShift': openModal(OS.views.shiftModal(st, OS.D, { id: a.arg })); break;
+      case 'auto': OS.ui.week = 1; commit(A.autoSchedule(st)); if (view !== 'schedule') go('schedule'); break;
+      case 'publish': commit(A.publish(st)); break;
+      case 'week': OS.ui.week = a.arg; go('schedule'); break;
       case 'draft': {
         const r = st.reviews.find((x) => !x.replied && x.star <= 3);
         OS.ui.rvf = 'todo';
@@ -164,15 +171,39 @@
         if (st.role === 'staff') openModal(OS.views.swapModal(st, OS.D, d.id));
         else openModal(OS.views.shiftModal(st, OS.D, { id: d.id }));
         break;
-      case 'addshift': openModal(OS.views.shiftModal(st, OS.D, { sid: d.sid, d: d.d })); break;
+      case 'addshift': openModal(OS.views.shiftModal(st, OS.D, { sid: d.sid, d: d.d, w: d.w })); break;
       case 'shift-save': {
         const s = +$('#sh-s').value;
         const en = +$('#sh-e').value;
         if (en <= s) { toast('下班時間要晚於上班時間'); return; }
         closeModal();
-        commit(d.id ? A.editShift(st, { id: d.id, s, e: en }) : A.addShift(st, { sid: d.sid, d: +d.d, s, e: en }));
+        commit(d.id ? A.editShift(st, { id: d.id, s, e: en }) : A.addShift(st, { sid: d.sid, w: +d.w || 0, d: +d.d, s, e: en }));
         break;
       }
+      case 'week': OS.ui.week = +d.w; render(); break;
+      case 'auto': OS.ui.week = 1; commit(A.autoSchedule(st)); break;
+      case 'publish': commit(A.publish(st)); break;
+      case 'clearweek': commit(A.clearWeek(st)); break;
+      case 'leave': commit(A.leaveDecide(st, { id: d.id, ok: d.ok === '1' })); break;
+      case 'leave-send': {
+        const [w, dd] = $('#lv-day').value.split('-').map(Number);
+        const why = $('#lv-why').value.trim().slice(0, 30);
+        commit(A.leaveReq(st, { sid: st.me, w, d: dd, why }));
+        break;
+      }
+      case 'count': {
+        const vals = {};
+        let bad = false;
+        document.querySelectorAll('[data-count]').forEach((el) => {
+          const v = parseFloat(el.value);
+          if (!Number.isFinite(v) || v < 0) bad = true; else vals[el.dataset.count] = v;
+        });
+        if (bad) { toast('實盤數量要填 0 以上的數字'); return; }
+        commit(A.count(st, vals));
+        break;
+      }
+      case 'dtab': OS.ui.dtab = d.t; $('#log').innerHTML = OS.views.drawer(st); break;
+      case 'line': OS.ui.dtab = 'line'; openDrawer(); break;
       case 'shift-del': closeModal(); commit(A.editShift(st, { id: d.id, remove: true })); break;
       case 'swap-send': {
         const to = $('#sw-to').value;
@@ -196,7 +227,7 @@
       case 'qa': ask(d.q); break;
       case 'reprice': commit(A.reprice(st, { id: d.id, delta: +d.delta })); break;
       case 'note': commit(A.readNote(st, d.id)); break;
-      case 'log': openDrawer(); break;
+      case 'log': OS.ui.dtab = 'log'; openDrawer(); break;
       case 'log-close': closeDrawer(); break;
       case 'adv': advance(+d.m); break;
       case 'toclose': advance(OS.END - st.clock); break;
@@ -214,7 +245,10 @@
     }
   });
   document.addEventListener('change', (e) => {
-    if (e.target.matches('[data-task]')) commit(OS.actions.toggleTask(st, e.target.dataset.task));
+    const t = e.target;
+    if (t.matches('[data-task]')) commit(OS.actions.toggleTask(st, t.dataset.task));
+    else if (t.matches('[data-factor]')) commit(OS.actions.setFactor(st, { k: t.dataset.factor, v: t.value }));
+    else if (t.matches('[data-avail]')) commit(OS.actions.setAvail(st, { sid: st.me, d: +t.dataset.avail, v: t.value }));
   });
   document.addEventListener('submit', (e) => {
     const f = e.target.closest('[data-form="ask"]');

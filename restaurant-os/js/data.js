@@ -11,15 +11,16 @@
 
   // 每個角色能進的頁面（RBAC）。順序就是選單順序。
   OS.ROLES = {
-    staff: { name: '員工', who: '王小美・外場組長', views: ['home', 'ops', 'knowledge', 'flow'] },
-    manager: { name: '店長', who: '陳怡君・信義店店長', views: ['home', 'sales', 'ops', 'reviews', 'knowledge', 'flow'] },
-    owner: { name: '老闆', who: '加盟主／總部', views: ['home', 'overview', 'sales', 'ops', 'reviews', 'knowledge', 'trends', 'flow'] },
+    staff: { name: '員工', who: '王小美・外場組長', views: ['home', 'schedule', 'ops', 'knowledge', 'flow'] },
+    manager: { name: '店長', who: '陳怡君・信義店店長', views: ['home', 'sales', 'schedule', 'ops', 'reviews', 'knowledge', 'flow'] },
+    owner: { name: '老闆', who: '加盟主／總部', views: ['home', 'overview', 'sales', 'schedule', 'ops', 'reviews', 'knowledge', 'trends', 'flow'] },
   };
   OS.VIEWS = {
     home: { name: '門市工作台', sub: '每天打開先看這裡' },
     overview: { name: '營運總覽', sub: '財務、成本與門市健康度' },
     sales: { name: '營收與銷售', sub: '今天賣了什麼、什麼時候賣' },
-    ops: { name: '門市營運', sub: '排班、出勤、庫存與叫貨' },
+    schedule: { name: '排班中心', sub: '人力預估、班表、勞基法檢查' },
+    ops: { name: '門市營運', sub: '出勤、庫存、叫貨與盤點' },
     reviews: { name: '客服與輿情', sub: 'Google 評論與改善行動' },
     knowledge: { name: '知識中心', sub: 'SOP 問答與文件' },
     trends: { name: '市場趨勢', sub: '消費趨勢與菜單建議' },
@@ -62,16 +63,50 @@
     { id: 'tea', name: '冬瓜紅茶基底', unit: 'L', stock: 20, safety: 5, par: 20, cost: 20, sup: '中央廚房', lead: 1440, step: 5 },
   ];
 
+  // ft：全職（每週正常工時 40 小時）；兼職每週最多排 cap 小時
   SEED.staff = [
-    { id: 's1', name: '陳怡君', title: '店長', area: 'manager', wage: 260 },
-    { id: 's2', name: '林志豪', title: '主廚', area: 'kitchen', wage: 230 },
-    { id: 's3', name: '王小美', title: '外場組長', area: 'floor', wage: 210 },
-    { id: 's4', name: '張家豪', title: '廚房助手', area: 'kitchen', wage: 200 },
-    { id: 's5', name: '李佳穎', title: '櫃台', area: 'floor', wage: 200 },
-    { id: 's6', name: '吳俊傑', title: '外場兼職', area: 'floor', wage: 196 },
-    { id: 's7', name: '黃雅婷', title: '外場兼職', area: 'floor', wage: 196 },
-    { id: 's8', name: '蔡明哲', title: '廚房兼職', area: 'kitchen', wage: 196 },
+    { id: 's1', name: '陳怡君', title: '店長', area: 'manager', wage: 260, ft: true },
+    { id: 's2', name: '林志豪', title: '主廚', area: 'kitchen', wage: 230, ft: true },
+    { id: 's3', name: '王小美', title: '外場組長', area: 'floor', wage: 210, ft: true },
+    { id: 's4', name: '張家豪', title: '廚房助手', area: 'kitchen', wage: 200, ft: true },
+    { id: 's5', name: '李佳穎', title: '櫃台', area: 'floor', wage: 200, ft: true },
+    { id: 's6', name: '吳俊傑', title: '外場兼職', area: 'floor', wage: 196, cap: 24 },
+    { id: 's7', name: '黃雅婷', title: '外場兼職', area: 'floor', wage: 196, cap: 24 },
+    { id: 's8', name: '蔡明哲', title: '廚房兼職', area: 'kitchen', wage: 196, cap: 28 },
   ];
+  // 員工登記的可上班時段（週一到週日）：all 全天、am 只能早（15:00 前下班）、pm 只能晚（14:00 後上班）、off 不行
+  SEED.avail = {
+    s5: ['pm', 'pm', 'pm', 'pm', 'pm', 'all', 'all'],
+    s6: ['am', 'off', 'am', 'pm', 'all', 'all', 'all'],
+    s7: ['pm', 'pm', 'pm', 'pm', 'pm', 'all', 'all'],
+    s8: ['pm', 'pm', 'pm', 'pm', 'pm', 'pm', 'pm'],
+  };
+  SEED.availName = { all: '全天', am: '只能早', pm: '只能晚', off: '不行' };
+  // AI 自動排班可用的班別
+  SEED.templates = [
+    { k: '早班', s: 9 * 60 + 30, e: 14 * 60 },
+    { k: '午班', s: 10 * 60 + 30, e: 15 * 60 },
+    { k: '午短', s: 11 * 60 + 30, e: 14 * 60 + 30 },
+    { k: '晚班', s: 17 * 60, e: 21 * 60 + 30 },
+    { k: '晚短', s: 17 * 60 + 30, e: 20 * 60 + 30 },
+    { k: '中晚', s: 14 * 60, e: 21 * 60 },
+    { k: '全日', s: 10 * 60 + 30, e: 19 * 60 + 30 },
+  ];
+  // 今日情境（正式版天氣接中央氣象署、活動接行事曆）
+  SEED.weather = {
+    sun: { name: '晴天', mult: 1, mix: [0.6, 0.25, 0.15], soup: 1 },
+    rain: { name: '下雨', mult: 0.95, mix: [0.45, 0.2, 0.35], soup: 1.1 },
+    cold: { name: '寒流', mult: 1.1, mix: [0.62, 0.2, 0.18], soup: 1.4 },
+  };
+  SEED.promo = {
+    none: { name: '一般日', mult: 1 },
+    deliv: { name: '外送平台 85 折', mult: 1.06, deliv: 0.12 },
+    event: { name: '附近活動散場', mult: 1, late: 1.35 },
+  };
+  SEED.soups = ['m1', 'm2', 'm5'];
+  // 實際用量會比配方多一點（份量手感、試味、掉落）：盤點時才看得出來
+  SEED.drift = { beef: 0.08, pork: 0.05, leg: 0.02, noodle: 0.03, veg: 0.06 };
+  SEED.countItems = ['beef', 'pork', 'leg', 'noodle', 'veg'];
   SEED.areas = { manager: '管理', kitchen: '廚房', floor: '外場', all: '全員' };
 
   const t = (h, m) => h * 60 + (m || 0);

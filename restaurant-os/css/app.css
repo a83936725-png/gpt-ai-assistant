@@ -195,6 +195,37 @@ tr.cur td{background:var(--sf)}
 .cov div.short{background:var(--redbg);color:var(--red)}
 .cov div.cur{outline:2px solid var(--ink)}
 
+.shift.draft{border:1.5px dashed var(--mute);box-shadow:none}
+.shift.warn{box-shadow:inset 0 0 0 2px var(--amber)}
+.shift.bad{box-shadow:inset 0 0 0 2px var(--red);color:var(--red)}
+.shift:disabled{cursor:default}
+.av{display:block;font-size:12px;color:var(--mute);padding:3px 0}
+/* schedule center */
+.heat{border-collapse:separate;border-spacing:3px;min-width:600px}
+.heat th,.heat td{border:0;padding:0;text-align:center}
+.heat thead th{font:500 12.5px var(--num);padding-bottom:2px}
+.heat tbody th{text-align:left;white-space:nowrap;padding-right:8px;color:var(--ink);font-weight:600;font-size:14px}
+.heat td{height:34px;border-radius:5px;background:var(--sf);font:600 14px/1 var(--num);color:var(--mute)}
+.heat td.s1{background:var(--redbg);color:var(--red)}
+.heat td.s2{background:color-mix(in srgb,var(--red) 38%,var(--bg));color:var(--ink)}
+.heat td.x{background:var(--amberbg);color:var(--amber)}
+.heat tr.td th{color:var(--red)}
+.heat tr.past{opacity:.5}
+.avail{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.avail .field{margin-top:0}
+.avail select{padding:0 4px;font-size:14px}
+.ctx{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:14px;padding:10px 14px}
+.ctx label{display:flex;align-items:center;gap:6px;font-size:14px}
+.ctx select{min-height:36px;border:1px solid var(--line);border-radius:8px;padding:0 8px;font-size:15px;background:var(--bg)}
+input.num{width:84px;min-height:38px;border:1px solid var(--line);border-radius:8px;padding:0 8px;text-align:right;font:600 15px var(--num);background:var(--bg)}
+.warnbox{border-radius:8px;padding:8px 10px;font-size:13.5px;margin-top:8px;background:var(--amberbg);color:var(--amber)}
+.warnbox.bad{background:var(--redbg);color:var(--red)}
+.msg{background:var(--sf);border-radius:12px;padding:10px 12px;margin:8px 0}
+.msg .h{display:flex;gap:8px;align-items:center;font-size:12.5px;color:var(--mute)}
+.msg .h .tm{margin-left:auto;font-family:var(--num)}
+.msg .to::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--green);margin-right:6px}
+.msg p{margin-top:4px;font-size:14px}
+
 /* knowledge */
 .ask{display:flex;gap:8px;flex-wrap:wrap}
 .ask input{flex:1 1 220px;min-height:48px;border:1px solid var(--line);border-radius:10px;padding:0 14px;font-size:16px;background:var(--bg)}

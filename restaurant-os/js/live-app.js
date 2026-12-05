@@ -78,7 +78,7 @@
     where: () => '這台裝置',
     load() { try { return JSON.parse(localStorage.getItem(LKEY)); } catch (e) { return null; } },
     save(x) { localStorage.setItem(LKEY, JSON.stringify(x)); },
-    async config() { const x = this.load(); return { ready: !!x, store: x ? x.store.name : '', staff: x ? L.loginList(x) : [], persistent: true, sample: !!x && x.staff.some((s) => s.pinTemp && s.role !== 'owner') }; },
+    async config() { const x = this.load(); return { ready: !!x, store: x ? x.store.name : '', staff: x ? L.loginList(x) : [], persistent: true }; },
     async setup(o) {
       if (this.load()) throw new Error('這台裝置已經開通過了');
       const sample = o.sample ? await tempPins(OS.SEED.staff.length) : [];
@@ -298,12 +298,11 @@
         <div class="try mt"><b>還沒準備好？先試用範例店</b><p class="note">4 週的範例資料，可以直接切換老闆／店長／外場／廚房，和一天裡不同的時間，不會動到正式資料。</p><a class="btn big" href="?demo=1">進入試用模式</a></div></section>`;
       return;
     }
-    const groups = ['owner', 'manager', 'staff'].map((r) => ({ r, list: cfg.staff.filter((s) => s.role === r) })).filter((g) => g.list.length);
     const p = picked && cfg.staff.find((s) => s.id === picked);
     main.innerHTML = `<section class="login"><h1>${p ? `嗨，${esc(p.name)}` : '誰要登入？'}</h1><p class="note">${p ? '輸入你的 PIN。' : '點你的名字，再輸入 PIN。'}</p>
       ${storageNote()}
       ${p ? `<form data-form="login" class="mt"><input id="pin" class="pin" type="password" inputmode="numeric" maxlength="8" autocomplete="current-password" aria-label="PIN" placeholder="PIN"><div class="mt" style="display:flex;gap:8px"><button class="btn p big" type="submit">登入</button><button class="btn big" type="button" data-act="unpick">換人</button></div></form>`
-    : groups.map((g) => `<h2 class="mt" style="font-size:15px">${L.ROLE[g.r]}</h2><div class="people">${g.list.map((s) => `<button class="person" data-act="pick" data-id="${esc(s.id)}"><b>${esc(s.name)}</b><span>${esc(s.title)}</span></button>`).join('')}</div>`).join('')}
+    : `<div class="people mt">${cfg.staff.map((s) => `<button class="person" data-act="pick" data-id="${esc(s.id)}"><b>${esc(s.name)}</b><span>${esc(s.title)}</span></button>`).join('')}</div>`}
       ${p ? '' : '<p class="note mt">想先看看每個角色的畫面？<a href="?demo=1">進入試用模式</a>（範例店，不會動到正式資料）</p>'}</section>`;
     const pin = $('#pin');
     if (pin) pin.focus();

@@ -1,5 +1,5 @@
 /* 餐廳營運中樞（正式營運版）的伺服器：全店共用一份資料，員工、店長、老闆各自用「名字＋PIN」登入。
- *   GET  /config   → 門市開通了沒、登入名單（只有名字、職稱、角色）
+ *   GET  /config   → 門市開通了沒、登入名單（只有 id、名字、職稱；沒登入的人看得到，所以不放角色、不說是不是範例店）
  *   POST /setup    → 第一次開通（建立門市與老闆）；之後一律 409
  *   POST /login    → {sid, pin} → token（30 天）
  *   GET  /state    → 我看得到的資料（員工看不到別人的時薪、營收、PIN）
@@ -102,7 +102,6 @@ export function createRestaurantRouter({
     staff: st ? L.loginList(st) : [],
     persistent: store.kind !== 'memory',
     needKey: !st && !!env.RESTAURANT_SETUP_KEY,
-    sample: !!st && st.staff.some((s) => s.active && s.pinTemp && s.role !== 'owner'),
   });
 
   router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });

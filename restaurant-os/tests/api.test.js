@@ -63,6 +63,10 @@ function flows(label, makeStore) {
       const c = await api.get(`${base}/config`);
       expect(c.data.ready).toBe(true);
       expect(JSON.stringify(c.data)).not.toMatch(/scrypt|pin|wage/);
+      // 沒登入就看得到的設定：不透露是不是範例店（範例員工還在用臨時 PIN）、誰是店長
+      expect(c.data).not.toHaveProperty('sample');
+      c.data.staff.forEach((s) => expect(Object.keys(s).sort()).toEqual(['id', 'name', 'title']));
+      expect(c.data.staff[0].name).toBe('林老闆'); // 老闆、店長排前面
       c.data.staff.forEach((s) => { ids[s.name] = s.id; });
       expect(ids['陳怡君']).toBeTruthy();
     });

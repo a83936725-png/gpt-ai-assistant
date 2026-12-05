@@ -786,7 +786,8 @@
     out.msgs = L.msgFor(st, me);
     return out;
   };
-  L.loginList = (st) => L.active(st).map((s) => ({ id: s.id, name: s.name, title: s.title, role: s.role }));
+  // 登入名單：沒登入的人也看得到，只給點名字需要的（老闆、店長排前面，但不給角色）
+  L.loginList = (st) => L.active(st).map((s, i) => ({ s, i })).sort((a, b) => (L.RANK[b.s.role] || 0) - (L.RANK[a.s.role] || 0) || a.i - b.i).map(({ s }) => ({ id: s.id, name: s.name, title: s.title }));
 
   // 備份還原時檢查形狀（只接受這個系統匯出的檔案）
   L.validate = (x) => !!x && x.v === 1 && Array.isArray(x.staff) && x.staff.some((s) => s.role === 'owner' && s.active) && Array.isArray(x.shifts) && x.store && typeof x.sales === 'object';

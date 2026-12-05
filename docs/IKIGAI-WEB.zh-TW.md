@@ -184,6 +184,10 @@ IKIGAI（生き甲斐）是用四個圈找出人生方向的方法：**你熱愛
 - 後台列表會標示「已寄報告」，客戶明細顯示寄送次數與最後時間。
 - 寄信狀態存在 `ikigai/mail/<id>.json`，不會被客戶的自動同步覆蓋。
 
+**防濫用**：報告只能從填寫的那台裝置寄出（頁面在裝置上保存一把寫入金鑰，伺服器只存它的雜湊；只知道邀請連結裡的編號，不能寄信、看不到信箱，也不能改別人的資料）。
+回應裡的信箱會遮住一部分（`mi***@example.com`）。每天的寄送量有上限：全站 `IKIGAI_MAIL_DAILY_LIMIT`、每個信箱 `IKIGAI_MAIL_PER_ADDRESS`，
+計數存在私人 Blob，所有伺服器共用。
+
 ### 最簡單：在後台設定 Gmail（不用進 Vercel、不用重新部署）
 
 1. 到 Google 帳戶開啟「兩步驟驗證」：https://myaccount.google.com/signinoptions/twosv
@@ -245,6 +249,8 @@ IKIGAI（生き甲斐）是用四個圈找出人生方向的方法：**你熱愛
 | `IKIGAI_AI_ENABLED` | `true` | 設 `false` 會關閉 AI 分析，網頁仍可使用，按鈕會停用 |
 | `IKIGAI_MAX_TOKENS` | `1800` | AI 回覆的長度上限，實際會取它和 `OPENAI_COMPLETION_MAX_TOKENS` 中較大的值 |
 | `IKIGAI_RATE_LIMIT` | `10` | 每個 IP 每小時最多分析幾次 |
+| `IKIGAI_MAIL_DAILY_LIMIT` | `200` | 全站每天最多寄幾封完整報告（Gmail 一天上限約 500 封） |
+| `IKIGAI_MAIL_PER_ADDRESS` | `3` | 同一個信箱一天最多收幾封完整報告 |
 | `IKIGAI_TIMEOUT` | `50000` | 等 AI 回覆的時間上限（毫秒），不受 `OPENAI_TIMEOUT` 影響。要小於 Vercel 的 60 秒上限 |
 
 AI 分析沿用 LINE Bot 的聊天模型設定：`OPENAI_API_KEY`、`OPENAI_COMPLETION_MODEL`，或是 `OPENAI_COMPLETION_BASE_URL` 加上 `OPENAI_COMPLETION_API_KEY`。如果沒有設定 API 金鑰，AI 分析按鈕會停用。

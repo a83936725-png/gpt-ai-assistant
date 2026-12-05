@@ -1,13 +1,8 @@
 # 餐廳營運中樞
 
-員工、店長、老闆共用的餐廳營運系統。兩個入口：
+員工、店長、老闆共用的餐廳營運系統：`index.html`，有伺服器時全店共用一份資料。
 
-| 入口 | 給誰 | 資料 |
-| --- | --- | --- |
-| `index.html`：**正式營運版** | 門市每天真的在用 | 真實時間、真實輸入；有伺服器時全店共用一份資料 |
-| `demo.html`：**示範（模擬一天）** | 了解整套怎麼聯動（正式營運版裡不再放連結，直接打網址） | 模擬時鐘與假資料，可以快轉到打烊 |
-
-## 正式營運版（index.html）
+## 功能
 
 每個人用「名字＋PIN」登入。選單：員工 4 項、店長和老闆 7 項。
 
@@ -46,9 +41,6 @@
 
 部署與資料庫設定：[docs/LIVE.md](docs/LIVE.md)。
 
-## 示範（demo.html）
-
-工作台、營運總覽、營收、排班中心、門市營運、客服與輿情、知識中心、市場趨勢、營運流程；右上角可以快轉模擬時鐘、切換角色、看聯動紀錄與 LINE 通知預覽。
 拆解、聯動設計、優化建議與上線路線圖：[docs/TEARDOWN.md](docs/TEARDOWN.md)。
 
 ## 執行與測試
@@ -57,7 +49,7 @@
 npm run dev
 ```
 
-然後打開 `/restaurant-os/`（正式營運版）或 `/restaurant-os/demo.html`（示範）。
+然後打開 `/restaurant-os/`。
 
 ```bash
 npx jest restaurant-os/tests/api.test.js
@@ -67,8 +59,4 @@ npx jest restaurant-os/tests/api.test.js
 node restaurant-os/tests/live.playwright.cjs
 ```
 
-```bash
-node restaurant-os/tests/smoke.playwright.cjs
-```
-
-`api.test.js` 測伺服器（開通、登入、權限、改 PIN、同時寫入、還原、清除）；`live.playwright.cjs` 起一個伺服器，老闆（電腦）、店長（平板）、員工（手機）各自登入跑完整流程；`smoke.playwright.cjs` 測示範版。
+`api.test.js` 測伺服器（開通、登入、權限、改 PIN、同時寫入、還原、清除）；`live.playwright.cjs` 起一個伺服器，老闆（電腦）、店長（平板）、員工（手機）各自登入跑完整流程。

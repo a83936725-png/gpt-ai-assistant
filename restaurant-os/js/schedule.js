@@ -10,15 +10,15 @@
   const hm = (m) => OS.hm(m);
   const day = (w, d) => `${w ? '下週' : '週'}${OS.WEEK[d]}`;
 
-  // 預估：今天用今日情境，其他天依同星期比例
+  // 預估：有 fcFn 用它，沒有就用基準來客曲線 × 星期比例
   Sch.WF = WF;
   Sch.fc = (st, w, d, h) => {
-    if (st.fcFn) return st.fcFn(w, d, h); // 正式營運：依實際日結學出來的預估
-    return !w && d === st.dow ? OS.fc(st, h) : Math.round(S.forecast[h] * (WF[d] / WF[4]));
+    if (st.fcFn) return st.fcFn(w, d, h); // 依實際日結學出來的預估（live.js 提供）
+    return Math.round(S.forecast[h] * (WF[d] / WF[4]));
   };
-  // 發布狀態：示範版只有下週一個旗標，正式版每週各一個（st.pubW[w]）
-  const setPub = (st, w, v) => { if (st.pubW) st.pubW[w] = v; else if (w === 1) st.pub = v; };
-  const isPub = (st, w) => (st.pubW ? !!st.pubW[w] : w === 1 ? !!st.pub : true);
+  // 發布狀態：每週各一個（st.pubW[w]）
+  const setPub = (st, w, v) => { st.pubW[w] = v; };
+  const isPub = (st, w) => !!st.pubW[w];
   Sch.isPub = isPub;
   Sch.shifts = (st, w) => st.shifts.filter((sh) => (sh.w || 0) === w);
   Sch.kNeed = (need) => Math.max(1, Math.ceil(need * 0.4)); // 廚房至少占 4 成
@@ -219,51 +219,5 @@
     setPub(st, w, false);
     OS.log(st, 'shift', `${OS.actor(st)}清除${w ? '下週' : '本週'}班表`, [`移除 ${gone.length} 個班`]);
     return `已清除${w ? '下週' : '本週'}班表`;
-  };
-  OS.actions.autoSchedule = Sch.auto;
-  OS.actions.publish = Sch.publish;
-  OS.actions.clearWeek = Sch.clear;
-
-  /* ---------- 排班中心的 AI 建議 ---------- */
-  Sch.firstGap = function firstGap(st, w, fromDay) {
-    const cov = Sch.coverage(st, w);
-    const list = Sch.shifts(st, w);
-    const prevSun = w ? Sch.shifts(st, w - 1).filter((x) => x.d === 6) : [];
-    for (let d = fromDay; d < 7; d += 1) {
-      const gap = cov[d].find((x) => x.short > 0);
-      if (!gap) continue;
-      for (const t of S.templates.filter((tt) => covers(tt, gap.h)).sort((a, b) => OS.workH(a) - OS.workH(b))) {
-        const s = st.staff.filter((x) => x.area !== 'manager')
-          .filter((x) => !Sch.canWork(st, list, prevSun, x.id, w, d, t.s, t.e, { ftCap: 40 }))
-          .sort((a, b) => (gap.kShort ? (b.area === 'kitchen') - (a.area === 'kitchen') : 0) || sum(list.filter((y) => y.sid === a.id), OS.workH) - sum(list.filter((y) => y.sid === b.id), OS.workH))[0];
-        if (s) return { gap, s, t, d, w };
-      }
-      return { gap, d, w };
-    }
-    return null;
-  };
-
-  Sch.suggest = function suggest(st, D, add, mgr) {
-    const next = Sch.shifts(st, 1);
-    if (mgr) {
-      D.pendingLeaves.forEach((l) => add({ p: 67, views: ['schedule', 'home'], lvl: 'mid', title: `${OS.staffOf(st, l.sid).name}申請${OS.dayName(l)}請假`, body: `${l.why ? `原因：${l.why}。` : ''}核准後當天的班會移除，缺人的時段會跳出代班建議。`, act: { label: '核准請假', type: 'leave', arg: { id: l.id, ok: true } } }));
-      D.pendingSwaps.forEach((sw) => add({ p: 66, views: ['schedule'], lvl: 'mid', title: `${OS.staffOf(st, sw.from).name}想換班給${OS.staffOf(st, sw.to).name}`, body: '核准後兩個人的班表、人力成本與勞基法檢查會一起更新。', act: { label: '核准換班', type: 'swap', arg: { id: sw.id, ok: true } } }));
-      const g = st.dow < 6 ? Sch.firstGap(st, 0, st.dow + 1) : null;
-      if (g && g.s) add({ p: 64, views: ['schedule'], lvl: 'mid', title: `${day(0, g.d)} ${g.gap.h}:00 缺 ${g.gap.short} 人`, body: `預估 ${g.gap.f} 單需 ${g.gap.need} 人，排了 ${g.gap.sched} 人。${g.s.name}可上、排了不違反工時規則。`, act: { label: `排${g.s.name} ${hm(g.t.s)}–${hm(g.t.e)}`, type: 'addShift', arg: { sid: g.s.id, w: 0, d: g.d, s: g.t.s, e: g.t.e } } });
-      const bad = Sch.law(st, 0).issues.filter((x) => x.lvl === 'bad')[0] || Sch.law(st, 1).issues.filter((x) => x.lvl === 'bad')[0];
-      if (bad) add({ p: 68, views: ['schedule', 'home'], lvl: 'high', title: `${OS.staffOf(st, bad.sid).name}：${bad.rule}`, body: `${bad.text}。違反勞基法可能被罰款，請調整這個班。`, act: bad.id ? { label: '調整這個班', type: 'editShift', arg: bad.id } : { label: '看排班', type: 'goto', arg: 'schedule' } });
-      if (!next.length) {
-        const tot = sum(OS.WEEK.map((_, d) => sum(OS.HOURS, (h) => Sch.fc(st, 1, d, h))));
-        add({ p: 62, views: ['schedule', 'home'], lvl: st.dow >= 3 ? 'mid' : 'info', title: '下週班表還沒排', body: `依下週預估 ${tot} 單、每個時段的人力需求、員工可上班時段與請假，AI 先排一版不違反工時規則的草稿，你再微調。班表每週四公布（HR-01）。`, act: { label: 'AI 排下週班表', type: 'auto' } });
-      } else if (!st.pub) {
-        const x = Sch.stats(st, 1);
-        add({ p: 61, views: ['schedule', 'home'], lvl: 'mid', title: '下週班表草稿待發布', body: `${x.shifts} 個班、${x.hours} 小時、約 ${OS.money(x.cost)}；${x.okSlots}/${x.slots} 個時段人力足夠，勞基法 ${x.bad ? `${x.bad} 項違規` : '沒有違規'}。發布後 LINE 通知每位員工。`, act: { label: '發布下週班表', type: 'publish' } });
-      }
-    } else {
-      const me = OS.staffOf(st, st.me);
-      const mine = next.filter((x) => x.sid === me.id && !x.draft);
-      if (st.pub && mine.length) add({ p: 60, views: ['schedule', 'home'], lvl: 'info', title: `下週班表公布了：${mine.length} 個班`, body: `共 ${sum(mine, OS.workH)} 小時，預估薪資 ${OS.money(sum(mine, OS.workH) * me.wage)}。有問題可以申請換班或請假。`, act: { label: '看下週班表', type: 'week', arg: 1 } });
-      add({ p: 45, views: ['schedule'], lvl: 'info', title: '登記你的可上班時段', body: 'AI 排下週班表時只會排在你登記可以的時段；有考試或私事，先在這裡改，或直接申請請假。', act: { label: '看可上班時段', type: 'goto', arg: 'schedule' } });
-    }
   };
 })(typeof window !== 'undefined' ? window : globalThis);

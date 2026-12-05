@@ -1,52 +1,18 @@
-/* 餐廳營運中樞：示範用的種子資料（品牌、菜單、食材、員工、SOP、評論都是虛構的）。
-   想換成自己的店：只要改這個檔案，其他模組都從這裡算出來。 */
+/* 餐廳營運中樞：營業時間、基準來客曲線，以及開通時「先放範例員工、食材與 SOP」用的範例資料（人名、店名都是虛構的）。 */
 (function (root) {
   const OS = root.OS || (root.OS = {});
 
   OS.OPEN = 11 * 60; // 11:00 開門
-  OS.CLOSE = 21 * 60; // 21:00 最後點餐
   OS.END = 21 * 60 + 30; // 21:30 打烊
   OS.HOURS = [11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
   OS.WEEK = ['一', '二', '三', '四', '五', '六', '日'];
 
-  // 每個角色能進的頁面（RBAC）。順序就是選單順序。
-  OS.ROLES = {
-    staff: { name: '員工', who: '王小美・外場組長', views: ['home', 'schedule', 'ops', 'knowledge', 'flow'] },
-    manager: { name: '店長', who: '陳怡君・信義店店長', views: ['home', 'sales', 'schedule', 'ops', 'reviews', 'knowledge', 'flow'] },
-    owner: { name: '老闆', who: '加盟主／總部', views: ['home', 'overview', 'sales', 'schedule', 'ops', 'reviews', 'knowledge', 'trends', 'flow'] },
-  };
-  OS.VIEWS = {
-    home: { name: '門市工作台', sub: '每天打開先看這裡' },
-    overview: { name: '營運總覽', sub: '財務、成本與門市健康度' },
-    sales: { name: '營收與銷售', sub: '今天賣了什麼、什麼時候賣' },
-    schedule: { name: '排班中心', sub: '人力預估、班表、勞基法檢查' },
-    ops: { name: '門市營運', sub: '出勤、庫存、叫貨與盤點' },
-    reviews: { name: '客服與輿情', sub: 'Google 評論與改善行動' },
-    knowledge: { name: '知識中心', sub: 'SOP 問答與文件' },
-    trends: { name: '市場趨勢', sub: '消費趨勢與菜單建議' },
-    flow: { name: '營運流程', sub: '資料怎麼聯動、一天怎麼跑' },
-  };
-
   const SEED = {};
   OS.SEED = SEED;
 
-  SEED.store = { brand: '日日麵飯館', name: '信義店', seats: 42, target: 52000, rent: 150000, utilities: 38000, platformFee: 0.3 };
-
-  // 今天的預估單量（依過去 8 週同星期、同時段平均）
+  // 基準來客曲線：一天各小時的單量，用來把一天的預估分到每個小時
   SEED.forecast = { 11: 18, 12: 48, 13: 32, 14: 10, 15: 6, 16: 8, 17: 24, 18: 46, 19: 36, 20: 14 };
   SEED.capacity = 10; // 1 位人力每小時大約能消化的單數
-
-  // bom：一份用掉多少食材；w：點單熱度
-  SEED.menu = [
-    { id: 'm1', name: '紅燒牛肉麵', price: 180, cat: '麵食', w: 22, bom: { beef: 0.12, noodle: 0.2, veg: 0.05 } },
-    { id: 'm2', name: '番茄牛肉麵', price: 190, cat: '麵食', w: 8, bom: { beef: 0.12, noodle: 0.2, tomato: 0.12 } },
-    { id: 'm3', name: '滷肉飯', price: 45, cat: '飯類', w: 20, bom: { pork: 0.08, rice: 0.12 } },
-    { id: 'm4', name: '雞腿便當', price: 130, cat: '飯類', w: 16, bom: { leg: 1, rice: 0.15, veg: 0.08 } },
-    { id: 'm5', name: '酸辣湯餃', price: 110, cat: '湯品', w: 9, bom: { dump: 10, tofu: 0.05 } },
-    { id: 'm6', name: '燙青菜', price: 50, cat: '小菜', w: 10, bom: { veg: 0.15 } },
-    { id: 'm7', name: '滷味拼盤', price: 80, cat: '小菜', w: 7, bom: { egg: 2, tofu: 0.08 } },
-    { id: 'm8', name: '冬瓜紅茶', price: 35, cat: '飲料', w: 8, bom: { tea: 0.4 } },
-  ];
 
   // stock 是今天開店時的量；lead 是叫貨到貨要幾分鐘
   SEED.ing = [
@@ -92,42 +58,9 @@
     { k: '中晚', s: 14 * 60, e: 21 * 60 },
     { k: '全日', s: 10 * 60 + 30, e: 19 * 60 + 30 },
   ];
-  // 今日情境（正式版天氣接中央氣象署、活動接行事曆）
-  SEED.weather = {
-    sun: { name: '晴天', mult: 1, mix: [0.6, 0.25, 0.15], soup: 1 },
-    rain: { name: '下雨', mult: 0.95, mix: [0.45, 0.2, 0.35], soup: 1.1 },
-    cold: { name: '寒流', mult: 1.1, mix: [0.62, 0.2, 0.18], soup: 1.4 },
-  };
-  SEED.promo = {
-    none: { name: '一般日', mult: 1 },
-    deliv: { name: '外送平台 85 折', mult: 1.06, deliv: 0.12 },
-    event: { name: '附近活動散場', mult: 1, late: 1.35 },
-  };
-  SEED.soups = ['m1', 'm2', 'm5'];
-  // 實際用量會比配方多一點（份量手感、試味、掉落）：盤點時才看得出來
-  SEED.drift = { beef: 0.08, pork: 0.05, leg: 0.02, noodle: 0.03, veg: 0.06 };
-  SEED.countItems = ['beef', 'pork', 'leg', 'noodle', 'veg'];
   SEED.areas = { manager: '管理', kitchen: '廚房', floor: '外場', all: '全員' };
 
   const t = (h, m) => h * 60 + (m || 0);
-  // 今天（示範情境）的班表：午間 12 點、晚間 18 點各缺 1 人；吳俊傑會遲到
-  SEED.todayShifts = [
-    ['s1', t(10), t(20)], ['s2', t(9, 30), t(14, 30)], ['s2', t(16, 30), t(21, 30)],
-    ['s3', t(10, 30), t(15)], ['s3', t(17), t(21, 30)], ['s4', t(9, 30), t(14, 30)],
-    ['s5', t(14), t(21)], ['s6', t(12), t(15), 40], ['s8', t(16, 30), t(21, 30)],
-  ];
-  // 其他日子的班表樣板
-  SEED.weekdayShifts = [
-    ['s1', t(10, 30), t(19, 30)], ['s2', t(9, 30), t(14)], ['s2', t(17), t(21, 30)],
-    ['s3', t(10, 30), t(15)], ['s3', t(17), t(21, 30)], ['s4', t(9, 30), t(14, 30)],
-    ['s5', t(14), t(21)], ['s6', t(11, 30), t(14, 30)], ['s8', t(16, 30), t(21, 30)],
-  ];
-  SEED.weekendShifts = SEED.weekdayShifts.concat([
-    ['s7', t(11), t(20)], ['s6', t(17), t(21)], ['s4', t(17), t(21)],
-  ]);
-  // 休假：距離今天第幾天休（今天的示範情境大家都有班），全職每週休 2 天
-  SEED.daysOff = { s1: [3, 6], s2: [2, 5], s3: [1, 4], s4: [3, 4], s5: [1, 2], s6: [2, 3, 5], s8: [1, 6] };
-
   SEED.tasks = [
     { id: 't1', phase: 'open', title: '開啟設備並記錄冷藏／冷凍溫度', due: t(10), area: 'kitchen', sop: 'OPS-02', done: true },
     { id: 't2', phase: 'open', title: '備料確認：牛腱、滷肉、湯底', due: t(10, 30), area: 'kitchen', sop: 'SOP-05', done: true },
@@ -152,45 +85,6 @@
     { id: 'peak2', name: '晚間尖峰', s: t(17), e: t(20, 30) },
     { id: 'close', name: '打烊日結', s: t(20, 30), e: t(22) },
   ];
-
-  // 行事曆：d 是距離今天幾天
-  SEED.events = [
-    { d: -3, title: '月初盤點完成', type: 'inv' },
-    { d: 0, title: '主推番茄牛肉麵', type: 'promo' },
-    { d: 2, title: '月中盤點', type: 'inv' },
-    { d: 5, title: '總部稽核（開店 SOP v3.2）', type: 'audit' },
-    { d: 9, title: '冬季新品 酸菜白肉鍋 上市', type: 'launch' },
-    { d: 16, title: '聖誕套餐檔期開始', type: 'promo' },
-    { d: 20, title: '教育訓練：客訴處理', type: 'hr' },
-  ];
-  SEED.eventTypes = { inv: '盤點', promo: '行銷', audit: '稽核', launch: '新品', hr: '訓練' };
-
-  SEED.notes = [
-    { id: 'n1', d: -3, tag: '採購', title: '12 月起牛腱進價調漲 6%', body: '供應商通知 12/1 起牛腱每公斤 420 元（原 396 元）。請留意牛肉麵毛利，總部 12/15 前公告是否調整售價。', sop: null },
-    { id: 'n2', d: -2, tag: '營運', title: '開店 SOP 更新為 v3.2', body: '新增「開店前 5 分鐘朝會」與冷藏溫度一天記錄兩次，稽核以新版為準。', sop: 'SOP-01' },
-    { id: 'n3', d: -1, tag: '訓練', title: '冬季新品教育訓練已上架', body: '酸菜白肉鍋製作標準請在上市前看完，並通過門市小測驗。', sop: 'SOP-05' },
-  ];
-
-  // 過去 30 天的 Google 評論
-  SEED.reviews = [
-    { ago: 1, star: 2, cat: '出餐速度', slot: 12, text: '中午等了快 25 分鐘才上麵，店員一直在跑，但人好像不夠。' },
-    { ago: 1, star: 5, cat: '餐點', slot: 19, text: '紅燒牛肉麵的牛腱很軟嫩，湯頭濃但不膩，會再來。' },
-    { ago: 2, star: 4, cat: '環境', slot: 13, text: '座位乾淨明亮，只是中午有點擠。', replied: true },
-    { ago: 3, star: 3, cat: '餐點', slot: 18, text: '番茄牛肉麵今天湯偏鹹，其他都不錯。', replied: true },
-    { ago: 4, star: 2, cat: '出餐速度', slot: 18, text: '晚上外帶等了 20 分鐘，說好的時間沒拿到。' },
-    { ago: 5, star: 5, cat: '服務', slot: 12, text: '小美很親切，還主動幫我們換了大桌。', replied: true },
-    { ago: 6, star: 1, cat: '出餐速度', slot: 12, text: '午休只有一小時，等餐就等了半小時，不會再來。', replied: true },
-    { ago: 8, star: 4, cat: '餐點', slot: 13, text: '滷肉飯肥瘦剛好，價格實在。', replied: true },
-    { ago: 9, star: 5, cat: '環境', slot: 19, text: '店面整潔，廁所也很乾淨，適合帶小孩。', replied: true },
-    { ago: 11, star: 3, cat: '服務', slot: 18, text: '點餐櫃台只有一個人，排隊有點久。', replied: true },
-    { ago: 13, star: 5, cat: '餐點', slot: 12, text: '雞腿便當皮脆肉嫩，配菜也有變化。', replied: true },
-    { ago: 16, star: 4, cat: '服務', slot: 19, text: '服務人員有禮貌，餐點出得算快。', replied: true },
-    { ago: 20, star: 2, cat: '環境', slot: 13, text: '冷氣有點弱，吃牛肉麵吃到流汗。', replied: true },
-    { ago: 24, star: 5, cat: '餐點', slot: 12, text: '酸辣湯餃很夠味，冬天吃剛好。', replied: true },
-    { ago: 27, star: 5, cat: '餐點', slot: 19, text: '牛肉麵份量足，湯可以續，CP 值高。', replied: true },
-    { ago: 29, star: 4, cat: '服務', slot: 12, text: '外帶包裝很用心，湯和麵分開裝不會糊。', replied: true },
-  ];
-  SEED.reviewCats = ['餐點', '服務', '出餐速度', '環境'];
 
   // 知識中心：SOP 文件。kw 是問答比對用的關鍵字。
   SEED.docs = [
@@ -222,24 +116,4 @@
   SEED.docCats = { SOP: '標準作業', OPS: '營運', HR: '人事', MKT: '行銷', BR: '品牌' };
   SEED.quickAsks = ['客人說湯太鹹怎麼辦？', '煮麵機不加熱', '我想換班要怎麼做？', '一碗牛肉麵放幾克牛肉？', '尖峰人不夠怎麼辦？'];
 
-  SEED.trends = {
-    insights: [
-      { tag: '季節', title: '湯麵類搜尋 4 週上升 38%', body: '入冬後「牛肉麵」「湯餃」搜尋上升，週五晚間最高。' },
-      { tag: '外送', title: '一人份套餐占外送訂單 41%', body: '單人加班族與學生是主力，主餐＋飲料組合最常被點。' },
-      { tag: '價格', title: '外送客單價比內用高約 23%', body: '加購飲料與小菜是主因，套餐化能把這個差距留在內用。' },
-    ],
-    weeks: ['10/13', '10/20', '10/27', '11/3', '11/10', '11/17', '11/24', '12/1'],
-    heat: [
-      { name: '牛肉麵', values: [62, 64, 63, 70, 74, 80, 86, 92] },
-      { name: '酸辣湯', values: [40, 41, 45, 47, 52, 55, 61, 66] },
-      { name: '一人小火鍋', values: [55, 57, 56, 58, 60, 59, 63, 64] },
-    ],
-    keywords: [['牛肉麵 推薦', 100], ['番茄牛肉麵', 82], ['酸辣湯餃', 64], ['一人 小火鍋', 58], ['外帶 便當', 51], ['素食 湯麵', 37]],
-  };
-
-  // 其他門市（只在老闆的多店比較出現）
-  SEED.otherStores = [
-    { name: '板橋店', ach: 0.97, labor: 0.251, food: 0.340, star: 4.3, health: 82 },
-    { name: '台中公益店', ach: 0.88, labor: 0.279, food: 0.358, star: 4.1, health: 71 },
-  ];
 })(typeof window !== 'undefined' ? window : globalThis);

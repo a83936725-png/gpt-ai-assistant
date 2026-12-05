@@ -1,0 +1,232 @@
+/* 餐廳營運中樞（正式營運版）的伺服器：全店共用一份資料，員工、店長、老闆各自用「名字＋PIN」登入。
+ *   GET  /config   → 門市開通了沒、登入名單（只有名字、職稱、角色）
+ *   POST /setup    → 第一次開通（建立門市與老闆）；之後一律 409
+ *   POST /login    → {sid, pin} → token（30 天）
+ *   GET  /state    → 我看得到的資料（員工看不到別人的時薪、營收、PIN）
+ *   POST /action   → {type, arg}：打卡、任務、排班、請假換班、叫貨、盤點、日結……權限在 live.js 判斷
+ *   POST /restore  → 老闆用備份檔還原（PIN 沿用；新出現的人給臨時 PIN 1234，第一次登入要改）
+ *   POST /wipe     → 老闆輸入 PIN 後清除全部資料
+ * 營運規則全部在 restaurant-os/js/live.js，瀏覽器的單機試用和這裡跑的是同一份程式。
+ * Env: KV_REST_API_URL + KV_REST_API_TOKEN（或 UPSTASH_REDIS_REST_URL/TOKEN）存資料；
+ *      RESTAURANT_AUTH_SECRET（≥32 字元；沒有就用 MOM_AUTH_SECRET，再沒有就自動產生一組存在資料庫）；
+ *      RESTAURANT_SETUP_KEY（選填：開通時要輸入的開通碼，避免別人搶先開通）。 */
+import express from 'express';
+import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import vm from 'vm';
+import { storeFromEnv } from '../mom-api/store.js';
+import {
+  hashPassword, verifyPassword, makeSigner, ipBucket, safeEqual, DUMMY_HASH,
+} from '../mom-api/auth.js';
+
+const KEY = 'ros:state';
+const LOCK = 'ros:lock';
+const TTL = 30 * 86400;
+const PIN = /^\d{4,8}$/;
+const ENGINE = ['data.js', 'engine.js', 'schedule.js', 'live.js'];
+
+// 跟瀏覽器同一份營運規則，在隔離的 context 裡執行
+export function loadEngine(dir = path.join(process.cwd(), 'restaurant-os', 'js')) {
+  const ctx = vm.createContext({ console });
+  ENGINE.forEach((f) => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f }));
+  return ctx.OS;
+}
+
+class HttpError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
+
+export function createRestaurantRouter({
+  store = storeFromEnv(), env = process.env, now = () => Date.now(), OS = loadEngine(),
+} = {}) {
+  const L = OS.live;
+  const router = express.Router();
+  const prodLike = env.NODE_ENV === 'production' || !!env.VERCEL;
+  // 正式主機沒有接資料庫：每個伺服器副本各存各的，資料會不見。這時回報 no_database，網頁改用單機試用並提醒
+  const noDb = prodLike && store.kind === 'memory';
+  const strong = (s) => (s && s.length >= 32 ? s : '');
+  let signer = null;
+  async function tokens() {
+    if (signer) return signer;
+    let secret = strong(env.RESTAURANT_AUTH_SECRET) || strong(env.MOM_AUTH_SECRET);
+    if (!secret) {
+      secret = await store.getJson('ros:secret');
+      if (!secret) {
+        if (await store.claimOnce('ros:secret-init', 30)) await store.setJson('ros:secret', crypto.randomBytes(32).toString('hex'));
+        else await wait(300);
+        secret = await store.getJson('ros:secret');
+      }
+      if (!secret) throw new HttpError(503, '伺服器忙線中，請再試一次');
+    }
+    signer = makeSigner(secret);
+    return signer;
+  }
+  const bucket = (req) => {
+    const ip = (env.VERCEL && req.get('x-real-ip')) || (req.socket && req.socket.remoteAddress) || req.ip || '';
+    return crypto.createHash('sha256').update(`ros:${ipBucket(ip)}`).digest('hex').slice(0, 20);
+  };
+  async function limit(key, max, windowSec) {
+    if ((await store.hit(`ros:rl:${key}`, windowSec, now())) > max) throw new HttpError(429, '嘗試太多次，請稍後再試');
+  }
+  const load = () => store.getJson(KEY);
+  // 同一時間只有一個寫入：拿不到鎖就等一下再試
+  async function locked(fn) {
+    const claim = async (left) => {
+      if (await store.claimOnce(LOCK, 10, now())) return true;
+      if (!left) return false;
+      await wait(120);
+      return claim(left - 1);
+    };
+    if (!(await claim(25))) throw new HttpError(503, '大家同時在改，請再按一次');
+    try { return await fn(); } finally { await store.clearFlag(LOCK); }
+  }
+  // epoch：每次開通都不一樣，清除再重新開通後，舊的 token 全部失效
+  const issue = async (st, s) => (await tokens()).issue({ sid: s.id, tv: s.tv || 1, c: st.epoch }, TTL);
+  const session = (st, sid) => {
+    const s = st.staff.find((x) => x.id === sid);
+    return { me: sid, state: L.visible(st, sid), pinTemp: !!(s && s.pinTemp) };
+  };
+  const config = (st) => ({
+    ok: true,
+    ready: !!st,
+    store: st ? st.store.name : '',
+    staff: st ? L.loginList(st) : [],
+    persistent: store.kind !== 'memory',
+    needKey: !st && !!env.RESTAURANT_SETUP_KEY,
+    sample: !!st && st.staff.some((s) => s.active && s.pinTemp && s.role !== 'owner'),
+  });
+
+  router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
+  const small = express.json({ limit: '20kb' });
+  const big = express.json({ limit: '1mb' }); // 還原備份
+  router.use((req, res, next) => (req.path === '/restore' ? big : small)(req, res, next));
+  router.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
+    res.status(err && err.type === 'entity.too.large' ? 413 : 400).json({ error: '資料格式不對' });
+  });
+  const h = (fn) => (req, res) => fn(req, res).catch((e) => {
+    if (e instanceof L.Oops) { res.status(400).json({ error: e.message }); return; }
+    if (e instanceof HttpError) { res.status(e.status).json({ error: e.message }); return; }
+    if (env.NODE_ENV !== 'test') console.error('[restaurant-api]', e);
+    res.status(500).json({ error: '伺服器出了點問題，請再試一次' });
+  });
+  router.use((req, res, next) => {
+    if (noDb) { res.status(503).json({ ok: false, error: 'no_database' }); return; }
+    next();
+  });
+
+  async function auth(req) {
+    const m = /^Bearer (.+)$/.exec(req.get('authorization') || '');
+    const t = m && (await tokens()).verify(m[1]);
+    if (!t) throw new HttpError(401, '請重新登入');
+    const st = await load();
+    const s = st && st.staff.find((x) => x.id === t.sid && x.active);
+    if (!s || (s.tv || 1) !== t.tv || st.epoch !== t.c) throw new HttpError(401, '請重新登入');
+    return { st, s };
+  }
+  const pinOf = (v) => {
+    const p = String(v == null ? '' : v);
+    if (!PIN.test(p)) throw new HttpError(400, 'PIN 要 4–8 位數字');
+    return p;
+  };
+
+  router.get('/config', h(async (req, res) => { res.json(config(await load())); }));
+
+  router.post('/setup', h(async (req, res) => {
+    await limit(`setup:${bucket(req)}`, 10, 3600);
+    const b = req.body || {};
+    if (env.RESTAURANT_SETUP_KEY && !safeEqual(b.key || '', env.RESTAURANT_SETUP_KEY)) throw new HttpError(403, '開通碼不對');
+    const pin = pinOf(b.pin);
+    if (!String(b.store || '').trim() || !String(b.name || '').trim()) throw new HttpError(400, '請填門市名稱和你的名字');
+    const out = await locked(async () => {
+      if (await load()) throw new HttpError(409, '這家店已經開通了，請重新整理後登入');
+      const st = L.create({
+        store: b.store, ownerName: b.name, ownerPin: await hashPassword(pin), sample: !!b.sample, samplePin: b.sample ? await hashPassword('1234') : '',
+      }, now());
+      st.epoch = crypto.randomBytes(9).toString('base64url');
+      await store.setJson(KEY, st);
+      return st;
+    });
+    res.status(201).json({ token: await issue(out, out.staff[0]), ...session(out, out.staff[0].id) });
+  }));
+
+  router.post('/login', h(async (req, res) => {
+    const b = req.body || {};
+    const sid = String(b.sid || '').slice(0, 12);
+    await limit(`login:${bucket(req)}`, 40, 600);
+    await limit(`login-sid:${sid}`, 10, 600); // 一個人 10 分鐘最多試 10 次 PIN
+    const st = await load();
+    const s = st && st.staff.find((x) => x.id === sid && x.active);
+    const ok = await verifyPassword(String(b.pin || '').slice(0, 8), s ? s.pin : DUMMY_HASH);
+    if (!s || !ok) throw new HttpError(401, 'PIN 不對');
+    res.json({ token: await issue(st, s), ...session(st, s.id) });
+  }));
+
+  router.post('/logout', (req, res) => { res.json({ ok: true }); });
+
+  router.get('/state', h(async (req, res) => {
+    const { st, s } = await auth(req);
+    res.json(session(st, s.id));
+  }));
+
+  router.post('/action', h(async (req, res) => {
+    const first = await auth(req);
+    await limit(`act:${first.s.id}`, 120, 60);
+    const b = req.body || {};
+    const type = String(b.type || '');
+    const arg = b.arg && typeof b.arg === 'object' && !Array.isArray(b.arg) ? { ...b.arg } : {};
+    if (arg.pin != null && arg.pin !== '') arg.pinHash = await hashPassword(pinOf(arg.pin));
+    delete arg.pin;
+    const out = await locked(async () => {
+      const { st, s } = await auth(req); // 拿到鎖之後重新讀，避免蓋掉別人剛存的
+      const tv = s.tv || 1;
+      const msg = L.act(st, type, arg, s.id, now());
+      await store.setJson(KEY, st);
+      return {
+        st, msg, me: st.staff.find((x) => x.id === s.id), tv,
+      };
+    });
+    const extra = out.me && out.me.active && (out.me.tv || 1) !== out.tv ? { token: await issue(out.st, out.me) } : {};
+    res.json({ msg: out.msg, ...extra, ...session(out.st, first.s.id) });
+  }));
+
+  router.post('/restore', h(async (req, res) => {
+    const { s } = await auth(req);
+    if (s.role !== 'owner') throw new HttpError(403, '只有老闆可以還原備份');
+    const obj = req.body && req.body.state;
+    if (!L.validate(obj)) throw new HttpError(400, '這不是這個系統的備份檔');
+    const tmp = await hashPassword('1234');
+    const out = await locked(async () => {
+      const cur = await load();
+      obj.staff.forEach((x) => {
+        const old = cur && cur.staff.find((y) => y.id === x.id);
+        Object.assign(x, { pin: (old && old.pin) || tmp, tv: (old && old.tv) || 1 });
+        if (!old) x.pinTemp = true;
+        delete x.hasPin;
+      });
+      const me = obj.staff.find((x) => x.id === s.id && x.active && x.role === 'owner');
+      if (!me) throw new HttpError(400, '備份裡沒有你的老闆帳號，不能用這個帳號還原');
+      obj.epoch = cur ? cur.epoch : crypto.randomBytes(9).toString('base64url');
+      obj.rev = (cur ? cur.rev : 0) + 1;
+      try { L.derive(obj, s.id, now()); } catch (e) { throw new HttpError(400, '備份檔內容有問題，沒有還原'); }
+      await store.setJson(KEY, obj);
+      return obj;
+    });
+    res.json(session(out, s.id));
+  }));
+
+  router.post('/wipe', h(async (req, res) => {
+    const { st, s } = await auth(req);
+    if (s.role !== 'owner') throw new HttpError(403, '只有老闆可以清除資料');
+    await limit(`login-sid:${s.id}`, 10, 600);
+    if (!(await verifyPassword(String((req.body || {}).pin || '').slice(0, 8), s.pin))) throw new HttpError(403, 'PIN 不對');
+    await locked(async () => {
+      const cur = await load();
+      if (cur && cur.epoch === st.epoch) await store.del(KEY);
+    });
+    res.json({ ok: true });
+  }));
+
+  return router;
+}

@@ -11,7 +11,15 @@
   const day = (w, d) => `${w ? '下週' : '週'}${OS.WEEK[d]}`;
 
   // 預估：今天用今日情境，其他天依同星期比例
-  Sch.fc = (st, w, d, h) => (!w && d === st.dow ? OS.fc(st, h) : Math.round(S.forecast[h] * (WF[d] / WF[4])));
+  Sch.WF = WF;
+  Sch.fc = (st, w, d, h) => {
+    if (st.fcFn) return st.fcFn(w, d, h); // 正式營運：依實際日結學出來的預估
+    return !w && d === st.dow ? OS.fc(st, h) : Math.round(S.forecast[h] * (WF[d] / WF[4]));
+  };
+  // 發布狀態：示範版只有下週一個旗標，正式版每週各一個（st.pubW[w]）
+  const setPub = (st, w, v) => { if (st.pubW) st.pubW[w] = v; else if (w === 1) st.pub = v; };
+  const isPub = (st, w) => (st.pubW ? !!st.pubW[w] : w === 1 ? !!st.pub : true);
+  Sch.isPub = isPub;
   Sch.shifts = (st, w) => st.shifts.filter((sh) => (sh.w || 0) === w);
   Sch.kNeed = (need) => Math.max(1, Math.ceil(need * 0.4)); // 廚房至少占 4 成
   const isK = (st, sid) => OS.staffOf(st, sid).area === 'kitchen';
@@ -112,15 +120,18 @@
   };
 
   /* ---------- AI 自動排班（下週） ---------- */
-  Sch.auto = function auto(st) {
-    st.shifts = st.shifts.filter((x) => x.w !== 1);
-    const prevSun = Sch.shifts(st, 0).filter((x) => x.d === 6);
+  Sch.auto = function auto(st, wk, fromDay) {
+    const w = wk == null ? 1 : wk;
+    const from = fromDay || 0;
+    const keep = Sch.shifts(st, w).filter((x) => x.d < from);
+    st.shifts = st.shifts.filter((x) => (x.w || 0) !== w || x.d < from);
+    const prevSun = w ? Sch.shifts(st, w - 1).filter((x) => x.d === 6) : [];
     const need = [];
     const kNeed = [];
     const have = [];
     const kHave = [];
     for (let d = 0; d < 7; d += 1) {
-      need[d] = OS.HOURS.map((h) => OS.need(Sch.fc(st, 1, d, h)));
+      need[d] = OS.HOURS.map((h) => OS.need(Sch.fc(st, w, d, h)));
       kNeed[d] = need[d].map(Sch.kNeed);
       have[d] = OS.HOURS.map(() => 0);
       kHave[d] = OS.HOURS.map(() => 0);
@@ -128,21 +139,22 @@
     const plan = [];
     const T = S.templates;
     const opt = (s) => ({ maxDay: 10, ftCap: 40, maxDays: s.ft ? 5 : 6, gap: 60 });
-    const ok = (s, d, t) => !Sch.canWork(st, plan, prevSun, s.id, 1, d, t.s, t.e, opt(s));
-    const put = (s, d, t) => {
-      plan.push({ sid: s.id, w: 1, d, s: t.s, e: t.e });
+    const ok = (s, d, t) => d >= from && !Sch.canWork(st, plan, prevSun, s.id, w, d, t.s, t.e, opt(s));
+    const put = (s, d, t, kept) => {
+      plan.push({ sid: s.id, w, d, s: t.s, e: t.e, kept });
       OS.HOURS.forEach((h, i) => { if (covers(t, h)) { have[d][i] += 1; if (s.area === 'kitchen') kHave[d][i] += 1; } });
     };
+    keep.forEach((x) => { const s = OS.staffOf(st, x.sid); if (s) put(s, x.d, x, true); });
     const hoursOf = (sid) => sum(plan.filter((p) => p.sid === sid), OS.workH);
     // 1. 店長：預估最低的兩天休，其他天上全日班
-    const dayLoad = OS.WEEK.map((_, d) => ({ d, f: sum(OS.HOURS, (h) => Sch.fc(st, 1, d, h)) })).sort((a, b) => a.f - b.f);
+    const dayLoad = OS.WEEK.map((_, d) => ({ d, f: sum(OS.HOURS, (h) => Sch.fc(st, w, d, h)) })).filter((x) => x.d >= from).sort((a, b) => a.f - b.f);
     const full = T.find((t) => t.k === '全日');
     st.staff.filter((s) => s.area === 'manager').forEach((s) => {
-      dayLoad.slice(2).forEach(({ d }) => { if (ok(s, d, full)) put(s, d, full); });
+      dayLoad.slice(Math.max(0, dayLoad.length - 5)).forEach(({ d }) => { if (ok(s, d, full)) put(s, d, full); });
     });
     // 2. 每天 09:30 要有一位廚房全職備料
     const early = T.find((t) => t.k === '早班');
-    for (let d = 0; d < 7; d += 1) {
+    for (let d = from; d < 7; d += 1) {
       const k = st.staff.filter((s) => s.area === 'kitchen' && s.ft && ok(s, d, early)).sort((a, b) => hoursOf(a.id) - hoursOf(b.id))[0];
       if (k) put(k, d, early);
     }
@@ -151,7 +163,7 @@
       let best = null;
       st.staff.forEach((s) => {
         if (s.area === 'manager') return;
-        for (let d = 0; d < 7; d += 1) {
+        for (let d = from; d < 7; d += 1) {
           T.forEach((t) => {
             let gain = 0;
             let waste = 0;
@@ -170,37 +182,42 @@
       if (!best) break;
       put(best.s, best.d, best.t);
     }
-    plan.forEach((p) => { st.seq.shift += 1; st.shifts.push({ id: `sh${st.seq.shift}`, ...p, late: 0, draft: true }); });
-    st.pub = false;
-    const x = Sch.stats(st, 1);
-    OS.log(st, 'shift', `${OS.actor(st)}用 AI 產生下週班表草稿`, [
-      `依下週預估 ${sum(dayLoad, (y) => y.f)} 單、${st.staff.length} 位員工的可上班時段與請假`,
+    plan.filter((p) => !p.kept).forEach(({ kept, ...p }) => { st.seq.shift += 1; st.shifts.push({ id: `sh${st.seq.shift}`, ...p, late: 0, draft: true }); });
+    setPub(st, w, false);
+    const x = Sch.stats(st, w);
+    const wn = w ? '下週' : '本週';
+    OS.log(st, 'shift', `${OS.actor(st)}用 AI 產生${wn}班表草稿`, [
+      `依${wn}${from ? `週${OS.WEEK[from]}起` : ''}預估 ${sum(dayLoad, (y) => y.f)} 單、${st.staff.length} 位員工的可上班時段與請假`,
       `${x.shifts} 個班、${x.hours} 小時、人力成本約 ${OS.money(x.cost)}`,
       `${x.okSlots}/${x.slots} 個時段人力足夠${x.short.length ? `，${x.short.length} 個時段沒人可排` : ''}`,
       `勞基法：${x.bad ? `${x.bad} 項違規` : '沒有違規'}`,
       '草稿還沒發布，員工看不到',
     ]);
-    return `下週草稿：${x.shifts} 個班，${x.okSlots}/${x.slots} 時段足夠`;
+    return `${wn}草稿：${x.shifts} 個班，${x.okSlots}/${x.slots} 時段足夠`;
   };
 
-  Sch.publish = function publish(st) {
-    Sch.shifts(st, 1).forEach((sh) => { delete sh.draft; });
-    st.pub = true;
-    const x = Sch.stats(st, 1);
-    OS.notify(st, 'all', '【班表】下週班表已公布，請到排班中心確認自己的班');
+  Sch.publish = function publish(st, wk) {
+    const w = wk == null ? 1 : wk;
+    const wn = w ? '下週' : '本週';
+    Sch.shifts(st, w).forEach((sh) => { delete sh.draft; });
+    setPub(st, w, true);
+    const x = Sch.stats(st, w);
+    OS.notify(st, 'all', `【班表】${wn}班表已公布，請到排班中心確認自己的班`);
     st.staff.forEach((s) => {
-      const mine = Sch.shifts(st, 1).filter((sh) => sh.sid === s.id);
-      if (mine.length) OS.notify(st, s.id, `【班表】你下週 ${mine.length} 個班、${sum(mine, OS.workH)} 小時：${mine.sort((a, b) => a.d - b.d || a.s - b.s).slice(0, 3).map((sh) => `週${OS.WEEK[sh.d]} ${hm(sh.s)}`).join('、')}${mine.length > 3 ? '…' : ''}`);
+      const mine = Sch.shifts(st, w).filter((sh) => sh.sid === s.id);
+      if (mine.length) OS.notify(st, s.id, `【班表】你${wn} ${mine.length} 個班、${sum(mine, OS.workH)} 小時：${mine.sort((a, b) => a.d - b.d || a.s - b.s).slice(0, 3).map((sh) => `週${OS.WEEK[sh.d]} ${hm(sh.s)}`).join('、')}${mine.length > 3 ? '…' : ''}`);
     });
-    OS.log(st, 'shift', `${OS.actor(st)}發布下週班表`, [`${x.shifts} 個班、人力成本約 ${OS.money(x.cost)}`, 'LINE 通知全體員工', '員工的「我的班表」同步更新', '之後的修改會個別通知當事人']);
-    return '下週班表已發布';
+    OS.log(st, 'shift', `${OS.actor(st)}發布${wn}班表`, [`${x.shifts} 個班、人力成本約 ${OS.money(x.cost)}`, 'LINE 通知全體員工', '員工的「我的班表」同步更新', '之後的修改會個別通知當事人']);
+    return `${wn}班表已發布`;
   };
-  Sch.clear = function clear(st) {
-    const n = Sch.shifts(st, 1).length;
-    st.shifts = st.shifts.filter((x) => x.w !== 1);
-    st.pub = false;
-    OS.log(st, 'shift', `${OS.actor(st)}清除下週班表`, [`移除 ${n} 個班`]);
-    return '已清除下週班表';
+  Sch.clear = function clear(st, wk, fromDay) {
+    const w = wk == null ? 1 : wk;
+    const from = fromDay || 0;
+    const gone = Sch.shifts(st, w).filter((x) => x.d >= from);
+    st.shifts = st.shifts.filter((x) => !gone.includes(x));
+    setPub(st, w, false);
+    OS.log(st, 'shift', `${OS.actor(st)}清除${w ? '下週' : '本週'}班表`, [`移除 ${gone.length} 個班`]);
+    return `已清除${w ? '下週' : '本週'}班表`;
   };
   OS.actions.autoSchedule = Sch.auto;
   OS.actions.publish = Sch.publish;

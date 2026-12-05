@@ -1,0 +1,216 @@
+/* 餐廳營運中樞（正式營運版）的伺服器：開通、登入、各角色權限、PIN、還原、清除、同時寫入，兩種資料庫都跑。 */
+import {
+  afterAll, beforeAll, describe, expect, test,
+} from '@jest/globals';
+import express from 'express';
+import axios from 'axios';
+import { createRestaurantRouter, loadEngine } from '../../restaurant-api/index.js';
+import { MemoryStore, RedisRestStore } from '../../mom-api/store.js';
+import { fakeRedis } from '../../mom-app/tests/fake-redis.js';
+
+const api = axios.create({ validateStatus: () => true, maxRedirects: 0 });
+const OS = loadEngine();
+async function serve(router) {
+  const app = express();
+  app.use('/restaurant-os/api', router);
+  const server = await new Promise((resolve) => { const s = app.listen(0, () => resolve(s)); });
+  return { server, base: `http://127.0.0.1:${server.address().port}/restaurant-os/api` };
+}
+const close = (s) => new Promise((r) => { s.close(r); });
+const auth = (tok) => ({ headers: { Authorization: `Bearer ${tok}` } });
+// 2026-12-03（四）10:00 台北
+const T0 = Date.parse('2026-12-03T10:00:00+08:00');
+
+function flows(label, makeStore) {
+  describe(`正式營運版 API（${label}）`, () => {
+    let srv; let base; let clock = T0;
+    const tok = {};
+    const ids = {};
+    const post = (p, body, t) => api.post(`${base}/${p}`, body, t ? auth(t) : undefined);
+    const act = (who, type, arg = {}) => post('action', { type, arg }, tok[who]);
+    beforeAll(async () => {
+      ({ server: srv, base } = await serve(createRestaurantRouter({
+        store: makeStore(), env: { NODE_ENV: 'test', RESTAURANT_AUTH_SECRET: 'r'.repeat(40) }, now: () => clock, OS,
+      })));
+    });
+    afterAll(() => close(srv));
+
+    test('還沒開通：config 回報 ready false；沒登入不能讀資料', async () => {
+      const c = await api.get(`${base}/config`);
+      expect(c.status).toBe(200);
+      expect(c.data).toMatchObject({ ok: true, ready: false, staff: [] });
+      expect((await api.get(`${base}/state`)).status).toBe(401);
+      expect((await post('action', { type: 'clockIn' })).status).toBe(401);
+    });
+
+    test('開通：PIN 要 4–8 位數字；開通後不能再開通', async () => {
+      expect((await post('setup', { store: '日日麵飯館', name: '林老闆', pin: '12' })).status).toBe(400);
+      const r = await post('setup', {
+        store: '日日麵飯館 信義店', name: '林老闆', pin: '5678', sample: true,
+      });
+      expect(r.status).toBe(201);
+      expect(r.data.me).toBe('u1');
+      expect(r.data.token).toBeTruthy();
+      tok.owner = r.data.token;
+      expect((await post('setup', { store: 'x', name: 'y', pin: '1111' })).status).toBe(409);
+      const c = await api.get(`${base}/config`);
+      expect(c.data.ready).toBe(true);
+      expect(c.data.sample).toBe(true);
+      expect(JSON.stringify(c.data)).not.toMatch(/scrypt|pin|wage/);
+      c.data.staff.forEach((s) => { ids[s.name] = s.id; });
+      expect(ids['陳怡君']).toBeTruthy();
+    });
+
+    test('登入：PIN 錯 → 401；範例員工用 1234 登入、被要求改 PIN', async () => {
+      expect((await post('login', { sid: ids['王小美'], pin: '0000' })).status).toBe(401);
+      expect((await post('login', { sid: 'nobody', pin: '1234' })).status).toBe(401);
+      const r = await post('login', { sid: ids['王小美'], pin: '1234' });
+      expect(r.status).toBe(200);
+      expect(r.data.pinTemp).toBe(true);
+      tok.mei = r.data.token;
+      tok.mgr = (await post('login', { sid: ids['陳怡君'], pin: '1234' })).data.token;
+      tok.lee = (await post('login', { sid: ids['李佳穎'], pin: '1234' })).data.token;
+    });
+
+    test('員工看不到別人的時薪、PIN 和營收', async () => {
+      const r = await api.get(`${base}/state`, auth(tok.mei));
+      expect(r.status).toBe(200);
+      const { staff } = r.data.state;
+      expect(staff.every((s) => s.pin === undefined && s.tv === undefined)).toBe(true);
+      expect(staff.filter((s) => s.id !== ids['王小美']).every((s) => s.wage === 0)).toBe(true);
+      expect(staff.find((s) => s.id === ids['王小美']).wage).toBeGreaterThan(0);
+      const own = await api.get(`${base}/state`, auth(tok.owner));
+      expect(own.data.state.staff.find((s) => s.id === ids['李佳穎']).wage).toBeGreaterThan(0);
+    });
+
+    test('權限：員工不能排班、日結；店長可以排班並發布，員工看得到', async () => {
+      expect((await act('mei', 'autoSchedule', { w: 1 })).status).toBe(400);
+      expect((await act('mei', 'dayClose', { date: '2026-12-02', rev: 40000, orders: 200 })).status).toBe(400);
+      const a = await act('mgr', 'autoSchedule', { w: 1 });
+      expect(a.status).toBe(200);
+      expect((await act('mgr', 'publish', { w: 1 })).status).toBe(200);
+      const s = await api.get(`${base}/state`, auth(tok.mei));
+      const mine = s.data.state.shifts.filter((x) => x.sid === ids['王小美'] && !x.draft);
+      expect(mine.length).toBeGreaterThan(0);
+    });
+
+    test('打卡、任務、請假與核准，一路寫進同一份資料', async () => {
+      const c = await act('mei', 'clockIn');
+      expect(c.status).toBe(200);
+      expect(c.data.msg).toMatch(/上班/);
+      expect((await act('mei', 'clockIn')).status).toBe(400); // 已經在上班
+      expect((await act('mei', 'task', { id: 't1', done: true })).status).toBe(200);
+      const lv = await act('mei', 'leaveReq', { date: '2026-12-10', why: '期末考' });
+      expect(lv.status).toBe(200);
+      const st = (await api.get(`${base}/state`, auth(tok.mgr))).data.state;
+      const leave = st.leaves.find((l) => l.sid === ids['王小美']);
+      expect(leave.st).toBe('pending');
+      expect((await act('mgr', 'leaveDecide', { id: leave.id, ok: true })).status).toBe(200);
+      const after = (await api.get(`${base}/state`, auth(tok.owner))).data.state;
+      expect(after.leaves.find((l) => l.id === leave.id).st).toBe('ok');
+      expect(after.att.some((x) => x.sid === ids['王小美'] && x.in != null)).toBe(true);
+      expect(after.done['2026-12-03'].t1.by).toBe(ids['王小美']);
+    });
+
+    test('改 PIN：拿到新 token，舊的失效，新 PIN 才能登入', async () => {
+      expect((await act('mei', 'setPin', { pin: '12' })).status).toBe(400);
+      const r = await act('mei', 'setPin', { pin: '2468' });
+      expect(r.status).toBe(200);
+      expect(r.data.token).toBeTruthy();
+      expect(r.data.pinTemp).toBe(false);
+      expect((await api.get(`${base}/state`, auth(tok.mei))).status).toBe(401);
+      expect((await api.get(`${base}/state`, auth(r.data.token))).status).toBe(200);
+      expect((await post('login', { sid: ids['王小美'], pin: '1234' })).status).toBe(401);
+      const again = await post('login', { sid: ids['王小美'], pin: '2468' });
+      expect(again.status).toBe(200);
+      tok.mei = again.data.token;
+    });
+
+    test('人員：店長不能新增店長；老闆可以；停用的人立刻登出', async () => {
+      expect((await act('mgr', 'staffSave', {
+        name: '新店長', title: '店長', role: 'manager', area: 'manager', wage: 250, ft: true, pin: '1357',
+      })).status).toBe(400);
+      const add = await act('mgr', 'staffSave', {
+        name: '新同事', title: '外場兼職', role: 'staff', area: 'floor', wage: 196, ft: false, cap: 20, pin: '1357',
+      });
+      expect(add.status).toBe(200);
+      const nu = add.data.state.staff.find((s) => s.name === '新同事');
+      const li = await post('login', { sid: nu.id, pin: '1357' });
+      expect(li.status).toBe(200);
+      expect((await act('mgr', 'staffRemove', { id: nu.id })).status).toBe(200);
+      expect((await api.get(`${base}/state`, auth(li.data.token))).status).toBe(401);
+      expect((await post('login', { sid: nu.id, pin: '1357' })).status).toBe(401);
+    });
+
+    test('同時好幾個人按，誰的都不會被蓋掉', async () => {
+      const rs = await Promise.all([
+        act('mei', 'task', { id: 't2', done: true }),
+        act('lee', 'task', { id: 't3', done: true }),
+        act('mgr', 'task', { id: 't4', done: true }),
+        act('owner', 'task', { id: 't5', done: true }),
+        act('lee', 'clockIn'),
+      ]);
+      rs.forEach((r) => expect(r.status).toBe(200));
+      const st = (await api.get(`${base}/state`, auth(tok.owner))).data.state;
+      expect(Object.keys(st.done['2026-12-03']).sort()).toEqual(['t1', 't2', 't3', 't4', 't5']);
+      expect(st.att.filter((x) => x.date === '2026-12-03').length).toBe(2);
+    });
+
+    test('日結只給店長和老闆；老闆看得到月報', async () => {
+      const r = await act('mgr', 'dayClose', {
+        date: '2026-12-02', rev: 48200, orders: 231, dine: 120, take: 70, deliv: 41,
+      });
+      expect(r.status).toBe(200);
+      const mei = (await api.get(`${base}/state`, auth(tok.mei))).data.state;
+      expect(mei.sales['2026-12-02'].rev).toBe(0); // 員工只看得到「已日結」，看不到金額
+      const own = (await api.get(`${base}/state`, auth(tok.owner))).data.state;
+      expect(own.sales['2026-12-02'].rev).toBe(48200);
+    });
+
+    test('還原：只有老闆；PIN 沿用', async () => {
+      const own = (await api.get(`${base}/state`, auth(tok.owner))).data.state;
+      expect((await post('restore', { state: own }, tok.mgr)).status).toBe(403);
+      expect((await post('restore', { state: { v: 1 } }, tok.owner)).status).toBe(400);
+      const changed = { ...own, store: { ...own.store, name: '日日麵飯館 還原測試' } };
+      const r = await post('restore', { state: changed }, tok.owner);
+      expect(r.status).toBe(200);
+      expect(r.data.state.store.name).toBe('日日麵飯館 還原測試');
+      expect((await post('login', { sid: ids['王小美'], pin: '2468' })).status).toBe(200);
+      expect((await api.get(`${base}/state`, auth(tok.owner))).status).toBe(200);
+    });
+
+    test('猜 PIN：同一個人 10 分鐘最多 10 次', async () => {
+      clock += 3600e3;
+      const tries = [];
+      for (let i = 0; i < 11; i += 1) tries.push((await post('login', { sid: ids['張家豪'], pin: `90${i}0` })).status);
+      expect(tries.slice(0, 10).every((s) => s === 401)).toBe(true);
+      expect(tries[10]).toBe(429);
+    });
+
+    test('清除：要老闆和正確 PIN；清除後舊 token 全部失效，可以重新開通', async () => {
+      expect((await post('wipe', { pin: '5678' }, tok.mgr)).status).toBe(403);
+      expect((await post('wipe', { pin: '0000' }, tok.owner)).status).toBe(403);
+      expect((await post('wipe', { pin: '5678' }, tok.owner)).status).toBe(200);
+      expect((await api.get(`${base}/config`)).data.ready).toBe(false);
+      expect((await api.get(`${base}/state`, auth(tok.owner))).status).toBe(401);
+      clock += 1000;
+      const r = await post('setup', { store: '新店', name: '新老闆', pin: '8642' });
+      expect(r.status).toBe(201);
+      expect((await api.get(`${base}/state`, auth(tok.owner))).status).toBe(401);
+      expect((await api.get(`${base}/state`, auth(r.data.token))).status).toBe(200);
+    });
+  });
+}
+
+flows('Memory', () => new MemoryStore());
+flows('Redis REST', () => new RedisRestStore({ url: 'https://kv.example', token: 't', http: fakeRedis() }));
+
+describe('正式主機沒有接資料庫', () => {
+  test('回報 no_database（網頁會改用單機試用並提醒）', async () => {
+    const { server, base } = await serve(createRestaurantRouter({ store: new MemoryStore(), env: { NODE_ENV: 'test', VERCEL: '1' }, OS }));
+    const r = await api.get(`${base}/config`);
+    expect(r.status).toBe(503);
+    expect(r.data).toEqual({ ok: false, error: 'no_database' });
+    await close(server);
+  });
+});

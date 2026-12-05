@@ -1,9 +1,9 @@
-// 冒煙測試：所有頁面、三個角色、主要聯動動作都跑一遍，不能有 console 錯誤。
+// 冒煙測試（示範版 demo.html）：所有頁面、三個角色、主要聯動動作都跑一遍，不能有 console 錯誤。
 // 執行：node restaurant-os/tests/smoke.playwright.cjs [截圖資料夾]
 const path = require('path');
 const { chromium } = require('playwright');
 
-const url = `file://${path.join(__dirname, '..', 'index.html')}`;
+const url = `file://${path.join(__dirname, '..', 'demo.html')}`;
 const shots = process.argv[2];
 
 (async () => {

@@ -8,6 +8,7 @@ import storage from '../storage/index.js';
 import { fetchVersion, getVersion } from '../utils/index.js';
 import { getStoredImage, setPublicOrigin } from '../utils/upload-image.js';
 import { createMomRouter } from '../mom-api/index.js';
+import { createRestaurantRouter } from '../restaurant-api/index.js';
 import instagram from '../instagram/index.js';
 import ikigai, { sendPage, servesHome } from '../web/ikigai.js';
 
@@ -35,7 +36,9 @@ app.use('/mom-app', (req, res, next) => {
 });
 app.use('/mom-app', express.static(path.join(process.cwd(), 'mom-app')));
 
-// 餐廳營運中樞（示範）：純前端的靜態網站，測試與文件不公開
+// 餐廳營運中樞：正式營運版的 API（全店共用一份資料，掛在全域 JSON parser 之前，用它自己的大小限制）
+// + 靜態網站（正式營運版 index.html、示範 demo.html），測試與文件不公開
+app.use('/restaurant-os/api', createRestaurantRouter());
 app.use('/restaurant-os', (req, res, next) => {
   if (/^\/(tests|docs)(\/|$)|\.(md|cjs|mjs)$|(^|\/)\./i.test(req.path)) { res.sendStatus(404); return; }
   next();

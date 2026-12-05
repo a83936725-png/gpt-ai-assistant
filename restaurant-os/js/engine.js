@@ -50,7 +50,7 @@
   const todayShifts = (st) => st.shifts.filter((sh) => !sh.w && sh.d === st.dow);
   OS.staffOf = staffOf;
   OS.todayShifts = todayShifts;
-  OS.actor = (st) => ({ staff: staffOf(st, st.me).name, manager: '陳店長', owner: '老闆' }[st.role]);
+  OS.actor = (st) => st.actorName || ({ staff: staffOf(st, st.me).name, manager: '陳店長', owner: '老闆' }[st.role]);
   OS.dayName = (sh) => `${sh.w ? '下週' : '週'}${OS.WEEK[sh.d]}`;
 
   function log(st, kind, text, chain) {
@@ -845,12 +845,12 @@
   };
 
   /* ---------- 知識中心問答（關鍵字比對；正式版換成向量搜尋＋LLM） ---------- */
-  OS.answer = function answer(q) {
+  OS.answer = function answer(q, docs) {
     const text = String(q || '').toLowerCase().trim();
     if (!text) return { doc: null, steps: [] };
     let best = null;
     let bestScore = 0;
-    S.docs.forEach((d) => {
+    (docs || S.docs).forEach((d) => {
       let score = 0;
       d.kw.forEach((k) => { if (text.includes(k.toLowerCase())) score += k.length + 1; });
       if (text.includes(d.title)) score += 6;

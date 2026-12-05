@@ -170,6 +170,21 @@ function flows(label, makeStore) {
       expect((await post('login', { sid: ids['王小美'], pin: '2468' })).status).toBe(200);
     });
 
+    test('PIN 雜湊只在伺服器算：送 pinHash 進來不會改到存的 PIN', async () => {
+      const fake = await act('mei', 'setPin', { pinHash: 'x' });
+      expect(fake.status).toBe(400);
+      expect((await post('login', { sid: ids['王小美'], pin: '2468' })).status).toBe(200);
+      // 店長改員工資料時夾帶 pinHash 也一樣
+      const me = (await api.get(`${base}/state`, auth(tok.mgr))).data.state.staff.find((s) => s.id === ids['王小美']);
+      const edit = await act('mgr', 'staffSave', {
+        id: me.id, name: me.name, title: me.title, role: me.role, area: me.area, wage: me.wage, ft: me.ft, cap: me.cap, pinHash: 'scrypt5$AAAA$BBBB',
+      });
+      expect(edit.status).toBe(200);
+      expect(edit.data.state.staff.find((s) => s.id === me.id).pinTemp).toBeFalsy();
+      expect((await api.get(`${base}/state`, auth(tok.mei))).status).toBe(200); // 沒有被登出
+      expect((await post('login', { sid: ids['王小美'], pin: '2468' })).status).toBe(200);
+    });
+
     test('人員：店長不能新增店長；老闆可以；停用的人立刻登出', async () => {
       expect((await act('mgr', 'staffSave', {
         name: '新店長', title: '店長', role: 'manager', area: 'manager', wage: 250, ft: true, pin: '1357',

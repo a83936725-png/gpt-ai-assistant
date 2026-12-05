@@ -64,6 +64,7 @@
   const sessionOf = (x, sid) => { const s = x.staff.find((y) => y.id === sid); return s.pinTemp ? { me: sid, pinTemp: true, who: { name: s.name, title: s.title } } : { me: sid, state: L.visible(x, sid), pinTemp: false }; };
   async function prepPin(arg) {
     const a = { ...arg };
+    delete a.pinHash; // 雜湊一律在這裡算，不收外面給的
     if (a.pin != null && a.pin !== '') {
       if (!PINOK.test(a.pin)) throw new Error('PIN 要 4–8 位數字');
       a.pinHash = await hashPin(a.pin);

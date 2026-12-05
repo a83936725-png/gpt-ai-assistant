@@ -197,6 +197,7 @@ export function createRestaurantRouter({
     const first = await auth(req, type === 'setPin');
     await limit(`act:${first.s.id}`, 120, 60);
     const arg = b.arg && typeof b.arg === 'object' && !Array.isArray(b.arg) ? { ...b.arg } : {};
+    delete arg.pinHash; // PIN 雜湊只在這裡算；外面送來的一律不收
     if (arg.pin != null && arg.pin !== '') arg.pinHash = await hashPassword(pinOf(arg.pin));
     delete arg.pin;
     const out = await locked(async () => {

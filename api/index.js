@@ -38,7 +38,15 @@ app.use('/mom-app', express.static(path.join(process.cwd(), 'mom-app')));
 
 // 餐廳營運中樞：正式營運版的 API（全店共用一份資料，掛在全域 JSON parser 之前，用它自己的大小限制）
 // + 靜態網站（正式營運版 index.html、示範 demo.html），測試與文件不公開
-app.use('/restaurant-os/api', createRestaurantRouter());
+// 載入失敗（例如部署時少了檔案）只關掉這個 API，不影響 LINE bot 與其他服務
+let restaurantApi;
+try {
+  restaurantApi = createRestaurantRouter();
+} catch (err) {
+  console.error('[restaurant-api] disabled:', err && err.message);
+  restaurantApi = (req, res) => res.status(503).json({ ok: false, error: 'unavailable' });
+}
+app.use('/restaurant-os/api', restaurantApi);
 app.use('/restaurant-os', (req, res, next) => {
   if (/^\/(tests|docs)(\/|$)|\.(md|cjs|mjs)$|(^|\/)\./i.test(req.path)) { res.sendStatus(404); return; }
   next();

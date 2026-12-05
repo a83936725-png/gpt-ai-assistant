@@ -229,6 +229,17 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   await mei.waitForSelector('[data-act=pick]');
   ok((await mei.locator('[data-act=pick]').count()) === 10, '登入名單有 10 人');
 
+  // 伺服器沒接資料庫：改用單機試用，紅色提醒寫出要接的專案、環境和目前的部署
+  const ndCtx = await browser.newContext({ ...devices['iPhone 13'] });
+  await ndCtx.route(/\/restaurant-os\/api\/config/, (r) => r.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'no_database', seen: [], project: 'shop.example.app', env: 'production', deployment: 'AbCd1234' }) }));
+  const nd = await ndCtx.newPage();
+  await nd.goto(url);
+  await nd.waitForSelector('[data-form=setup]');
+  const ndBanner = await nd.locator('.banner.bad').first().innerText();
+  ok(/單機試用/.test(ndBanner) && /shop\.example\.app/.test(ndBanner) && /Production/.test(ndBanner) && /AbCd1234/.test(ndBanner), '沒接資料庫時提醒寫出專案、環境和部署');
+  await shot(nd, '13-no-database-phone');
+  await ndCtx.close();
+
   await browser.close();
   server.close();
   if (errors.length) { console.error(errors.join('\n')); process.exit(1); }

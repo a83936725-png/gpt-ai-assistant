@@ -31,6 +31,7 @@
   let lastMin = -1;
   let pinAsked = false;
   let noDb = false;
+  let dbWhere = null; // 伺服器回報自己是哪個 Vercel 專案、哪種環境、哪一次部署（沒接資料庫時用來指路）
   let whyStack = []; // 數字說明裡一路點下去的路徑，給「上一個」用
   let whyCur = null;
 
@@ -150,7 +151,7 @@
       clearTimeout(t);
       const j = await r.json().catch(() => null);
       if (r.ok && j && j.ok) { cfg = j; return server; }
-      if (j && j.error === 'no_database') noDb = true;
+      if (j && j.error === 'no_database') { noDb = true; dbWhere = j; }
     } catch (e) { /* 沒有伺服器：用這台裝置 */ }
     return local;
   }
@@ -165,7 +166,11 @@
   }
   const seen = () => { try { return JSON.parse(localStorage.getItem(SEENKEY)) || {}; } catch (e) { return {}; } };
   function storageNote() {
-    if (api.mode === 'local' && noDb) return '<p class="banner bad">伺服器還沒接資料庫（Vercel KV／Upstash），所以先用單機試用：資料只存在這台裝置。接好資料庫後重新整理，就會變成全店共用。</p>';
+    if (api.mode === 'local' && noDb) {
+      const w = dbWhere || {};
+      const where = w.project ? `<br><small>要接的地方：Vercel 上網域是 <b>${esc(w.project)}</b> 的專案 → Storage → 連 Upstash（KV），環境勾 <b>${esc(w.env === 'production' ? 'Production' : w.env || 'Production')}</b> → 重新部署。目前的部署：${esc(w.deployment || '—')}</small>` : '';
+      return `<p class="banner bad">伺服器還沒接資料庫（Vercel KV／Upstash），所以先用單機試用：資料只存在這台裝置。接好資料庫後重新整理，就會變成全店共用。${where}</p>`;
+    }
     if (api.mode === 'local') return '<p class="banner">單機試用：資料只存在這台裝置的瀏覽器，換手機看不到。要讓全店手機共用，請把網站部署到伺服器（說明在 docs/LIVE.md）。</p>';
     if (cfg.persistent === false) return '<p class="banner bad">伺服器還沒接資料庫（Vercel KV／Upstash）：資料可能在伺服器重啟後消失，請先完成設定再正式使用。</p>';
     return '';

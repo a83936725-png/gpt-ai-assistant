@@ -15,6 +15,16 @@ https://你的網域/restaurant-os/
 - `KV_REST_API_URL`、`KV_REST_API_TOKEN`（或 `UPSTASH_REDIS_REST_URL`、`UPSTASH_REDIS_REST_TOKEN`）
 
 沒接資料庫時，伺服器會回報 `no_database`，網頁自動改成「單機試用」並顯示紅色提醒，不會讓你在會遺失的地方輸入資料。
+
+**接了還是顯示紅色提醒？** 打開 `https://你的網域/restaurant-os/api/config`：
+
+- `"ok":true`：已經接好，重新整理網頁即可。
+- `"error":"no_database"`：看回傳的欄位——`project` 是這個網址屬於哪個 Vercel 專案（以網域表示）、`env` 是哪種環境、`deployment` 是哪一次部署、`seen` 是伺服器看得到的資料庫變數名稱（不含值）。
+  - `deployment` 沒變：重新部署沒有部署到這個網址。同一個 repo 連了好幾個 Vercel 專案時，要到網域是 `project` 那個專案的 Deployments，對最上面標 **Production** 的那筆按 Redeploy。
+  - `seen` 是空的：資料庫沒有連到這個專案的這個環境。到那個專案的 Storage，把資料庫連上並勾選 `env` 對應的環境（通常是 Production），再重新部署。
+  - `seen` 有名字但還是 `no_database`：變數名稱或網址格式不對（網址要是 `https://`），改成上面列的名稱。
+
+紅色提醒裡也會寫出要接的專案網域、環境和目前的部署。
 資料存在 `mom:x:ros:state` 這一個 key（和易家做媽媽共用同一個資料庫也不會互相影響）。
 
 ## 3. 環境變數（建議）

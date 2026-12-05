@@ -31,6 +31,8 @@
   let lastMin = -1;
   let pinAsked = false;
   let noDb = false;
+  let whyStack = []; // 數字說明裡一路點下去的路徑，給「上一個」用
+  let whyCur = null;
 
   function toast(msg) {
     const t = $('#toast');
@@ -234,12 +236,15 @@
 
   /* ---------- 對話框與路由 ---------- */
   function openModal(html) {
-    lastFocus = document.activeElement;
-    modal.innerHTML = `<div class="box" role="dialog" aria-modal="true">${html}</div>`;
+    if (modal.hidden) lastFocus = document.activeElement; // 對話框裡換內容時，關閉後仍回到原本的按鈕
+    modal.innerHTML = `<div class="box" role="dialog" aria-modal="true" tabindex="-1">${html}</div>`;
     modal.hidden = false;
     scrim.hidden = false;
-    const f = modal.querySelector('input,select,textarea,.btn.p,.btn');
-    if (f) f.focus();
+    const box = modal.firstElementChild;
+    // 數字說明比較長：焦點放在框本身，從標題和數字開始看（手機上不會一打開就捲到底下的按鈕）
+    const f = box.querySelector('.why') ? null : box.querySelector('input,select,textarea,.btn.p,.btn');
+    if (f) f.focus(); else box.focus({ preventScroll: true });
+    box.scrollTop = 0;
   }
   function closeModal() {
     if (modal.hidden) return;
@@ -287,8 +292,23 @@
     const d = b.dataset;
     const m = (html) => openModal(html);
     switch (d.act) {
-      case 'go': go(d.v); break;
+      case 'go': closeModal(); go(d.v); break;
       case 'close': closeModal(); break;
+      case 'why': {
+        const n = L.why(st, D, d.k, d.a);
+        if (!n) { toast('這個數字只有店長和老闆看得到'); break; }
+        const inside = !modal.hidden && modal.querySelector('.why');
+        if (inside && whyCur) whyStack.push(whyCur); else whyStack = [];
+        whyCur = [d.k, d.a];
+        m(V.why(st, D, n, whyStack.length > 0));
+        break;
+      }
+      case 'whyBack': {
+        const prev = whyStack.pop();
+        const n = prev && L.why(st, D, prev[0], prev[1]);
+        if (n) { whyCur = prev; m(V.why(st, D, n, whyStack.length > 0)); }
+        break;
+      }
       case 'pick': picked = d.id; loginScreen(); break;
       case 'unpick': picked = null; loginScreen(); break;
       case 'logout': logout(); break;

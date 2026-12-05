@@ -95,11 +95,13 @@
   const avgWF = sum(Sch.WF) / 7;
   L.dayForecast = (st, date) => {
     const d = L.dowOf(date);
-    const hist = [];
-    for (let k = 1; k <= 8 && hist.length < 4; k += 1) { const x = st.sales[L.addDays(date, -7 * k)]; if (x && x.orders) hist.push(x.orders); }
-    if (hist.length) return { n: Math.round(sum(hist) / hist.length), src: `近 ${hist.length} 週同星期平均` };
-    return { n: Math.round(st.store.base * (Sch.WF[d] / avgWF)), src: '基準單量（還沒有日結資料）' };
+    const hist = []; // 用到的日子：{ date, orders }，數字說明會列出來
+    for (let k = 1; k <= 8 && hist.length < 4; k += 1) { const day = L.addDays(date, -7 * k); const x = st.sales[day]; if (x && x.orders) hist.push({ date: day, orders: x.orders }); }
+    if (hist.length) return { n: Math.round(sum(hist, (x) => x.orders) / hist.length), src: `近 ${hist.length} 週同星期平均`, hist };
+    const wf = Sch.WF[d] / avgWF;
+    return { n: Math.round(st.store.base * wf), src: '基準單量（還沒有日結資料）', hist, base: st.store.base, wf };
   };
+  L.hourShare = (h) => P[h] || 0; // 這個小時占一天單量的比例（來客曲線）
   L.hourForecast = (st, date, h) => Math.round(L.dayForecast(st, date).n * P[h]);
 
   /* ---------- 週視圖：把日期換算成 schedule.js 用的 w／d ---------- */
@@ -661,7 +663,8 @@
     delete out.epoch;
     out.staff.forEach((s) => { s.hasPin = !!s.pin; delete s.pin; delete s.tv; if (r < 2 && s.id !== me) s.wage = 0; });
     if (r < 2) {
-      out.sales = Object.fromEntries(Object.keys(out.sales).map((d) => [d, { rev: 0, orders: 0, ch: [0, 0, 0], closed: true }]));
+      // 員工看不到金額，但單數照給：大家的預估、需要人數才會一樣
+      out.sales = Object.fromEntries(Object.entries(out.sales).map(([d, x]) => [d, { rev: 0, orders: x.orders, ch: [0, 0, 0], closed: true }]));
       out.pos.forEach((p) => { p.cost = 0; });
       out.log = [];
       out.msgs = L.msgFor(st, me);

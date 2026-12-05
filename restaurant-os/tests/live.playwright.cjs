@@ -73,13 +73,13 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   await owner.fill('#su-pin2', '5678');
   await owner.locator('[data-form=setup] button[type=submit]').click();
   await owner.waitForSelector('#nav a');
-  ok((await owner.locator('#nav a').count()) === 7, '老闆有 7 個功能');
+  ok((await owner.locator('#nav a').count()) === 8, '老闆有 8 個功能（含數字地圖）');
   ok(/林老闆・老闆/.test(await owner.locator('#who').innerText()), '右上角是老闆');
 
   // 員工（手機）：第一次登入要改 PIN → 打卡 → 勾任務 → 請假
   await login(mei, url, '王小美', '1234', '2468');
   await shot(mei, '02-login-staff-phone');
-  ok((await mei.locator('#nav a').count()) === 4, '員工只有 4 個功能');
+  ok((await mei.locator('#nav a').count()) === 5, '員工只有 5 個功能（含數字地圖）');
   ok(await act(mei, '[data-act=clockIn]') === 200, '員工打卡上班');
   ok(/上班/.test(await toast(mei)), '打卡提示');
   ok(/下班打卡/.test(await mei.locator('.clockbtn').innerText()), '按鈕變成下班打卡');
@@ -100,7 +100,7 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
 
   // 店長（平板）：核准請假、AI 排下週並發布、叫貨、驗收、盤點、日結
   await login(mgr, url, '陳怡君', '1234', '1357');
-  ok((await mgr.locator('#nav a').count()) === 7, '店長有 7 個功能');
+  ok((await mgr.locator('#nav a').count()) === 8, '店長有 8 個功能（含數字地圖）');
   ok(/請假/.test(await mgr.locator('main').innerText()), '店長首頁看到請假待處理');
   await mgr.goto(`${url}#schedule`);
   await mgr.waitForSelector('[data-act=leave]');
@@ -168,6 +168,60 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   ok(await mei.evaluate(() => !(window.OS.lD.month && window.OS.lD.month.rev)), '員工端看不到營收');
   await owner.goto(`${url}#today`);
   await shot(owner, '08-owner-today');
+
+  // 數字說明：每張數字卡都能點開；說明裡相連的數字可以一路點下去再回上一個
+  const openWhy = async (page, loc, label) => {
+    await loc.click();
+    await page.waitForSelector('#modal .why');
+    const t = await page.locator('#modal').innerText();
+    ok(/怎麼算/.test(t) && /從這些數字來/.test(t) && /會影響這些數字/.test(t), `${label} 有怎麼算、來源、影響`);
+    await page.locator('#modal [data-act=close]').last().click();
+    ok(await page.locator('#modal').isHidden(), `${label} 說明可以關閉`);
+  };
+  for (const v of ['today', 'sales', 'schedule', 'stock']) {
+    await owner.goto(`${url}#${v}`);
+    await owner.waitForSelector('main .kpis');
+    const cards = owner.locator('main button.kpi');
+    const n = await cards.count();
+    ok(n >= 3, `${v} 頁的數字卡可以點（${n} 張）`);
+    for (let k = 0; k < n; k += 1) await openWhy(owner, cards.nth(k), `${v} 第 ${k + 1} 張數字卡`);
+  }
+  await owner.goto(`${url}#today`);
+  await owner.locator('main button.kpi[data-k=fc]').click();
+  await owner.waitForSelector('#modal .why');
+  await shot(owner, '09-owner-why-forecast');
+  await owner.locator('#modal .links > div:nth-child(2) .lk').first().click();
+  ok((await owner.locator('#modal [data-act=whyBack]').count()) === 1, '點相連的數字後有「上一個」');
+  await owner.locator('#modal [data-act=whyBack]').click();
+  ok(/預估單量/.test(await owner.locator('#modal h2').innerText()), '「上一個」回到原本的數字');
+  await owner.locator('#modal [data-act=close]').last().click();
+  await owner.goto(`${url}#schedule`);
+  await owner.locator('.heat td button').nth(12).click();
+  await owner.waitForSelector('#modal .why');
+  ok(/人力/.test(await owner.locator('#modal h2').innerText()), '熱圖每格都能看怎麼算');
+  await owner.locator('#modal [data-act=close]').last().click();
+  // 數字地圖：四條鏈，每個點都能點開
+  await owner.goto(`${url}#map`);
+  await owner.waitForSelector('.chain .node');
+  const nodes = owner.locator('.chain .node');
+  const nn = await nodes.count();
+  ok(nn >= 18, `老闆的數字地圖有 ${nn} 個點`);
+  await shot(owner, '10-owner-map');
+  for (let k = 0; k < nn; k += 1) await openWhy(owner, nodes.nth(k), `數字地圖第 ${k + 1} 點`);
+  // 員工：數字地圖沒有金額；預估和店長看到的一樣
+  await mei.goto(`${url}#map`);
+  await mei.waitForSelector('.chain .node');
+  // 只有「我本週工時」那一格可以有錢（自己的薪水），其他都不能出現店的金額
+  const meiMap = await mei.locator('main .chain .node:not([data-k=myWeek])').allInnerTexts();
+  ok(meiMap.length >= 10 && !/NT\$/.test(meiMap.join(' ')), '員工的數字地圖除了自己的薪水，沒有店的金額');
+  ok((await mei.evaluate(() => window.OS.lD.fc.n)) === (await owner.evaluate(() => window.OS.lD.fc.n)), '員工和老闆看到同一個今日預估');
+  await shot(mei, '11-staff-map-phone');
+  await mei.goto(`${url}#today`);
+  await mei.locator('main button.kpi[data-k=fc]').click();
+  await mei.waitForSelector('#modal .why');
+  ok(!/NT\$/.test(await mei.locator('#modal').innerText()), '員工的數字說明沒有金額');
+  await shot(mei, '12-staff-why-phone');
+  await mei.locator('#modal [data-act=close]').last().click();
 
   // 登出 → 回到選人畫面
   await mei.locator('[data-act=account]').click();

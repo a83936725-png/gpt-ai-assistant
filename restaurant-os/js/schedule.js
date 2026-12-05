@@ -24,6 +24,7 @@
   Sch.kNeed = (need) => Math.max(1, Math.ceil(need * 0.4)); // 廚房至少占 4 成
   const isK = (st, sid) => OS.staffOf(st, sid).area === 'kitchen';
   const covers = (sh, h) => sh.s <= h * 60 + 30 && sh.e > h * 60 + 30;
+  Sch.covers = covers; // 這個班有沒有涵蓋 h 點（以 h:30 為準）
 
   Sch.coverage = function coverage(st, w) {
     const list = Sch.shifts(st, w);

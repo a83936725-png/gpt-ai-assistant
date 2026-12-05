@@ -230,6 +230,7 @@ to{background:transparent}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:60;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;max-width:calc(100% - 32px);opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.on{opacity:1}
 .foot{margin-top:28px;font-size:13px;color:var(--mute);display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center}
+.foot .off{color:var(--red);background:var(--redbg);border-radius:8px;padding:2px 8px;font-weight:600}
 .empty{color:var(--mute);font-size:14px;padding:12px 0}
 @media(max-width:600px){.top{padding:8px 12px;gap:6px 10px}.brand small{display:none}.clock{margin-left:0;width:100%}.time{font-size:20px}table{font-size:13px}th,td{padding:6px 4px}.cov{grid-template-columns:repeat(5,minmax(0,1fr))}.chk{grid-template-columns:24px minmax(0,1fr) auto}.chk .cm{grid-column:2/4;grid-row:2;justify-content:flex-start}.row{grid-template-columns:minmax(4.5em,6.5em) minmax(0,1fr) auto}}
 /* live: login, my day, misc */

@@ -296,7 +296,7 @@ flows('Memory', () => new MemoryStore());
 flows('Redis REST', () => new RedisRestStore({ url: 'https://kv.example', token: 't', http: fakeRedis() }));
 
 describe('正式主機沒有接資料庫', () => {
-  test('回報 no_database（網頁會改用單機模式並提醒）', async () => {
+  test('回報 no_database（網頁停在「伺服器還沒接資料庫」畫面並提醒，不改用單機模式）', async () => {
     const env = {
       NODE_ENV: 'test', VERCEL: '1', VERCEL_ENV: 'production', VERCEL_PROJECT_PRODUCTION_URL: 'shop.vercel.app', VERCEL_DEPLOYMENT_ID: 'dpl_abcdefgh12345678', REDIS_URL: 'redis://secret',
     };

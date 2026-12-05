@@ -249,6 +249,20 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   ok(nn >= 18, `老闆的數字地圖有 ${nn} 個點`);
   await shot(owner, '10-owner-map');
   for (let k = 0; k < nn; k += 1) await openWhy(owner, nodes.nth(k), `數字地圖第 ${k + 1} 點`);
+  // 頁尾：寫出最後一次「成功」同步的時間；同步失敗時標示離線，恢復後拿掉
+  await owner.goto(`${url}#today`);
+  await owner.waitForSelector('main #foot');
+  ok(/最後同步 \d\d:\d\d/.test(await owner.locator('#foot').innerText()), '頁尾寫出最後同步時間');
+  ok(!(await owner.locator('#foot .off').count()), '連得上時頁尾沒有離線標示');
+  await owner.route(/\/api\/state$/, (r) => r.abort());
+  await owner.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await owner.waitForSelector('#foot .off');
+  ok(/離線/.test(await owner.locator('#foot').innerText()) && /最後同步 \d\d:\d\d/.test(await owner.locator('#foot').innerText()), '同步失敗時頁尾標示離線，仍寫出最後成功同步的時間');
+  await shot(owner, '08b-owner-offline-foot');
+  await owner.unroute(/\/api\/state$/);
+  await owner.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await owner.waitForSelector('#foot .off', { state: 'detached' });
+
   // 員工：沒有報表；預估和老闆看到的一樣
   await mei.goto(`${url}#sales`);
   await mei.waitForSelector('#nav a');
@@ -268,16 +282,46 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   await mei.waitForSelector('[data-act=pick]');
   ok((await mei.locator('[data-act=pick]').count()) === 10, '登入名單有 10 人');
 
-  // 伺服器沒接資料庫：改用單機模式，紅色提醒寫出要接的專案、環境和目前的部署
+  // 伺服器沒接資料庫：不改用單機模式（資料只會存在這支手機），紅色提醒寫出要接的專案、環境和目前的部署，可以重試
   const ndCtx = await browser.newContext({ ...devices['iPhone 13'] });
   await ndCtx.route(/\/restaurant-os\/api\/config/, (r) => r.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'no_database', seen: [], project: 'shop.example.app', env: 'production', deployment: 'AbCd1234' }) }));
   const nd = await ndCtx.newPage();
   await nd.goto(url);
-  await nd.waitForSelector('[data-form=setup]');
+  await nd.waitForSelector('[data-act=retry]');
   const ndBanner = await nd.locator('.banner.bad').first().innerText();
-  ok(/單機模式/.test(ndBanner) && /shop\.example\.app/.test(ndBanner) && /Production/.test(ndBanner) && /AbCd1234/.test(ndBanner), '沒接資料庫時提醒寫出專案、環境和部署');
+  ok(/shop\.example\.app/.test(ndBanner) && /Production/.test(ndBanner) && /AbCd1234/.test(ndBanner), '沒接資料庫時提醒寫出專案、環境和部署');
+  ok(!(await nd.locator('[data-form=setup]').count()) && !/單機模式/.test(await nd.locator('body').innerText()), '沒接資料庫時不改用單機模式、不出現開通表單');
   await shot(nd, '13-no-database-phone');
   await ndCtx.close();
+
+  // 伺服器出錯（500）或連不上：不改用單機模式，顯示「連不上伺服器」和重試；按重試連上後回到登入名單
+  const dnCtx = await browser.newContext({ ...devices['iPhone 13'] });
+  let down = 'error';
+  await dnCtx.route(/\/restaurant-os\/api\/config/, (r) => {
+    if (down === 'error') return r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"x"}' });
+    if (down === 'abort') return r.abort();
+    return r.continue();
+  });
+  const dn = await dnCtx.newPage();
+  dn.on('pageerror', (e) => errors.push(`連不上: ${e.message}`));
+  await dn.goto(url);
+  await dn.waitForSelector('[data-act=retry]');
+  ok(/連不上伺服器/.test(await dn.locator('main').innerText()), '伺服器 500：顯示連不上伺服器');
+  ok(!(await dn.locator('[data-form=setup]').count()) && !(await dn.locator('[data-act=pick]').count()) && !/單機模式/.test(await dn.locator('body').innerText()), '伺服器 500：不改用單機模式');
+  await shot(dn, '15-server-down-phone');
+  down = 'abort';
+  await dn.reload();
+  await dn.waitForSelector('[data-act=retry]');
+  ok(/連不上伺服器/.test(await dn.locator('main').innerText()) && !(await dn.locator('[data-form=setup]').count()), '連不上（網路斷線）：顯示連不上伺服器');
+  down = 'ok';
+  await dn.locator('[data-act=retry]').click();
+  await dn.waitForSelector('[data-act=pick]');
+  ok((await dn.locator('[data-act=pick]').count()) === 10, '按重試、連上之後回到登入名單');
+  // 明確加 ?local=1 才用單機模式
+  await dn.goto(`${url}?local=1`);
+  await dn.waitForSelector('[data-form=setup]');
+  ok(/單機模式/.test(await dn.locator('body').innerText()), '?local=1 才是單機模式');
+  await dnCtx.close();
 
   // 正式主機沒設定開通碼：不出現開通表單，紅色提醒寫出要加的 Vercel 環境變數和專案
   const nkCtx = await browser.newContext({ ...devices['iPhone 13'] });

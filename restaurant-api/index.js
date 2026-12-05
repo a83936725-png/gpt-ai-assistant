@@ -50,7 +50,7 @@ export function createRestaurantRouter({
   const L = OS.live;
   const router = express.Router();
   const prodLike = env.NODE_ENV === 'production' || !!env.VERCEL;
-  // 正式主機沒有接資料庫：每個伺服器副本各存各的，資料會不見。這時回報 no_database，網頁改用單機模式並提醒
+  // 正式主機沒有接資料庫：每個伺服器副本各存各的，資料會不見。這時回報 no_database，網頁停在紅色提醒和重試，不讓人在會遺失的地方輸入
   const noDb = prodLike && store.kind === 'memory';
   // 正式主機一定要有開通碼：不然新部署（或清除資料後）誰先打開網址誰就成了老闆
   const noKey = prodLike && !env.RESTAURANT_SETUP_KEY;

@@ -1,5 +1,6 @@
 /* 正式營運版的外殼：登入、資料同步、路由、事件。
-   有伺服器（/restaurant-os/api）時全店共用一份資料；直接打開檔案或在預覽裡，就存在這台裝置（單機模式）。 */
+   有伺服器（/restaurant-os/api）時全店共用一份資料。只有直接打開檔案或網址加 ?local=1 才存在這台裝置（單機模式）；
+   部署的網站連不上伺服器時不會悄悄改成單機模式（那樣登記的資料永遠不會同步），而是顯示「連不上伺服器」和重試。 */
 (function () {
   const OS = window.OS;
   const L = OS.live;
@@ -34,8 +35,9 @@
   let lastFocus = null;
   let lastMin = -1;
   let temp = null; // 還在用臨時 PIN：{ name, title }，只能改 PIN 或登出
-  let noDb = false;
-  let dbWhere = null; // 伺服器回報自己是哪個 Vercel 專案、哪種環境、哪一次部署（沒接資料庫時用來指路）
+  let down = null; // 開啟時連不上伺服器：{ status } 或 { noDb, where }（沒接資料庫時伺服器回報是哪個 Vercel 專案、環境、部署）
+  let syncedAt = null; // 最後一次成功拿到資料的時間（L.clock()）
+  let offline = false; // 最近一次同步失敗
   let whyStack = []; // 數字說明裡一路點下去的路徑，給「上一個」用
   let whyCur = null;
 
@@ -190,7 +192,16 @@
     async req(path, body) {
       const headers = { 'Content-Type': 'application/json' };
       if (this.tok()) headers.Authorization = `Bearer ${this.tok()}`;
-      const r = await fetch(`api/${path}`, { method: body ? 'POST' : 'GET', headers, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
+      const ctl = new AbortController();
+      const t = setTimeout(() => ctl.abort(), 15000);
+      let r = null;
+      try {
+        r = await fetch(`api/${path}`, { method: body ? 'POST' : 'GET', headers, body: body ? JSON.stringify(body) : undefined, cache: 'no-store', signal: ctl.signal });
+      } catch (err) {
+        const e = new Error('連不上伺服器，請確認網路後再試一次');
+        e.offline = true;
+        throw e;
+      } finally { clearTimeout(t); }
       const j = await r.json().catch(() => ({}));
       if (r.status === 401) { localStorage.removeItem(TOKKEY); localStorage.removeItem(MEKEY); }
       if (!r.ok) { const e = new Error(j.error || `伺服器沒有回應（${r.status}）`); e.status = r.status; e.code = j.code; throw e; }
@@ -207,19 +218,21 @@
     logout() { this.req('logout', {}).catch(() => {}); localStorage.removeItem(TOKKEY); localStorage.removeItem(MEKEY); },
   };
 
+  // 單機模式只給直接打開的檔案或明確加了 ?local=1；其他情況一律用伺服器，連不上就記在 down，顯示重試畫面
   async function detect() {
     if (/[?&]demo=1/.test(location.search)) return demo;
     if (location.protocol === 'file:' || /[?&]local=1/.test(location.search)) return local;
+    down = null;
     try {
       const ctl = new AbortController();
-      const t = setTimeout(() => ctl.abort(), 4000);
+      const t = setTimeout(() => ctl.abort(), 8000);
       const r = await fetch('api/config', { cache: 'no-store', signal: ctl.signal });
       clearTimeout(t);
       const j = await r.json().catch(() => null);
       if (r.ok && j && j.ok) { cfg = j; return server; }
-      if (j && j.error === 'no_database') { noDb = true; dbWhere = j; }
-    } catch (e) { /* 沒有伺服器：用這台裝置 */ }
-    return local;
+      down = j && j.error === 'no_database' ? { noDb: true, where: j } : { status: r.status };
+    } catch (e) { down = { status: 0 }; }
+    return server;
   }
 
   /* ---------- 畫面 ---------- */
@@ -234,11 +247,6 @@
   const seen = () => { try { return JSON.parse(localStorage.getItem(seenKey())) || {}; } catch (e) { return {}; } };
   function storageNote() {
     if (api.mode === 'demo') return '';
-    if (api.mode === 'local' && noDb) {
-      const w = dbWhere || {};
-      const where = w.project ? `<br><small>要接的地方：Vercel 上網域是 <b>${esc(w.project)}</b> 的專案 → Storage → 連 Upstash（KV），環境勾 <b>${esc(w.env === 'production' ? 'Production' : w.env || 'Production')}</b> → 重新部署。目前的部署：${esc(w.deployment || '—')}</small>` : '';
-      return `<p class="banner bad">伺服器還沒接資料庫（Vercel KV／Upstash），所以先用單機模式：資料只存在這台裝置。接好資料庫後重新整理，就會變成全店共用。${where}</p>`;
-    }
     if (api.mode === 'local') return '<p class="banner">單機模式：資料只存在這台裝置的瀏覽器，換手機看不到。要讓全店手機共用，請把網站部署到伺服器（說明在 docs/LIVE.md）。</p>';
     if (cfg.persistent === false) return '<p class="banner bad">伺服器還沒接資料庫（Vercel KV／Upstash）：資料可能在伺服器重啟後消失，請先完成設定再正式使用。</p>';
     return '';
@@ -279,7 +287,32 @@
     renderClock();
     renderTop();
     renderNav(views);
-    main.innerHTML = `${storageNote()}${V[view](st, D)}<p class="foot"><span>資料在${esc(api.where())}・${hm(D.now.min)} 更新</span></p>`;
+    main.innerHTML = `${storageNote()}${V[view](st, D)}<p class="foot" id="foot">${footHtml()}</p>`;
+  }
+  // 頁尾：最後一次「成功」同步的時間；同步失敗時標示離線（畫面上的資料可能不是最新的）
+  function footHtml() {
+    const now = L.clock();
+    const t = syncedAt ? `${syncedAt.date !== now.date ? `${L.md(syncedAt.date)} ` : ''}${hm(syncedAt.min)}` : '—';
+    return `<span>資料在${esc(api.where())}・最後同步 ${t}</span>${offline ? '<b class="off">離線：連不上伺服器，畫面上的資料可能不是最新的，恢復連線後會自動更新</b>' : ''}`;
+  }
+  function renderFoot() { const f = $('#foot'); if (f) f.innerHTML = footHtml(); }
+  function synced(ok) {
+    if (ok) { syncedAt = L.clock(); offline = false; } else offline = true;
+    renderFoot();
+  }
+  // 開啟時連不上伺服器（出錯、逾時、沒接資料庫）：不改用單機模式，請他重試
+  function downScreen() {
+    st = null; D = null; me = null;
+    nav.hidden = true;
+    renderTop();
+    const w = down.where || {};
+    const where = w.project ? `<br><small>要接的地方：Vercel 上網域是 <b>${esc(w.project)}</b> 的專案 → Storage → 連 Upstash（KV），環境勾 <b>${esc(w.env === 'production' ? 'Production' : w.env || 'Production')}</b> → 重新部署。目前的部署：${esc(w.deployment || '—')}</small>` : '';
+    const body = down.noDb
+      ? `<p class="banner bad">伺服器還沒接資料庫（Vercel KV／Upstash），資料存不起來，所以先停用，不讓你在會遺失的地方輸入資料。接好資料庫、重新部署後按「重試」。${where}</p>`
+      : `<p class="note">現在連不到門市的伺服器${down.status ? `（${down.status}）` : ''}。為了不讓資料只存在這支手機、之後對不起來，連上之前不能登記；請確認網路後按「重試」。</p>`;
+    main.innerHTML = `<section class="login"><h1>${down.noDb ? '伺服器還沒接資料庫' : '連不上伺服器'}</h1>${body}
+      <div class="mt"><button class="btn p big" data-act="retry">重試</button></div>
+      <p class="note mt">只是想看看？<a href="?demo=1">進入試用模式</a>（範例店，不會動到正式資料）</p></section>`;
   }
   function loginScreen() {
     st = null; D = null; me = null;
@@ -332,6 +365,7 @@
   }
   function take(res) {
     me = res.me || me;
+    synced(true);
     if (res.pinTemp && !res.state) { temp = res.who || { name: '', title: '' }; pinScreen(); return; }
     temp = null;
     st = res.state;
@@ -406,6 +440,7 @@
       if (ui.closing && CLOSE_ACT[type]) closeNext(res.msg); else ui.closing = false;
     } catch (e) {
       toast(e.message || '沒有成功，請再試一次');
+      if (e.offline || e.status >= 500) synced(false);
       if (e.status === 401) { await refreshCfg(); loginScreen(); }
       if (e.code === 'pin_temp') { const res = await api.session().catch(() => null); if (res) take(res); }
     } finally { busy = false; }
@@ -635,8 +670,9 @@
     try {
       const res = await api.session();
       if (!res) { await refreshCfg(); loginScreen(); return; }
-      if (res.state.rev !== st.rev) { take(res); render(); }
-    } catch (e) { /* 離線時下次再試 */ }
+      if (res.pinTemp && !res.state) { take(res); return; }
+      if (res.state.rev !== st.rev) { take(res); render(); } else synced(true);
+    } catch (e) { synced(false); } // 離線：頁尾標示，下次再試
   }
   function tick() {
     const now = renderClock();
@@ -654,8 +690,11 @@
     OS.lapp = { mode: api.mode, where: api.where };
     if (api === demo) { L.offset = Number(localStorage.getItem(DOFFKEY)) || 0; renderClock(); }
     if (api === local || api === demo) cfg = await api.config();
-    const res = await api.session().catch(() => null);
-    if (res && (res.state || res.pinTemp)) { take(res); route(); } else loginScreen();
+    if (down) downScreen();
+    else {
+      const res = await api.session().catch(() => null);
+      if (res && (res.state || res.pinTemp)) { take(res); route(); } else loginScreen();
+    }
     setInterval(tick, 15000);
     setInterval(sync, api.mode === 'server' ? 20000 : 60000);
   }());

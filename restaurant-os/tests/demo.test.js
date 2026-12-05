@@ -322,6 +322,7 @@ describe('建議：用這家店自己的資料算出來', () => {
       const n = L.why(st, D, 'adv', x.id);
       expect(n.calc).toEqual(x.calc);
       expect(n.title).toContain(x.title);
+      if (x.why) expect(n.from[0].label).toBe(L.why(st, D, x.why[0], x.why[1]).title);
     });
     // 先急的；同一級可以賺或省的照金額排
     D.advice.slice(1).forEach((b, i) => {

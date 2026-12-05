@@ -243,7 +243,7 @@
         text: `${lateP.map(([sid, x]) => `${name(st, sid)} ${x.n} 次（平均 ${Math.round(x.m / x.n)} 分）`).join('、')}。開店前和尖峰前少一個人，備料和出餐都會被拖到。`,
         calc: ['打卡時間比班表晚 5 分鐘以上算遲到，近 30 天'],
         how: ['找本人聊：是交通、上一份工作，還是班表時間不合', '真的趕不上，就把可上班時段改晚 30 分鐘，排班會跟著調', '說明遲到規則（HR-01），之後再犯照規則處理'],
-        why: ['onDuty', ''], go: { text: '看打卡紀錄', view: 'team' },
+        why: null, go: { text: '看打卡紀錄', view: 'team' }, // 依據就是打卡紀錄本身
       });
     }
     const ds = Object.keys(st.done).filter((d) => d < now.date).sort().slice(-14);

@@ -1,5 +1,5 @@
 /* 正式營運版的外殼：登入、資料同步、路由、事件。
-   有伺服器（/restaurant-os/api）時全店共用一份資料；直接打開檔案或在預覽裡，就存在這台裝置（單機試用）。 */
+   有伺服器（/restaurant-os/api）時全店共用一份資料；直接打開檔案或在預覽裡，就存在這台裝置（單機模式）。 */
 (function () {
   const OS = window.OS;
   const L = OS.live;
@@ -17,6 +17,10 @@
   const MEKEY = 'restaurant-os-live-me';
   const TOKKEY = 'restaurant-os-live-token';
   const SEENKEY = 'restaurant-os-live-seen';
+  const DKEY = 'restaurant-os-demo-v1';
+  const DMEKEY = 'restaurant-os-demo-me';
+  const DOFFKEY = 'restaurant-os-demo-offset';
+  const DSEENKEY = 'restaurant-os-demo-seen';
   const PINOK = /^\d{4,8}$/;
   let api = null;
   let cfg = { ready: false, staff: [] };
@@ -63,7 +67,7 @@
     return a;
   }
 
-  /* ---------- 這台裝置（單機試用） ---------- */
+  /* ---------- 這台裝置（單機模式） ---------- */
   const local = {
     mode: 'local',
     where: () => '這台裝置',
@@ -117,6 +121,57 @@
     logout() { localStorage.removeItem(MEKEY); },
   };
 
+  /* ---------- 試用模式：範例店和 4 週資料，只在這台裝置；角色和時間可以直接切換 ---------- */
+  const preset = (min) => { let k = 0; L.demo.times.forEach((x, i) => { if (min >= x.min) k = i; }); return k; };
+  const demo = {
+    mode: 'demo',
+    where: () => '試用模式（範例資料，只在這台裝置）',
+    load() { try { return JSON.parse(localStorage.getItem(DKEY)); } catch (e) { return null; } },
+    save(x) { localStorage.setItem(DKEY, JSON.stringify(x)); },
+    sid() { return localStorage.getItem(DMEKEY) || 'u2'; },
+    clock(ts) { L.offset = ts - Date.now(); localStorage.setItem(DOFFKEY, String(L.offset)); },
+    // 重新產生範例店，時間是今天的 min 分（台灣時間）；今天以前的通知當作看過了
+    fresh(min) {
+      const day = L.clock(Date.now()).date;
+      const ts = L.demo.at(day, min);
+      const x = L.demo.seed(ts);
+      this.save(x);
+      this.clock(ts);
+      const seenAll = {};
+      x.staff.forEach((p) => { const m = L.msgFor(x, p.id).find((y) => y.date < day); seenAll[p.id] = m ? m.id : 0; });
+      localStorage.setItem(DSEENKEY, JSON.stringify(seenAll));
+      return x;
+    },
+    async config() { const x = this.load(); return { ready: true, store: x ? x.store.name : '', staff: x ? L.loginList(x) : [], persistent: true, demo: true }; },
+    async session() {
+      let x = this.load();
+      if (!x || !x.demo || x.demo.day !== L.clock().date) x = this.fresh(L.demo.times[L.demo.start].min);
+      const sid = this.sid();
+      return { me: sid, state: L.visible(x, sid) };
+    },
+    async act(type, arg) {
+      const x = this.load();
+      const msg = L.act(x, type, await prepPin(arg), this.sid());
+      this.save(x);
+      return { msg, ...(await this.session()) };
+    },
+    async as(sid) { localStorage.setItem(DMEKEY, sid); return this.session(); },
+    login(sid) { return this.as(sid); },
+    // 換到今天的 min 分：往後＝照每天的行程做到那個時間；往前＝重新產生
+    async at(min) {
+      const x = this.load();
+      const now = L.clock();
+      const ts = L.demo.at(now.date, min);
+      if (x && x.demo && x.demo.day === now.date && ts >= now.ts) { L.demo.advance(x, now.ts, ts); this.save(x); this.clock(ts); } else this.fresh(min);
+      return this.session();
+    },
+    async reset() { this.fresh(L.demo.times[preset(L.clock().min)].min); return this.session(); },
+    async restore() { throw new Error('試用模式不能還原備份'); },
+    async wipe() { this.exit(); },
+    logout() {},
+    exit() { [DKEY, DMEKEY, DOFFKEY, DSEENKEY].forEach((k) => localStorage.removeItem(k)); L.offset = 0; },
+  };
+
   /* ---------- 伺服器（全店共用） ---------- */
   const server = {
     mode: 'server',
@@ -143,6 +198,7 @@
   };
 
   async function detect() {
+    if (/[?&]demo=1/.test(location.search)) return demo;
     if (location.protocol === 'file:' || /[?&]local=1/.test(location.search)) return local;
     try {
       const ctl = new AbortController();
@@ -164,22 +220,35 @@
     $('#phase').textContent = phaseName(now.min);
     return now;
   }
-  const seen = () => { try { return JSON.parse(localStorage.getItem(SEENKEY)) || {}; } catch (e) { return {}; } };
+  const seenKey = () => (api && api.mode === 'demo' ? DSEENKEY : SEENKEY);
+  const seen = () => { try { return JSON.parse(localStorage.getItem(seenKey())) || {}; } catch (e) { return {}; } };
   function storageNote() {
+    if (api.mode === 'demo') return '';
     if (api.mode === 'local' && noDb) {
       const w = dbWhere || {};
       const where = w.project ? `<br><small>要接的地方：Vercel 上網域是 <b>${esc(w.project)}</b> 的專案 → Storage → 連 Upstash（KV），環境勾 <b>${esc(w.env === 'production' ? 'Production' : w.env || 'Production')}</b> → 重新部署。目前的部署：${esc(w.deployment || '—')}</small>` : '';
-      return `<p class="banner bad">伺服器還沒接資料庫（Vercel KV／Upstash），所以先用單機試用：資料只存在這台裝置。接好資料庫後重新整理，就會變成全店共用。${where}</p>`;
+      return `<p class="banner bad">伺服器還沒接資料庫（Vercel KV／Upstash），所以先用單機模式：資料只存在這台裝置。接好資料庫後重新整理，就會變成全店共用。${where}</p>`;
     }
-    if (api.mode === 'local') return '<p class="banner">單機試用：資料只存在這台裝置的瀏覽器，換手機看不到。要讓全店手機共用，請把網站部署到伺服器（說明在 docs/LIVE.md）。</p>';
+    if (api.mode === 'local') return '<p class="banner">單機模式：資料只存在這台裝置的瀏覽器，換手機看不到。要讓全店手機共用，請把網站部署到伺服器（說明在 docs/LIVE.md）。</p>';
     if (cfg.persistent === false) return '<p class="banner bad">伺服器還沒接資料庫（Vercel KV／Upstash）：資料可能在伺服器重啟後消失，請先完成設定再正式使用。</p>';
     return '';
   }
   function renderTop() {
-    $('#store').innerHTML = `${esc(st ? st.store.name : cfg.store || '餐廳營運中樞')} <small>營運中樞${api && api.mode === 'local' ? '・單機試用' : ''}</small>`;
+    $('#store').innerHTML = `${esc(st ? st.store.name : cfg.store || '餐廳營運中樞')} <small>營運中樞${api && api.mode === 'demo' ? '・試用模式' : api && api.mode === 'local' ? '・單機模式' : ''}</small>`;
+    renderDemo();
     if (!st || !D || !D.me) { $('#who').innerHTML = ''; return; }
     const unseen = D.msgs.filter((m) => m.id > (seen()[me] || 0)).length;
     $('#who').innerHTML = `<button class="tb bell" data-act="inbox" aria-label="通知">通知${unseen ? `<b>${unseen > 99 ? '99+' : unseen}</b>` : ''}</button><button class="tb solid" data-act="account">${esc(D.me.name)}・${L.ROLE[D.me.role]}</button>`;
+  }
+  // 試用列：直接切換角色和時間，不用登入
+  function renderDemo() {
+    const el = $('#demo');
+    if (!api || api.mode !== 'demo' || !st || !D || !D.me) { el.hidden = true; el.innerHTML = ''; return; }
+    const cur = preset(L.clock().min);
+    el.hidden = false;
+    el.innerHTML = `<span class="tag">試用</span><div class="seg roles" role="group" aria-label="切換角色">${L.demo.people.map((p) => { const s = st.staff.find((x) => x.id === p.sid); return `<button data-act="demoMe" data-id="${p.sid}" aria-pressed="${me === p.sid}">${p.label}<small>${esc(s ? s.name : '')}</small></button>`; }).join('')}</div>`
+      + `<div class="seg times" role="group" aria-label="切換時間">${L.demo.times.map((x, i) => `<button data-act="demoTime" data-i="${i}" aria-pressed="${i === cur}"><span>${x.name}</span><small>${hm(x.min)}</small></button>`).join('')}</div>`
+      + '<div class="seg tools"><button data-act="demoReset">重設</button><button data-act="demoExit">離開試用</button></div>';
   }
   function renderNav(views) {
     nav.hidden = false;
@@ -216,7 +285,8 @@
           ${cfg.needKey ? '<label class="field">開通碼（部署時設定的 RESTAURANT_SETUP_KEY）<input id="su-key" autocomplete="off"></label>' : ''}
           <label class="field row"><input type="checkbox" id="su-sample" checked> 先放範例員工、食材與 SOP（之後可以修改或停用；範例員工的 PIN 都是 1234）</label>
           <div class="mt"><button class="btn p big" type="submit">開通</button></div>
-        </form></section>`;
+        </form>
+        <div class="try mt"><b>還沒準備好？先試用範例店</b><p class="note">4 週的範例資料，可以直接切換老闆／店長／外場／廚房，和一天裡不同的時間，不會動到正式資料。</p><a class="btn big" href="?demo=1">進入試用模式</a></div></section>`;
       return;
     }
     const groups = ['owner', 'manager', 'staff'].map((r) => ({ r, list: cfg.staff.filter((s) => s.role === r) })).filter((g) => g.list.length);
@@ -225,7 +295,8 @@
       ${storageNote()}
       ${p ? `<form data-form="login" class="mt"><input id="pin" class="pin" type="password" inputmode="numeric" maxlength="8" autocomplete="current-password" aria-label="PIN" placeholder="PIN"><div class="mt" style="display:flex;gap:8px"><button class="btn p big" type="submit">登入</button><button class="btn big" type="button" data-act="unpick">換人</button></div></form>`
     : groups.map((g) => `<h2 class="mt" style="font-size:15px">${L.ROLE[g.r]}</h2><div class="people">${g.list.map((s) => `<button class="person" data-act="pick" data-id="${esc(s.id)}"><b>${esc(s.name)}</b><span>${esc(s.title)}</span></button>`).join('')}</div>`).join('')}
-      ${cfg.sample && !p ? '<p class="note mt">範例員工的 PIN 都是 1234，第一次登入會請他改成自己的。</p>' : ''}</section>`;
+      ${cfg.sample && !p ? '<p class="note mt">範例員工的 PIN 都是 1234，第一次登入會請他改成自己的。</p>' : ''}
+      ${p ? '' : '<p class="note mt">想先看看每個角色的畫面？<a href="?demo=1">進入試用模式</a>（範例店，不會動到正式資料）</p>'}</section>`;
     const pin = $('#pin');
     if (pin) pin.focus();
   }
@@ -272,6 +343,19 @@
     loginScreen();
   }
 
+  // 打烊三步：盤點 → 日結 → 照建議叫貨，做完一步自動打開下一步
+  const CLOSE_ACT = { count: 1, dayClose: 1, orderAll: 1 };
+  function openClose(k) {
+    ui.closing = true;
+    openModal(k === 'count' ? V.countModal(st, D) : k === 'close' ? V.closeModal(st, D) : V.orderAllModal(st, D));
+  }
+  function closeNext(msg) {
+    const step = L.flow(st, D).find((x) => x.k === 'close');
+    const p = step && step.parts.find((x) => !x.done);
+    if (p) { openClose(p.k); return; }
+    ui.closing = false;
+    toast(`${msg}・打烊三步都完成了`);
+  }
   async function run(type, arg, keepModal) {
     if (busy) return;
     busy = true;
@@ -281,6 +365,7 @@
       if (!keepModal) closeModal();
       render();
       toast(res.msg);
+      if (ui.closing && CLOSE_ACT[type]) closeNext(res.msg); else ui.closing = false;
     } catch (e) {
       toast(e.message || '沒有成功，請再試一次');
       if (e.status === 401) { await refreshCfg(); loginScreen(); }
@@ -296,7 +381,38 @@
     const m = (html) => openModal(html);
     switch (d.act) {
       case 'go': closeModal(); go(d.v); break;
-      case 'close': closeModal(); break;
+      case 'close': ui.closing = false; closeModal(); break;
+      case 'scrollTo': { const el = document.getElementById(d.id); if (el) el.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); break; }
+      case 'goWeek': ui.week = +d.w; closeModal(); go('schedule'); break;
+      case 'closeStep': openClose(d.id); break;
+      case 'closeSend': {
+        if (!val('#cm-rev') || !val('#cm-orders')) { toast('營收和單數要填'); return; }
+        run('dayClose', { date: D.now.date, rev: val('#cm-rev'), orders: val('#cm-orders'), dine: val('#cm-dine'), take: val('#cm-take'), deliv: val('#cm-deliv'), note: val('#cm-note') });
+        break;
+      }
+      case 'orderOpen': m(V.orderAllModal(st, D, d.id || null)); break;
+      case 'orderAllSend': {
+        const ids = Array.from(document.querySelectorAll('#modal [data-oa]:checked')).map((el) => el.dataset.oa);
+        if (!ids.length) { toast('至少勾一項'); return; }
+        run('orderAll', { ids });
+        break;
+      }
+      case 'countFill': document.querySelectorAll('#modal [data-count][data-est]').forEach((el) => { if (el.value === '') el.value = el.dataset.est; }); break;
+      case 'demoMe': {
+        if (busy) return;
+        api.as(d.id).then((res) => { take(res); closeModal(); render(); toast(`現在是 ${D.me.name}（${D.me.title === L.ROLE[D.me.role] ? D.me.title : `${L.ROLE[D.me.role]}・${D.me.title}`}）的畫面`); });
+        break;
+      }
+      case 'demoTime': {
+        const i = +d.i;
+        const cur = preset(L.clock().min);
+        if (busy || i === cur) { if (i === cur) toast(`現在就是${L.demo.times[i].name}`); return; }
+        if (i < cur && !sure('回到比較早的時間會重新產生範例資料，剛才的操作會不見。確定嗎？')) return;
+        demoWork(() => api.at(L.demo.times[i].min), `時間跳到 ${hm(L.demo.times[i].min)}（${L.demo.times[i].name}）`);
+        break;
+      }
+      case 'demoReset': if (sure('重新產生範例資料（角色和時間不變），剛才的操作會不見。確定嗎？')) demoWork(() => api.reset(), '範例資料已重設'); break;
+      case 'demoExit': api.exit(); location.replace(location.pathname); break;
       case 'why': {
         const n = L.why(st, D, d.k, d.a);
         if (!n) { toast('這個數字只有店長和老闆看得到'); break; }
@@ -315,11 +431,11 @@
       case 'pick': picked = d.id; loginScreen(); break;
       case 'unpick': picked = null; loginScreen(); break;
       case 'logout': logout(); break;
-      case 'account': m(`<h2>${esc(D.me.name)}</h2><p class="note">${L.ROLE[D.me.role]}・${esc(D.me.title)}・資料在${esc(api.where())}</p><div class="acts" style="justify-content:flex-start"><button class="btn" data-act="pin">改我的 PIN</button><button class="btn p" data-act="logout">登出／換人</button><button class="btn" data-act="close">關閉</button></div>`); break;
+      case 'account': m(api.mode === 'demo' ? `<h2>${esc(D.me.name)}</h2><p class="note">${L.ROLE[D.me.role]}・${esc(D.me.title)}・試用模式</p><p class="note">試用模式不用登入：用上方的試用列直接切換角色和時間。</p><div class="acts"><button class="btn" data-act="demoExit">離開試用</button><button class="btn p" data-act="close">關閉</button></div>` : `<h2>${esc(D.me.name)}</h2><p class="note">${L.ROLE[D.me.role]}・${esc(D.me.title)}・資料在${esc(api.where())}</p><div class="acts" style="justify-content:flex-start"><button class="btn" data-act="pin">改我的 PIN</button><button class="btn p" data-act="logout">登出／換人</button><button class="btn" data-act="close">關閉</button></div>`); break;
       case 'inbox': {
         const s = seen();
         s[me] = D.msgs.length ? D.msgs[0].id : 0;
-        localStorage.setItem(SEENKEY, JSON.stringify(s));
+        localStorage.setItem(seenKey(), JSON.stringify(s));
         renderTop();
         m(V.inbox(st, D));
         break;
@@ -370,7 +486,7 @@
         run('count', { vals });
         break;
       }
-      case 'dayClose': run('dayClose', { date: val('#dc-date'), rev: val('#dc-rev'), orders: val('#dc-orders'), dine: val('#dc-dine'), take: val('#dc-take'), deliv: val('#dc-deliv'), note: val('#dc-note') }); break;
+      case 'dayClose': if (!val('#dc-rev') || !val('#dc-orders')) { toast('營收和單數要填'); return; } run('dayClose', { date: val('#dc-date'), rev: val('#dc-rev'), orders: val('#dc-orders'), dine: val('#dc-dine'), take: val('#dc-take'), deliv: val('#dc-deliv'), note: val('#dc-note') }); break;
       case 'staffNew': m(V.staffModal(st, D, null)); break;
       case 'staffEdit': m(V.staffModal(st, D, d.id)); break;
       case 'staffSave': run('staffSave', { id: d.id || null, name: val('#sf-name'), title: val('#sf-title'), role: val('#sf-role'), area: val('#sf-area'), wage: val('#sf-wage'), ft: val('#sf-ft') === '1', cap: val('#sf-cap'), pin: val('#sf-pin') }); break;
@@ -415,6 +531,14 @@
       default: break;
     }
   });
+  // 產生範例資料要一點時間：先讓提示畫出來再算
+  function demoWork(fn, msg) {
+    busy = true;
+    toast('產生範例資料中…');
+    setTimeout(async () => {
+      try { const res = await fn(); take(res); closeModal(); render(); toast(msg); } catch (e) { toast(e.message || '沒有成功'); } finally { busy = false; }
+    }, 30);
+  }
   function ask(q) {
     const text = String(q || '').trim().slice(0, 60);
     if (!text) return;
@@ -424,6 +548,7 @@
   document.addEventListener('change', (e) => {
     const t = e.target;
     if (t.matches('[data-task]')) run('task', { id: t.dataset.task, done: t.checked });
+    else if (t.matches('[data-oa]')) { const n = Array.from(document.querySelectorAll('#modal [data-oa]:checked')).reduce((a, el) => a + Number(el.dataset.cost), 0); const out = $('#oa-sum'); if (out) out.textContent = OS.money(n); }
     else if (t.matches('[data-avail]')) run('setAvail', { d: +t.dataset.avail, v: t.value, sid: t.dataset.sid || null });
     else if (t.id === 'dc-date') { ui.closeDate = t.value; render(); }
     else if (t.id === 'restore' && t.files && t.files[0]) {
@@ -462,9 +587,10 @@
       if (pin) { pin.value = ''; pin.focus(); }
     } finally { busy = false; }
   });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
-  scrim.addEventListener('click', closeModal);
-  modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
+  const dismiss = () => { ui.closing = false; closeModal(); };
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') dismiss(); });
+  scrim.addEventListener('click', dismiss);
+  modal.addEventListener('click', (e) => { if (e.target === modal) dismiss(); });
   window.addEventListener('hashchange', () => { if (st) { route(); sync(); } }); // 換頁時順便拿最新資料
 
   /* ---------- 時鐘與同步 ---------- */
@@ -481,7 +607,7 @@
     const now = renderClock();
     if (now.min !== lastMin) { lastMin = now.min; if (st && modal.hidden && !typing()) render(); }
   }
-  window.addEventListener('storage', (e) => { if (api && api.mode === 'local' && e.key === LKEY) sync(); });
+  window.addEventListener('storage', (e) => { if (api && ((api.mode === 'local' && e.key === LKEY) || (api.mode === 'demo' && e.key === DKEY))) sync(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
 
   const top = $('#top');
@@ -491,7 +617,8 @@
     renderClock();
     api = await detect();
     OS.lapp = { mode: api.mode, where: api.where };
-    if (api === local) cfg = await local.config();
+    if (api === demo) { L.offset = Number(localStorage.getItem(DOFFKEY)) || 0; renderClock(); }
+    if (api === local || api === demo) cfg = await api.config();
     const res = await api.session().catch(() => null);
     if (res && res.state) { take(res); route(); } else loginScreen();
     setInterval(tick, 15000);

@@ -169,6 +169,24 @@ function flows(label, makeStore) {
       expect(own.sales['2026-12-02'].rev).toBe(48200);
     });
 
+    test('照建議叫貨：只給店長和老闆；可以只挑幾項；補到標準量後就沒有建議', async () => {
+      expect((await act('mei', 'orderAll')).status).toBe(400);
+      const one = await act('mgr', 'orderAll', { ids: ['beef'] });
+      expect(one.status).toBe(200);
+      expect(one.data.msg).toMatch(/已送出 1 張叫貨單/);
+      const all = await act('mgr', 'orderAll');
+      expect(all.status).toBe(200);
+      const st = (await api.get(`${base}/state`, auth(tok.owner))).data.state;
+      st.ing.forEach((i) => {
+        const inbound = st.pos.filter((p) => p.iid === i.id && p.st === 'sent').reduce((n, p) => n + p.qty, 0);
+        expect(i.stock + inbound).toBeGreaterThanOrEqual(i.par);
+      });
+      expect(st.msgs.some((m) => /一次送出/.test(m.text))).toBe(true);
+      const again = await act('mgr', 'orderAll');
+      expect(again.status).toBe(400);
+      expect(again.data.error).toMatch(/沒有建議叫貨/);
+    });
+
     test('還原：只有老闆；PIN 沿用', async () => {
       const own = (await api.get(`${base}/state`, auth(tok.owner))).data.state;
       expect((await post('restore', { state: own }, tok.mgr)).status).toBe(403);
@@ -208,7 +226,7 @@ flows('Memory', () => new MemoryStore());
 flows('Redis REST', () => new RedisRestStore({ url: 'https://kv.example', token: 't', http: fakeRedis() }));
 
 describe('正式主機沒有接資料庫', () => {
-  test('回報 no_database（網頁會改用單機試用並提醒）', async () => {
+  test('回報 no_database（網頁會改用單機模式並提醒）', async () => {
     const env = {
       NODE_ENV: 'test', VERCEL: '1', VERCEL_ENV: 'production', VERCEL_PROJECT_PRODUCTION_URL: 'shop.vercel.app', VERCEL_DEPLOYMENT_ID: 'dpl_abcdefgh12345678', REDIS_URL: 'redis://secret',
     };

@@ -316,7 +316,7 @@
     return {
       title: '叫貨在途',
       value: `${sent.length} 張`,
-      calc: sent.length ? sent.map((p) => `${p.id} ${ing(p.iid).name} ${qty(p.qty, ing(p.iid).unit)}（${L.md(p.date)} ${hm(p.at)} 叫貨${D.mgr ? `，${money(p.cost)}` : ''}）`) : ['目前沒有'],
+      calc: sent.length ? sent.map((p) => `${p.id} ${ing(p.iid).name} ${qty(p.qty, ing(p.iid).unit)}（${L.md(p.date)} ${hm(p.at)} 叫貨・${L.dueText(p, D.now)}${D.mgr ? `，${money(p.cost)}` : ''}）`) : ['目前沒有'],
       from: [ref('invLow', '', '要處理的食材', '')],
       to: [...new Set(sent.map((p) => p.iid))].map((id) => ref('ing', id, ing(id).name, '')),
       why: ['在途的量會從叫貨建議扣掉，避免重複叫；到貨按「驗收」才會加進庫存。'],

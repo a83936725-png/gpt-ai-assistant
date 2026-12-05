@@ -6,7 +6,7 @@
  *   POST /action   → {type, arg}：打卡、任務、排班、請假換班、叫貨、盤點、日結……權限在 live.js 判斷
  *   POST /restore  → 老闆用備份檔還原（PIN 沿用；新出現的人給臨時 PIN 1234，第一次登入要改）
  *   POST /wipe     → 老闆輸入 PIN 後清除全部資料
- * 營運規則全部在 restaurant-os/js/live.js，瀏覽器的單機試用和這裡跑的是同一份程式。
+ * 營運規則全部在 restaurant-os/js/live.js，瀏覽器的單機模式和這裡跑的是同一份程式。
  * Env: KV_REST_API_URL + KV_REST_API_TOKEN（或 UPSTASH_REDIS_REST_URL/TOKEN，或 Vercel 自訂前綴的 *_REST_API_URL/TOKEN）存資料；
  *      RESTAURANT_AUTH_SECRET（≥32 字元；沒有就用 MOM_AUTH_SECRET，再沒有就自動產生一組存在資料庫）；
  *      RESTAURANT_SETUP_KEY（選填：開通時要輸入的開通碼，避免別人搶先開通）。 */
@@ -44,7 +44,7 @@ export function createRestaurantRouter({
   const L = OS.live;
   const router = express.Router();
   const prodLike = env.NODE_ENV === 'production' || !!env.VERCEL;
-  // 正式主機沒有接資料庫：每個伺服器副本各存各的，資料會不見。這時回報 no_database，網頁改用單機試用並提醒
+  // 正式主機沒有接資料庫：每個伺服器副本各存各的，資料會不見。這時回報 no_database，網頁改用單機模式並提醒
   const noDb = prodLike && store.kind === 'memory';
   const strong = (s) => (s && s.length >= 32 ? s : '');
   let signer = null;

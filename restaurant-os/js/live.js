@@ -1,5 +1,5 @@
 /* 正式營運版的引擎：真實時間、真實資料，員工／店長／老闆各自登入使用。
-   瀏覽器（單機試用）和伺服器（全店共用）跑同一份程式：伺服器會先檢查權限，再呼叫 OS.live.act()。
+   瀏覽器（單機模式）和伺服器（全店共用）跑同一份程式：伺服器會先檢查權限，再呼叫 OS.live.act()。
    排班計算（人力需求、勞基法、AI 排班）直接沿用 schedule.js，只是把「日期」換算成「本週／下週 + 星期幾」。 */
 (function (root) {
   const OS = root.OS;
@@ -22,8 +22,10 @@
   L.KEEP_DAYS = 120;
 
   /* ---------- 時間：一律用台灣時間（UTC+8），伺服器在哪個時區都一樣 ---------- */
+  // offset：試用模式把「現在」移到別的時間（毫秒）；正式營運一直是 0
+  L.offset = 0;
   L.clock = (ts) => {
-    const t = ts == null ? Date.now() : ts;
+    const t = ts == null ? Date.now() + L.offset : ts;
     const d = new Date(t + 8 * 3600e3);
     return { ts: t, date: `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`, min: d.getUTCHours() * 60 + d.getUTCMinutes(), dow: (d.getUTCDay() + 6) % 7 };
   };
@@ -35,6 +37,9 @@
   L.dayLabel = (date) => `${L.md(date)}（${OS.WEEK[L.dowOf(date)]}）`;
   L.dim = (date) => { const [y, m] = parts(date); return new Date(Date.UTC(y, m, 0)).getUTCDate(); };
   L.isDate = (x) => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x);
+  // 叫貨單幾點到：換算成「今天 0 點起算的分鐘」（昨天叫、明天到的都對得上）
+  L.due = (p, now) => p.eta - Math.round((Date.parse(now.date) - Date.parse(p.date)) / 864e5) * 1440;
+  L.dueText = (p, now) => { const m = L.due(p, now); return m <= now.min ? '預計已到' : m < 1440 ? `預計 ${OS.hm(m)} 到` : m < 2880 ? '預計明天到' : `預計 ${L.md(L.addDays(now.date, Math.floor(m / 1440)))} 到`; };
 
   /* ---------- 建立門市 ---------- */
   // o: { store, ownerName, ownerPin（已雜湊）, sample, samplePin（已雜湊） }
@@ -157,7 +162,9 @@
     D.onDuty = D.attToday.filter((a) => a.out == null);
     D.myOpen = D.onDuty.find((a) => a.sid === me) || null;
     D.myToday = D.today.filter((x) => x.sid === me);
-    D.late = D.today.filter((sh) => sh.s + 5 < now.min && sh.e > now.min && !D.attToday.some((a) => a.sid === sh.sid));
+    // 這個班的打卡：打卡時對到的班；沒對到班的，看同一個人還在上班的那筆（一天兩個班也分得開）
+    D.attOf = (sh) => D.attToday.find((a) => a.shift === sh.id) || D.attToday.find((a) => a.sid === sh.sid && !a.shift && a.in < sh.e);
+    D.late = D.today.filter((sh) => sh.s + 5 < now.min && sh.e > now.min && !D.attOf(sh) && !D.attToday.some((a) => a.sid === sh.sid && a.out == null));
     D.forgot = st.att.filter((a) => a.out == null && a.date < now.date);
     const dn = st.done[now.date] || {};
     D.tasks = st.tasks.filter((t) => !t.date || t.date === now.date).map((t) => ({ ...t, done: dn[t.id] || null, overdue: !dn[t.id] && t.due < now.min })).sort((a, b) => a.due - b.due);
@@ -171,7 +178,10 @@
       const uses = lastC.map((c) => c.usage[i.id]).filter((x) => x != null && x >= 0);
       const last = uses[uses.length - 1];
       const avg = uses.length > 1 ? sum(uses.slice(0, -1)) / (uses.length - 1) : null;
-      return { ...i, inbound, inQty, status, sug, last, avg, odd: avg != null && last != null && avg > 0 && last > avg * 1.25 };
+      // 預估剩量：帳上 − 平常一天的用量（盤點時可以一鍵帶入，再改實際不同的）
+      const typical = uses.length ? sum(uses) / uses.length : null;
+      const est = typical == null ? null : Math.max(0, (i.step || 1) >= 5 && Number.isInteger(i.par) ? Math.round(i.stock - typical) : Math.round((i.stock - typical) * 10) / 10);
+      return { ...i, inbound, inQty, status, sug, last, avg, est, odd: avg != null && last != null && avg > 0 && last > avg * 1.25 };
     });
     D.pendingLeaves = st.leaves.filter((l) => l.st === 'pending');
     D.pendingSwaps = st.swaps.filter((s) => s.st === 'pending');
@@ -225,6 +235,88 @@
     if (!nextPub && D.now.dow >= 3) add('mid', 'schedule', '下週班表還沒發布', '依 HR-01，班表每週四公布', 2);
     return A;
   }
+
+  /* ---------- 今天的流程：依角色排出今天該做的事，標出下一步 ---------- */
+  // 每一步：{ k, title, sub, state: 'done'|'now'|'todo', btn: { act, text, id?, v?, w? } | null, parts? }
+  L.flow = function flow(st, D) {
+    const t = D.now.min;
+    const today = D.now.date;
+    const close = st.store.close || OS.END;
+    const steps = [];
+    const add = (k, title, sub, done, due, btn, parts) => steps.push({ k, title, sub, state: done ? 'done' : due ? 'now' : 'todo', btn: btn || null, parts: parts || null });
+    const me = D.me;
+    const att = D.attToday.filter((a) => a.sid === me.id);
+    const sh = D.myToday;
+    const sent = st.pos.filter((p) => p.st === 'sent');
+    const arrived = sent.filter((p) => L.due(p, D.now) <= t); // 照時間應該到了
+    const lowBare = D.inv.filter((i) => (i.status === 'out' || i.status === 'low') && !i.inQty);
+    const lowN = D.inv.filter((i) => i.status === 'out' || i.status === 'low').length;
+    const countT = st.counts.filter((c) => c.date === today).pop();
+    const sugN = D.inv.filter((i) => i.sug > 0).length;
+    const next = (list) => list.find((p) => !p.done);
+    // 打烊三步：盤點 → 日結 → 照建議叫貨（盤點後的叫貨才算）
+    const closeParts = () => {
+      const ordered = !!countT && st.pos.some((p) => p.date === today && p.at >= countT.at);
+      return [
+        { k: 'count', text: '盤點', done: !!countT, btn: { act: 'closeStep', id: 'count', text: '開始盤點' } },
+        { k: 'close', text: '日結', done: D.closed, btn: { act: 'closeStep', id: 'close', text: '填日結' } },
+        { k: 'order', text: '照建議叫貨', done: ordered || (!!countT && !sugN), btn: { act: 'closeStep', id: 'order', text: `照建議叫貨（${sugN} 項）` } },
+      ];
+    };
+    const clockSteps = (first) => {
+      if (!sh.length && !att.length) return;
+      if (first) {
+        const a = att[0];
+        add('in', '上班打卡', a ? `${OS.hm(a.in)} 已打卡${a.late > 5 ? `・遲到 ${a.late} 分` : ''}` : `班表 ${OS.hm(sh[0].s)}–${OS.hm(sh[0].e)}`, !!a, !!sh.length && t >= sh[0].s - 30, a ? null : { act: 'clockIn', text: '上班打卡' });
+        return;
+      }
+      const last = sh[sh.length - 1];
+      const out = att.length && att.every((a) => a.out != null);
+      add('out', '下班打卡', out ? `${OS.hm(att[att.length - 1].out)} 下班` : last ? `${OS.hm(last.e)} 下班` : '臨時支援，做完記得打卡', !!out, !!D.myOpen && (!last || t >= last.e - 15), D.myOpen ? { act: 'clockOut', text: '下班打卡' } : null);
+    };
+    if (!D.mgr) {
+      clockSteps(true);
+      const left = D.myTasks.filter((x) => !x.done);
+      add('tasks', `${L.AREA[me.area] || ''}任務`, left.length ? `完成 ${D.myTasks.length - left.length}/${D.myTasks.length}・下一項 ${OS.hm(left[0].due)} ${left[0].title}` : `${D.myTasks.length} 項都完成了`, !left.length, left.some((x) => x.due <= t + 60), left.length ? { act: 'scrollTo', id: 'tasks', text: '看任務' } : null);
+      if (me.area === 'kitchen' && (sent.length || st.pos.some((p) => p.arr && p.arr.date === today))) {
+        const soon = sent.slice().sort((a, b) => L.due(a, D.now) - L.due(b, D.now))[0];
+        add('recv', '驗收到貨', arrived.length ? `${arrived.length} 張應該到了，點驗收入庫` : sent.length ? `${sent.length} 張在途・最早${L.dueText(soon, D.now).slice(2)}` : '今天的貨都驗收了', !sent.length, arrived.length > 0, sent.length ? { act: 'go', v: 'stock', text: '去驗收' } : null);
+      }
+      if (me.area === 'kitchen' && D.inv.length) add('count', '打烊盤點', countT ? `${OS.hm(countT.at)} 完成` : '打烊前盤點剩餘食材', !!countT, t >= close - 60, countT ? null : { act: 'countOpen', text: '開始盤點' });
+      clockSteps(false);
+      return steps;
+    }
+    if (me.role === 'owner') {
+      const shortH = D.cov.filter((c) => c.short > 0 && c.h * 60 + 60 > t).reduce((n, c) => n + c.short, 0);
+      add('fc', '今天的預估與人力', `預估 ${D.fc.n} 單・${shortH ? `還缺 ${shortH} 人時` : '人力足夠'}`, !shortH, shortH > 0, shortH ? { act: 'go', v: 'schedule', text: '看排班' } : { act: 'why', id: 'fc', v: today, text: '看預估' });
+      const y = L.addDays(today, -1);
+      const ys = st.sales[y];
+      add('yday', '昨天的日結', ys ? `${OS.money(ys.rev)}・${ys.orders} 單・達成 ${OS.pct(ys.rev / Math.max(1, st.store.target))}` : '店長還沒登記', !!ys, !ys, ys ? { act: 'why', id: 'sale', v: y, text: '看昨天' } : { act: 'go', v: 'sales', text: '去報表' });
+      const M = D.month;
+      add('month', '本月進度', M.days.length ? `預估月營收 ${OS.money(M.proj)}（目標 ${OS.money(M.target)}）` : '本月還沒有日結', M.days.length > 0 && M.proj >= M.target, false, { act: 'go', v: 'sales', text: '看報表' });
+      const al = D.alerts.length;
+      add('alerts', '需要處理的事', al ? `${al} 項提醒，店長在處理` : '沒有提醒', !al, D.alerts.some((a) => a.lvl === 'high'), al ? { act: 'scrollTo', id: 'alerts', text: '看提醒' } : null);
+    } else {
+      const started = D.today.filter((x) => x.s <= t);
+      add('crew', '開店出勤', D.today.length ? `在班 ${D.onDuty.length} 人${D.late.length ? `・${D.late.length} 人還沒打卡` : started.length ? '・該到的都到了' : `・第一班 ${OS.hm(D.today[0].s)}`}` : '今天還沒有排班', D.today.length > 0 && started.length > 0 && !D.late.length, D.late.length > 0 || !D.today.length, D.today.length ? { act: 'scrollTo', id: 'floor', text: '看出勤' } : { act: 'go', v: 'schedule', text: '去排班' });
+      add('stock', '驗收與庫存', [arrived.length ? `${arrived.length} 張待驗收` : sent.length ? `${sent.length} 張在途` : '', lowN ? `${lowN} 項低於安全量${lowBare.length ? '' : '（已叫貨）'}` : '庫存都在安全量以上'].filter(Boolean).join('・'), !arrived.length && !lowBare.length, arrived.length > 0 || lowBare.length > 0, lowBare.length ? { act: 'orderOpen', id: lowBare.map((i) => i.id).join(','), text: '補叫低庫存' } : { act: 'go', v: 'stock', text: '看庫存' });
+      const pl = D.pendingLeaves.length;
+      const ps = D.pendingSwaps.length;
+      add('req', '請假與換班', pl + ps ? `${[pl ? `${pl} 筆請假` : '', ps ? `${ps} 筆換班` : ''].filter(Boolean).join('、')}待核准` : '沒有待核准的申請', !(pl + ps), pl + ps > 0, pl + ps ? { act: 'go', v: 'schedule', text: '去核准' } : null);
+      const nm = L.addDays(D.mon0, 7);
+      const nN = st.shifts.filter((x) => x.date >= nm && x.date < L.addDays(nm, 7)).length;
+      add('pub', '下週班表', st.pub[nm] ? `已發布・${nN} 個班` : nN ? `草稿 ${nN} 個班・週四前發布` : '還沒排・週四前發布', !!st.pub[nm], D.now.dow >= 3, st.pub[nm] ? null : { act: 'goWeek', w: 1, text: nN ? '檢查並發布' : 'AI 排下週' });
+    }
+    clockSteps(true);
+    const parts = closeParts();
+    const np = next(parts);
+    add('close', '打烊三步', np ? `${me.role === 'owner' ? '通常由店長做・' : ''}下一步：${np.text}` : '盤點、日結、叫貨都完成了', !np, t >= close - 60, np ? np.btn : null, parts);
+    clockSteps(false);
+    // 店長和老闆的打卡（有排班才有）放在最前面和最後面
+    const inS = steps.findIndex((s) => s.k === 'in');
+    if (inS > 0) steps.unshift(steps.splice(inS, 1)[0]);
+    return steps;
+  };
 
   /* ---------- 動作：permission 是最低角色；伺服器在呼叫前也會檢查 ---------- */
   const A = {};
@@ -422,16 +514,33 @@
 
   /* 庫存 */
   const ingOf = (st, id) => st.ing.find((i) => i.id === id) || no('找不到這項食材');
+  const newPO = (st, i, q, c) => {
+    st.seq.po += 1;
+    const po = { id: `PO-${String(st.seq.po).padStart(3, '0')}`, iid: i.id, qty: q, cost: Math.round(q * i.cost * 100) / 100, sup: i.sup, date: c.now.date, at: c.now.min, eta: c.now.min + (i.lead || 0), st: 'sent', by: c.me };
+    st.pos.push(po);
+    return po;
+  };
+  const etaText = (po) => (po.eta < 24 * 60 ? `預計 ${OS.hm(po.eta)} 到` : '明天到');
   def('order', 'manager', (st, a, c) => {
     const i = ingOf(st, a.iid);
     const q = num(a.qty);
     if (q <= 0 || q > 100000) no('數量不對');
-    st.seq.po += 1;
-    const po = { id: `PO-${String(st.seq.po).padStart(3, '0')}`, iid: i.id, qty: q, cost: q * i.cost, sup: i.sup, date: c.now.date, at: c.now.min, eta: c.now.min + (i.lead || 0), st: 'sent', by: c.me };
-    st.pos.push(po);
-    notify(st, c.now, 'kitchen', `【叫貨】${po.id} ${i.name} ${OS.qty(q, i.unit)}，${i.sup}${po.eta < 24 * 60 ? `預計 ${OS.hm(po.eta)} 到` : '明天到'}，到貨請驗收`);
+    const po = newPO(st, i, q, c);
+    notify(st, c.now, 'kitchen', `【叫貨】${po.id} ${i.name} ${OS.qty(q, i.unit)}，${i.sup}${etaText(po)}，到貨請驗收`);
     log(st, c.now, c.who.name, `${c.who.name} 叫貨：${i.name} ${OS.qty(q, i.unit)}`, [`${po.id}・${i.sup}・${OS.money(po.cost)}`, '通知廚房驗收']);
     return `已送出 ${po.id}`;
+  });
+  // 照建議叫貨：每項補到標準量（扣掉在途），一次送出；ids 可以只挑幾項
+  def('orderAll', 'manager', (st, a, c) => {
+    const pick = Array.isArray(a.ids) ? a.ids.map(String) : null;
+    const list = L.derive(st, c.me, c.now.ts).inv.filter((i) => i.sug > 0 && (!pick || pick.includes(i.id)));
+    if (!list.length) no('目前沒有建議叫貨的食材');
+    const made = list.map((x) => ({ i: ingOf(st, x.id), po: newPO(st, ingOf(st, x.id), x.sug, c) }));
+    const total = sum(made, (m) => m.po.cost);
+    const sups = [...new Set(made.map((m) => m.i.sup))];
+    notify(st, c.now, 'kitchen', `【叫貨】一次送出 ${made.length} 張：${made.map((m) => `${m.i.name} ${OS.qty(m.po.qty, m.i.unit)}（${etaText(m.po)}）`).join('、')}，到貨請驗收`);
+    log(st, c.now, c.who.name, `${c.who.name} 照建議叫貨（${made.length} 項）`, [`${made[0].po.id}–${made[made.length - 1].po.id}・${sups.length} 家供應商・共 ${OS.money(total)}`, '每項補到標準量（已扣掉在途）', '通知廚房驗收']);
+    return `已送出 ${made.length} 張叫貨單，共 ${OS.money(total)}`;
   });
   def('receive', 'staff', (st, a, c) => {
     const po = st.pos.find((p) => p.id === a.id) || no('找不到叫貨單');
@@ -669,6 +778,7 @@
       out.log = [];
       out.msgs = L.msgFor(st, me);
       out.qa = out.qa.filter((q) => q.who === me);
+      if (out.demo) out.demo.fill = {};
     }
     out.msgs = L.msgFor(st, me);
     return out;

@@ -65,7 +65,7 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   // 老闆：開通門市（含範例員工）
   await owner.goto(url);
   await owner.waitForSelector('[data-form=setup]');
-  ok(!(await owner.locator('.banner').count()) || !/單機試用/.test(await owner.locator('.banner').first().innerText()), '有伺服器時不是單機試用');
+  ok(!(await owner.locator('.banner').count()) || !/單機模式/.test(await owner.locator('.banner').first().innerText()), '有伺服器時不是單機模式');
   await shot(owner, '01-setup');
   await owner.fill('#su-store', '日日麵飯館 信義店');
   await owner.fill('#su-name', '林老闆');
@@ -134,6 +134,19 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   await mgr.locator('[data-act=countOpen]').click();
   await mgr.locator('#modal [data-count]').first().fill('9');
   ok(await act(mgr, '[data-act=count]') === 200, '盤點（對話框）');
+  // 照建議叫貨：一次送出，伺服器版也一樣
+  await mgr.locator('main [data-act=orderOpen]').click();
+  await mgr.waitForSelector('#modal [data-oa]');
+  ok(await mgr.locator('#modal [data-oa]:checked').count() > 0, '照建議叫貨：預設全部勾選');
+  ok(await act(mgr, '#modal [data-act=orderAllSend]') === 200, '照建議叫貨送出');
+  ok(/已送出 \d+ 張叫貨單/.test(await toast(mgr)), '照建議叫貨：提示送出幾張');
+  ok(!(await mgr.locator('main [data-act=orderOpen]').count()), '叫完就沒有建議了');
+  await mgr.goto(`${url}#today`);
+  await mgr.waitForSelector('#flow li');
+  ok(await mgr.locator('#flow li').count() >= 5, '店長今天的流程');
+  ok(await mgr.locator('#flow li:has(b:has-text("打烊三步")) .pt').count() === 3, '流程裡有打烊三步');
+  await mgr.goto(`${url}#stock`);
+  await mgr.waitForSelector('[data-act=countOpen]');
   await shot(mgr, '04b-manager-stock-tablet');
   await mgr.goto(`${url}#sales`);
   await mgr.waitForSelector('#dc-date');
@@ -245,14 +258,14 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   await mei.waitForSelector('[data-act=pick]');
   ok((await mei.locator('[data-act=pick]').count()) === 10, '登入名單有 10 人');
 
-  // 伺服器沒接資料庫：改用單機試用，紅色提醒寫出要接的專案、環境和目前的部署
+  // 伺服器沒接資料庫：改用單機模式，紅色提醒寫出要接的專案、環境和目前的部署
   const ndCtx = await browser.newContext({ ...devices['iPhone 13'] });
   await ndCtx.route(/\/restaurant-os\/api\/config/, (r) => r.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'no_database', seen: [], project: 'shop.example.app', env: 'production', deployment: 'AbCd1234' }) }));
   const nd = await ndCtx.newPage();
   await nd.goto(url);
   await nd.waitForSelector('[data-form=setup]');
   const ndBanner = await nd.locator('.banner.bad').first().innerText();
-  ok(/單機試用/.test(ndBanner) && /shop\.example\.app/.test(ndBanner) && /Production/.test(ndBanner) && /AbCd1234/.test(ndBanner), '沒接資料庫時提醒寫出專案、環境和部署');
+  ok(/單機模式/.test(ndBanner) && /shop\.example\.app/.test(ndBanner) && /Production/.test(ndBanner) && /AbCd1234/.test(ndBanner), '沒接資料庫時提醒寫出專案、環境和部署');
   await shot(nd, '13-no-database-phone');
   await ndCtx.close();
 

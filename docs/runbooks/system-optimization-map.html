@@ -75,7 +75,7 @@ pre{margin:0;background:var(--code);color:var(--codeink);border-radius:10px;padd
 <header class="band">
   <div class="wrap">
     <h1>系統優化地圖</h1>
-    <p class="lead">六個系統、29 項建議功能，每項寫明「為什麼」與證據（程式位置或文件）。勾選要做的，右邊會組成一份「火力全開」指令，複製後貼回來給我就照順序執行。星號是我建議這一輪先做的。</p>
+    <p class="lead">五個系統、26 項建議功能，每項寫明「為什麼」與證據（程式位置或文件）。勾選要做的，右邊會組成一份「火力全開」指令，複製後貼回來給我就照順序執行。星號是我建議這一輪先做的。IKIGAI 職涯測驗依你的決定暫停，不列入。</p>
     <div class="bar" id="filters" role="group" aria-label="篩選">
       <button class="chip" type="button" data-f="all" aria-pressed="true">全部</button>
       <button class="chip" type="button" data-f="P1" aria-pressed="false">P1 近期剛需</button>
@@ -122,7 +122,6 @@ pre{margin:0;background:var(--code);color:var(--codeink);border-radius:10px;padd
 {
 const SYS = [
   { id: 'line', name: 'LINE 客服（易家官方帳號）', what: '用知識庫回答客人；目前是第 1 階段內部測試。' },
-  { id: 'ikigai', name: 'IKIGAI 職涯測驗', what: '引流與名單蒐集；網站首頁。' },
   { id: 'ig', name: 'IG 留言自動私訊', what: '留言關鍵字 → 公開回覆＋私訊連結，取代 ManyChat。' },
   { id: 'mom', name: '易家做媽媽 mom-app', what: '媽媽 PWA；已上線但沒有資料庫，登入與社群都還沒開。' },
   { id: 'ros', name: '餐廳營運中樞', what: '排班、打卡、庫存叫貨、日結；試點階段。' },
@@ -132,12 +131,9 @@ const SYS = [
 const IT = [
   { id: 'a1', s: 'line', l: 'P1', d: 0.5, star: 1, t: '答不出的問題存檔＋每週報表', w: '目前只寫進 Vercel log（<code>app/handlers/service.js:73</code>），log 保存很短，答不出的題目直接流失；存下來就能照真實問題補知識庫，客服答對率會一週比一週高。' },
   { id: 'a2', s: 'line', l: 'P1', d: 0.5, star: 1, t: '答不出時通知值班人員（轉真人）', w: '現在只回一句固定訊息（<code>service.js:61</code>），沒有人知道有客人在等；通知值班人員可以接手，不流失詢問。', n: '給我值班人員的 LINE ID' },
-  { id: 'a3', s: 'line', l: 'P1', d: 0.5, star: 1, t: '模型退役自動備援＋每日模型檢查', w: '預設模型一退役，客服和 IKIGAI 會一起停擺，要等人工改設定再重新部署（<code>config/index.js:103</code>）；自動改用備用模型，並每天檢查、提早通知。' },
+  { id: 'a3', s: 'line', l: 'P1', d: 0.5, star: 1, t: '模型退役自動備援＋每日模型檢查', w: '預設模型一退役，客服就停擺，要等人工改設定再重新部署（<code>config/index.js:103</code>）；自動改用備用模型，並每天檢查、提早通知。' },
   { id: 'a4', s: 'line', l: 'P2', d: 1, t: '對話記憶改存 Redis', w: '對話紀錄只放在單一伺服器的記憶體（<code>app/history/index.js:3</code>），換一台伺服器就忘了上一句，客人追問會答非所問。', n: '客服專用的 Upstash Redis' },
   { id: 'a5', s: 'line', l: 'P2', d: 1, t: '商品卡片＋下單連結', w: '知識庫有品項、價格、訂購方式，回覆卻只有純文字（<code>service.js</code> 轉成純文字）；卡片可以直接帶到下單，客服變成銷售管道。', n: '各品項的下單網址' },
-  { id: 'b1', s: 'ikigai', l: 'P1', d: 0.5, star: 0, t: 'AI 解讀重新開放：留 Email 才能用＋每日總量上限', w: 'AI 解讀因為額度用完已經關閉（<code>docs/IKIGAI-WEB.zh-TW.md:111</code>），引流最有吸引力的功能停著；公開端點目前沒有每日總量上限。', n: 'IKIGAI 專用的 OpenAI 金鑰與月預算' },
-  { id: 'b2', s: 'ikigai', l: 'P1', d: 0.5, star: 1, t: '後台密碼猜錯鎖定', w: '後台沒有猜錯次數限制（<code>web/ikigai.js:268</code>），一組密碼就打開所有客戶的姓名、Email、電話。' },
-  { id: 'b3', s: 'ikigai', l: 'P2', d: 0.5, t: '測完導流加 LINE 好友', w: '名單只留在後台 CSV，沒有後續接觸管道；加 LINE 好友後可以推播諮詢與課程，名單才會變成營收。', n: 'LINE 官方帳號的加好友連結' },
   { id: 'c1', s: 'ig', l: 'P2', d: 1, t: '每條規則的成效數字（觸發、私訊、點擊）', w: '後台只能設定規則，看不到哪篇貼文、哪個關鍵字真的帶來點擊，沒辦法決定下一篇怎麼發。' },
   { id: 'c2', s: 'ig', l: 'P1', d: 0.1, t: '排程一定要密鑰', w: '沒設 <code>CRON_SECRET</code> 時只看瀏覽器標頭（<code>instagram/index.js:176</code>），任何人都能觸發並耗用 LINE 推播額度。', n: '先在 Vercel 設 CRON_SECRET（上線手冊第 1 段）' },
   { id: 'c3', s: 'ig', l: 'P2', d: 0.5, t: 'Meta 正式上線送審包', w: '要切成 Live 模式、而且服務別人的帳號，必須通過 App Review（<code>docs/INSTAGRAM-AUTOREPLY.zh-TW.md:104,159</code>）；先備好說明文字、錄影腳本和隱私頁檢查。' },
@@ -156,7 +152,7 @@ const IT = [
   { id: 'f2', s: 'plat', l: 'P2', d: 1.5, t: '拆分部署第 1 階段（每個產品一個 function）', w: '五個產品共用一個 function，一個出錯就拖垮全部（已發生過一次）；拆開後網址不變，各自設定逾時和檔案。' },
   { id: 'f3', s: 'plat', l: 'P2', d: 1, t: 'LINE 使用者名單搬離 Vercel 環境變數', w: '每則訊息都要呼叫一次 Vercel API（<code>storage/index.js</code>），使用者一多可能超過環境變數的大小上限（推估），屆時五個產品都無法部署。' },
   { id: 'f4', s: 'plat', l: 'P3', d: 0.5, t: 'CI 加入瀏覽器測試', w: '46 組、約 1,800 個瀏覽器檢查（mom 44 組、餐廳 2 組）沒有在 CI 跑，改壞畫面不會被擋下。' },
-  { id: 'f5', s: 'plat', l: 'P3', d: 0.3, t: '密鑰不再互相沿用', w: 'IG 密碼沿用 IKIGAI、餐廳金鑰沿用 mom（<code>config/index.js:151</code>、<code>restaurant-api/index.js:53</code>）；換一組密鑰會牽動另一個產品。', n: '先完成上線手冊第 1 段' },
+  { id: 'f5', s: 'plat', l: 'P3', d: 0.3, t: '密鑰不再互相沿用', w: 'IG 後台密碼沒設時沿用 IKIGAI 的、餐廳金鑰沿用 mom（<code>config/index.js:151</code>、<code>restaurant-api/index.js:53</code>）；換一組密鑰會牽動另一個產品。', n: '先完成上線手冊第 1 段' },
   { id: 'f6', s: 'plat', l: 'P3', d: 0.2, t: 'README 與品牌改成自己的', w: 'README、LINE 指令「文件」仍然連到上游作者（<code>app/handlers/doc.js:18</code>）。' },
   { id: 'f7', s: 'plat', l: 'P3', d: 0.2, star: 1, t: '「火力全開」提示詞 v3', w: '把你剛才的要求寫成規則：啟動時先列出要優化的系統、建議功能和為什麼（附證據），再執行；同時補上執行環境的差異（在 Claude Code 裡，成品是推送到分支的程式碼加上發布的頁面）。' },
 ];

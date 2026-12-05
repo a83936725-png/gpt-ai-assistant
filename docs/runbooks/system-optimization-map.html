@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>系統優化地圖</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a menu of proposals the owner picks from, then hands back as an order
+   IDEA a restaurant order pad: six systems as menu sections, each dish a feature with its reason; the ticket builds on the right
+   PICTURE the menu itself, with the live order ticket (the 火力全開 command) beside it
+   COLOUR ice ground, ink, hot pink for P1 and for what needs the owner first
+   TYPE Space Grotesk for titles and figures, Inter for text
+   LAYOUT laptop: menu left, sticky ticket right; phone: menu, then a slim sticky bar with count and copy */
+:root{color-scheme:light dark;--bg:light-dark(#dff1f7,#06222e);--card:light-dark(#ffffff,#0b2f3d);--ink:light-dark(#06222e,#e6f4f8);--soft:light-dark(#4a6470,#9fbac4);--line:light-dark(#b9d6e0,#1d4a5a);--pink:#ff2e7e;--p2:light-dark(#1240e0,#7fa2ff);--code:light-dark(#06222e,#021720);--codeink:#dff1f7}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,"PingFang TC","Noto Sans TC",sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:"Space Grotesk",Inter,system-ui,sans-serif;letter-spacing:-.02em}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,4.4vw,48px);line-height:1.05;margin:0 0 8px}
+.lead{margin:0;color:var(--soft);max-width:70ch}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.chip{font:600 14px Inter,system-ui,sans-serif;border:1.5px solid var(--ink);background:var(--card);color:var(--ink);border-radius:999px;padding:0 14px;min-height:44px;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--card)}
+.chip:focus-visible,.btn:focus-visible,.pick input:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
+.main{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:24px;align-items:start}
+.sys{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px clamp(14px,2vw,22px);margin-bottom:16px}
+.sys h2{font-size:22px;line-height:1.15;margin:0}
+.sys .what{margin:2px 0 6px;color:var(--soft);font-size:15px}
+.item{display:grid;grid-template-columns:44px minmax(0,1fr);gap:4px 10px;padding:12px 0;border-top:1px solid var(--line)}
+.item.hide{display:none}
+.pick{width:44px;height:44px;display:grid;place-items:center;cursor:pointer}
+.pick input{appearance:none;width:26px;height:26px;border:2px solid var(--ink);border-radius:7px;margin:0;cursor:pointer;display:grid;place-items:center;background:var(--card)}
+.pick input:checked{background:var(--ink)}
+.pick input:checked::after{content:"";width:12px;height:7px;border:3px solid var(--card);border-top:0;border-right:0;transform:translateY(-2px) rotate(-45deg)}
+.head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin-top:8px}
+.head h3{font-size:17px;margin:0;line-height:1.35}
+.tag{font-size:13px;font-weight:600;border-radius:6px;padding:1px 7px;white-space:nowrap;border:1.5px solid currentColor}
+.tag.P1{color:var(--pink)}
+.tag.P2{color:var(--p2)}
+.tag.P3{color:var(--soft)}
+.meta{font-size:13px;color:var(--soft);white-space:nowrap}
+.star{color:var(--pink);font-weight:700}
+.why{margin:4px 0 0;font-size:15px}
+.why b{font-weight:600}
+.need{margin:4px 0 0;font-size:14px;color:var(--pink)}
+code{background:color-mix(in srgb,var(--line) 55%,transparent);padding:1px 5px;border-radius:5px;font:13.5px ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.side{position:sticky;top:16px;display:grid;gap:14px}
+.ticket{background:var(--card);border:2px solid var(--ink);border-radius:16px;padding:16px 18px}
+.ticket h2{font-size:20px;margin:0 0 6px}
+.sum{display:flex;gap:18px;flex-wrap:wrap;margin:4px 0 10px}
+.big{font-size:34px;font-weight:700;line-height:1;white-space:nowrap}
+.sum small{display:block;color:var(--soft);font-size:13px}
+.depth{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+pre{margin:0;background:var(--code);color:var(--codeink);border-radius:10px;padding:12px;font:13.5px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:46vh;overflow:auto}
+.btn{font:600 14px Inter,system-ui,sans-serif;border:1.5px solid var(--ink);background:var(--ink);color:var(--card);border-radius:10px;padding:0 16px;min-height:44px;cursor:pointer;white-space:nowrap}
+.btn.ghost{background:var(--card);color:var(--ink)}
+.acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 18px}
+.card h2{font-size:18px;margin:0 0 6px}
+.card p{margin:0 0 10px;font-size:15px;color:var(--soft)}
+.empty{color:var(--soft);font-size:15px;margin:0}
+.dock{display:none}
+.toast{position:fixed;left:50%;bottom:76px;transform:translateX(-50%);background:var(--ink);color:var(--card);padding:10px 16px;border-radius:10px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:5}
+.toast.show{opacity:1}
+@media(max-width:960px){.main{grid-template-columns:minmax(0,1fr)}.side{position:static}.dock{display:flex;position:sticky;bottom:0;z-index:4;gap:10px;align-items:center;justify-content:space-between;background:var(--ink);color:var(--card);padding:10px max(4vw,16px)}.dock .btn{background:var(--card);color:var(--ink)}}
+@media(prefers-reduced-motion:reduce){.toast{transition:none}}
+</style>
+</head>
+<body>
+<header class="band">
+  <div class="wrap">
+    <h1>系統優化地圖</h1>
+    <p class="lead">六個系統、29 項建議功能，每項寫明「為什麼」與證據（程式位置或文件）。勾選要做的，右邊會組成一份「火力全開」指令，複製後貼回來給我就照順序執行。星號是我建議這一輪先做的。</p>
+    <div class="bar" id="filters" role="group" aria-label="篩選">
+      <button class="chip" type="button" data-f="all" aria-pressed="true">全部</button>
+      <button class="chip" type="button" data-f="P1" aria-pressed="false">P1 近期剛需</button>
+      <button class="chip" type="button" data-f="P2" aria-pressed="false">P2 中長期</button>
+      <button class="chip" type="button" data-f="P3" aria-pressed="false">P3 系統優化</button>
+      <button class="chip" type="button" data-f="star" aria-pressed="false">★ 建議先做</button>
+    </div>
+  </div>
+</header>
+<main class="band" style="padding-top:0">
+  <div class="wrap main">
+    <div id="menu"></div>
+    <aside class="side">
+      <div class="ticket">
+        <h2>火力全開指令</h2>
+        <div class="sum">
+          <div><span class="big" id="cnt">0</span><small>項已選</small></div>
+          <div><span class="big" id="days">0</span><small>人天（約略）</small></div>
+          <div><span class="big" id="needs">0</span><small>項要你先處理</small></div>
+        </div>
+        <div class="depth" role="group" aria-label="深度">
+          <button class="chip" type="button" data-d="標準批次" aria-pressed="true">標準批次</button>
+          <button class="chip" type="button" data-d="極限榨乾" aria-pressed="false">極限榨乾</button>
+        </div>
+        <pre id="out"></pre>
+        <div class="acts">
+          <button class="btn" type="button" id="copy">複製指令</button>
+          <button class="btn ghost" type="button" id="preset">選建議組合</button>
+          <button class="btn ghost" type="button" id="clear">清空</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>加進你的提示詞</h2>
+        <p>這是你剛才要求的規則：啟動時先列出要優化哪個系統、建議功能和為什麼。貼進「火力全開」提示詞的最後面。</p>
+        <pre id="rule"></pre>
+        <div class="acts"><button class="btn ghost" type="button" id="copyRule">複製規則</button></div>
+      </div>
+    </aside>
+  </div>
+</main>
+<div class="dock" id="dock"><span id="dockTxt"></span><button class="btn" type="button" id="dockCopy">複製指令</button></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+{
+const SYS = [
+  { id: 'line', name: 'LINE 客服（易家官方帳號）', what: '用知識庫回答客人；目前是第 1 階段內部測試。' },
+  { id: 'ikigai', name: 'IKIGAI 職涯測驗', what: '引流與名單蒐集；網站首頁。' },
+  { id: 'ig', name: 'IG 留言自動私訊', what: '留言關鍵字 → 公開回覆＋私訊連結，取代 ManyChat。' },
+  { id: 'mom', name: '易家做媽媽 mom-app', what: '媽媽 PWA；已上線但沒有資料庫，登入與社群都還沒開。' },
+  { id: 'ros', name: '餐廳營運中樞', what: '排班、打卡、庫存叫貨、日結；試點階段。' },
+  { id: 'plat', name: '平台與工作流', what: '部署、監控、測試、密鑰，以及「火力全開」本身。' },
+];
+// s: system, l: layer, d: person-days, star: suggested this round, w: why (evidence), n: what the owner must do first
+const IT = [
+  { id: 'a1', s: 'line', l: 'P1', d: 0.5, star: 1, t: '答不出的問題存檔＋每週報表', w: '目前只寫進 Vercel log（<code>app/handlers/service.js:73</code>），log 保存很短，答不出的題目直接流失；存下來就能照真實問題補知識庫，客服答對率會一週比一週高。' },
+  { id: 'a2', s: 'line', l: 'P1', d: 0.5, star: 1, t: '答不出時通知值班人員（轉真人）', w: '現在只回一句固定訊息（<code>service.js:61</code>），沒有人知道有客人在等；通知值班人員可以接手，不流失詢問。', n: '給我值班人員的 LINE ID' },
+  { id: 'a3', s: 'line', l: 'P1', d: 0.5, star: 1, t: '模型退役自動備援＋每日模型檢查', w: '預設模型一退役，客服和 IKIGAI 會一起停擺，要等人工改設定再重新部署（<code>config/index.js:103</code>）；自動改用備用模型，並每天檢查、提早通知。' },
+  { id: 'a4', s: 'line', l: 'P2', d: 1, t: '對話記憶改存 Redis', w: '對話紀錄只放在單一伺服器的記憶體（<code>app/history/index.js:3</code>），換一台伺服器就忘了上一句，客人追問會答非所問。', n: '客服專用的 Upstash Redis' },
+  { id: 'a5', s: 'line', l: 'P2', d: 1, t: '商品卡片＋下單連結', w: '知識庫有品項、價格、訂購方式，回覆卻只有純文字（<code>service.js</code> 轉成純文字）；卡片可以直接帶到下單，客服變成銷售管道。', n: '各品項的下單網址' },
+  { id: 'b1', s: 'ikigai', l: 'P1', d: 0.5, star: 0, t: 'AI 解讀重新開放：留 Email 才能用＋每日總量上限', w: 'AI 解讀因為額度用完已經關閉（<code>docs/IKIGAI-WEB.zh-TW.md:111</code>），引流最有吸引力的功能停著；公開端點目前沒有每日總量上限。', n: 'IKIGAI 專用的 OpenAI 金鑰與月預算' },
+  { id: 'b2', s: 'ikigai', l: 'P1', d: 0.5, star: 1, t: '後台密碼猜錯鎖定', w: '後台沒有猜錯次數限制（<code>web/ikigai.js:268</code>），一組密碼就打開所有客戶的姓名、Email、電話。' },
+  { id: 'b3', s: 'ikigai', l: 'P2', d: 0.5, t: '測完導流加 LINE 好友', w: '名單只留在後台 CSV，沒有後續接觸管道；加 LINE 好友後可以推播諮詢與課程，名單才會變成營收。', n: 'LINE 官方帳號的加好友連結' },
+  { id: 'c1', s: 'ig', l: 'P2', d: 1, t: '每條規則的成效數字（觸發、私訊、點擊）', w: '後台只能設定規則，看不到哪篇貼文、哪個關鍵字真的帶來點擊，沒辦法決定下一篇怎麼發。' },
+  { id: 'c2', s: 'ig', l: 'P1', d: 0.1, t: '排程一定要密鑰', w: '沒設 <code>CRON_SECRET</code> 時只看瀏覽器標頭（<code>instagram/index.js:176</code>），任何人都能觸發並耗用 LINE 推播額度。', n: '先在 Vercel 設 CRON_SECRET（上線手冊第 1 段）' },
+  { id: 'c3', s: 'ig', l: 'P2', d: 0.5, t: 'Meta 正式上線送審包', w: '要切成 Live 模式、而且服務別人的帳號，必須通過 App Review（<code>docs/INSTAGRAM-AUTOREPLY.zh-TW.md:104,159</code>）；先備好說明文字、錄影腳本和隱私頁檢查。' },
+  { id: 'd1', s: 'mom', l: 'P1', d: 0.5, star: 1, t: '社群改成獨立開關', w: '現在一接上 Redis 就會自動打開公開社群（<code>mom-api/index.js:93</code>），而社群需要有人管理內容；這也擋住了帳號上線和餐廳接資料庫。' },
+  { id: 'd2', s: 'mom', l: 'P1', d: 0.5, t: '開放帳號登入', w: '正式網站沒有 <code>MOM_AUTH_SECRET</code>，30 多個需要登入的功能（家人共用、手機通知、團購）全關，品牌數據是空的。', n: '先做 d1；設 MOM_AUTH_SECRET、接 Redis' },
+  { id: 'd3', s: 'mom', l: 'P2', d: 0.2, t: '提醒改由排程發送', w: '提醒只在有人打開 App 時才送（<code>mom-api/index.js:384</code>），<code>vercel.json</code> 沒有這個排程，媽媽沒開 App 就收不到。', n: '先做 d2' },
+  { id: 'd4', s: 'mom', l: 'P2', d: 0.5, t: '每個家庭的容量上限', w: '一個帳號最多能塞約 960 MB（<code>mom-api/family.js:30</code>），共用資料庫滿了會讓所有人無法登入。' },
+  { id: 'd5', s: 'mom', l: 'P2', d: 0.5, t: '獨立網域＋舊網址轉址', w: '客人看到的網址是 <code>ikigai-tw</code>；QR code 已經印出去，越晚換，要轉址的網址越多。', n: '買網域或在 Vercel 設子網域' },
+  { id: 'e1', s: 'ros', l: 'P1', d: 1, star: 1, t: 'PIN 6 碼＋越錯越久的鎖定＋登出立即失效', w: '4 碼 PIN、每人每 10 分鐘可試 10 次，老闆的 PIN 平均約 3.5 天會被猜中，任何人也能故意輸錯把老闆鎖住（<code>restaurant-api/index.js:165</code>）；登出後 token 仍可用 30 天。' },
+  { id: 'e2', s: 'ros', l: 'P1', d: 0.5, t: '員工看不到成本', w: '員工拿得到食材單價、損耗金額、營收目標和所有人的出勤（<code>restaurant-os/js/live.js:769</code>），和 README 寫的不一樣。' },
+  { id: 'e3', s: 'ros', l: 'P1', d: 1, star: 1, t: '營業日切點 04:00＋跨午夜的班', w: '00:20 做日結會記到隔天，跨午夜的班無法打卡下班（<code>live.js:343</code>、<code>live-app.js:390</code>）；有夜間營業就會天天出錯。' },
+  { id: 'e4', s: 'ros', l: 'P1', d: 0.3, star: 1, t: '擋住任務被灌爆', w: '員工輸入沒有對應 SOP 的提問，就會新增一筆任務（<code>live.js:650</code>），幾小時內可以把文件撐過 4.5 MB，全店一起打不開。' },
+  { id: 'e5', s: 'ros', l: 'P2', d: 3.5, t: '資料層 v2：月份分鍵、打卡保存 5 年、每日備份', w: '打卡 120 天就刪除，違反勞基法 §30（保存 5 年）；整份文件一年約 0.7–1.7 MB，超過 1 MB 後備份就無法還原。', n: '決定餐廳要不要給真實員工用（決策 D6）' },
+  { id: 'e6', s: 'ros', l: 'P2', d: 1, t: '班表發布、請假核准用 LINE 通知員工', w: '通知只有在 App 開著時看得到（每 20 秒更新一次），員工下班後不會知道班表改了。', n: '餐廳用的 LINE 官方帳號' },
+  { id: 'f1', s: 'plat', l: 'P1', d: 0.5, star: 1, t: '/health＋錯誤推播到 LINE', w: '錯誤只在 Vercel 的短期 log，沒人看就沒人知道；12/5 餐廳 API 載入失敗就是事後才發現。' },
+  { id: 'f2', s: 'plat', l: 'P2', d: 1.5, t: '拆分部署第 1 階段（每個產品一個 function）', w: '五個產品共用一個 function，一個出錯就拖垮全部（已發生過一次）；拆開後網址不變，各自設定逾時和檔案。' },
+  { id: 'f3', s: 'plat', l: 'P2', d: 1, t: 'LINE 使用者名單搬離 Vercel 環境變數', w: '每則訊息都要呼叫一次 Vercel API（<code>storage/index.js</code>），使用者一多可能超過環境變數的大小上限（推估），屆時五個產品都無法部署。' },
+  { id: 'f4', s: 'plat', l: 'P3', d: 0.5, t: 'CI 加入瀏覽器測試', w: '46 組、約 1,800 個瀏覽器檢查（mom 44 組、餐廳 2 組）沒有在 CI 跑，改壞畫面不會被擋下。' },
+  { id: 'f5', s: 'plat', l: 'P3', d: 0.3, t: '密鑰不再互相沿用', w: 'IG 密碼沿用 IKIGAI、餐廳金鑰沿用 mom（<code>config/index.js:151</code>、<code>restaurant-api/index.js:53</code>）；換一組密鑰會牽動另一個產品。', n: '先完成上線手冊第 1 段' },
+  { id: 'f6', s: 'plat', l: 'P3', d: 0.2, t: 'README 與品牌改成自己的', w: 'README、LINE 指令「文件」仍然連到上游作者（<code>app/handlers/doc.js:18</code>）。' },
+  { id: 'f7', s: 'plat', l: 'P3', d: 0.2, star: 1, t: '「火力全開」提示詞 v3', w: '把你剛才的要求寫成規則：啟動時先列出要優化的系統、建議功能和為什麼（附證據），再執行；同時補上執行環境的差異（在 Claude Code 裡，成品是推送到分支的程式碼加上發布的頁面）。' },
+];
+const RULE = `<startup_plan>
+收到「啟動火力全開」時，先輸出【系統優化建議表】，再開始執行：
+| 系統 | 建議功能 | 為什麼（證據：檔案位置、文件或數據） | 層級 | 工時 | 需要我先做 |
+規則：
+1. 每個系統至少一列；依 P1 → P2 → P3 排序。
+2. 「為什麼」必須指向實際證據；沒有證據的寫「推估」，不可以空泛。
+3. 表格後列出本輪建議先做的 3–10 項，各一句理由，並寫出需要我先完成的設定。
+4. 我回覆勾選結果或「照建議」後才開始執行；之後每完成一項，回報成品位置與審核修正重點（3 行內）。
+</startup_plan>`;
+
+const KEY = 'opt-map';
+const $ = (id) => document.getElementById(id);
+let st = { pick: {}, depth: '標準批次', f: 'all' };
+try { st = { ...st, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch (e) { /* storage unavailable */ }
+if (!Object.keys(st.pick).length && !st.touched) IT.forEach((it) => { if (it.star) st.pick[it.id] = true; });
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { /* storage unavailable */ } };
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const plain = (h) => h.replace(/<[^>]+>/g, '');
+const sysName = (id) => SYS.find((s) => s.id === id).name;
+const ORDER = { P1: 1, P2: 2, P3: 3 };
+
+const itemHtml = (it) => `
+  <div class="item" id="i-${it.id}" data-l="${it.l}" data-star="${it.star ? 1 : 0}">
+    <label class="pick" for="c-${it.id}"><input type="checkbox" id="c-${it.id}" data-id="${it.id}"${st.pick[it.id] ? ' checked' : ''} aria-label="${esc(it.t)}"></label>
+    <div>
+      <div class="head"><h3>${esc(it.t)}</h3><span class="tag ${it.l}">${it.l}</span><span class="meta">約 ${it.d} 人天</span>${it.star ? '<span class="star" title="建議這一輪先做">★</span>' : ''}</div>
+      <p class="why"><b>為什麼：</b>${it.w}</p>
+      ${it.n ? `<p class="need">需要你先做：${esc(it.n)}</p>` : ''}
+    </div>
+  </div>`;
+
+const renderMenu = () => {
+  $('menu').innerHTML = SYS.map((s) => {
+    const list = IT.filter((it) => it.s === s.id).sort((a, b) => ORDER[a.l] - ORDER[b.l]);
+    return `<section class="sys" id="s-${s.id}"><h2>${esc(s.name)}</h2><p class="what">${esc(s.what)}</p>${list.map(itemHtml).join('')}</section>`;
+  }).join('');
+  applyFilter();
+};
+
+const applyFilter = () => {
+  document.querySelectorAll('.item').forEach((el) => {
+    const show = st.f === 'all' || (st.f === 'star' ? el.dataset.star === '1' : el.dataset.l === st.f);
+    el.classList.toggle('hide', !show);
+  });
+  document.querySelectorAll('.sys').forEach((sec) => { sec.hidden = !sec.querySelector('.item:not(.hide)'); });
+  document.querySelectorAll('[data-f]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.f === st.f)));
+};
+
+const command = () => {
+  const picked = IT.filter((it) => st.pick[it.id]);
+  if (!picked.length) return '';
+  const lines = ['啟動火力全開', `深度：${st.depth}`, ''];
+  const label = { P1: '【P1 近期剛需】', P2: '【P2 中長期進階】', P3: '【P3 系統與底層優化】' };
+  let n = 0;
+  ['P1', 'P2', 'P3'].forEach((l) => {
+    const group = picked.filter((it) => it.l === l);
+    if (!group.length) return;
+    lines.push(label[l]);
+    group.forEach((it) => {
+      n += 1;
+      lines.push(`${n}. [${sysName(it.s)}] ${it.t}`);
+      lines.push(`   為什麼：${plain(it.w)}`);
+      if (it.n) lines.push(`   我先做：${it.n}`);
+    });
+    lines.push('');
+  });
+  lines.push('照上面順序執行；每完成一項，回報成品位置與審核修正重點。');
+  return lines.join('\n');
+};
+
+const renderTicket = () => {
+  const picked = IT.filter((it) => st.pick[it.id]);
+  const days = picked.reduce((a, it) => a + it.d, 0);
+  const needs = picked.filter((it) => it.n).length;
+  $('cnt').textContent = String(picked.length);
+  $('days').textContent = days % 1 ? days.toFixed(1) : String(days);
+  $('needs').textContent = String(needs);
+  const cmd = command();
+  $('out').textContent = cmd || '還沒有選任何項目。勾選左邊的功能，或按「選建議組合」。';
+  $('dockTxt').textContent = `已選 ${picked.length} 項・約 ${days % 1 ? days.toFixed(1) : days} 人天`;
+  document.querySelectorAll('[data-d]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.d === st.depth)));
+};
+
+const toastEl = $('toast');
+let tt;
+const toast = (m) => { toastEl.textContent = m; toastEl.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => toastEl.classList.remove('show'), 1800); };
+const copy = (text, msg) => {
+  if (!text) { toast('先勾選至少一項'); return; }
+  try { navigator.clipboard.writeText(text).then(() => toast(msg), () => toast('無法複製，請手動選取')); } catch (e) { toast('無法複製，請手動選取'); }
+};
+
+$('rule').textContent = RULE;
+renderMenu();
+renderTicket();
+
+$('menu').addEventListener('change', (e) => {
+  const id = e.target.dataset && e.target.dataset.id;
+  if (!id) return;
+  if (e.target.checked) st.pick[id] = true; else delete st.pick[id];
+  st.touched = true; save(); renderTicket();
+});
+$('filters').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-f]');
+  if (!b) return;
+  st.f = b.dataset.f; save(); applyFilter();
+});
+document.querySelector('.depth').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-d]');
+  if (!b) return;
+  st.depth = b.dataset.d; save(); renderTicket();
+});
+$('copy').addEventListener('click', () => copy(command(), '已複製指令，貼回來給我'));
+$('dockCopy').addEventListener('click', () => copy(command(), '已複製指令，貼回來給我'));
+$('copyRule').addEventListener('click', () => copy(RULE, '已複製規則'));
+$('preset').addEventListener('click', () => { st.pick = {}; IT.forEach((it) => { if (it.star) st.pick[it.id] = true; }); st.touched = true; save(); renderMenu(); renderTicket(); toast('已選建議組合'); });
+$('clear').addEventListener('click', () => { st.pick = {}; st.touched = true; save(); renderMenu(); renderTicket(); });
+}
+</script>
+</body>
+</html>

@@ -8,7 +8,7 @@
   const Sch = OS.sched;
   const { money, pct, sum, hm } = OS;
   const WK = 4.33; // 一個月約 4.33 週
-  L.ADV_AREA = { labor: '人力', food: '食材', sales: '營收', floor: '現場', money: '財務' };
+  L.ADV_AREA = { labor: '人力', food: '食材', sales: '營收', floor: '現場', cust: '客訴', money: '財務' };
   L.ADV_LVL = { high: '先處理', mid: '值得做', low: '有空再做' };
   const LV = { high: 0, mid: 1, low: 2 };
   const wd = (d) => `週${OS.WEEK[d]}`;
@@ -53,10 +53,12 @@
       const worst = short.slice().sort((x, y) => y.short - x.short)[0];
       const cost = r100(shortPH * partWage * WK);
       const lr = rev && B.M.labor > 0 && B.M.days.length >= 7 ? B.M.labor / rev : null; // 資料太少不比
+      const slow = D.cmp ? D.cmp.r30.filter((c) => c.cat === 'slow') : [];
+      const slowIn = slow.filter((c) => top.includes(Math.floor(c.t / 60)));
       add({
         id: `short:${mon}`, area: 'labor', lvl: shortPH >= 10 ? 'high' : 'mid', kind: 'cost', imp: cost,
         title: `${wl}${hours(top)} 常缺人`,
-        text: `${wl}有 ${short.length} 個時段人不夠，共缺 ${shortPH} 人次，集中在 ${hours(top)}（${days.length === 7 ? '每天' : days.map(wd).join('、')}）。最缺的是${wd(worst.d)} ${worst.h}:00：預估 ${worst.f} 單、需要 ${worst.need} 人、只排了 ${worst.sched} 人。${lr != null && lr < 0.25 ? `${B.label}人力成本只占營收 ${pct(lr, 1)}，比常見的 25%–35% 低，加人還有空間。` : ''}`,
+        text: `${wl}有 ${short.length} 個時段人不夠，共缺 ${shortPH} 人次，集中在 ${hours(top)}（${days.length === 7 ? '每天' : days.map(wd).join('、')}）。最缺的是${wd(worst.d)} ${worst.h}:00：預估 ${worst.f} 單、需要 ${worst.need} 人、只排了 ${worst.sched} 人。${lr != null && lr < 0.25 ? `${B.label}人力成本只占營收 ${pct(lr, 1)}，比常見的 25%–35% 低，加人還有空間。` : ''}${slowIn.length ? `近 30 天「出餐太慢」的客訴 ${slow.length} 件，${slowIn.length} 件就在這段時間。` : ''}`,
         calc: [`缺人的時段：需要人數 − 排了的人數，加起來 ${shortPH} 人次（每個時段 1 小時）`, `補上的成本 ≈ ${shortPH} 小時 × 兼職時薪 ${money(partWage)} × ${WK} 週 ＝ 每月 ${money(cost)}`,
           '需要人數＝每小時預估單量 ÷ 每人每小時可處理的單量（設定裡改）'],
         how: [`找一位 ${hours(top)} 的兼職，${days.length >= 6 ? '幾乎每天' : `每週 ${days.length} 天`}（在「人員」新增員工）`, '或請現有兼職把可上班時段加上這段時間（在「人員」的可上班時段改）', `再按「排班」的 AI 排班重排${wl}，看紅色格子有沒有變少`],
@@ -269,6 +271,36 @@
         why: null, go: { text: '新增 SOP', act: 'docNew' },
       });
     }
+
+    /* ---------- 客訴：同一類近 30 天 3 件以上 ---------- */
+    const HOW = {
+      slow: ['尖峰前 30 分鐘把湯和常點的配料先備好（SOP-02 尖峰前補料）', '出餐慢的時候先上飲料或小菜，告訴客人大約還要幾分鐘', '午餐尖峰補人：看「缺人」那一則建議或排班熱圖的紅色格子'],
+      food: ['每批湯底先試味道，照標準份量出餐（SOP-05）', '問廚房最近食材或供應商有沒有換', '把這幾件客訴給廚房看，晨會說明'],
+      service: ['晨會說明點餐、結帳的說法', '找當班的人了解當時的狀況', '把常遇到的情況寫成 SOP（知識中心）'],
+      clean: ['尖峰後指定一個人收桌擦桌', '把桌面、地面巡檢加進每日任務', '看是哪個時段：人少的時候先顧現場'],
+      order: ['出餐前對單：品項、份數、加點', '外送單出餐前再對一次（加進每日任務）', '點餐時複誦一次'],
+      deliv: ['湯品加封膜或分裝', '外送出餐前檢查餐具、飲料、附餐', '把外送平台的備餐時間調準'],
+      bill: ['結帳時唸一次品項和金額', '日結時對發票和現金', '菜單價格和 POS 對一次'],
+      other: ['把這幾件客訴給全員看，找共同的原因', '寫成 SOP，下次照做'],
+    };
+    (D.cmp ? D.cmp.repeat : []).forEach((r) => {
+      const hrs = {};
+      r.list.forEach((c) => { const h = Math.floor(c.t / 60); hrs[h] = (hrs[h] || 0) + 1; });
+      const top = Object.entries(hrs).sort((x, y) => y[1] - x[1])[0];
+      const causes = {};
+      r.list.filter((c) => c.fix).forEach((c) => { causes[c.fix.cause] = (causes[c.fix.cause] || 0) + 1; });
+      const cause = Object.entries(causes).sort((x, y) => y[1] - x[1])[0];
+      const comp = sum(r.list.filter((c) => c.fix), (c) => c.fix.amt);
+      const open = r.list.filter((c) => c.st !== 'done').length;
+      add({
+        id: `cmp:${r.cat}:${now.date.slice(0, 7)}`, area: 'cust', lvl: r.n >= 5 ? 'high' : 'mid',
+        title: `「${L.CMP_CAT[r.cat]}」客訴近 30 天 ${r.n} 件`,
+        text: `${top && top[1] >= 2 ? `${top[1]} 件在 ${top[0]}:00–${+top[0] + 1}:00。` : ''}${cause ? `結案的原因最多是「${L.CMP_CAUSE[cause[0]]}」（${cause[1]} 件）。` : ''}${comp ? `已經補償 ${money(comp)}。` : ''}${open ? `還有 ${open} 件沒結案。` : ''}`,
+        calc: ['近 30 天同一類 3 件以上就列出來', ...r.list.slice(0, 4).map((c) => `${L.md(c.date)} ${hm(c.t)} ${L.CMP_CH[c.ch]}：${L.cmpCut(c.text, 16)}`)],
+        how: HOW[r.cat] || HOW.other,
+        why: ['cmpCat', r.cat], go: { text: '看客訴', view: 'cmp' },
+      });
+    });
 
     /* ---------- 財務（老闆）：房租占比 ---------- */
     if (D.rank >= 3 && D.fin && !D.fin.hidden && rev) {

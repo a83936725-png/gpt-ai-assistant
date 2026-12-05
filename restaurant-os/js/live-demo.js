@@ -168,6 +168,49 @@
       0: [[10 * 60 + 20, () => run(st, 'ask', { q: '停電怎麼辦' }, 'u3', date, 10 * 60 + 20)]],
     };
     (once[String(k)] || []).forEach(([m, fn]) => ev(m, fn));
+
+    // 客訴：現場的由在班的外場登記（今天是王小美），評論和電話由店長登記；大多當天由店長結案
+    // 故事：午餐「出餐太慢」一直出現（和午間缺人對得上）、湯太鹹、外送漏東西；前天的 Google 負評到今天還沒結案（逾時）
+    const by = (who2, min) => (who2 === 'mgr' ? boss(st, date) : k === 0 && onDuty(st, date, min).some((s) => s.id === 'u4') ? 'u4' : who(st, date, min, 'floor'));
+    const find = (text) => (st.cmp || []).find((c) => c.text === text && c.st !== 'done');
+    const SLOW1 = '等了 30 分鐘還沒上餐，催了兩次';
+    const G1 = 'Google 評論 2 星：中午等很久，店員很忙沒人理';
+    const HAIR = '客人打電話說外帶的麵吃到頭髮';
+    const G2 = 'Google 評論 3 星：結帳時店員口氣不好';
+    const G3 = 'Google 評論 2 星：湯太鹹，而且等很久';
+    const CMP = {
+      '-26': [[12 * 60 + 40, 'add', { ch: 'floor', cat: 'food', text: '牛肉湯太鹹，喝兩口就不想喝了', ref: 'B2' }], [15 * 60, 'close', '牛肉湯太鹹，喝兩口就不想喝了', { how: 'remake', amt: 120, cause: 'care', note: '湯底加水沒照標準', prevent: '每批湯底先試味道再出餐', doc: 'SOP-05' }]],
+      '-22': [[12 * 60 + 35, 'add', { ch: 'floor', cat: 'slow', text: SLOW1, ref: 'A5' }], [14 * 60 + 30, 'close', SLOW1, { how: 'treat', amt: 40, cause: 'staff', note: '午餐只有 2 人出餐' }]],
+      '-19': [[19 * 60 + 10, 'add', { ch: 'deliv', cat: 'deliv', lvl: 'low', text: '外送少附餐具，湯匙筷子都沒有', ref: '外送單' }]],
+      '-18': [[11 * 60, 'close', '外送少附餐具，湯匙筷子都沒有', { how: 'coupon', amt: 50, cause: 'flow', prevent: '外送出餐前檢查餐具、飲料、附餐' }]],
+      '-17': [[21 * 60 + 25, 'add', { ch: 'review', cat: 'slow', text: G1, t: 20 * 60 }, 'mgr']],
+      '-16': [[15 * 60, 'note', G1, '已在 Google 回覆道歉，說明午餐正在加人'], [15 * 60 + 5, 'close', G1, { how: 'sorry', cause: 'staff', prevent: '午餐尖峰多排 1 人', doc: 'MKT-01' }]],
+      '-15': [[13 * 60 + 10, 'add', { ch: 'floor', cat: 'order', lvl: 'low', text: '點紅燒牛肉麵，送來番茄牛肉麵', ref: 'C1' }], [13 * 60 + 20, 'close', '點紅燒牛肉麵，送來番茄牛肉麵', { how: 'remake', amt: 150, cause: 'care', prevent: '出餐前對單' }]],
+      '-13': [[18 * 60 + 50, 'add', { ch: 'floor', cat: 'food', lvl: 'low', text: '麵煮太軟，沒有彈性', ref: 'A2' }], [20 * 60, 'close', '麵煮太軟，沒有彈性', { how: 'sorry', cause: 'flow', prevent: '煮麵用計時器（3 分 30 秒）', doc: 'SOP-05' }]],
+      '-11': [[12 * 60 + 20, 'add', { ch: 'floor', cat: 'slow', text: '等了 20 幾分鐘，隔壁桌比我晚到先上', ref: 'B4' }], [14 * 60 + 40, 'close', '等了 20 幾分鐘，隔壁桌比我晚到先上', { how: 'treat', amt: 40, cause: 'flow', note: '出餐順序亂掉' }]],
+      '-10': [[13 * 60 + 30, 'add', { ch: 'floor', cat: 'clean', lvl: 'low', text: '桌面黏黏的，沒擦乾淨', ref: 'A1' }], [13 * 60 + 35, 'close', '桌面黏黏的，沒擦乾淨', { how: 'sorry', cause: 'staff', note: '尖峰收桌來不及' }]],
+      '-9': [[14 * 60, 'add', { ch: 'phone', cat: 'food', lvl: 'high', text: HAIR, custName: '陳小姐', custTel: '0928-111-222', t: 13 * 60 + 30 }, 'mgr'],
+        [17 * 60, 'note', HAIR, '已回電道歉，客人同意退款'], [17 * 60 + 10, 'close', HAIR, { how: 'refund', amt: 220, cause: 'care', prevent: '廚房一律戴帽，出餐前檢查', doc: 'SOP-04' }]],
+      '-8': [[19 * 60 + 40, 'add', { ch: 'deliv', cat: 'deliv', text: '外送的湯灑出來一半，袋子都濕了', ref: '外送單' }]],
+      '-7': [[11 * 60 + 30, 'close', '外送的湯灑出來一半，袋子都濕了', { how: 'refund', amt: 180, cause: 'flow', prevent: '湯品加封膜、分裝' }]],
+      '-6': [[12 * 60 + 45, 'add', { ch: 'floor', cat: 'slow', text: '午餐等了 25 分鐘，趕著回公司', ref: 'A3' }], [14 * 60 + 30, 'close', '午餐等了 25 分鐘，趕著回公司', { how: 'treat', amt: 40, cause: 'staff' }]],
+      '-5': [[21 * 60 + 30, 'add', { ch: 'review', cat: 'service', text: G2, t: 19 * 60 }, 'mgr']],
+      '-4': [[11 * 60, 'close', G2, { how: 'sorry', cause: 'care', prevent: '晨會說明結帳的說法', doc: 'MKT-01' }],
+        [12 * 60 + 30, 'add', { ch: 'deliv', cat: 'slow', text: '外送超過 50 分鐘才到，麵都糊了', ref: '外送單' }], [15 * 60, 'close', '外送超過 50 分鐘才到，麵都糊了', { how: 'coupon', amt: 60, cause: 'staff' }]],
+      '-3': [[20 * 60 + 10, 'add', { ch: 'floor', cat: 'bill', lvl: 'low', text: '多收一份小菜的錢', ref: 'B1' }], [20 * 60 + 15, 'close', '多收一份小菜的錢', { how: 'refund', amt: 40, cause: 'care' }]],
+      '-2': [[12 * 60 + 50, 'add', { ch: 'floor', cat: 'slow', text: '等了快 30 分鐘，問了兩次都說快好了', ref: 'C3' }], [14 * 60 + 20, 'close', '等了快 30 分鐘，問了兩次都說快好了', { how: 'treat', amt: 40, cause: 'staff' }],
+        [21 * 60 + 30, 'add', { ch: 'review', cat: 'food', text: G3, t: 13 * 60 }, 'mgr']],
+      '-1': [[15 * 60, 'note', G3, '已在 Google 回覆道歉，等客人回應']],
+      0: [[12 * 60 + 5, 'add', { ch: 'deliv', cat: 'order', text: '外送少了一杯紅茶，客人在平台反映', ref: '外送單 #2041' }], [14 * 60 + 50, 'close', '外送少了一杯紅茶，客人在平台反映', { how: 'coupon', amt: 45, cause: 'flow', prevent: '外送出餐前對單' }],
+        [18 * 60 + 20, 'add', { ch: 'floor', cat: 'slow', text: '晚餐等了 25 分鐘還沒上，客人有點生氣', ref: 'A4' }]],
+    };
+    (CMP[String(k)] || []).forEach(([m, type, x, y]) => ev(m, () => {
+      if (type === 'add') { run(st, 'cmpAdd', { date, lvl: 'mid', ...x, t: x.t != null ? x.t : m }, by(y, m), date, m); return; }
+      const c = find(x);
+      if (!c) return;
+      if (type === 'note') run(st, 'cmpNote', { id: c.id, text: y }, boss(st, date), date, m);
+      else run(st, 'cmpClose', { id: c.id, ...y }, boss(st, date), date, m);
+    }));
     return E.sort((a, b) => a.min - b.min);
   }
 

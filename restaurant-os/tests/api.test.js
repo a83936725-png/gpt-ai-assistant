@@ -217,6 +217,27 @@ function flows(label, makeStore) {
       expect((await api.get(`${base}/state`, auth(tok.mgr))).data.state.adv['dow:2026-12']).toBeUndefined();
     });
 
+    test('客訴：誰都可以登記；員工只看得到自己的、看不到顧客資料和補償金額；只有店長、老闆能結案，補償記到支出', async () => {
+      expect((await act('mei', 'cmpAdd', { ch: 'floor', cat: 'slow', text: '慢' })).status).toBe(400);
+      const r = await act('mei', 'cmpAdd', { ch: 'floor', cat: 'slow', text: '等了 30 分鐘還沒上餐', custName: '王先生', custTel: '0912-111-222' });
+      expect(r.status).toBe(200);
+      const mgr = (await api.get(`${base}/state`, auth(tok.mgr))).data.state;
+      const c = mgr.cmp[mgr.cmp.length - 1];
+      expect(c).toMatchObject({ cat: 'slow', st: 'open', by: ids['王小美'], cust: { name: '王先生', tel: '0912-111-222' } });
+      expect((await act('lee', 'cmpNote', { id: c.id, text: '我來看看' })).status).toBe(400);
+      expect((await act('mei', 'cmpNote', { id: c.id, text: '已先送上小菜' })).status).toBe(200);
+      expect((await act('mei', 'cmpClose', { id: c.id, how: 'coupon', amt: 60, cause: 'staff' })).status).toBe(400);
+      expect((await act('mgr', 'cmpClose', { id: c.id, how: 'coupon', amt: 60, cause: 'staff' })).status).toBe(200);
+      const mei = (await api.get(`${base}/state`, auth(tok.mei))).data.state;
+      expect(mei.cmp.map((x) => x.id)).toEqual([c.id]);
+      expect(mei.cmp[0]).toMatchObject({ st: 'done', cust: null, sid: '', fix: { how: 'coupon', amt: 0 } });
+      expect(mei.exp).toEqual([]);
+      expect((await api.get(`${base}/state`, auth(tok.lee))).data.state.cmp).toEqual([]);
+      const own = (await api.get(`${base}/state`, auth(tok.owner))).data.state;
+      expect(own.exp.find((e) => e.cmp === c.id)).toMatchObject({ cat: 'comp', amt: 60 });
+      expect(own.cmp.find((x) => x.id === c.id).notes.map((n) => n.text)).toEqual(['已先送上小菜']);
+    });
+
     test('還原：只有老闆；PIN 沿用', async () => {
       const own = (await api.get(`${base}/state`, auth(tok.owner))).data.state;
       expect((await post('restore', { state: own }, tok.mgr)).status).toBe(403);

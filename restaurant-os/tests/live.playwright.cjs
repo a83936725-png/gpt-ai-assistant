@@ -73,13 +73,13 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   await owner.fill('#su-pin2', '5678');
   await owner.locator('[data-form=setup] button[type=submit]').click();
   await owner.waitForSelector('#nav a');
-  ok((await owner.locator('#nav a').count()) === 9, '老闆有 9 個功能（數字地圖在報表裡、財務和建議各自一頁）');
+  ok((await owner.locator('#nav a').count()) === 10, '老闆有 10 個功能（數字地圖在報表裡；財務、建議、客訴各自一頁）');
   ok(/林老闆・老闆/.test(await owner.locator('#who').innerText()), '右上角是老闆');
 
   // 員工（手機）：第一次登入要改 PIN → 打卡 → 勾任務 → 請假
   await login(mei, url, '王小美', '1234', '2468');
   await shot(mei, '02-login-staff-phone');
-  ok((await mei.locator('#nav a').count()) === 4, '員工只有 4 個功能');
+  ok((await mei.locator('#nav a').count()) === 5, '員工有 5 個功能（多了客訴）');
   ok(await act(mei, '[data-act=clockIn]') === 200, '員工打卡上班');
   ok(/上班/.test(await toast(mei)), '打卡提示');
   ok(await mei.locator('#flow [data-act=clockOut]').count() === 1 && await mei.locator('[data-act=clockIn]').count() === 0, '今天的流程：上班打卡完成，換成下班打卡');
@@ -100,7 +100,7 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
 
   // 店長（平板）：核准請假、AI 排下週並發布、叫貨、驗收、盤點、日結
   await login(mgr, url, '陳怡君', '1234', '1357');
-  ok((await mgr.locator('#nav a').count()) === 9, '店長有 9 個功能');
+  ok((await mgr.locator('#nav a').count()) === 10, '店長有 10 個功能');
   ok(/請假/.test(await mgr.locator('main').innerText()), '店長首頁看到請假待處理');
   // 公告併在通知裡：店長從通知發布
   await mgr.locator('.bell').click();
@@ -309,6 +309,56 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   ok(!/NT\$/.test(await mei.locator('#modal').innerText()), '員工的數字說明沒有金額');
   await shot(mei, '12-staff-why-phone');
   await mei.locator('#modal [data-act=close]').last().click();
+
+  // 客訴：員工登記 → 店長看到、結案補償 → 財務出現「客訴補償」→ 員工看到已結案（看不到金額和顧客資料）
+  await mei.goto(`${url}#cmp`);
+  await mei.waitForSelector('main [data-act=cmpNew]');
+  await mei.locator('main [data-act=cmpNew]').click();
+  await mei.waitForSelector('#cp-text');
+  ok(!(await mei.locator('#cp-to, #cp-sid').count()), '員工登記客訴不能指派');
+  await mei.selectOption('#cp-ch', 'floor');
+  await mei.selectOption('#cp-cat', 'slow');
+  await mei.fill('#cp-text', '午餐等了 30 分鐘還沒上，催了兩次');
+  await mei.fill('#cp-ref', 'A3');
+  await mei.fill('#cp-cn', '王先生');
+  ok(await act(mei, '#modal [data-act=cmpAdd]') === 200, '員工登記客訴');
+  ok(await mei.locator('#modal').isHidden(), '登記完對話框關閉');
+  ok(/午餐等了 30 分鐘/.test(await mei.locator('main .cmps').innerText()), '員工看到自己登記的客訴');
+  ok(!/王先生/.test(await mei.locator('main').innerText()), '員工看不到顧客姓名');
+  await shot(mei, '12b-staff-complaint-phone');
+  const mgrSync = mgr.waitForResponse((r) => /\/api\/state$/.test(r.url()));
+  await mgr.goto(`${url}#cmp`);
+  await mgrSync;
+  await mgr.waitForSelector('main .cmps .cmp');
+  const cCard = mgr.locator('main .cmps .cmp', { hasText: '午餐等了 30 分鐘' });
+  ok((await cCard.count()) === 1, '店長看到員工登記的客訴');
+  ok(/王先生/.test(await cCard.innerText()), '店長看得到顧客姓名');
+  ok((await mgr.locator('#nav a[href="#cmp"] .n').innerText()) === '1', '選單「客訴」有待處理數字');
+  await cCard.locator('[data-act=cmpCloseOpen]').click();
+  await mgr.waitForSelector('#cc-how');
+  await mgr.selectOption('#cc-how', 'coupon');
+  await mgr.fill('#cc-amt', '60');
+  ok((await mgr.inputValue('#cc-cause')) === 'staff', '出餐太慢預設原因「人手不足」');
+  await mgr.selectOption('#cc-cause', '');
+  await mgr.locator('#modal [data-act=cmpClose]').click();
+  ok(/請選原因/.test(await toast(mgr)) && await mgr.locator('#modal').isVisible(), '沒選原因不能結案');
+  await mgr.selectOption('#cc-cause', 'staff');
+  await mgr.fill('#cc-prev', '午餐尖峰多排 1 人');
+  ok(await act(mgr, '#modal [data-act=cmpClose]') === 200, '店長結案，補償折價券 60 元');
+  ok(/記到支出/.test(await toast(mgr)), '結案提示補償記到支出');
+  ok(!(await mgr.locator('main .cmps .cmp', { hasText: '午餐等了 30 分鐘' }).count()), '結案後不在待處理');
+  await openWhy(mgr, mgr.locator('main button.kpi[data-k=cmpComp]'), '本月補償');
+  await openWhy(mgr, mgr.locator('main button.kpi[data-k=cmpOpen]'), '待處理客訴');
+  await mgr.goto(`${url}#finance`);
+  await mgr.waitForSelector('.exl');
+  ok(/客訴補償/.test(await mgr.locator('.exl').innerText()), '補償記到財務的支出「客訴補償」');
+  await mei.reload();
+  await mei.waitForSelector('main [data-act=cmpF]');
+  await mei.locator('main [data-act=cmpF][data-v=done]').click();
+  const done = await mei.locator('main .cmps').innerText();
+  ok(/午餐等了 30 分鐘/.test(done) && /已結案/.test(done) && /折價券/.test(done), '員工看到自己登記的已結案');
+  ok(!/NT\$60/.test(done), '員工看不到補償金額');
+  ok(/\d/.test(await mei.locator('.bell').innerText()), '員工收到結案通知');
 
   // 登出 → 回到選人畫面
   await mei.locator('[data-act=account]').click();

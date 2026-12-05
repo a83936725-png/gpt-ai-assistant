@@ -205,12 +205,12 @@ describe('財務：支出、固定成本、損益', () => {
     expect(() => L.act(st, 'expAdd', { cat: 'util', amt: 0 }, 'u2', CLOSE)).toThrow(/金額/);
     expect(() => L.act(st, 'expAdd', { cat: 'rent', amt: 500 }, 'u2', CLOSE)).toThrow(/類別/);
     expect(() => L.act(st, 'expAdd', { cat: 'util', amt: 500, date: L.addDays(DAY, 1) }, 'u2', CLOSE)).toThrow(/62/);
-    const msgs = st.msgs.length;
+    const top = st.msgs[0].id; // 通知最多留 200 則，用最新一則的編號判斷有沒有多一則
     expect(L.act(st, 'expAdd', { cat: 'repair', amt: 3500, note: '冷氣清洗' }, 'u2', CLOSE)).toMatch(/維修設備/);
-    expect(st.msgs.length).toBe(msgs + 1);
+    expect(st.msgs[0].id).toBe(top + 1);
     expect(st.msgs[0].to).toBe('owner');
     L.act(st, 'expAdd', { cat: 'food', amt: 800, note: '補青蔥' }, 'u2', CLOSE);
-    expect(st.msgs.length).toBe(msgs + 1); // 小額不通知
+    expect(st.msgs[0].id).toBe(top + 1); // 小額不通知
     const D1 = L.derive(st, 'u2', CLOSE);
     expect(D1.fin.other).toBe(D0.fin.other + 3500);
     expect(D1.month.food).toBe(D0.month.food + 800);
@@ -434,5 +434,198 @@ describe('建議：用這家店自己的資料算出來', () => {
     const mgr = L.derive(L.visible(clone(st), 'u2'), 'u2', CLOSE);
     expect(find(mgr, 'rent:')).toBeUndefined();
     expect(find(mgr, 'dow:').lvl).toBe('mid');
+  });
+});
+
+describe('客訴：登記、指派、結案、補償記到支出', () => {
+  const fresh = () => L.demo.seed(CLOSE);
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const last = (st) => st.cmp[st.cmp.length - 1];
+  const NOW = L.absMin(DAY, 21 * 60 + 5);
+
+  test('範例店：午間尖峰 17 件、2 件待處理（1 件超過期限）；每千單只算已日結的日子；出餐太慢、餐點品質重複', () => {
+    const st = L.demo.seed(LUNCH);
+    const D = L.derive(st, 'u2', LUNCH);
+    const C = D.cmp;
+    expect(C.all).toHaveLength(17);
+    expect(C.open).toHaveLength(2);
+    expect(C.over).toHaveLength(1);
+    expect(C.open[0].over).toBe(true); // 期限最早的排前面
+    expect(C.over[0].text).toMatch(/Google 評論 2 星/);
+    expect([C.n, C.pn]).toEqual([5, 12]);
+    expect(C.nC).toBe(C.m.filter((c) => st.sales[c.date]).length);
+    expect(C.nC).toBeLessThan(C.n); // 今天的單數還沒日結，不算進每千單
+    expect(C.per1k).toBeCloseTo((C.nC / C.orders) * 1000, 6);
+    expect(C.repeat.map((r) => [r.cat, r.n])).toEqual([['slow', 6], ['food', 4]]);
+    expect(C.comp).toBe(Object.values(C.compBy).reduce((n, x) => n + x, 0));
+    expect(C.onTime).toBeLessThanOrEqual(C.closed.length);
+    const A = D.alerts.filter((a) => a.view === 'cmp');
+    expect(A.map((a) => [a.lvl, a.text])).toEqual([['high', '1 件客訴超過期限還沒結案'], ['mid', '1 件客訴待處理']]);
+    // 打烊時：晚餐又一件出餐太慢
+    const C2 = L.derive(fresh(), 'u2', CLOSE).cmp;
+    expect(C2.all).toHaveLength(18);
+    expect(C2.repeat[0]).toMatchObject({ cat: 'slow', n: 7 });
+  });
+
+  test('補償記到支出「客訴補償」；退款不另記（POS 日結已經扣掉）', () => {
+    const st = fresh();
+    const D = L.derive(st, 'u1', CLOSE);
+    const comp = st.exp.filter((e) => e.cat === 'comp');
+    expect(comp.length).toBeGreaterThan(5);
+    expect(comp.every((e) => st.cmp.find((c) => c.id === e.cmp).fix.eid === e.id)).toBe(true);
+    const refunds = st.cmp.filter((c) => c.fix && c.fix.how === 'refund' && c.fix.amt);
+    expect(refunds.length).toBeGreaterThan(0);
+    expect(refunds.every((c) => c.fix.eid === '')).toBe(true);
+    const mComp = comp.filter((e) => e.date.startsWith('2026-12')).reduce((n, e) => n + e.amt, 0);
+    expect(D.fin.byCat.comp).toBe(mComp);
+    expect(D.cmp.comp - D.cmp.refund).toBe(mComp);
+  });
+
+  test('登記：誰都可以；類別、內容、時間要對；店長可以指派和填相關同事，員工不行；嚴重的通知老闆', () => {
+    const st = fresh();
+    const base = { ch: 'floor', cat: 'slow', text: '等了 30 分鐘還沒上餐' };
+    expect(() => L.act(st, 'cmpAdd', { ...base, ch: 'x' }, 'u4', CLOSE)).toThrow(/從哪裡/);
+    expect(() => L.act(st, 'cmpAdd', { ...base, cat: 'x' }, 'u4', CLOSE)).toThrow(/類別/);
+    expect(() => L.act(st, 'cmpAdd', { ...base, text: '太慢了' }, 'u4', CLOSE)).toThrow(/至少 4 個字/);
+    expect(() => L.act(st, 'cmpAdd', { ...base, date: L.addDays(DAY, -8) }, 'u4', CLOSE)).toThrow(/7 天/);
+    expect(() => L.act(st, 'cmpAdd', { ...base, date: L.addDays(DAY, 1) }, 'u4', CLOSE)).toThrow(/7 天/);
+    expect(() => L.act(st, 'cmpAdd', { ...base, t: 22 * 60 }, 'u4', CLOSE)).toThrow(/晚於現在/);
+    const top = st.msgs[0].id;
+    expect(L.act(st, 'cmpAdd', { ...base, lvl: 'high', t: 20 * 60, to: 'u1', sid: 'u3', custName: '王先生', custTel: 'tel:0912-111-222' }, 'u4', CLOSE)).toMatch(/交給 陳怡君/);
+    expect(last(st)).toMatchObject({ lvl: 'high', to: 'u2', sid: '', by: 'u4', st: 'open', t: 20 * 60, date: DAY, cust: { name: '王先生', tel: '0912-111-222' } });
+    expect(last(st).dueAt).toBe(NOW + 12 * 60);
+    expect(st.msgs[0].id).toBe(top + 2);
+    expect(st.msgs[0].to).toBe('owner');
+    expect(st.msgs[1].to).toBe('u2');
+    expect(st.msgs[1].text).toMatch(/12\/6 09:05 前處理/);
+    // 店長：可以交給別人、填相關同事（老闆不算同事）；沒填顧客資料就是空的
+    L.act(st, 'cmpAdd', { ...base, to: 'u1', sid: 'u3' }, 'u2', CLOSE);
+    expect(last(st)).toMatchObject({ to: 'u1', sid: 'u3', lvl: 'mid', cust: null });
+    expect(last(st).dueAt).toBe(NOW + 24 * 60);
+    L.act(st, 'cmpAdd', { ...base, lvl: 'low', sid: 'u1' }, 'u2', CLOSE);
+    expect(last(st)).toMatchObject({ to: 'u2', sid: '', lvl: 'low' });
+    expect(last(st).dueAt).toBe(NOW + 72 * 60);
+  });
+
+  test('員工只看得到自己登記和指派給自己的；看不到顧客資料、相關同事和補償金額', () => {
+    const st = fresh();
+    const mine = st.cmp.filter((c) => c.by === 'u4' || c.to === 'u4');
+    const v = L.visible(clone(st), 'u4');
+    expect(v.cmp.map((c) => c.id)).toEqual(mine.map((c) => c.id));
+    expect(v.cmp.every((c) => c.cust === null && c.sid === '' && (!c.fix || c.fix.amt === 0))).toBe(true);
+    expect(v.exp).toEqual([]);
+    const D = L.derive(v, 'u4', CLOSE);
+    expect(D.cmp.mine).toHaveLength(st.cmp.filter((c) => c.by === 'u4').length);
+    expect(L.why(v, D, 'cmpComp', '')).toBeNull();
+    expect(L.why(v, D, 'cmpM', '')).toBeNull();
+    expect(L.why(v, D, 'cmpOpen', '')).not.toBeNull();
+    expect(L.visible(clone(st), 'u2').cmp.some((c) => c.cust && c.cust.tel)).toBe(true);
+    // 交給員工之後，員工看得到，也出現在「需要處理」
+    const x = st.cmp.find((c) => c.st !== 'done' && c.by !== 'u3');
+    expect(() => L.act(st, 'cmpAssign', { id: x.id, to: 'u3' }, 'u4', CLOSE)).toThrow(/角色/);
+    expect(L.act(st, 'cmpAssign', { id: x.id, to: 'u3' }, 'u2', CLOSE)).toMatch(/林志豪/);
+    expect(st.msgs[0].to).toBe('u3');
+    const v3 = L.visible(clone(st), 'u3');
+    expect(v3.cmp.some((c) => c.id === x.id)).toBe(true);
+    expect(L.derive(v3, 'u3', CLOSE).alerts.some((a) => a.view === 'cmp' && /指派給你的客訴/.test(a.text))).toBe(true);
+  });
+
+  test('備註、結案、重新打開：員工只能在自己的客訴加備註；結案要選處理方式和原因；補償進支出、本月損益跟著算', () => {
+    const st = fresh();
+    const x = st.cmp.find((c) => c.st !== 'done' && c.by === 'u4');
+    expect(() => L.act(st, 'cmpNote', { id: x.id, text: '我來看看' }, 'u3', CLOSE)).toThrow(/負責的人/);
+    expect(() => L.act(st, 'cmpNote', { id: x.id, text: '' }, 'u4', CLOSE)).toThrow(/備註內容/);
+    L.act(st, 'cmpNote', { id: x.id, text: '已經跟客人道歉' }, 'u4', CLOSE);
+    expect(x.st).toBe('doing');
+    expect(st.msgs[0].to).toBe(x.to);
+    expect(() => L.act(st, 'cmpClose', { id: x.id, how: 'coupon', amt: 50, cause: 'staff' }, 'u4', CLOSE)).toThrow(/角色/);
+    expect(() => L.act(st, 'cmpClose', { id: x.id, how: 'x', cause: 'staff' }, 'u2', CLOSE)).toThrow(/怎麼處理/);
+    expect(() => L.act(st, 'cmpClose', { id: x.id, how: 'coupon', cause: '' }, 'u2', CLOSE)).toThrow(/原因/);
+    expect(() => L.act(st, 'cmpClose', { id: x.id, how: 'coupon', amt: 60000, cause: 'staff' }, 'u2', CLOSE)).toThrow(/50,000/);
+    expect(() => L.act(st, 'cmpClose', { id: x.id, how: 'coupon', amt: 50, cause: 'staff', doc: 'ZZ-99' }, 'u2', CLOSE)).toThrow(/SOP/);
+    const D0 = L.derive(st, 'u1', CLOSE);
+    expect(L.act(st, 'cmpClose', { id: x.id, how: 'treat', amt: 1200, cause: 'staff', prevent: '晚餐尖峰多排 1 人', doc: 'SOP-02' }, 'u2', CLOSE)).toMatch(/記到支出/);
+    const e = st.exp[st.exp.length - 1];
+    expect(e).toMatchObject({ cat: 'comp', amt: 1200, cmp: x.id, by: 'u2', date: DAY });
+    expect(x.fix).toMatchObject({ how: 'treat', amt: 1200, eid: e.id, cause: 'staff', doc: 'SOP-02', by: 'u2' });
+    expect(x.st).toBe('done');
+    expect(st.msgs[0].to).toBe('owner'); // 1,000 元以上通知老闆
+    expect(st.msgs[1].to).toBe('u4'); // 登記的人收到結案通知
+    const D1 = L.derive(st, 'u1', CLOSE);
+    expect(D1.fin.other).toBe(D0.fin.other + 1200);
+    expect(D1.fin.net).toBe(D0.fin.net - 1200);
+    expect(D1.cmp.comp).toBe(D0.cmp.comp + 1200);
+    expect(D1.cmp.open).toHaveLength(D0.cmp.open.length - 1);
+    expect(() => L.act(st, 'cmpNote', { id: x.id, text: '再補充一下' }, 'u4', CLOSE)).toThrow(/已經結案/);
+    expect(() => L.act(st, 'cmpClose', { id: x.id, how: 'sorry', cause: 'staff' }, 'u2', CLOSE)).toThrow(/已經結案/);
+    // 重新打開：結案資料清掉、期限重算；已經記的補償還在支出
+    expect(() => L.act(st, 'cmpReopen', { id: x.id }, 'u4', CLOSE)).toThrow(/角色/);
+    L.act(st, 'cmpReopen', { id: x.id, why: '客人又打來' }, 'u2', CLOSE);
+    expect(x.st).toBe('doing');
+    expect(x.fix).toBeNull();
+    expect(x.notes[x.notes.length - 1].text).toBe('重新打開（上次：招待 NT$1,200、人手不足）：客人又打來');
+    expect(x.dueAt).toBe(NOW + 24 * 60);
+    expect(st.exp.some((y) => y.id === e.id)).toBe(true);
+    expect(() => L.act(st, 'cmpReopen', { id: x.id }, 'u2', CLOSE)).toThrow(/還沒結案/);
+    // 退款：不另記支出；道歉說明：金額不算
+    L.act(st, 'cmpClose', { id: x.id, how: 'refund', amt: 300, cause: 'flow' }, 'u2', CLOSE);
+    expect(x.fix).toMatchObject({ amt: 300, eid: '' });
+    expect(st.exp.filter((y) => y.cmp === x.id)).toHaveLength(1);
+    const y = st.cmp.find((c) => c.st !== 'done');
+    L.act(st, 'cmpClose', { id: y.id, how: 'sorry', amt: 500, cause: 'cust' }, 'u1', CLOSE);
+    expect(y.fix.amt).toBe(0);
+    expect(st.exp.some((z) => z.cmp === y.id)).toBe(false);
+  });
+
+  test('顧客姓名電話結案 90 天後自動刪除；客訴紀錄留 400 天', () => {
+    const st = fresh();
+    const x = st.cmp.find((c) => c.cust);
+    x.fix.date = L.addDays(DAY, -91);
+    const keep = st.cmp.find((c) => !c.cust && c.fix);
+    keep.cust = { name: '李小姐', tel: '' };
+    st.cmp.push({ ...clone(keep), id: 'old', date: L.addDays(DAY, -401) });
+    L.act(st, 'cmpAdd', { ch: 'floor', cat: 'clean', text: '桌子沒擦乾淨' }, 'u4', CLOSE);
+    expect(x.cust).toBeNull();
+    expect(x.text).toBeTruthy();
+    expect(keep.cust).toEqual({ name: '李小姐', tel: '' });
+    expect(st.cmp.some((c) => c.id === 'old')).toBe(false);
+  });
+
+  test('每個客訴數字都點得開，連到營收、支出和建議；數字地圖有「客訴 → 改善」；新開的店也不會出現 NaN', () => {
+    const st = fresh();
+    const D = L.derive(st, 'u2', CLOSE);
+    const keys = [['cmpOpen', ''], ['cmpM', ''], ['cmpTime', ''], ['cmpComp', ''], ...Object.keys(L.CMP_CAT).map((k) => ['cmpCat', k])];
+    const check = (s, d) => keys.forEach(([k, a]) => {
+      const n = L.why(s, d, k, a);
+      expect(n).not.toBeNull();
+      expect(n.calc.length).toBeGreaterThan(0);
+      expect(n.value).not.toMatch(/NaN|undefined/);
+      n.calc.forEach((c) => expect(c).not.toMatch(/NaN|undefined|null/));
+    });
+    check(st, D);
+    expect(L.why(st, D, 'cmpComp', '').to.map((r) => r.k)).toContain('expM');
+    expect(L.why(st, D, 'cmpM', '').from.map((r) => r.k)).toContain('mRev');
+    expect(L.why(st, D, 'cmpCat', 'slow').to.map((r) => r.k)).toContain('wkSlots');
+    const row = L.map(st, D).find((r) => r.title === '客訴 → 改善');
+    expect(row.nodes.map((n) => n.k)).toEqual(['cmpOpen', 'cmpM', 'cmpCat', 'cmpTime', 'cmpComp']);
+    expect(row.nodes[0].bad).toBe(true);
+    expect(row.nodes[2]).toMatchObject({ a: 'slow', value: '7 件', bad: true });
+    const T = L.demo.at('2026-11-30', 8 * 60);
+    const empty = L.create({ store: '測試店', ownerName: '老闆', ownerPin: '1234' }, T);
+    const own = empty.staff[0].id;
+    check(empty, L.derive(empty, own, T));
+    expect(L.derive(empty, own, T).cmp).toMatchObject({ n: 0, per1k: null, avgH: null, comp: 0, repeat: [] });
+  });
+
+  test('同一類 30 天 3 件以上就列進建議：出餐太慢 5 件以上先處理；缺人建議也提到出餐太慢的客訴', () => {
+    const st = fresh();
+    const D = L.derive(st, 'u2', CLOSE);
+    const slow = D.advice.find((x) => x.id === 'cmp:slow:2026-12');
+    expect(slow).toMatchObject({ lvl: 'high', area: 'cust', title: '「出餐太慢」客訴近 30 天 7 件', why: ['cmpCat', 'slow'], go: { text: '看客訴', view: 'cmp' } });
+    expect(slow.text).toMatch(/12:00–13:00/);
+    expect(slow.how.length).toBeGreaterThanOrEqual(3);
+    expect(D.advice.find((x) => x.id === 'cmp:food:2026-12').lvl).toBe('mid');
+    expect(D.advice.find((x) => x.id.startsWith('short:')).text).toMatch(/「出餐太慢」的客訴 7 件/);
+    expect(L.derive(L.visible(clone(st), 'u4'), 'u4', CLOSE).advice).toBeNull();
   });
 });

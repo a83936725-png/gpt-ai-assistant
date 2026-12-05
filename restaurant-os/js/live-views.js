@@ -23,11 +23,11 @@
   const dot = { high: 'high', mid: 'mid', info: 'info' };
 
   V.NAV = {
-    staff: ['today', 'schedule', 'stock', 'sop'],
-    manager: ['today', 'schedule', 'stock', 'sales', 'finance', 'advice', 'team', 'sop', 'settings'],
-    owner: ['today', 'sales', 'finance', 'advice', 'schedule', 'stock', 'team', 'sop', 'settings'],
+    staff: ['today', 'schedule', 'stock', 'cmp', 'sop'],
+    manager: ['today', 'schedule', 'stock', 'sales', 'finance', 'advice', 'cmp', 'team', 'sop', 'settings'],
+    owner: ['today', 'sales', 'finance', 'advice', 'cmp', 'schedule', 'stock', 'team', 'sop', 'settings'],
   };
-  V.NAME = { today: '今天', schedule: '排班', stock: '庫存叫貨', sales: '報表', finance: '財務', advice: '建議', team: '人員', sop: '知識中心', settings: '設定' };
+  V.NAME = { today: '今天', schedule: '排班', stock: '庫存叫貨', sales: '報表', finance: '財務', advice: '建議', cmp: '客訴', team: '人員', sop: '知識中心', settings: '設定' };
 
   function head(st, D, title, sub, right) {
     return `<div class="head"><div><h1>${title}</h1><p>${L.dayLabel(D.now.date)}・${esc(st.store.name)}・${esc(phaseOf(D.now.min).name)}${sub ? `・${sub}` : ''}</p></div>${right ? `<div class="r">${right}</div>` : ''}</div>`;
@@ -431,6 +431,84 @@
     ${open.length ? `<div class="filters mt" role="group" aria-label="建議分類">${[['all', '全部', open.length], ...areas.map((k) => [k, L.ADV_AREA[k], open.filter((x) => x.area === k).length])].map(([k, n, c]) => `<button data-act="advArea" data-v="${k}" aria-pressed="${f === k}">${n} ${c}</button>`).join('')}</div>
     <div class="advs">${list.map(advCard).join('')}</div>` : '<section class="pn mt"><p class="empty">目前沒有新的建議。資料每天都在變，日結、打卡、盤點做得越完整，建議越準。</p></section>'}
     ${done.length ? `<section class="pn mt"><h2>已處理<span class="r">${done.length} 項</span></h2><div class="list">${done.map((x) => `<div class="li"><span class="chip ${x.mark.st === 'done' ? 'green' : ''}">${x.mark.st === 'done' ? '採用' : '略過'}</span><div class="m"><b>${esc(x.title)}</b><p>${nm(st, x.mark.by)}・${L.md(x.mark.date)}${x.kind !== 'none' ? `・${impText(x)}` : ''}</p></div><button class="btn sm" data-act="advMark" data-id="${esc(x.id)}" data-st="undo" data-t="${esc(x.title)}">放回</button></div>`).join('')}</div></section>` : ''}`;
+  };
+
+  /* ================= 客訴 ================= */
+  const cmpDue = (c) => (c.st === 'done' ? '<span class="chip green">已結案</span>' : `<span class="chip ${c.over ? 'red' : c.left < 120 ? 'amber' : ''}">${c.over ? '逾時・' : ''}${L.leftText(c.left)}</span>`);
+  const cmpCard = (st, D, c) => {
+    const me = D.me.id;
+    const canNote = c.st !== 'done' && (D.mgr || c.by === me || c.to === me);
+    const f = c.fix;
+    return `<article class="cmp ${c.lvl} ${c.st === 'done' ? 'done' : ''}" id="cmp-${esc(c.id)}">
+    <div class="ah"><span class="chip ${lvlChip[c.lvl]}">${L.CMP_LVL[c.lvl]}</span><span class="chip">${L.CMP_CAT[c.cat]}</span><span class="chip">${L.CMP_CH[c.ch]}</span><span class="due">${cmpDue(c)}</span></div>
+    <h3>${esc(c.text)}</h3>
+    <p class="meta">${L.dayLabel(c.date)} ${hm(c.t)}${c.ref ? `・${esc(c.ref)}` : ''}・${nm(st, c.by)}登記・負責 <b>${nm(st, c.to)}</b>${c.sid ? `・相關同事 ${nm(st, c.sid)}` : ''}</p>
+    ${c.cust ? `<p class="meta">顧客：${esc([c.cust.name, c.cust.tel].filter(Boolean).join('・'))}</p>` : ''}
+    ${c.notes.length ? `<ol class="tl">${c.notes.map((n) => `<li><span class="tm">${L.md(n.date)} ${hm(n.t)}</span>${nm(st, n.by)}：${esc(n.text)}</li>`).join('')}</ol>` : ''}
+    ${f ? `<div class="fix"><b>${L.CMP_FIX[f.how]}${f.amt ? ` ${money(f.amt)}` : ''}</b>・原因：${L.CMP_CAUSE[f.cause]}${f.note ? `（${esc(f.note)}）` : ''}${f.prevent ? `<br>預防：${esc(f.prevent)}` : ''}${sopBtn(st, f.doc)}<span class="note">${nm(st, f.by)}・${L.md(f.date)} ${hm(f.t)}${f.eid && D.mgr ? '・記到支出' : ''}</span></div>` : ''}
+    ${canNote ? `<div class="nt"><input id="cn-${esc(c.id)}" maxlength="100" placeholder="進度：例如已打電話道歉" aria-label="備註"><button class="btn sm" data-act="cmpNote" data-id="${esc(c.id)}">加備註</button></div>` : ''}
+    ${D.mgr && c.st !== 'done' ? `<div class="acts2"><select id="ct-${esc(c.id)}" class="mini" aria-label="交給誰">${L.active(st).map((s) => `<option value="${s.id}" ${s.id === c.to ? 'selected' : ''}>${esc(s.name)}（${L.ROLE[s.role]}）</option>`).join('')}</select><button class="btn sm" data-act="cmpAssign" data-id="${esc(c.id)}">交給他</button><span class="mk"><button class="btn sm p" data-act="cmpCloseOpen" data-id="${esc(c.id)}">結案</button></span></div>` : ''}
+    ${D.mgr && c.st === 'done' ? `<div class="acts2"><span class="mk"><button class="btn sm" data-act="cmpReopen" data-id="${esc(c.id)}">重新打開</button></span></div>` : ''}
+  </article>`;
+  };
+  V.cmp = function cmp(st, D) {
+    const C = D.cmp;
+    const f = ['open', 'done', 'all'].includes(ui.cmpF) ? ui.cmpF : 'open';
+    const withLeft = (c) => C.open.find((o) => o.id === c.id) || c;
+    const done = C.all.filter((c) => c.st === 'done');
+    const base = f === 'open' ? C.open : f === 'done' ? done : C.all.map(withLeft);
+    const cats = Object.keys(L.CMP_CAT).filter((k) => base.some((c) => c.cat === k));
+    const cf = ui.cmpCat && cats.includes(ui.cmpCat) ? ui.cmpCat : '';
+    const list = base.filter((c) => !cf || c.cat === cf);
+    const kpis = D.mgr ? `
+      ${kpi('待處理', `${C.open.length} 件`, C.over.length ? `${C.over.length} 件超過期限` : C.open.length ? `最近的期限：${L.leftText(C.open[0].left)}` : '都處理完了', null, ['cmpOpen', ''])}
+      ${kpi('本月客訴', `${C.n} 件`, `${C.per1k != null ? `每千單 ${C.per1k.toFixed(1)} 件・` : ''}上個月 ${C.pn} 件`, null, ['cmpM', ''])}
+      ${kpi('平均結案', C.avgH != null ? `${C.avgH.toFixed(1)} 小時` : '—', `本月結案 ${C.closed.length} 件・準時 ${C.onTime} 件`, null, ['cmpTime', ''])}
+      ${kpi('本月補償', money(C.comp), C.refund ? `含退款 ${money(C.refund)}（POS 已扣）` : '重做、招待、折價券記到支出', null, ['cmpComp', ''])}` : `
+      ${kpi('指派給我', `${C.toMe.length} 件`, C.toMe.length ? `最近的期限：${L.leftText(C.toMe[0].left)}` : '沒有要處理的', null, ['cmpOpen', ''])}
+      ${kpi('我登記的', `${C.mine.length} 件`, `${C.mine.filter((c) => c.st === 'done').length} 件已結案`)}`;
+    const catMax = Math.max(1, ...Object.values(C.byCat), ...Object.values(C.pByCat));
+    const catRows = Object.keys(L.CMP_CAT).filter((k) => C.byCat[k] || C.pByCat[k]).sort((x, y) => (C.byCat[y] || 0) - (C.byCat[x] || 0));
+    const hrs = OS.HOURS;
+    const hMax = Math.max(1, ...hrs.map((h) => C.byHour[h] || 0));
+    const stats = D.mgr && (C.n || C.pn || C.r30.length) ? `<section class="pn mt"><h2>客訴分析<span class="r">本月和上個月比</span></h2>
+      <div class="g g2 cmpa"><div><h3 class="sub">類別（本月件數）</h3><div class="rows">${catRows.map((k) => `<button class="row lnk" ${whyAttr('cmpCat', k)}><span class="t">${L.CMP_CAT[k]}</span><span class="bar"><i style="width:${(((C.byCat[k] || 0) / catMax) * 100).toFixed(1)}%;background:var(--s2)"></i></span><span class="v">${C.byCat[k] || 0} 件<small>上月 ${C.pByCat[k] || 0}</small></span></button>`).join('')}</div></div>
+      <div><h3 class="sub">幾點發生（近 30 天 ${C.r30.length} 件）</h3><div class="hb" role="img" aria-label="近 30 天客訴發生的時段">${hrs.map((h) => `<div><i style="height:${(((C.byHour[h] || 0) / hMax) * 100).toFixed(0)}%"></i><b>${C.byHour[h] || ''}</b><span>${h}</span></div>`).join('')}</div>
+      ${C.repeat.length ? `<p class="note mt">近 30 天重複的：${C.repeat.map((r) => `${L.CMP_CAT[r.cat]} ${r.n} 件`).join('、')}，已經列進「建議」。<button class="lnk" data-act="go" data-v="advice">看建議 ›</button></p>` : ''}</div></div></section>` : '';
+    return `${head(st, D, '客訴', D.mgr ? '登記、指派、期限內結案；補償記到支出' : '客人反映的事，先登記，店長會處理', '<button class="btn sm p" data-act="cmpNew">登記客訴</button>')}
+    <section class="kpis">${kpis}</section>
+    <p class="note">誰都可以登記：嚴重（例如異物、吃了不舒服）12 小時、一般 24 小時、輕微 72 小時內要結案，超過會出現在「需要處理」。${D.mgr ? '顧客的姓名電話只有店長和老闆看得到，結案 90 天後自動刪除。' : '你看得到自己登記的和指派給你的。'}處理步驟${sopBtn(st, 'SOP-04')}・網路評論${sopBtn(st, 'MKT-01')}</p>
+    <div class="filters mt" role="group" aria-label="客訴狀態">${[['open', '待處理', C.open.length], ['done', '已結案', done.length], ['all', '全部', C.all.length]].map(([k, n, c]) => `<button data-act="cmpF" data-v="${k}" aria-pressed="${f === k}">${n} ${c}</button>`).join('')}${cats.length > 1 ? `<span class="sep"></span>${cats.map((k) => `<button data-act="cmpCat" data-v="${cf === k ? '' : k}" aria-pressed="${cf === k}">${L.CMP_CAT[k]}</button>`).join('')}` : ''}</div>
+    ${list.length ? `<div class="cmps">${list.slice(0, 30).map((c) => cmpCard(st, D, c)).join('')}</div>${list.length > 30 ? `<p class="note mt">只列最近 30 件，共 ${list.length} 件。</p>` : ''}` : `<section class="pn mt"><p class="empty">${f === 'open' ? '目前沒有待處理的客訴。' : '沒有符合的客訴。'}</p></section>`}
+    ${stats}`;
+  };
+  V.cmpModal = function cmpModal(st, D) {
+    const days = Array.from({ length: 8 }, (_, k) => L.addDays(D.now.date, -k));
+    const t0 = Math.floor(D.now.min / 15) * 15;
+    const tOpts = (sel) => { let h = ''; for (let m = 0; m <= 23 * 60 + 45; m += 15) h += `<option value="${m}" ${m === sel ? 'selected' : ''}>${hm(m)}</option>`; return h; };
+    const mgrTo = L.active(st).filter((s) => s.role !== 'staff');
+    return `<h2>登記客訴</h2><p class="note">先照客人的話記下來；處理和補償由店長決定。</p>
+      <div class="two"><label class="field">從哪裡反映<select id="cp-ch">${Object.entries(L.CMP_CH).map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select></label><label class="field">類別<select id="cp-cat">${Object.entries(L.CMP_CAT).map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select></label></div>
+      <div class="two"><label class="field">發生日期<select id="cp-date">${days.map((d) => `<option value="${d}">${L.dayLabel(d)}</option>`).join('')}</select></label><label class="field">大約幾點<select id="cp-t">${tOpts(t0)}</select></label></div>
+      <fieldset class="field"><legend>嚴重程度</legend><div class="filters">${Object.entries(L.CMP_LVL).map(([k, n]) => `<label class="radio"><input type="radio" name="cp-lvl" value="${k}" ${k === 'mid' ? 'checked' : ''}><span><b>${n}</b><small>${k === 'high' ? '異物、吃了不舒服、受傷' : k === 'mid' ? '一般不滿意' : '小建議'}・${L.CMP_DUE[k] / 60} 小時內結案</small></span></label>`).join('')}</div></fieldset>
+      <label class="field">客人反映什麼<textarea id="cp-text" rows="3" maxlength="200" placeholder="例如：等了 25 分鐘還沒上餐，催了兩次"></textarea></label>
+      <label class="field">桌號／訂單號（選填）<input id="cp-ref" maxlength="20" placeholder="例如：A3、外送單 #2041"></label>
+      <div class="two"><label class="field">顧客稱呼（選填）<input id="cp-cn" maxlength="12" placeholder="例如：王先生"></label><label class="field">聯絡電話（選填）<input id="cp-tel" maxlength="20" inputmode="tel" placeholder="要回電才填"></label></div>
+      <p class="note">顧客的姓名電話只有店長和老闆看得到，結案 90 天後自動刪除。</p>
+      ${D.mgr ? `<div class="two"><label class="field">交給誰處理<select id="cp-to">${mgrTo.map((s) => `<option value="${s.id}" ${s.id === D.me.id ? 'selected' : ''}>${esc(s.name)}（${L.ROLE[s.role]}）</option>`).join('')}</select></label><label class="field">相關同事（選填）<select id="cp-sid"><option value="">不指定</option>${L.crew(st).map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></label></div>` : ''}
+      <div class="acts"><button class="btn" data-act="close">取消</button><button class="btn p" data-act="cmpAdd">登記</button></div>`;
+  };
+  V.cmpCloseModal = function cmpCloseModal(st, D, id) {
+    const c = (st.cmp || []).find((x) => x.id === id);
+    if (!c) return '<h2>找不到這筆客訴</h2><div class="acts"><button class="btn" data-act="close">關閉</button></div>';
+    const defDoc = c.ch === 'review' ? 'MKT-01' : c.cat === 'slow' ? 'SOP-02' : c.cat === 'food' ? 'SOP-05' : 'SOP-04';
+    return `<h2>結案：${L.CMP_CAT[c.cat]}</h2><p class="note">${L.dayLabel(c.date)} ${hm(c.t)}・${esc(L.cmpCut(c.text, 30))}</p>
+      <div class="two"><label class="field">怎麼處理<select id="cc-how">${Object.entries(L.CMP_FIX).map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select></label><label class="field">補償金額（元）<input id="cc-amt" type="number" inputmode="numeric" min="0" max="50000" placeholder="沒有就留空"></label></div>
+      <p class="note">退款請在 POS 做（日結營收會扣掉，不另記支出）；重做、招待、折價券的成本會記到財務的「客訴補償」。</p>
+      <div class="two"><label class="field">原因<select id="cc-cause"><option value="">請選原因</option>${Object.entries(L.CMP_CAUSE).map(([k, n]) => `<option value="${k}" ${c.cat === 'slow' && k === 'staff' ? 'selected' : ''}>${n}</option>`).join('')}</select></label><label class="field">原因說明（選填）<input id="cc-note" maxlength="100" placeholder="例如：午餐只有 2 人出餐"></label></div>
+      <label class="field">之後怎麼預防（選填）<input id="cc-prev" maxlength="100" placeholder="例如：尖峰前先把湯和配料備好"></label>
+      <label class="field">相關 SOP（選填）<select id="cc-doc"><option value="">不指定</option>${st.docs.map((d) => `<option value="${esc(d.id)}" ${d.id === defDoc ? 'selected' : ''}>${esc(d.id)} ${esc(d.title)}</option>`).join('')}</select></label>
+      <div class="acts"><button class="btn" data-act="close">取消</button><button class="btn p" data-act="cmpClose" data-id="${esc(c.id)}">結案</button></div>`;
   };
 
   /* ================= 人員 ================= */

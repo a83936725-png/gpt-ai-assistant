@@ -506,6 +506,26 @@
       case 'docSave': run('docSave', { id: d.id || null, title: val('#dc-title'), cat: val('#dc-cat'), steps: $('#dc-steps').value, kw: val('#dc-kw') }); break;
       case 'qa': ask(d.q); break;
       case 'advArea': ui.advArea = d.v; render(); break;
+      case 'cmpF': ui.cmpF = d.v; render(); break;
+      case 'cmpCat': ui.cmpCat = d.v; render(); break;
+      case 'cmpNew': m(V.cmpModal(st, D)); break;
+      case 'cmpAdd': {
+        if (Array.from(val('#cp-text')).length < 4) { toast('請寫下客人反映什麼（至少 4 個字）'); $('#cp-text').focus(); return; }
+        const lv = $('input[name=cp-lvl]:checked');
+        ui.cmpF = 'open';
+        run('cmpAdd', { ch: val('#cp-ch'), cat: val('#cp-cat'), date: val('#cp-date'), t: val('#cp-t'), lvl: lv ? lv.value : 'mid', text: val('#cp-text'), ref: val('#cp-ref'), custName: val('#cp-cn'), custTel: val('#cp-tel'), to: val('#cp-to'), sid: val('#cp-sid') });
+        break;
+      }
+      case 'cmpNote': {
+        const tx = val(`#cn-${d.id}`);
+        if (!tx) { toast('請寫備註內容'); $(`#cn-${d.id}`).focus(); return; }
+        run('cmpNote', { id: d.id, text: tx });
+        break;
+      }
+      case 'cmpAssign': run('cmpAssign', { id: d.id, to: val(`#ct-${d.id}`) }); break;
+      case 'cmpCloseOpen': m(V.cmpCloseModal(st, D, d.id)); break;
+      case 'cmpClose': if (!val('#cc-cause')) { toast('請選原因'); $('#cc-cause').focus(); return; } run('cmpClose', { id: d.id, how: val('#cc-how'), amt: val('#cc-amt'), cause: val('#cc-cause'), note: val('#cc-note'), prevent: val('#cc-prev'), doc: val('#cc-doc') }); break;
+      case 'cmpReopen': if (sure('重新打開這筆客訴？上次的補償還是算在支出裡。')) run('cmpReopen', { id: d.id }); break;
       case 'advMark': run('adviceMark', { id: d.id, st: d.st, title: d.t }); break;
       case 'finMonth': ui.finPrev = d.v === 'prev'; render(); break;
       case 'expAdd': {

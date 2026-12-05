@@ -686,6 +686,99 @@
     };
   });
 
+  /* ================= 客訴：登記 → 期限內結案 → 補償 → 重複的變成建議 ================= */
+  const cmpLine = (st, c) => `${L.md(c.date)} ${hm(c.t)}・${L.CMP_CAT[c.cat]}（${L.CMP_CH[c.ch]}）：${L.cmpCut(c.text, 18)}`;
+  const DUE_WHY = '期限從登記的時間開始算：嚴重 12 小時、一般 24 小時、輕微 72 小時內要結案；超過會出現在「需要處理」。';
+  def('cmpOpen', 1, (st, D) => {
+    const C = D.cmp;
+    const list = D.mgr ? C.open : C.toMe;
+    return {
+      title: D.mgr ? '待處理客訴' : '指派給我的客訴',
+      value: `${list.length} 件`,
+      calc: list.length ? [...list.slice(0, 6).map((c) => `${cmpLine(st, c)}・${c.over ? '逾時' : ''}${L.leftText(c.left)}・負責 ${name(st, c.to)}`), ...(list.length > 6 ? [`還有 ${list.length - 6} 件`] : []),
+        ...(D.mgr && C.over.length ? [`其中 ${C.over.length} 件超過期限`] : [])] : ['目前沒有待處理的客訴'],
+      from: [],
+      to: [ref('alerts', '', '需要處理', ''), ...(D.mgr ? [ref('cmpTime', '', '平均結案時間', '')] : [])],
+      why: [DUE_WHY, '嚴重客訴（例如異物、吃了不舒服、受傷）登記當下就通知老闆。', D.mgr ? '加備註會把狀態改成「處理中」，但期限照算，要結案才算處理完。' : '你可以加備註寫進度；結案和補償由店長決定。'],
+      todo: [{ text: '看客訴', view: 'cmp', rank: 1 }],
+    };
+  });
+  def('cmpM', 2, (st, D) => {
+    const C = D.cmp;
+    const cats = Object.keys(L.CMP_CAT).filter((k) => C.byCat[k]).sort((x, y) => C.byCat[y] - C.byCat[x]);
+    const chs = Object.keys(L.CMP_CH).filter((k) => C.byCh[k]);
+    return {
+      title: '本月客訴',
+      value: `${C.n} 件`,
+      calc: [...cats.map((k) => `${L.CMP_CAT[k]}：${C.byCat[k]} 件（上個月 ${C.pByCat[k] || 0} 件）`),
+        C.per1k != null ? `每千單：已日結日子的 ${C.nC} 件 ÷ ${C.orders.toLocaleString('en-US')} 單 × 1,000 ＝ ${C.per1k.toFixed(1)} 件` : '本月還沒有日結，算不出每千單',
+        `上個月 ${C.pn} 件${C.pPer1k != null ? `，每千單 ${C.pPer1k.toFixed(1)} 件` : ''}`,
+        chs.length ? `管道：${chs.map((k) => `${L.CMP_CH[k]} ${C.byCh[k]}`).join('、')}` : ''].filter(Boolean),
+      from: [ref('mRev', '', '本月營收（單數從日結來）', '')],
+      to: [...cats.slice(0, 4).map((k) => ref('cmpCat', k, `${L.CMP_CAT[k]}客訴`, `${C.byCat[k]} 件`)), ref('cmpComp', '', '本月補償', '')],
+      why: ['看「每千單」比看件數準：生意好的月份件數自然多。', '同一類近 30 天 3 件以上，會列進「建議」。', '登記越完整（包含輕微的），越看得出問題集中在哪個時段、哪一類。'],
+      todo: [{ text: '看客訴', view: 'cmp', rank: 1 }],
+    };
+  });
+  def('cmpCat', 2, (st, D, a) => {
+    const C = D.cmp;
+    const k = L.CMP_CAT[a] ? a : null;
+    if (!k) return null;
+    const r30 = C.r30.filter((c) => c.cat === k);
+    const hrs = {};
+    r30.forEach((c) => { const h = Math.floor(c.t / 60); hrs[h] = (hrs[h] || 0) + 1; });
+    const top = Object.entries(hrs).sort((x, y) => y[1] - x[1])[0];
+    const causes = {};
+    r30.filter((c) => c.fix).forEach((c) => { causes[c.fix.cause] = (causes[c.fix.cause] || 0) + 1; });
+    const cs = Object.entries(causes).sort((x, y) => y[1] - x[1]);
+    const comp = sum(r30.filter((c) => c.fix), (c) => c.fix.amt);
+    const to = k === 'slow' ? [ref('wkSlots', 0, '本週時段人力足夠', ''), ref('wkSlots', 1, '下週時段人力足夠', '')] : k === 'food' ? [ref('oddN', '', '用量異常', ''), ref('mFood', '', '本月食材成本', '')] : [];
+    return {
+      title: `「${L.CMP_CAT[k]}」客訴`,
+      value: `本月 ${C.byCat[k] || 0} 件`,
+      calc: [`本月 ${C.byCat[k] || 0} 件、上個月 ${C.pByCat[k] || 0} 件、近 30 天 ${r30.length} 件`,
+        top ? `最多在 ${top[0]}:00–${+top[0] + 1}:00（${top[1]} 件）` : '',
+        cs.length ? `結案的原因：${cs.map(([c, n]) => `${L.CMP_CAUSE[c]} ${n}`).join('、')}` : '',
+        comp ? `補償合計 ${money(comp)}` : '',
+        ...r30.slice(0, 5).map((c) => cmpLine(st, c))].filter(Boolean),
+      from: [ref('cmpM', '', '本月客訴', '')],
+      to: [...to, ...(comp ? [ref('cmpComp', '', '本月補償', '')] : [])],
+      why: [k === 'slow' ? '出餐慢常和尖峰缺人一起出現：對照排班熱圖的紅色格子。' : k === 'food' ? '餐點品質常和份量、調味、食材有關：對照標準份量（SOP-05）和用量異常。' : '找共同點：同一個時段、同一個人、同一道菜。',
+        r30.length >= 3 ? '近 30 天 3 件以上，已經列進「建議」。' : '近 30 天同一類 3 件以上，會列進「建議」。'],
+      todo: [{ text: '看客訴', view: 'cmp', rank: 1 }, ...(r30.length >= 3 ? [{ text: '看建議', view: 'advice', rank: 2 }] : []), ...(k === 'slow' ? [{ text: '看排班', view: 'schedule', rank: 2 }] : [])],
+    };
+  });
+  def('cmpTime', 2, (st, D) => {
+    const C = D.cmp;
+    const hrsOf = (c) => (L.absMin(c.fix.date, c.fix.t) - L.absMin(c.at.date, c.at.t)) / 60;
+    return {
+      title: '平均結案時間',
+      value: C.avgH != null ? `${C.avgH.toFixed(1)} 小時` : '—',
+      calc: C.closed.length ? [...C.closed.slice(0, 6).map((c) => `${cmpLine(st, c)}：${hrsOf(c).toFixed(1)} 小時${L.absMin(c.fix.date, c.fix.t) > c.dueAt ? '（超過期限）' : ''}`),
+        `本月結案 ${C.closed.length} 件，平均 ${C.avgH.toFixed(1)} 小時，準時 ${C.onTime} 件（${pct(C.onTime / C.closed.length)}）`] : ['本月還沒有結案的客訴'],
+      from: [ref('cmpOpen', '', '待處理客訴', '')],
+      to: [],
+      why: [DUE_WHY, '從登記到結案的時間，不是從發生的時間；客人當場反映、當場處理好的，登記後直接結案就好。'],
+      todo: [{ text: '看客訴', view: 'cmp', rank: 1 }],
+    };
+  });
+  def('cmpComp', 2, (st, D) => {
+    const C = D.cmp;
+    const hows = Object.keys(L.CMP_FIX).filter((k) => C.compBy[k]);
+    const toExp = C.comp - C.refund;
+    return {
+      title: '本月客訴補償',
+      value: money(C.comp),
+      calc: [...hows.map((k) => `${L.CMP_FIX[k]}：${money(C.compBy[k])}（${C.closed.filter((c) => c.fix.how === k && c.fix.amt).length} 件）`),
+        C.refund ? `退款 ${money(C.refund)}：在 POS 退，日結營收已經扣掉，不另記支出` : '',
+        `其他 ${money(toExp)} 記到支出「客訴補償」`, C.closed.length ? `平均每件結案 ${money(C.comp / C.closed.length)}` : ''].filter(Boolean),
+      from: [ref('cmpM', '', '本月客訴', '')],
+      to: [ref('expCat', 'comp|', '客訴補償（支出）', ''), ref('expM', '', '其他支出', ''), ref('pl', '', '淨利', '')],
+      why: ['補償是為了留住客人；但同一類一直在補，代表要從源頭改（看「建議」）。', '退款已經反映在營收裡，所以不重複記成支出。'],
+      todo: [{ text: '看客訴', view: 'cmp', rank: 1 }],
+    };
+  });
+
   /* ================= 我自己：工時、薪資 ================= */
   def('myWeek', 1, (st, D, a) => {
     const w = +a || 0;
@@ -770,6 +863,13 @@
         ref('mRev', '', '本月營收', money(M.rev)),
         bad(ref('mProj', '', '月底預估', M.days.length ? money(M.proj) : '—'), M.days.length && M.proj < M.target),
         ref('mTarget', '', '本月目標', money(M.target)),
+      ] },
+      { title: '客訴 → 改善', note: '登記 → 指派 → 期限內結案 → 補償記到支出 → 同一類重複就列進建議', nodes: [
+        bad(ref('cmpOpen', '', '待處理客訴', `${(D.mgr ? D.cmp.open : D.cmp.toMe).length} 件`), D.cmp.over.length > 0),
+        ref('cmpM', '', '本月客訴', `${D.cmp.n} 件`),
+        D.cmp.repeat[0] ? bad(ref('cmpCat', D.cmp.repeat[0].cat, `${L.CMP_CAT[D.cmp.repeat[0].cat]}（近 30 天）`, `${D.cmp.repeat[0].n} 件`), true) : null,
+        ref('cmpTime', '', '平均結案', D.cmp.avgH != null ? `${D.cmp.avgH.toFixed(1)} 小時` : '—'),
+        ref('cmpComp', '', '本月補償', money(D.cmp.comp)),
       ] },
       { title: '成本 → 淨利', note: '食材（叫貨＋臨時採購）＋人力（打卡）＋外送抽成＋其他支出 → 扣掉之後剩多少 → 再扣固定成本 → 淨利 → 每天要做到多少才不虧', nodes: [
         ref('mFood', '', '食材成本', money(M.food)),

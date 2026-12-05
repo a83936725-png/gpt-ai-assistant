@@ -21,7 +21,14 @@
   L.ROLE = { staff: '員工', manager: '店長', owner: '老闆' };
   L.AREA = { owner: '老闆', manager: '管理', kitchen: '廚房', floor: '外場' };
   // 支出類別：臨時採購算進食材成本，其他算進「其他支出」；房租這類每月固定的在財務頁設定
-  L.EXP = { food: '臨時採購（食材）', util: '水電瓦斯', supply: '耗材包材', repair: '維修設備', mkt: '行銷廣告', misc: '雜支' };
+  L.EXP = { food: '臨時採購（食材）', util: '水電瓦斯', supply: '耗材包材', repair: '維修設備', mkt: '行銷廣告', comp: '客訴補償', misc: '雜支' };
+  // 客訴：管道、類別、嚴重度、處理方式、原因；期限（分鐘）：嚴重 12 小時、一般 24 小時、輕微 72 小時內結案
+  L.CMP_CH = { floor: '現場', phone: '電話', deliv: '外送平台', review: '網路評論', line: 'LINE／訊息', other: '其他' };
+  L.CMP_CAT = { food: '餐點品質', slow: '出餐太慢', service: '服務態度', clean: '環境衛生', order: '送錯／漏餐', deliv: '外送包裝', bill: '價格帳務', other: '其他' };
+  L.CMP_LVL = { high: '嚴重', mid: '一般', low: '輕微' };
+  L.CMP_DUE = { high: 12 * 60, mid: 24 * 60, low: 72 * 60 };
+  L.CMP_FIX = { sorry: '道歉說明', remake: '重做／補餐', refund: '退款', coupon: '折價券', treat: '招待', none: '不需補償' };
+  L.CMP_CAUSE = { staff: '人手不足', flow: '出餐流程', food: '食材品質', care: '員工疏失', platform: '外送平台', cust: '顧客誤會', other: '其他' };
   L.KEEP_DAYS = 120;
 
   /* ---------- 時間：一律用台灣時間（UTC+8），伺服器在哪個時區都一樣 ---------- */
@@ -42,6 +49,10 @@
   L.isDate = (x) => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x);
   // 叫貨單幾點到：換算成「今天 0 點起算的分鐘」（昨天叫、明天到的都對得上）
   L.due = (p, now) => p.eta - Math.round((Date.parse(now.date) - Date.parse(p.date)) / 864e5) * 1440;
+  // 絕對分鐘（跨日比較期限用）
+  L.absMin = (date, t) => Math.round(Date.parse(`${date}T00:00:00Z`) / 60000) + t;
+  L.fromAbs = (x) => { const d = Math.floor(x / 1440); return { date: L.addDays('1970-01-01', d), t: x - d * 1440 }; };
+  L.leftText = (left) => (left < 0 ? `超過 ${left > -60 ? `${-left} 分鐘` : `${Math.round(-left / 60)} 小時`}` : left < 60 ? `剩 ${left} 分鐘` : `剩 ${Math.round(left / 60)} 小時`);
   L.dueText = (p, now) => { const m = L.due(p, now); return m <= now.min ? '預計已到' : m < 1440 ? `預計 ${OS.hm(m)} 到` : m < 2880 ? '預計明天到' : `預計 ${L.md(L.addDays(now.date, Math.floor(m / 1440)))} 到`; };
 
   /* ---------- 建立門市 ---------- */
@@ -55,8 +66,8 @@
       avail: {}, shifts: [], pub: {}, leaves: [], swaps: [], att: [],
       tasks: S.tasks.map(({ id, phase, title, due, area, sop }) => ({ id, phase, title, due, area, sop })),
       done: {}, ing: [], pos: [], counts: [], sales: {}, notes: [], docs: clone(S.docs), qa: [], msgs: [], log: [],
-      exp: [], fin: { fixed: [], deliv: 0.3 }, adv: {},
-      seq: { u: 1, shift: 0, swap: 0, leave: 0, att: 0, po: 0, count: 0, note: 0, msg: 0, log: 0, task: 100, doc: 0, ing: 0, qa: 0, exp: 0 },
+      exp: [], fin: { fixed: [], deliv: 0.3 }, adv: {}, cmp: [],
+      seq: { u: 1, shift: 0, swap: 0, leave: 0, att: 0, po: 0, count: 0, note: 0, msg: 0, log: 0, task: 100, doc: 0, ing: 0, qa: 0, exp: 0, cmp: 0 },
     };
     if (o.sample) {
       S.staff.forEach((s) => {
@@ -192,6 +203,7 @@
     D.closed = !!st.sales[now.date];
     D.month = L.month(st, now);
     D.fin = D.mgr ? L.fin(st, now, D.month) : null;
+    D.cmp = L.cmpStats(st, now, D);
     D.msgs = L.msgFor(st, me);
     D.alerts = alerts(st, D);
     // 建議（live-advice.js，只在網頁和測試載入；伺服器不需要）
@@ -272,6 +284,46 @@
     return { exp, byCat, other, prevOther, otherM, rate, delivRev, fee, fixedM, fixed, sv, varCost, net, projNet, vr, be, beDay: be != null ? be / M.dim : null, days, pend, sup, n, hidden: !!F.hidden, items: F.fixed || [] };
   };
 
+  /* ---------- 客訴：待處理、本月統計、重複的類別 ---------- */
+  // 員工只算自己登記的、和指派給自己的（伺服器也只給這些）
+  L.cmpStats = function cmpStats(st, now, D) {
+    const me = D.me ? D.me.id : null;
+    const seqOf = (c) => num(String(c.id).slice(1));
+    const all = (st.cmp || []).filter((c) => D.mgr || c.by === me || c.to === me)
+      .sort((a, b) => (b.date + pad4(b.t)).localeCompare(a.date + pad4(a.t)) || seqOf(b) - seqOf(a));
+    const nowA = L.absMin(now.date, now.min);
+    const open = all.filter((c) => c.st !== 'done').map((c) => ({ ...c, left: c.dueAt - nowA, over: c.dueAt < nowA })).sort((a, b) => a.dueAt - b.dueAt);
+    const pre = now.date.slice(0, 7);
+    const ppre = L.prevMonth(now.date);
+    const count = (list, k) => { const o = {}; list.forEach((c) => { o[c[k]] = (o[c[k]] || 0) + 1; }); return o; };
+    const ordersOf = (p) => sum(Object.keys(st.sales).filter((d) => d.startsWith(p)), (d) => st.sales[d].orders);
+    const m = all.filter((c) => c.date.startsWith(pre));
+    const pm = all.filter((c) => c.date.startsWith(ppre));
+    // 每千單：只算已經日結的日子（今天的單數還沒進來）
+    const orders = ordersOf(pre);
+    const pOrders = ordersOf(ppre);
+    const mC = m.filter((c) => st.sales[c.date]);
+    const closed = all.filter((c) => c.fix && c.fix.date.startsWith(pre));
+    const hrs = closed.map((c) => (L.absMin(c.fix.date, c.fix.t) - L.absMin(c.at.date, c.at.t)) / 60);
+    const since = L.addDays(now.date, -30);
+    const r30 = all.filter((c) => c.date >= since);
+    const byHour = {};
+    r30.forEach((c) => { const h = Math.floor(c.t / 60); byHour[h] = (byHour[h] || 0) + 1; });
+    const compBy = {};
+    closed.forEach((c) => { if (c.fix.amt) compBy[c.fix.how] = (compBy[c.fix.how] || 0) + c.fix.amt; });
+    return {
+      all, open, over: open.filter((c) => c.over), m, pm, n: m.length, pn: pm.length, nC: mC.length,
+      orders, pOrders, per1k: orders ? (mC.length / orders) * 1000 : null, pPer1k: pOrders ? (pm.length / pOrders) * 1000 : null,
+      byCat: count(m, 'cat'), pByCat: count(pm, 'cat'), byCh: count(m, 'ch'), byHour, r30,
+      repeat: Object.entries(count(r30, 'cat')).filter(([, n]) => n >= 3).sort((a, b) => b[1] - a[1]).map(([cat, n]) => ({ cat, n, list: r30.filter((c) => c.cat === cat) })),
+      closed, avgH: hrs.length ? sum(hrs) / hrs.length : null, onTime: closed.filter((c) => L.absMin(c.fix.date, c.fix.t) <= c.dueAt).length,
+      comp: sum(closed, (c) => c.fix.amt), compBy, refund: compBy.refund || 0,
+      mine: all.filter((c) => c.by === me), toMe: open.filter((c) => c.to === me),
+    };
+  };
+  const cut = (x, n) => (Array.from(x).length > n ? `${Array.from(x).slice(0, n).join('')}…` : x);
+  L.cmpCut = cut;
+
   function alerts(st, D) {
     const A = [];
     const add = (lvl, view, text, sub, min) => { if (D.rank >= (min || 1)) A.push({ lvl, view, text, sub }); };
@@ -289,6 +341,15 @@
     D.inv.filter((i) => i.odd).forEach((i) => add('mid', 'stock', `${i.name} 用量比平常多`, `上次 ${OS.qty(i.last, i.unit)}，平均 ${OS.qty(i.avg, i.unit)}`, 2));
     D.pendingLeaves.forEach((l) => add('info', 'schedule', `${staffOf(st, l.sid).name} 申請 ${L.dayLabel(l.date)} 請假`, '等待核准', 2));
     D.pendingSwaps.forEach((s) => add('info', 'schedule', `${staffOf(st, s.from).name} 想換班給 ${staffOf(st, s.to).name}`, '等待核准', 2));
+    // 客訴：店長看逾時、嚴重、待處理；員工看指派給自己的
+    const C = D.cmp;
+    if (D.mgr) {
+      if (C.over.length) add('high', 'cmp', `${C.over.length} 件客訴超過期限還沒結案`, C.over.slice(0, 2).map((c) => `${L.CMP_CAT[c.cat]}（${L.md(c.date)}，${L.leftText(c.left)}）`).join('、'), 2);
+      const fresh = C.open.filter((c) => !c.over);
+      fresh.filter((c) => c.lvl === 'high').forEach((c) => add('high', 'cmp', `嚴重客訴：${L.CMP_CAT[c.cat]}`, `${cut(c.text, 18)}・${L.leftText(c.left)}`, 2));
+      const rest = fresh.filter((c) => c.lvl !== 'high');
+      if (rest.length) add('mid', 'cmp', `${rest.length} 件客訴待處理`, `${L.CMP_CAT[rest[0].cat]}：${cut(rest[0].text, 14)}・${L.leftText(rest[0].left)}`, 2);
+    } else C.toMe.forEach((c) => add('mid', 'cmp', `指派給你的客訴：${L.CMP_CAT[c.cat]}`, `${cut(c.text, 18)}・${L.leftText(c.left)}`, 1));
     const od = D.myTasks.filter((t) => t.overdue);
     if (od.length) add('mid', 'today', `${od.length} 項任務逾時`, od.slice(0, 2).map((t) => t.title).join('、'), 1);
     if (!D.closed && D.now.min >= (st.store.close || OS.END) - 30) add('mid', 'sales', '今天還沒日結', '打烊後輸入營收與單數，報表與預估才會準', 2);
@@ -840,6 +901,103 @@
     log(st, c.now, c.who.name, `${c.who.name} ${a.st === 'done' ? '採用' : '略過'}建議：${title}`, [a.st === 'done' ? '移到「已處理」，全店的店長和老闆都看得到' : '先不做，下一週或下個月資料變了會再出現']);
     return a.st === 'done' ? '已標成採用' : '已略過這個建議';
   });
+  /* 客訴：誰都能登記；店長指派、結案；負責的人和登記的人可以加備註 */
+  const cmpOf = (st, id) => (st.cmp || []).find((x) => x.id === id) || no('找不到這筆客訴');
+  const nameOf = (st, id) => (staffOf(st, id) || { name: '（已離職）' }).name;
+  const defaultTo = (st) => (L.active(st).find((s) => s.role === 'manager') || L.active(st).find((s) => s.role === 'owner')).id;
+  def('cmpAdd', 'staff', (st, a, c) => {
+    if (!L.CMP_CH[a.ch]) no('請選客人從哪裡反映');
+    if (!L.CMP_CAT[a.cat]) no('請選客訴類別');
+    const lvl = L.CMP_LVL[a.lvl] ? a.lvl : 'mid';
+    const text = txt(a.text, 200);
+    if (Array.from(text).length < 4) no('請寫下客人反映什麼（至少 4 個字）');
+    const date = L.isDate(a.date) ? a.date : c.now.date;
+    if (date > c.now.date || date < L.addDays(c.now.date, -7)) no('只能登記今天和過去 7 天發生的');
+    const t = a.t === '' || a.t == null ? c.now.min : Math.round(num(a.t, -1));
+    if (t < 0 || t >= 24 * 60) no('發生時間不對');
+    if (date === c.now.date && t > c.now.min) no('發生時間不能晚於現在');
+    const r = rankOf(st, c.me);
+    const pick = (id, ok) => { const s = staffOf(st, id); return s && s.active && ok(s) ? s.id : null; };
+    const to = (r >= 2 && pick(a.to, () => true)) || defaultTo(st);
+    const sid = r >= 2 ? pick(a.sid, (s) => s.area !== 'owner') : null;
+    const cn = txt(a.custName, 12);
+    const tel = txt(a.custTel, 20).replace(/[^0-9+\-# ]/g, '');
+    st.cmp = st.cmp || [];
+    st.seq.cmp = (st.seq.cmp || 0) + 1;
+    const x = {
+      id: `c${st.seq.cmp}`, date, t, ch: a.ch, cat: a.cat, lvl, text, ref: txt(a.ref, 20), cust: cn || tel ? { name: cn, tel } : null, sid: sid || '',
+      by: c.me, at: { date: c.now.date, t: c.now.min }, to, dueAt: L.absMin(c.now.date, c.now.min) + L.CMP_DUE[lvl], st: 'open', notes: [], fix: null,
+    };
+    st.cmp.push(x);
+    const what = `${L.CMP_CAT[x.cat]}（${L.CMP_CH[x.ch]}）`;
+    const due = L.fromAbs(x.dueAt);
+    if (to !== c.me) notify(st, c.now, to, `【客訴】${c.who.name}登記${L.CMP_LVL[lvl]}客訴：${what}「${cut(text, 20)}」，請在 ${L.md(due.date)} ${OS.hm(due.t)} 前處理`);
+    if (lvl === 'high' && rankOf(st, to) < 3 && r < 3) notify(st, c.now, 'owner', `【客訴】嚴重客訴：${what}「${cut(text, 20)}」，由 ${nameOf(st, to)} 處理`);
+    log(st, c.now, c.who.name, `${c.who.name} 登記客訴：${what}`, [cut(text, 40), `${L.CMP_LVL[lvl]}・${L.md(due.date)} ${OS.hm(due.t)} 前要結案`, `負責：${nameOf(st, to)}`]);
+    return `已登記客訴，${to === c.me ? '由你處理' : `交給 ${nameOf(st, to)} 處理`}`;
+  });
+  def('cmpAssign', 'manager', (st, a, c) => {
+    const x = cmpOf(st, a.id);
+    if (x.st === 'done') no('這筆已經結案了');
+    const s = staffOf(st, a.to);
+    if (!s || !s.active) no('請選要交給誰');
+    if (x.to === s.id) return `本來就是 ${s.name} 負責`;
+    x.to = s.id;
+    x.notes.push({ date: c.now.date, t: c.now.min, by: c.me, text: `交給 ${s.name} 處理` });
+    if (s.id !== c.me) notify(st, c.now, s.id, `【客訴】${c.who.name}把客訴交給你：${L.CMP_CAT[x.cat]}「${cut(x.text, 20)}」`);
+    log(st, c.now, c.who.name, `${c.who.name} 指派客訴給 ${s.name}`, [`${L.CMP_CAT[x.cat]}・${L.md(x.date)}`]);
+    return `已交給 ${s.name}`;
+  });
+  def('cmpNote', 'staff', (st, a, c) => {
+    const x = cmpOf(st, a.id);
+    if (rankOf(st, c.me) < 2 && x.by !== c.me && x.to !== c.me) no('只有負責的人和店長可以加備註');
+    if (x.st === 'done') no('這筆已經結案了；要補充請店長重新打開');
+    const text = txt(a.text, 100);
+    if (!text) no('請寫備註內容');
+    x.notes.push({ date: c.now.date, t: c.now.min, by: c.me, text });
+    if (x.st === 'open') x.st = 'doing';
+    if (x.to !== c.me) notify(st, c.now, x.to, `【客訴】${c.who.name}補充：${L.CMP_CAT[x.cat]}「${cut(text, 24)}」`);
+    log(st, c.now, c.who.name, `${c.who.name} 補充客訴進度`, [`${L.CMP_CAT[x.cat]}・${cut(text, 30)}`]);
+    return '已加上備註';
+  });
+  def('cmpClose', 'manager', (st, a, c) => {
+    const x = cmpOf(st, a.id);
+    if (x.st === 'done') no('這筆已經結案了');
+    if (!L.CMP_FIX[a.how]) no('請選怎麼處理');
+    if (!L.CMP_CAUSE[a.cause]) no('請選原因');
+    const paid = ['remake', 'refund', 'coupon', 'treat'].includes(a.how);
+    const amt = paid ? Math.round(num(a.amt, 0)) : 0;
+    if (amt < 0 || amt > 50000) no('補償金額要在 0 到 50,000 元之間');
+    const doc = txt(a.doc, 8);
+    if (doc && !st.docs.some((d) => d.id === doc)) no('找不到這份 SOP');
+    let eid = '';
+    // 退款在 POS 做，日結營收已經扣掉；重做、招待、折價券的成本記到支出「客訴補償」
+    if (amt > 0 && a.how !== 'refund') {
+      st.exp = st.exp || [];
+      st.seq.exp = (st.seq.exp || 0) + 1;
+      eid = `e${st.seq.exp}`;
+      st.exp.push({ id: eid, date: c.now.date, cat: 'comp', amt, note: txt(`客訴${L.CMP_FIX[a.how]}：${L.CMP_CAT[x.cat]}`, 40), by: c.me, at: c.now.min, cmp: x.id });
+    }
+    x.fix = { how: a.how, amt, cause: a.cause, note: txt(a.note, 100), prevent: txt(a.prevent, 100), doc, date: c.now.date, t: c.now.min, by: c.me, eid };
+    x.st = 'done';
+    const late = L.absMin(c.now.date, c.now.min) > x.dueAt;
+    if (x.by !== c.me) notify(st, c.now, x.by, `【客訴】你登記的「${cut(x.text, 16)}」已結案：${L.CMP_FIX[a.how]}${amt ? ` ${OS.money(amt)}` : ''}`);
+    if (amt >= 1000 && rankOf(st, c.me) < 3) notify(st, c.now, 'owner', `【客訴】${c.who.name}結案客訴，補償 ${OS.money(amt)}（${L.CMP_FIX[a.how]}）`);
+    log(st, c.now, c.who.name, `${c.who.name} 結案客訴：${L.CMP_CAT[x.cat]}`, [`處理：${L.CMP_FIX[a.how]}${amt ? ` ${OS.money(amt)}` : ''}`, `原因：${L.CMP_CAUSE[a.cause]}${x.fix.note ? `（${x.fix.note}）` : ''}`,
+      ...(x.fix.prevent ? [`預防：${x.fix.prevent}`] : []), ...(eid ? ['記到支出「客訴補償」，本月損益跟著重算'] : amt ? ['退款在 POS 做，日結營收已經扣掉，不另記支出'] : []), late ? '超過期限才結案' : '在期限內結案']);
+    return `已結案${eid ? `，補償 ${OS.money(amt)} 記到支出` : ''}`;
+  });
+  def('cmpReopen', 'manager', (st, a, c) => {
+    const x = cmpOf(st, a.id);
+    if (x.st !== 'done') no('這筆還沒結案');
+    const f = x.fix;
+    x.notes.push({ date: c.now.date, t: c.now.min, by: c.me, text: `重新打開（上次：${L.CMP_FIX[f.how]}${f.amt ? ` ${OS.money(f.amt)}` : ''}、${L.CMP_CAUSE[f.cause]}）${txt(a.why, 40) ? `：${txt(a.why, 40)}` : ''}` });
+    x.fix = null;
+    x.st = 'doing';
+    x.dueAt = L.absMin(c.now.date, c.now.min) + L.CMP_DUE[x.lvl];
+    log(st, c.now, c.who.name, `${c.who.name} 重新打開客訴`, [`${L.CMP_CAT[x.cat]}・${L.md(x.date)}`, '上次的補償還是算在支出裡']);
+    return '已重新打開';
+  });
   def('settings', 'manager', (st, a, c) => {
     const s = st.store;
     s.name = txt(a.name, 24) || s.name;
@@ -890,6 +1048,11 @@
     st.pos = st.pos.filter((x) => x.date >= cut);
     if (st.exp) st.exp = st.exp.filter((x) => x.date >= L.addDays(now.date, -400)); // 支出留 13 個月，可以和去年同月比
     if (st.adv) Object.keys(st.adv).forEach((k) => { if (st.adv[k].date < L.addDays(now.date, -90)) delete st.adv[k]; });
+    if (st.cmp) {
+      st.cmp = st.cmp.filter((x) => x.date >= L.addDays(now.date, -400));
+      // 顧客的姓名電話：結案 90 天後刪掉，只留內容和處理紀錄
+      st.cmp.forEach((x) => { if (x.cust && x.fix && x.fix.date < L.addDays(now.date, -90)) x.cust = null; });
+    }
     st.tasks = st.tasks.filter((t) => !t.date || t.date >= L.addDays(now.date, -7));
     Object.keys(st.done).forEach((d) => { if (d < L.addDays(now.date, -31)) delete st.done[d]; });
     st.swaps = st.swaps.filter((w) => st.shifts.some((x) => x.id === w.shift) || w.st === 'pending');
@@ -912,6 +1075,8 @@
       out.exp = [];
       out.fin = { fixed: [], deliv: 0, hidden: true };
       out.adv = {};
+      // 客訴：只給自己登記的、指派給自己的；看不到顧客聯絡方式、相關同事和補償金額
+      out.cmp = (out.cmp || []).filter((x) => x.by === me || x.to === me).map((x) => ({ ...x, cust: null, sid: '', fix: x.fix ? { ...x.fix, amt: 0 } : null }));
     } else if (r < 3) {
       // 店長：看得到支出和成本，看不到房租這類固定成本與淨利（老闆設定）
       out.fin = { deliv: 0.3, ...(out.fin || {}), fixed: [], hidden: true };

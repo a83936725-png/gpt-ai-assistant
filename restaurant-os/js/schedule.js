@@ -147,11 +147,11 @@
     };
     keep.forEach((x) => { const s = OS.staffOf(st, x.sid); if (s) put(s, x.d, x, true); });
     const hoursOf = (sid) => sum(plan.filter((p) => p.sid === sid), OS.workH);
-    // 1. 店長：預估最低的兩天休，其他天上全日班
+    // 1. 店長：從預估最高的一天排起，上收店班（打烊的日結、叫貨要店長做）；排滿 5 天，登記不行的那天跳過
     const dayLoad = OS.WEEK.map((_, d) => ({ d, f: sum(OS.HOURS, (h) => Sch.fc(st, w, d, h)) })).filter((x) => x.d >= from).sort((a, b) => a.f - b.f);
-    const full = T.find((t) => t.k === '全日');
+    const full = T.find((t) => t.k === '收店');
     st.staff.filter((s) => s.area === 'manager').forEach((s) => {
-      dayLoad.slice(Math.max(0, dayLoad.length - 5)).forEach(({ d }) => { if (ok(s, d, full)) put(s, d, full); });
+      dayLoad.slice().reverse().forEach(({ d }) => { if (ok(s, d, full)) put(s, d, full); });
     });
     // 2. 每天 09:30 要有一位廚房全職備料
     const early = T.find((t) => t.k === '早班');

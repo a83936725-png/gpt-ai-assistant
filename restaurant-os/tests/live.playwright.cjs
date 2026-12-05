@@ -82,7 +82,7 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   ok((await mei.locator('#nav a').count()) === 4, '員工只有 4 個功能');
   ok(await act(mei, '[data-act=clockIn]') === 200, '員工打卡上班');
   ok(/上班/.test(await toast(mei)), '打卡提示');
-  ok(/下班打卡/.test(await mei.locator('.clockbtn').innerText()), '按鈕變成下班打卡');
+  ok(await mei.locator('#flow [data-act=clockOut]').count() === 1 && await mei.locator('[data-act=clockIn]').count() === 0, '今天的流程：上班打卡完成，換成下班打卡');
   const firstTask = mei.locator('[data-task]').first();
   const tid = await firstTask.getAttribute('data-task');
   const tReq = mei.waitForResponse((r) => /\/api\/action$/.test(r.url()));

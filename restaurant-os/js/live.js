@@ -224,7 +224,8 @@
       const none = !D.cov.some((c) => c.sched > 0);
       add('mid', 'schedule', none ? '今天還沒有排班' : `今天 ${runs.map(([a, b]) => `${a}:00–${b}:00`).join('、')} 人力不足`, `預估 ${D.fc.n} 單，缺 ${shortNow.reduce((n, c) => n + c.short, 0)} 人時（${D.fc.src}）`, 2);
     }
-    D.inv.filter((i) => i.status === 'out' || i.status === 'low').forEach((i) => add(i.status === 'out' ? 'high' : 'mid', 'stock', `${i.name} ${i.status === 'out' ? '沒了' : '低於安全量'}`, `剩 ${OS.qty(Math.max(0, i.stock), i.unit)}${i.inQty ? `，在途 ${OS.qty(i.inQty, i.unit)}` : ''}`, 1));
+    // 低庫存：店長、老闆和廚房看得到（外場不用管叫貨）
+    if (D.rank >= 2 || (D.me && D.me.area === 'kitchen')) D.inv.filter((i) => i.status === 'out' || i.status === 'low').forEach((i) => add(i.status === 'out' ? 'high' : 'mid', 'stock', `${i.name} ${i.status === 'out' ? '沒了' : '低於安全量'}`, `剩 ${OS.qty(Math.max(0, i.stock), i.unit)}${i.inQty ? `，在途 ${OS.qty(i.inQty, i.unit)}` : ''}`, 1));
     D.inv.filter((i) => i.odd).forEach((i) => add('mid', 'stock', `${i.name} 用量比平常多`, `上次 ${OS.qty(i.last, i.unit)}，平均 ${OS.qty(i.avg, i.unit)}`, 2));
     D.pendingLeaves.forEach((l) => add('info', 'schedule', `${staffOf(st, l.sid).name} 申請 ${L.dayLabel(l.date)} 請假`, '等待核准', 2));
     D.pendingSwaps.forEach((s) => add('info', 'schedule', `${staffOf(st, s.from).name} 想換班給 ${staffOf(st, s.to).name}`, '等待核准', 2));
@@ -263,16 +264,26 @@
         { k: 'order', text: '照建議叫貨', done: ordered || (!!countT && !sugN), btn: { act: 'closeStep', id: 'order', text: `照建議叫貨（${sugN} 項）` } },
       ];
     };
+    // 打卡：一天兩個班就分兩段打；沒排班的員工也可以臨時打卡（老闆沒排班就不顯示）
     const clockSteps = (first) => {
-      if (!sh.length && !att.length) return;
+      if (!sh.length && !att.length && (me.role === 'owner' || !first)) return;
+      const open = D.myOpen;
+      const nextSh = sh.find((x) => x.e > t && !D.attOf(x)); // 還沒打卡、還沒結束的班
+      const list = sh.map((x) => `${OS.hm(x.s)}–${OS.hm(x.e)}`).join('、');
+      const done = !!open || (att.length > 0 && !nextSh);
       if (first) {
-        const a = att[0];
-        add('in', '上班打卡', a ? `${OS.hm(a.in)} 已打卡${a.late > 5 ? `・遲到 ${a.late} 分` : ''}` : `班表 ${OS.hm(sh[0].s)}–${OS.hm(sh[0].e)}`, !!a, !!sh.length && t >= sh[0].s - 30, a ? null : { act: 'clockIn', text: '上班打卡' });
+        const sub = open ? `${OS.hm(open.in)} 已打卡${open.late > 5 ? `・遲到 ${open.late} 分` : ''}`
+          : nextSh && att.length ? `第二段班 ${OS.hm(nextSh.s)}–${OS.hm(nextSh.e)}`
+            : nextSh ? `班表 ${list}`
+              : att.length ? `${att.map((a) => OS.hm(a.in)).join('、')} 已打卡`
+                : sh.length ? `班表 ${list}・沒有打卡` : '今天沒有排班・臨時來支援也可以打卡';
+        add('in', sh.length ? '上班打卡' : '臨時上班打卡', sub, done, nextSh ? t >= nextSh.s - 30 : sh.length > 0, done ? null : { act: 'clockIn', text: sh.length ? '上班打卡' : '臨時上班打卡' });
         return;
       }
-      const last = sh[sh.length - 1];
-      const out = att.length && att.every((a) => a.out != null);
-      add('out', '下班打卡', out ? `${OS.hm(att[att.length - 1].out)} 下班` : last ? `${OS.hm(last.e)} 下班` : '臨時支援，做完記得打卡', !!out, !!D.myOpen && (!last || t >= last.e - 15), D.myOpen ? { act: 'clockOut', text: '下班打卡' } : null);
+      const cur = open && (sh.find((x) => D.attOf(x) === open) || null);
+      const ended = att.length && !open && !nextSh;
+      const end = (nextSh || sh[sh.length - 1]);
+      add('out', '下班打卡', ended ? `${OS.hm(att[att.length - 1].out)} 下班` : open && !cur ? '臨時支援，做完記得打卡' : `${OS.hm((cur || end).e)} 下班`, !!ended, !!open && (!cur || t >= cur.e - 15), open ? { act: 'clockOut', text: '下班打卡' } : null);
     };
     if (!D.mgr) {
       clockSteps(true);
@@ -310,9 +321,11 @@
     clockSteps(true);
     const parts = closeParts();
     const np = next(parts);
-    add('close', '打烊三步', np ? `${me.role === 'owner' ? '通常由店長做・' : ''}下一步：${np.text}` : '盤點、日結、叫貨都完成了', !np, t >= close - 60, np ? np.btn : null, parts);
+    const mgrClose = D.today.some((x) => (staffOf(st, x.sid) || {}).role === 'manager' && x.e >= close - 30);
+    const who = me.role !== 'owner' ? '' : mgrClose ? '店長收店・' : '今天店長沒排到打烊，由你做・';
+    add('close', '打烊三步', np ? `${who}下一步：${np.text}` : '盤點、日結、叫貨都完成了', !np, t >= close - 60 && (me.role !== 'owner' || !mgrClose || t >= close + 30), np ? np.btn : null, parts);
     clockSteps(false);
-    // 店長和老闆的打卡（有排班才有）放在最前面和最後面
+    // 店長和老闆的打卡放在最前面和最後面
     const inS = steps.findIndex((s) => s.k === 'in');
     if (inS > 0) steps.unshift(steps.splice(inS, 1)[0]);
     return steps;

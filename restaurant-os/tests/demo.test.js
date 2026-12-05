@@ -44,6 +44,12 @@ describe('試用模式範例資料', () => {
     expect(D.inv.find((i) => i.id === 'veg').inQty).toBeGreaterThan(0);
   });
 
+  test('提醒只給管得到的人：外場看不到低庫存和誰沒打卡，廚房看得到低庫存', () => {
+    const floor = L.derive(lunch, 'u4', LUNCH).alerts.map((a) => a.text).join('\n');
+    expect(floor).not.toMatch(/低於安全量|還沒打卡/);
+    expect(L.derive(lunch, 'u3', LUNCH).alerts.some((a) => /青菜 低於安全量/.test(a.text))).toBe(true);
+  });
+
   test('每個角色都有今天的流程，而且有下一步', () => {
     ['u1', 'u2', 'u3', 'u4'].forEach((sid) => {
       const steps = L.flow(lunch, L.derive(lunch, sid, LUNCH));
@@ -97,5 +103,55 @@ describe('試用模式範例資料', () => {
       expect(a.in).toBeGreaterThanOrEqual(sh.s - 30);
       expect(a.in).toBeLessThan(sh.e);
     });
+  });
+});
+
+describe('排班與打卡：店長收店、兩段班、試用角色每天都有班', () => {
+  test('AI 排班：店長排收店班（到打烊），登記不行的那天不排', () => {
+    const st = L.create({ store: '測試店', ownerName: '老闆', ownerPin: '1234', sample: true, samplePin: '1234' }, L.demo.at('2026-11-30', 8 * 60));
+    st.avail.u2 = ['all', 'all', 'all', 'all', 'all', 'off', 'all']; // 週六不行
+    L.act(st, 'autoSchedule', { w: 1 }, 'u1', L.demo.at('2026-11-30', 9 * 60));
+    const mine = st.shifts.filter((x) => x.sid === 'u2' && x.date >= '2026-12-07' && x.date < '2026-12-14');
+    expect(mine).toHaveLength(5);
+    expect(mine.every((x) => x.s === 12 * 60 + 30 && x.e === 21 * 60 + 30)).toBe(true);
+    expect(mine.some((x) => L.dowOf(x.date) === 5)).toBe(false);
+  });
+
+  test('一天兩個班：第一段下班後，流程等第二段上班；全部下班才算完成', () => {
+    const mid = at(15);
+    const st = L.demo.seed(mid);
+    const D = L.derive(st, 'u4', mid);
+    expect(D.myToday).toHaveLength(2);
+    const f = L.flow(st, D);
+    const inS = f.find((x) => x.k === 'in');
+    expect(inS.state).not.toBe('done');
+    expect(inS.sub).toMatch(/第二段班 17:30/);
+    expect(inS.btn.act).toBe('clockIn');
+    expect(f.find((x) => x.k === 'out').state).not.toBe('done');
+    const end = L.flow(L.demo.seed(CLOSE), L.derive(L.demo.seed(CLOSE), 'u4', CLOSE));
+    expect(end.find((x) => x.k === 'in').state).toBe('done');
+    expect(end.find((x) => x.k === 'in').btn).toBeNull();
+    expect(end.find((x) => x.k === 'out').state).toBe('done');
+  });
+
+  test('老闆的打烊三步：店長收店時不催老闆；店長沒排到打烊就提醒老闆做', () => {
+    const st = L.demo.seed(CLOSE);
+    const own = L.flow(st, L.derive(st, 'u1', CLOSE)).find((x) => x.k === 'close');
+    expect(own.sub).toMatch(/店長收店/);
+    expect(own.state).toBe('todo');
+    st.shifts = st.shifts.filter((x) => !(x.sid === 'u2' && x.date === DAY));
+    const alone = L.flow(st, L.derive(st, 'u1', CLOSE)).find((x) => x.k === 'close');
+    expect(alone.sub).toMatch(/由你做/);
+    expect(alone.state).toBe('now');
+  });
+
+  test('一週每一天打開試用，店長、外場、廚房都有班，店長排到打烊', () => {
+    for (let k = 0; k < 7; k += 1) {
+      const d = L.addDays(DAY, k);
+      const ts = L.demo.at(d, 12 * 60 + 15);
+      const st = L.demo.seed(ts);
+      ['u2', 'u3', 'u4'].forEach((sid) => expect(L.derive(st, sid, ts).myToday.length).toBeGreaterThan(0));
+      expect(L.derive(st, 'u2', ts).myToday.some((x) => x.e === 21 * 60 + 30)).toBe(true);
+    }
   });
 });

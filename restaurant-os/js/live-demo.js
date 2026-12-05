@@ -25,6 +25,7 @@
   const MGR = 'u2';
   const OWNER = 'u1';
   const PIN = 'demo$-$-'; // 試用模式不用 PIN 登入
+  const OFF = { u2: [1, 0, 2], u3: [0, 3, 2], u4: [2, 1, 3] }; // 想休的日子（0＝週一），取前兩個不是今天的
 
   // 同一天、同一個人、同一件事 → 同一個亂數：重新產生時資料一樣
   const rnd = (...k) => {
@@ -122,8 +123,8 @@
         if (k === -1) vals.veg = Math.min(vals.veg, round(st.ing.find((i) => i.id === 'veg'), 4)); // 昨天青菜用量暴增 → 今天低於安全量
         run(st, 'count', { vals }, who(st, date, 21 * 60 + 10, 'kitchen'), date, 21 * 60 + 10);
       });
-      ev(21 * 60 + 35, () => run(st, 'dayClose', { date, ...S }, boss(st, date), date, 21 * 60 + 35));
-      ev(21 * 60 + 40, () => run(st, 'orderAll', {}, boss(st, date), date, 21 * 60 + 40));
+      ev(21 * 60 + 20, () => run(st, 'dayClose', { date, ...S }, boss(st, date), date, 21 * 60 + 20));
+      ev(21 * 60 + 25, () => run(st, 'orderAll', {}, boss(st, date), date, 21 * 60 + 25));
     } else if (k === 0) st.demo.fill[date] = S;
 
     // 一次性的事：請假、換班、公告、問答（都相對於「今天」）
@@ -170,6 +171,12 @@
     const st = L.create({ store: '日日麵飯館 信義店', ownerName: '林老闆', ownerPin: PIN, sample: true, samplePin: PIN }, at(from, 7 * 60));
     st.staff.forEach((s) => { s.pinTemp = false; });
     st.demo = { from, day: now.date, fill: {}, at: targetTs };
+    // 店長、外場、廚房三個試用角色固定每週休兩天，避開今天：打開試用時他們都有班
+    const today = L.dowOf(now.date);
+    Object.entries(OFF).forEach(([sid, days]) => {
+      const off = days.filter((d) => d !== today).slice(0, 2);
+      st.avail[sid] = OS.WEEK.map((_, d) => (off.includes(d) ? 'off' : 'all'));
+    });
     run(st, 'autoSchedule', { w: 0 }, MGR, from, 8 * 60);
     run(st, 'publish', { w: 0 }, MGR, from, 8 * 60 + 5);
     return DEMO.advance(st, at(from, 8 * 60 + 5), targetTs);

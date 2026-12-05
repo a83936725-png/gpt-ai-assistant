@@ -41,14 +41,6 @@
   /* ================= 今天 ================= */
   V.today = function today(st, D) {
     const me = D.me;
-    const mine = D.myToday;
-    const open = D.myOpen;
-    const att = D.attToday.filter((a) => a.sid === me.id);
-    const crewDay = me.area !== 'owner';
-    const clock = crewDay || mine.length ? `<section class="pn myday">
-      <div><span class="note">我的今天</span><h2>${mine.length ? mine.map((x) => `${hm(x.s)}–${hm(x.e)}`).join('、') : '今天沒有排班'}</h2>
-      <p class="note">${att.length ? att.map((a) => `上班 ${hm(a.in)}${a.late > 5 ? `（遲到 ${a.late} 分）` : ''}${a.out != null ? `・下班 ${hm(a.out)}` : '・上班中'}`).join('；') : mine.length ? '還沒打卡' : '臨時來支援也可以打卡'}</p></div>
-      <div class="clockbtn">${open ? '<button class="btn p big" data-act="clockOut">下班打卡</button>' : `<button class="btn ${mine.length ? 'p' : ''} big" data-act="clockIn">${mine.length ? '上班打卡' : '臨時上班打卡'}</button>`}</div></section>` : '';
     const groups = S.phases.map((p) => {
       const ts = D.myTasks.filter((t) => (p.id === S.phases[S.phases.length - 1].id ? t.due >= p.s : t.due >= p.s && t.due < p.e) || (p.id === S.phases[0].id && t.due < p.s));
       if (!ts.length) return '';
@@ -68,13 +60,12 @@
     return `${head(st, D, `${D.now.min < 11 * 60 ? '早安' : D.now.min < 17 * 60 ? '午安' : '晚安'}，${esc(me.name)}`, L.ROLE[me.role])}
     ${st.demo ? '<p class="banner">試用模式：範例店和 4 週的範例資料，只存在這台裝置，不會動到正式資料。用上方的試用列切換角色和時間，照「今天的流程」一步一步按就能走完一天。</p>' : ''}
     <section class="kpis">
-      ${kpi('現在在班', `${D.onDuty.length}`, D.late.length ? `<b class="dn">${D.late.length} 人未打卡</b>` : `今天排了 ${new Set(D.today.map((x) => x.sid)).size} 人`, null, ['onDuty'])}
+      ${kpi('現在在班', `${D.onDuty.length}`, D.mgr && D.late.length ? `<b class="dn">${D.late.length} 人未打卡</b>` : `今天排了 ${new Set(D.today.map((x) => x.sid)).size} 人`, null, ['onDuty'])}
       ${kpi('今日預估', `${D.fc.n} 單`, esc(D.fc.src), null, ['fc', D.now.date])}
-      ${D.mgr ? (D.closed ? kpi('今天日結', D.mgr ? money(st.sales[D.now.date].rev) : '已完成', `${st.sales[D.now.date].orders} 單`, null, ['sale', D.now.date]) : kpi('今天日結', '還沒做', D.mgr ? '<button class="btn sm" data-act="go" data-v="sales">去日結</button>' : '打烊後由店長登記')) : ''}
+      ${D.mgr ? (D.closed ? kpi('今天日結', money(st.sales[D.now.date].rev), `${st.sales[D.now.date].orders} 單`, null, ['sale', D.now.date]) : kpi('今天日結', '還沒做', '打烊三步的第 2 步')) : ''}
     </section>
     ${V.flow(st, D)}
     ${unread.length ? `<section class="pn"><h2>新公告</h2><div class="list">${unread.map((n) => `<div class="li"><div class="m"><b>${esc(n.title)}</b><p>${esc(n.body)}</p><p>${L.md(n.date)}・${nm(st, n.by)}</p></div><button class="btn sm" data-act="readNote" data-id="${n.id}">已讀</button></div>`).join('')}</div></section>` : ''}
-    ${clock}
     <div class="g g21 mt">
       <section class="pn" id="tasks"><h2>今天的任務<span class="r">${D.mgr ? '全店' : esc(L.AREA[me.area] || '')}</span></h2>
         <div style="display:flex;gap:14px;align-items:center"><button class="ring" ${whyAttr('tasks', '')} aria-label="完成 ${doneN}／${D.myTasks.length}，看怎麼算" style="--p:${D.myTasks.length ? (doneN / D.myTasks.length) * 100 : 0}"><span>${doneN}/${D.myTasks.length}</span></button><p class="note">打勾記錄誰、幾點完成；代號點下去是做法。${D.myTasks.some((t) => t.overdue) ? `<br><b class="dn">${D.myTasks.filter((t) => t.overdue).length} 項逾時</b>` : ''}</p></div>

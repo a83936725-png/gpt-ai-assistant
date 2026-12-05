@@ -56,7 +56,7 @@
     { k: '晚班', s: 17 * 60, e: 21 * 60 + 30 },
     { k: '晚短', s: 17 * 60 + 30, e: 20 * 60 + 30 },
     { k: '中晚', s: 14 * 60, e: 21 * 60 },
-    { k: '全日', s: 10 * 60 + 30, e: 19 * 60 + 30 },
+    { k: '收店', s: 12 * 60 + 30, e: 21 * 60 + 30 }, // 店長：日結和叫貨要店長做，排到打烊
   ];
   SEED.areas = { manager: '管理', kitchen: '廚房', floor: '外場', all: '全員' };
 
@@ -66,7 +66,7 @@
     { id: 't2', phase: 'open', title: '備料確認：牛腱、滷肉、湯底', due: t(10, 30), area: 'kitchen', sop: 'SOP-05', done: true },
     { id: 't3', phase: 'open', title: '用餐區清潔、餐具與醬料補齊', due: t(10, 45), area: 'floor', sop: 'SOP-01', done: true },
     { id: 't4', phase: 'open', title: '收銀機開班、零用金點收', due: t(10, 50), area: 'floor', sop: 'SOP-01', done: true },
-    { id: 't5', phase: 'open', title: '開店前 5 分鐘朝會：今日目標與主推', due: t(10, 55), area: 'manager', sop: 'SOP-01', done: true },
+    { id: 't5', phase: 'open', title: '開店前 5 分鐘朝會：今日目標與主推', due: t(10, 55), area: 'floor', sop: 'SOP-01', done: true },
     { id: 't6', phase: 'peak1', title: '尖峰前補料：麵條分裝、青菜洗切', due: t(11, 30), area: 'kitchen', sop: 'SOP-02', done: true },
     { id: 't7', phase: 'peak1', title: '外帶區動線與號碼牌確認', due: t(11, 40), area: 'floor', sop: 'SOP-02', done: false, hold: true },
     { id: 't8', phase: 'mid', title: '冷藏溫度第二次記錄（應 ≤ 5°C）', due: t(14, 30), area: 'kitchen', sop: 'OPS-03', done: false },

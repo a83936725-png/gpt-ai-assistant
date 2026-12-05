@@ -248,16 +248,12 @@ input.pin{width:100%;max-width:260px;min-height:56px;border:1px solid var(--line
 .banner{border-radius:10px;padding:10px 14px;margin:0 0 14px;font-size:13.5px;background:var(--amberbg);color:var(--amber)}
 .banner.bad{background:var(--redbg);color:var(--red)}
 .login .banner{margin:12px 0 0}
-.myday{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin-bottom:14px;border-color:color-mix(in srgb,var(--red) 30%,var(--line))}
-.myday>div:first-child{flex:1 1 220px}
-.myday h2{font:600 clamp(24px,3vw,30px)/1.2 var(--num);margin:2px 0}
-.clockbtn .btn{min-width:180px}
 .cov.c5{grid-template-columns:repeat(5,minmax(0,1fr))}
 .three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 select.mini{min-height:34px;border:1px solid var(--line);border-radius:6px;padding:0 4px;font-size:13px;background:var(--bg);width:100%;min-width:64px}
 .field textarea{border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:16px;background:var(--bg);resize:vertical;line-height:1.5}
 .foot .btn{margin-left:auto}
-@media(max-width:600px){.three{grid-template-columns:repeat(2,minmax(0,1fr))}.clockbtn,.clockbtn .btn{width:100%}.who-top{margin-left:auto}.top .clock{width:auto;margin-left:0}}
+@media(max-width:600px){.three{grid-template-columns:repeat(2,minmax(0,1fr))}.who-top{margin-left:auto}.top .clock{width:auto;margin-left:0}}
 /* 數字說明：可以點的數字 */
 button.kpi{border:0;text-align:left;cursor:pointer;color:inherit;font:inherit;width:100%}
 button.kpi:hover{background:var(--sf2)}

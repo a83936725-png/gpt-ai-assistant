@@ -28,6 +28,7 @@ function flows(label, makeStore) {
     let srv; let base; let clock = T0;
     const tok = {};
     const ids = {};
+    const temp = {}; // 開通時拿到的臨時 PIN
     const post = (p, body, t) => api.post(`${base}/${p}`, body, t ? auth(t) : undefined);
     const act = (who, type, arg = {}) => post('action', { type, arg }, tok[who]);
     beforeAll(async () => {
@@ -54,24 +55,59 @@ function flows(label, makeStore) {
       expect(r.data.me).toBe('u1');
       expect(r.data.token).toBeTruthy();
       tok.owner = r.data.token;
+      // 範例員工各拿到一組隨機的臨時 PIN，只在開通的回應裡出現這一次
+      expect(r.data.tempPins).toHaveLength(8);
+      r.data.tempPins.forEach((p) => { expect(p.pin).toMatch(/^\d{6}$/); temp[p.name] = p.pin; });
+      expect(new Set(r.data.tempPins.map((p) => p.pin)).size).toBeGreaterThan(1);
       expect((await post('setup', { store: 'x', name: 'y', pin: '1111' })).status).toBe(409);
       const c = await api.get(`${base}/config`);
       expect(c.data.ready).toBe(true);
-      expect(c.data.sample).toBe(true);
       expect(JSON.stringify(c.data)).not.toMatch(/scrypt|pin|wage/);
       c.data.staff.forEach((s) => { ids[s.name] = s.id; });
       expect(ids['陳怡君']).toBeTruthy();
     });
 
-    test('登入：PIN 錯 → 401；範例員工用 1234 登入、被要求改 PIN', async () => {
+    test('登入：PIN 錯 → 401；範例 PIN 不是固定的 1234', async () => {
       expect((await post('login', { sid: ids['王小美'], pin: '0000' })).status).toBe(401);
       expect((await post('login', { sid: 'nobody', pin: '1234' })).status).toBe(401);
-      const r = await post('login', { sid: ids['王小美'], pin: '1234' });
+      if (temp['王小美'] !== '1234') expect((await post('login', { sid: ids['王小美'], pin: '1234' })).status).toBe(401);
+    });
+
+    test('臨時 PIN：伺服器只准改 PIN；改之前拿不到資料、什麼都不能做', async () => {
+      const r = await post('login', { sid: ids['王小美'], pin: temp['王小美'] });
       expect(r.status).toBe(200);
       expect(r.data.pinTemp).toBe(true);
-      tok.mei = r.data.token;
-      tok.mgr = (await post('login', { sid: ids['陳怡君'], pin: '1234' })).data.token;
-      tok.lee = (await post('login', { sid: ids['李佳穎'], pin: '1234' })).data.token;
+      expect(r.data.state).toBeUndefined();
+      expect(r.data.who.name).toBe('王小美');
+      const t = r.data.token;
+      const s = await api.get(`${base}/state`, auth(t));
+      expect(s.status).toBe(200);
+      expect(s.data).toMatchObject({ me: ids['王小美'], pinTemp: true });
+      expect(s.data.state).toBeUndefined();
+      const blocked = await post('action', { type: 'clockIn' }, t);
+      expect(blocked.status).toBe(403);
+      expect(blocked.data.code).toBe('pin_temp');
+      expect((await post('action', { type: 'task', arg: { id: 't1', done: true } }, t)).data.code).toBe('pin_temp');
+      // 範例店長也一樣：用臨時 PIN 登入不能排班、不能看營收
+      const m = await post('login', { sid: ids['陳怡君'], pin: temp['陳怡君'] });
+      expect(m.data.state).toBeUndefined();
+      const mt = await post('action', { type: 'autoSchedule', arg: { w: 1 } }, m.data.token);
+      expect(mt.status).toBe(403);
+      expect(mt.data.code).toBe('pin_temp');
+      // 改 PIN：PIN 要 4–8 位數字；改完拿到新 token 和資料，舊的 token、臨時 PIN 都失效
+      expect((await post('action', { type: 'setPin', arg: { pin: '12' } }, t)).status).toBe(400);
+      const ch = await post('action', { type: 'setPin', arg: { pin: '2468' } }, t);
+      expect(ch.status).toBe(200);
+      expect(ch.data.token).toBeTruthy();
+      expect(ch.data.pinTemp).toBe(false);
+      expect(ch.data.state.staff.length).toBeGreaterThan(1);
+      expect((await api.get(`${base}/state`, auth(t))).status).toBe(401);
+      expect((await post('login', { sid: ids['王小美'], pin: temp['王小美'] })).status).toBe(401);
+      tok.mei = ch.data.token;
+      tok.mgr = (await post('action', { type: 'setPin', arg: { pin: '1357' } }, m.data.token)).data.token;
+      const lee = await post('login', { sid: ids['李佳穎'], pin: temp['李佳穎'] });
+      tok.lee = (await post('action', { type: 'setPin', arg: { pin: '8080' } }, lee.data.token)).data.token;
+      expect(tok.mgr && tok.lee).toBeTruthy();
     });
 
     test('員工看不到別人的時薪、PIN 和營收', async () => {
@@ -115,17 +151,19 @@ function flows(label, makeStore) {
     });
 
     test('改 PIN：拿到新 token，舊的失效，新 PIN 才能登入', async () => {
-      expect((await act('mei', 'setPin', { pin: '12' })).status).toBe(400);
-      const r = await act('mei', 'setPin', { pin: '2468' });
+      const r = await act('mei', 'setPin', { pin: '3579' });
       expect(r.status).toBe(200);
       expect(r.data.token).toBeTruthy();
       expect(r.data.pinTemp).toBe(false);
       expect((await api.get(`${base}/state`, auth(tok.mei))).status).toBe(401);
       expect((await api.get(`${base}/state`, auth(r.data.token))).status).toBe(200);
-      expect((await post('login', { sid: ids['王小美'], pin: '1234' })).status).toBe(401);
-      const again = await post('login', { sid: ids['王小美'], pin: '2468' });
+      expect((await post('login', { sid: ids['王小美'], pin: '3579' })).status).toBe(200);
+      const back = await act('mei', 'setPin', { pin: '2468' });
+      expect(back.status).toBe(401); // 舊 token 已失效
+      const again = await post('action', { type: 'setPin', arg: { pin: '2468' } }, r.data.token);
       expect(again.status).toBe(200);
       tok.mei = again.data.token;
+      expect((await post('login', { sid: ids['王小美'], pin: '2468' })).status).toBe(200);
     });
 
     test('人員：店長不能新增店長；老闆可以；停用的人立刻登出', async () => {
@@ -139,6 +177,8 @@ function flows(label, makeStore) {
       const nu = add.data.state.staff.find((s) => s.name === '新同事');
       const li = await post('login', { sid: nu.id, pin: '1357' });
       expect(li.status).toBe(200);
+      expect(li.data.pinTemp).toBe(true); // 店長給的 PIN 也是臨時的
+      expect((await post('action', { type: 'clockIn' }, li.data.token)).status).toBe(403);
       expect((await act('mgr', 'staffRemove', { id: nu.id })).status).toBe(200);
       expect((await api.get(`${base}/state`, auth(li.data.token))).status).toBe(401);
       expect((await post('login', { sid: nu.id, pin: '1357' })).status).toBe(401);
@@ -192,9 +232,20 @@ function flows(label, makeStore) {
       expect((await post('restore', { state: own }, tok.mgr)).status).toBe(403);
       expect((await post('restore', { state: { v: 1 } }, tok.owner)).status).toBe(400);
       const changed = { ...own, store: { ...own.store, name: '日日麵飯館 還原測試' } };
+      // 備份裡多一個現在沒有的人：拿到隨機臨時 PIN（只在這次回應裡），登入後要先改
+      changed.staff = own.staff.concat([{
+        ...own.staff.find((s) => s.id === ids['王小美']), id: 'u90', name: '備份新人', pinTemp: false,
+      }]);
+      changed.seq = { ...own.seq, u: 90 };
       const r = await post('restore', { state: changed }, tok.owner);
       expect(r.status).toBe(200);
       expect(r.data.state.store.name).toBe('日日麵飯館 還原測試');
+      expect(r.data.tempPins).toEqual([expect.objectContaining({ id: 'u90', name: '備份新人', pin: expect.stringMatching(/^\d{6}$/) })]);
+      expect((await post('login', { sid: 'u90', pin: '1234' })).status).toBe(r.data.tempPins[0].pin === '1234' ? 200 : 401);
+      const nu = await post('login', { sid: 'u90', pin: r.data.tempPins[0].pin });
+      expect(nu.status).toBe(200);
+      expect(nu.data.pinTemp).toBe(true);
+      expect((await post('action', { type: 'clockIn' }, nu.data.token)).data.code).toBe('pin_temp');
       expect((await post('login', { sid: ids['王小美'], pin: '2468' })).status).toBe(200);
       expect((await api.get(`${base}/state`, auth(tok.owner))).status).toBe(200);
     });

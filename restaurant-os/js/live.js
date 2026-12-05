@@ -42,7 +42,7 @@
   L.dueText = (p, now) => { const m = L.due(p, now); return m <= now.min ? '預計已到' : m < 1440 ? `預計 ${OS.hm(m)} 到` : m < 2880 ? '預計明天到' : `預計 ${L.md(L.addDays(now.date, Math.floor(m / 1440)))} 到`; };
 
   /* ---------- 建立門市 ---------- */
-  // o: { store, ownerName, ownerPin（已雜湊）, sample, samplePin（已雜湊） }
+  // o: { store, ownerName, ownerPin（已雜湊）, sample, samplePins（每位範例員工一組臨時 PIN，已雜湊）或 samplePin（大家同一組，試用模式用） }
   L.create = function create(o, ts) {
     const now = L.clock(ts);
     const st = {
@@ -55,16 +55,17 @@
       seq: { u: 1, shift: 0, swap: 0, leave: 0, att: 0, po: 0, count: 0, note: 0, msg: 0, log: 0, task: 100, doc: 0, ing: 0, qa: 0 },
     };
     if (o.sample) {
-      S.staff.forEach((s) => {
+      S.staff.forEach((s, i) => {
         st.seq.u += 1;
         const id = `u${st.seq.u}`;
-        st.staff.push({ id, name: s.name, title: s.title, area: s.area, role: s.area === 'manager' ? 'manager' : 'staff', wage: s.wage, ft: !!s.ft, cap: s.cap || 0, pin: o.samplePin, pinTemp: true, tv: 1, active: true });
+        const pin = (o.samplePins && o.samplePins[i]) || o.samplePin;
+        st.staff.push({ id, name: s.name, title: s.title, area: s.area, role: s.area === 'manager' ? 'manager' : 'staff', wage: s.wage, ft: !!s.ft, cap: s.cap || 0, pin, pinTemp: true, tv: 1, active: true });
         if (S.avail[s.id]) st.avail[id] = S.avail[s.id].slice();
       });
       st.ing = S.ing.map((i) => ({ ...i }));
       st.seq.ing = st.ing.length;
     }
-    log(st, now, null, `建立門市「${st.store.name}」`, [o.sample ? '已載入範例員工、食材與 SOP（範例 PIN 都一樣，請每個人登入後改掉）' : '從空白開始：先到「員工」新增人員']);
+    log(st, now, null, `建立門市「${st.store.name}」`, [o.sample ? '已載入範例員工、食材與 SOP（每位範例員工有一組臨時 PIN，第一次登入要改成自己的）' : '從空白開始：先到「員工」新增人員']);
     notify(st, now, 'all', `【歡迎】${st.store.name} 營運中樞開通了：打卡、班表、任務、請假換班都在這裡`);
     return st;
   };
@@ -747,6 +748,8 @@
   L.act = function act(st, type, arg, me, ts) {
     if (!A[type]) no('不支援的動作');
     if (!L.can(st, me, type)) no('你的角色不能做這件事');
+    // 臨時 PIN（範例員工、店長幫忙設的、還原時新出現的人）：先改成自己的 PIN 才能做別的事
+    if (type !== 'setPin' && staffOf(st, me).pinTemp) no('請先把臨時 PIN 改成你自己的 PIN');
     const now = L.clock(ts);
     S.capacity = st.store.capacity || S.capacity;
     const msg = A[type](st, arg || {}, { me, now, who: staffOf(st, me) });

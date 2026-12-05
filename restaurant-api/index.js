@@ -4,8 +4,10 @@
  *   POST /login    → {sid, pin} → token（30 天）
  *   GET  /state    → 我看得到的資料（員工看不到別人的時薪、營收、PIN）
  *   POST /action   → {type, arg}：打卡、任務、排班、請假換班、叫貨、盤點、日結……權限在 live.js 判斷
- *   POST /restore  → 老闆用備份檔還原（PIN 沿用；新出現的人給臨時 PIN 1234，第一次登入要改）
+ *   POST /restore  → 老闆用備份檔還原（PIN 沿用；新出現的人給隨機臨時 PIN，只在回應裡出現一次）
  *   POST /wipe     → 老闆輸入 PIN 後清除全部資料
+ * 臨時 PIN（範例員工、還原新出現的人、店長幫忙設的 PIN）：登入後只能改 PIN，其他一律 403 pin_temp，
+ * /state 也只回名字；改成自己的 PIN 之後才拿得到資料。
  * 營運規則全部在 restaurant-os/js/live.js，瀏覽器的單機模式和這裡跑的是同一份程式。
  * Env: KV_REST_API_URL + KV_REST_API_TOKEN（或 UPSTASH_REDIS_REST_URL/TOKEN，或 Vercel 自訂前綴的 *_REST_API_URL/TOKEN）存資料；
  *      RESTAURANT_AUTH_SECRET（≥32 字元；沒有就用 MOM_AUTH_SECRET，再沒有就自動產生一組存在資料庫）；
@@ -34,9 +36,12 @@ export function loadEngine(dir = path.join(process.cwd(), 'restaurant-os', 'js')
 }
 
 class HttpError extends Error {
-  constructor(status, message) { super(message); this.status = status; }
+  constructor(status, message, code) { super(message); this.status = status; this.code = code; }
 }
 const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
+// 臨時 PIN：每人一組隨機 6 位數。伺服器只存雜湊，明碼只在開通／還原的回應裡給老闆看一次
+const tempPin = () => String(crypto.randomInt(0, 1e6)).padStart(6, '0');
+const tempPins = (n) => Promise.all(Array.from({ length: n }, async () => { const pin = tempPin(); return { pin, hash: await hashPassword(pin) }; }));
 
 export function createRestaurantRouter({
   store = storeFromEnv(), env = process.env, now = () => Date.now(), OS = loadEngine(),
@@ -86,7 +91,9 @@ export function createRestaurantRouter({
   const issue = async (st, s) => (await tokens()).issue({ sid: s.id, tv: s.tv || 1, c: st.epoch }, TTL);
   const session = (st, sid) => {
     const s = st.staff.find((x) => x.id === sid);
-    return { me: sid, state: L.visible(st, sid), pinTemp: !!(s && s.pinTemp) };
+    // 還在用臨時 PIN：只給改 PIN 畫面要的名字，資料等改完 PIN 才給
+    if (s && s.pinTemp) return { me: sid, pinTemp: true, who: { name: s.name, title: s.title } };
+    return { me: sid, state: L.visible(st, sid), pinTemp: false };
   };
   const config = (st) => ({
     ok: true,
@@ -107,7 +114,7 @@ export function createRestaurantRouter({
   });
   const h = (fn) => (req, res) => fn(req, res).catch((e) => {
     if (e instanceof L.Oops) { res.status(400).json({ error: e.message }); return; }
-    if (e instanceof HttpError) { res.status(e.status).json({ error: e.message }); return; }
+    if (e instanceof HttpError) { res.status(e.status).json(e.code ? { error: e.message, code: e.code } : { error: e.message }); return; }
     if (env.NODE_ENV !== 'test') console.error('[restaurant-api]', e);
     res.status(500).json({ error: '伺服器出了點問題，請再試一次' });
   });
@@ -124,13 +131,15 @@ export function createRestaurantRouter({
     next();
   });
 
-  async function auth(req) {
+  // temp：這個請求在臨時 PIN 時也可以用（讀改 PIN 畫面、改 PIN）；其他請求要先改成自己的 PIN
+  async function auth(req, temp = false) {
     const m = /^Bearer (.+)$/.exec(req.get('authorization') || '');
     const t = m && (await tokens()).verify(m[1]);
     if (!t) throw new HttpError(401, '請重新登入');
     const st = await load();
     const s = st && st.staff.find((x) => x.id === t.sid && x.active);
     if (!s || (s.tv || 1) !== t.tv || st.epoch !== t.c) throw new HttpError(401, '請重新登入');
+    if (s.pinTemp && !temp) throw new HttpError(403, '請先把臨時 PIN 改成你自己的 PIN', 'pin_temp');
     return { st, s };
   }
   const pinOf = (v) => {
@@ -147,16 +156,21 @@ export function createRestaurantRouter({
     if (env.RESTAURANT_SETUP_KEY && !safeEqual(b.key || '', env.RESTAURANT_SETUP_KEY)) throw new HttpError(403, '開通碼不對');
     const pin = pinOf(b.pin);
     if (!String(b.store || '').trim() || !String(b.name || '').trim()) throw new HttpError(400, '請填門市名稱和你的名字');
+    const sample = b.sample ? await tempPins(OS.SEED.staff.length) : [];
+    const ownerPin = await hashPassword(pin);
     const out = await locked(async () => {
       if (await load()) throw new HttpError(409, '這家店已經開通了，請重新整理後登入');
       const st = L.create({
-        store: b.store, ownerName: b.name, ownerPin: await hashPassword(pin), sample: !!b.sample, samplePin: b.sample ? await hashPassword('1234') : '',
+        store: b.store, ownerName: b.name, ownerPin, sample: !!b.sample, samplePins: sample.map((x) => x.hash),
       }, now());
       st.epoch = crypto.randomBytes(9).toString('base64url');
       await store.setJson(KEY, st);
       return st;
     });
-    res.status(201).json({ token: await issue(out, out.staff[0]), ...session(out, out.staff[0].id) });
+    const temp = out.staff.slice(1).map((s, i) => ({
+      id: s.id, name: s.name, title: s.title, pin: sample[i].pin,
+    }));
+    res.status(201).json({ token: await issue(out, out.staff[0]), ...session(out, out.staff[0].id), tempPins: temp });
   }));
 
   router.post('/login', h(async (req, res) => {
@@ -174,20 +188,20 @@ export function createRestaurantRouter({
   router.post('/logout', (req, res) => { res.json({ ok: true }); });
 
   router.get('/state', h(async (req, res) => {
-    const { st, s } = await auth(req);
+    const { st, s } = await auth(req, true);
     res.json(session(st, s.id));
   }));
 
   router.post('/action', h(async (req, res) => {
-    const first = await auth(req);
-    await limit(`act:${first.s.id}`, 120, 60);
     const b = req.body || {};
     const type = String(b.type || '');
+    const first = await auth(req, type === 'setPin');
+    await limit(`act:${first.s.id}`, 120, 60);
     const arg = b.arg && typeof b.arg === 'object' && !Array.isArray(b.arg) ? { ...b.arg } : {};
     if (arg.pin != null && arg.pin !== '') arg.pinHash = await hashPassword(pinOf(arg.pin));
     delete arg.pin;
     const out = await locked(async () => {
-      const { st, s } = await auth(req); // 拿到鎖之後重新讀，避免蓋掉別人剛存的
+      const { st, s } = await auth(req, type === 'setPin'); // 拿到鎖之後重新讀，避免蓋掉別人剛存的
       const tv = s.tv || 1;
       const msg = L.act(st, type, arg, s.id, now());
       await store.setJson(KEY, st);
@@ -204,14 +218,29 @@ export function createRestaurantRouter({
     if (s.role !== 'owner') throw new HttpError(403, '只有老闆可以還原備份');
     const obj = req.body && req.body.state;
     if (!L.validate(obj)) throw new HttpError(400, '這不是這個系統的備份檔');
-    const tmp = await hashPassword('1234');
+    // 備份裡新出現的人：先在鎖外把臨時 PIN 雜湊好（雜湊很慢）；拿到鎖之後真的是新的人才用
+    const before = await load();
+    const isNew = (cur, x) => !(cur && cur.staff.some((y) => y.id === x.id));
+    const fresh = await tempPins(obj.staff.filter((x) => isNew(before, x)).length);
+    const given = [];
     const out = await locked(async () => {
       const cur = await load();
+      const more = await tempPins(Math.max(0, obj.staff.filter((x) => isNew(cur, x)).length - fresh.length));
+      const pool = fresh.concat(more);
       obj.staff.forEach((x) => {
         const old = cur && cur.staff.find((y) => y.id === x.id);
-        Object.assign(x, { pin: (old && old.pin) || tmp, tv: (old && old.tv) || 1 });
-        if (!old) x.pinTemp = true;
         delete x.hasPin;
+        if (old) {
+          Object.assign(x, { pin: old.pin, tv: old.tv || 1, pinTemp: !!old.pinTemp });
+          return;
+        }
+        const t = pool.shift();
+        Object.assign(x, { pin: t.hash, tv: 1, pinTemp: true });
+        if (x.active) {
+          given.push({
+            id: x.id, name: x.name, title: x.title, pin: t.pin,
+          });
+        }
       });
       const me = obj.staff.find((x) => x.id === s.id && x.active && x.role === 'owner');
       if (!me) throw new HttpError(400, '備份裡沒有你的老闆帳號，不能用這個帳號還原');
@@ -221,7 +250,7 @@ export function createRestaurantRouter({
       await store.setJson(KEY, obj);
       return obj;
     });
-    res.json(session(out, s.id));
+    res.json({ ...session(out, s.id), tempPins: given });
   }));
 
   router.post('/wipe', h(async (req, res) => {

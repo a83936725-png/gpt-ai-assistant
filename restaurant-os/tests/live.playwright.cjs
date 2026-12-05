@@ -39,14 +39,18 @@ async function login(page, url, name, pin, newPin) {
   await page.locator('[data-act=pick]', { hasText: name }).click();
   await page.fill('#pin', pin);
   await page.locator('[data-form=login] button[type=submit]').click();
-  await page.waitForSelector('#nav a');
   if (newPin) {
-    await page.waitForSelector('#pn-1');
+    // 臨時 PIN：整個畫面只有改 PIN，沒有選單；伺服器也只准改 PIN
+    await page.waitForSelector('[data-form=pin] #pn-1');
+    ok(await page.locator('#nav').isHidden(), `${name} 改 PIN 前看不到選單`);
+    const blocked = await page.evaluate(async () => (await fetch('api/action', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('restaurant-os-live-token')}` }, body: JSON.stringify({ type: 'clockIn' }) })).json());
+    ok(blocked.code === 'pin_temp', `${name} 改 PIN 前伺服器擋下打卡`);
     await page.fill('#pn-1', newPin);
     await page.fill('#pn-2', newPin);
-    ok(await act(page, '[data-act=pinSave]') === 200, `${name} 改 PIN`);
-    ok(await page.locator('#modal').isHidden(), `${name} 改完 PIN 對話框關閉`);
+    ok(await act(page, '[data-form=pin] button[type=submit]') === 200, `${name} 改 PIN`);
   }
+  await page.waitForSelector('#nav a');
+  ok(await page.locator('#modal').isHidden(), `${name} 登入後沒有對話框`);
 }
 const shot = async (page, name) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true }); };
 
@@ -75,9 +79,15 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   await owner.waitForSelector('#nav a');
   ok((await owner.locator('#nav a').count()) === 7, '老闆有 7 個功能（數字地圖在報表裡）');
   ok(/林老闆・老闆/.test(await owner.locator('#who').innerText()), '右上角是老闆');
+  // 範例員工的臨時 PIN：每人一組隨機 6 位數，只顯示這一次
+  await owner.waitForSelector('#modal #temp-pins');
+  const pins = Object.fromEntries(await owner.locator('#modal [data-pin]').evaluateAll((els) => els.map((el) => [el.dataset.pin, el.textContent])));
+  ok(Object.keys(pins).length === 8 && Object.values(pins).every((p) => /^\d{6}$/.test(p)), '開通後顯示 8 組臨時 PIN');
+  await shot(owner, '01b-temp-pins');
+  await owner.locator('#modal [data-act=close]').click();
 
   // 員工（手機）：第一次登入要改 PIN → 打卡 → 勾任務 → 請假
-  await login(mei, url, '王小美', '1234', '2468');
+  await login(mei, url, '王小美', pins['王小美'], '2468');
   await shot(mei, '02-login-staff-phone');
   ok((await mei.locator('#nav a').count()) === 4, '員工只有 4 個功能');
   ok(await act(mei, '[data-act=clockIn]') === 200, '員工打卡上班');
@@ -99,7 +109,7 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   ok(await act(mei, '[data-act=leaveSend]') === 200, '員工送出請假');
 
   // 店長（平板）：核准請假、AI 排下週並發布、叫貨、驗收、盤點、日結
-  await login(mgr, url, '陳怡君', '1234', '1357');
+  await login(mgr, url, '陳怡君', pins['陳怡君'], '1357');
   ok((await mgr.locator('#nav a').count()) === 7, '店長有 7 個功能');
   ok(/請假/.test(await mgr.locator('main').innerText()), '店長首頁看到請假待處理');
   // 公告併在通知裡：店長從通知發布

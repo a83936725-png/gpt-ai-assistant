@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Security
+
+- IKIGAI: saves and report emails need the visitor's write key (kept on their device, only its hash is stored). Knowing a record id from an invite link no longer lets anyone overwrite the record, send the report, or learn the email address; the response shows a masked address. Records saved before this are claimed by their next save
+- IKIGAI: daily caps on report emails, shared by every server copy: `IKIGAI_MAIL_DAILY_LIMIT` (default 200) for the site, `IKIGAI_MAIL_PER_ADDRESS` (default 3) per address
+- IKIGAI: the CSV export keeps cells that start with `= + - @` as text, so they never run as spreadsheet formulas
+- A malformed `x-vercel-ip-city` header, or GitHub being down for the status page, no longer ends the server process; async errors are logged instead
+- Hidden files next to mom-app and restaurant-os (tests, docs, `.md`) stay hidden when the path is percent-encoded
+- AI-made images under `/images` are served with `nosniff` and a sandboxing Content-Security-Policy
+- Dependencies: cross-spawn 7.1.2 (`npm audit --omit=dev`: 0 vulnerabilities); `.dockerignore` keeps `.env` and `.git` out of Docker images
+
+### Improvements
+
+- The mom-app API, like the restaurant API, only disables itself when it fails to load, instead of taking the LINE bot down with it
+- Errors no route handled get a short JSON answer without error details
+- `.env.example` lists every variable the code reads, including mom-app (`MOM_*`, `LINE_LOGIN_*`, `TWILIO_*`) and restaurant-os (`RESTAURANT_*`)
+
 ## 4.22.0 (2026-11-24)
 
 ### New Features

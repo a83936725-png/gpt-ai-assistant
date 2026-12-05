@@ -393,7 +393,7 @@ export function redisRestEnv(env = process.env) {
   return hit ? { url: env[hit[0]], token: env[hit[1]] } : null;
 }
 // names only (never values) of the database-looking settings, to tell why no database was found
-export const databaseEnvNames = (env = process.env) => Object.keys(env).filter((k) => /KV|REDIS|UPSTASH/i.test(k)).sort().slice(0, 12);
+export const databaseEnvNames = (env = process.env) => Object.keys(env).filter((k) => /KV|REDIS|UPSTASH|STORAGE|DATABASE|_REST_API_/i.test(k)).sort().slice(0, 12);
 
 export function storeFromEnv(env = process.env) {
   const kv = redisRestEnv(env);

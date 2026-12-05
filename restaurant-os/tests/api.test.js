@@ -209,10 +209,16 @@ flows('Redis REST', () => new RedisRestStore({ url: 'https://kv.example', token:
 
 describe('正式主機沒有接資料庫', () => {
   test('回報 no_database（網頁會改用單機試用並提醒）', async () => {
-    const { server, base } = await serve(createRestaurantRouter({ store: new MemoryStore(), env: { NODE_ENV: 'test', VERCEL: '1' }, OS }));
+    const env = {
+      NODE_ENV: 'test', VERCEL: '1', VERCEL_ENV: 'production', VERCEL_PROJECT_PRODUCTION_URL: 'shop.vercel.app', VERCEL_DEPLOYMENT_ID: 'dpl_abcdefgh12345678', REDIS_URL: 'redis://secret',
+    };
+    const { server, base } = await serve(createRestaurantRouter({ store: new MemoryStore(), env, OS }));
     const r = await api.get(`${base}/config`);
     expect(r.status).toBe(503);
-    expect(r.data).toEqual({ ok: false, error: 'no_database', seen: [] });
+    expect(r.data).toEqual({
+      ok: false, error: 'no_database', seen: ['REDIS_URL'], project: 'shop.vercel.app', env: 'production', deployment: '12345678',
+    });
+    expect(JSON.stringify(r.data)).not.toMatch(/secret/);
     await close(server);
   });
 });

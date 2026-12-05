@@ -113,7 +113,14 @@ export function createRestaurantRouter({
   });
   router.use((req, res, next) => {
     // seen：伺服器看到的資料庫相關設定「名稱」（不含值），用來判斷是沒接上、接錯專案還是名稱不同
-    if (noDb) { res.status(503).json({ ok: false, error: 'no_database', seen: databaseEnvNames(env) }); return; }
+    // where：這個網址是哪個 Vercel 專案（它的正式網址）、哪種環境、哪一次部署（每次重新部署都會變），都不是機密
+    if (noDb) {
+      const where = { project: env.VERCEL_PROJECT_PRODUCTION_URL || '', env: env.VERCEL_ENV || '', deployment: String(env.VERCEL_DEPLOYMENT_ID || '').slice(-8) };
+      res.status(503).json({
+        ok: false, error: 'no_database', seen: databaseEnvNames(env), ...where,
+      });
+      return;
+    }
     next();
   });
 

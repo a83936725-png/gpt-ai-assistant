@@ -12,8 +12,13 @@
 - AI-made images under `/images` are served with `nosniff` and a sandboxing Content-Security-Policy
 - Dependencies: cross-spawn 7.1.2 (`npm audit --omit=dev`: 0 vulnerabilities); `.dockerignore` keeps `.env` and `.git` out of Docker images
 
+- 餐廳營運中樞: the server refuses everything but a PIN change while a temporary PIN is in use; sample staff and people new in a restore get random one-time 6-digit PINs instead of 1234; `/config` no longer tells strangers it is a sample store or who has which role; a client-sent `pinHash` is ignored; production setup requires `RESTAURANT_SETUP_KEY`
+- 餐廳營運中樞: a copy of the whole store (`ros:bak:*`, last 10) is saved before every restore or wipe, and malformed backups are refused
+
 ### Improvements
 
+- 餐廳營運中樞: a phone that cannot reach the server shows 「連不上伺服器」 with a retry button instead of quietly switching to device-only mode; the footer shows the last successful sync and an offline marker
+- 餐廳營運中樞: labor-law estimates count consecutive work days across weeks (at most 6), pay overtime at ×1.34 for the first 2 hours and ×1.67 for hours 3–4, and warn about wages under NT$196/h
 - The mom-app API, like the restaurant API, only disables itself when it fails to load, instead of taking the LINE bot down with it
 - Errors no route handled get a short JSON answer without error details
 - `.env.example` lists every variable the code reads, including mom-app (`MOM_*`, `LINE_LOGIN_*`, `TWILIO_*`) and restaurant-os (`RESTAURANT_*`)

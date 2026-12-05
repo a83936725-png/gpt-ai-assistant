@@ -200,7 +200,7 @@
     renderClock();
     renderTop();
     renderNav(views);
-    main.innerHTML = `${storageNote()}${V[view](st, D)}<p class="foot"><span>資料在${esc(api.where())}・${hm(D.now.min)} 更新</span><a class="btn sm" href="demo.html">看示範（模擬一天）</a></p>`;
+    main.innerHTML = `${storageNote()}${V[view](st, D)}<p class="foot"><span>資料在${esc(api.where())}・${hm(D.now.min)} 更新</span></p>`;
   }
   function loginScreen() {
     st = null; D = null; me = null;
@@ -216,8 +216,7 @@
           ${cfg.needKey ? '<label class="field">開通碼（部署時設定的 RESTAURANT_SETUP_KEY）<input id="su-key" autocomplete="off"></label>' : ''}
           <label class="field row"><input type="checkbox" id="su-sample" checked> 先放範例員工、食材與 SOP（之後可以修改或停用；範例員工的 PIN 都是 1234）</label>
           <div class="mt"><button class="btn p big" type="submit">開通</button></div>
-        </form>
-        <p class="note mt">想先看看整套怎麼聯動？<a href="demo.html">看示範（模擬一天）</a></p></section>`;
+        </form></section>`;
       return;
     }
     const groups = ['owner', 'manager', 'staff'].map((r) => ({ r, list: cfg.staff.filter((s) => s.role === r) })).filter((g) => g.list.length);
@@ -226,8 +225,7 @@
       ${storageNote()}
       ${p ? `<form data-form="login" class="mt"><input id="pin" class="pin" type="password" inputmode="numeric" maxlength="8" autocomplete="current-password" aria-label="PIN" placeholder="PIN"><div class="mt" style="display:flex;gap:8px"><button class="btn p big" type="submit">登入</button><button class="btn big" type="button" data-act="unpick">換人</button></div></form>`
     : groups.map((g) => `<h2 class="mt" style="font-size:15px">${L.ROLE[g.r]}</h2><div class="people">${g.list.map((s) => `<button class="person" data-act="pick" data-id="${esc(s.id)}"><b>${esc(s.name)}</b><span>${esc(s.title)}</span></button>`).join('')}</div>`).join('')}
-      ${cfg.sample && !p ? '<p class="note mt">範例員工的 PIN 都是 1234，第一次登入會請他改成自己的。</p>' : ''}
-      <p class="note mt"><a href="demo.html">看示範（模擬一天）</a></p></section>`;
+      ${cfg.sample && !p ? '<p class="note mt">範例員工的 PIN 都是 1234，第一次登入會請他改成自己的。</p>' : ''}</section>`;
     const pin = $('#pin');
     if (pin) pin.focus();
   }
@@ -260,7 +258,7 @@
   }
   function route() {
     const h = location.hash.slice(1);
-    view = V.NAME[h] ? h : 'today';
+    view = h === 'map' ? 'sales' : V.NAME[h] ? h : 'today'; // 舊的「數字地圖」連結 → 報表
     window.scrollTo(0, 0);
     render();
   }
@@ -358,6 +356,7 @@
       case 'ingEdit': m(V.ingModal(st, D, d.id)); break;
       case 'ingSave': run('ingSave', { id: d.id || null, name: val('#ig-name'), unit: val('#ig-unit'), safety: val('#ig-safety'), par: val('#ig-par'), step: val('#ig-step'), cost: val('#ig-cost'), sup: val('#ig-sup'), lead: val('#ig-lead'), stock: $('#ig-stock') ? val('#ig-stock') : null }); break;
       case 'ingDel': if (sure('確定刪除這項食材？')) run('ingRemove', { id: d.id }); break;
+      case 'countOpen': m(V.countModal(st, D)); break;
       case 'count': {
         const vals = {};
         let bad = false;
@@ -454,7 +453,7 @@
         if (!PINOK.test(pin)) { toast('PIN 要 4–8 位數字'); return; }
         if (pin !== val('#su-pin2')) { toast('兩次輸入的 PIN 不一樣'); return; }
         res = await api.setup({ store: val('#su-store'), name: val('#su-name'), pin, sample: $('#su-sample').checked, key: val('#su-key') });
-        toast('開通完成！先到「員工與出勤」把大家的名字和 PIN 設好');
+        toast('開通完成！先到「人員」把大家的名字和 PIN 設好');
       }
       if (res) { take(res); picked = null; view = 'today'; if (location.hash !== '#today') location.hash = 'today'; route(); }
     } catch (err) {

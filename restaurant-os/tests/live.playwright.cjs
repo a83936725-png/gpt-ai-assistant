@@ -73,13 +73,13 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   await owner.fill('#su-pin2', '5678');
   await owner.locator('[data-form=setup] button[type=submit]').click();
   await owner.waitForSelector('#nav a');
-  ok((await owner.locator('#nav a').count()) === 8, '老闆有 8 個功能（含數字地圖）');
+  ok((await owner.locator('#nav a').count()) === 7, '老闆有 7 個功能（數字地圖在報表裡）');
   ok(/林老闆・老闆/.test(await owner.locator('#who').innerText()), '右上角是老闆');
 
   // 員工（手機）：第一次登入要改 PIN → 打卡 → 勾任務 → 請假
   await login(mei, url, '王小美', '1234', '2468');
   await shot(mei, '02-login-staff-phone');
-  ok((await mei.locator('#nav a').count()) === 5, '員工只有 5 個功能（含數字地圖）');
+  ok((await mei.locator('#nav a').count()) === 4, '員工只有 4 個功能');
   ok(await act(mei, '[data-act=clockIn]') === 200, '員工打卡上班');
   ok(/上班/.test(await toast(mei)), '打卡提示');
   ok(/下班打卡/.test(await mei.locator('.clockbtn').innerText()), '按鈕變成下班打卡');
@@ -100,8 +100,18 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
 
   // 店長（平板）：核准請假、AI 排下週並發布、叫貨、驗收、盤點、日結
   await login(mgr, url, '陳怡君', '1234', '1357');
-  ok((await mgr.locator('#nav a').count()) === 8, '店長有 8 個功能（含數字地圖）');
+  ok((await mgr.locator('#nav a').count()) === 7, '店長有 7 個功能');
   ok(/請假/.test(await mgr.locator('main').innerText()), '店長首頁看到請假待處理');
+  // 公告併在通知裡：店長從通知發布
+  await mgr.locator('.bell').click();
+  await mgr.locator('#modal [data-act=noteNew]').click();
+  await mgr.fill('#nt-title', '週末加推酸辣湯餃');
+  await mgr.fill('#nt-body', '週六日備料多準備 20 份');
+  ok(await act(mgr, '[data-act=noteSend]') === 200, '店長從通知發布公告');
+  await mgr.locator('.bell').click();
+  ok(/週末加推酸辣湯餃/.test(await mgr.locator('#modal').innerText()), '通知裡看得到公告與已讀人數');
+  await shot(mgr, '03b-manager-inbox-tablet');
+  await mgr.locator('#modal [data-act=close]').last().click();
   await mgr.goto(`${url}#schedule`);
   await mgr.waitForSelector('[data-act=leave]');
   ok(await act(mgr, '[data-act=leave][data-ok="1"]') === 200, '店長核准請假');
@@ -120,8 +130,11 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   await mgr.locator('[data-act=receive]').first().click();
   await mgr.waitForSelector('#rc-qty');
   ok(await act(mgr, '[data-act=receiveOk]') === 200, '驗收入庫');
-  await mgr.locator('[data-count]').first().fill('9');
-  ok(await act(mgr, '[data-act=count]') === 200, '盤點');
+  ok(!(await mgr.locator('main [data-count]').count()), '庫存頁不再重複列一次盤點表');
+  await mgr.locator('[data-act=countOpen]').click();
+  await mgr.locator('#modal [data-count]').first().fill('9');
+  ok(await act(mgr, '[data-act=count]') === 200, '盤點（對話框）');
+  await shot(mgr, '04b-manager-stock-tablet');
   await mgr.goto(`${url}#sales`);
   await mgr.waitForSelector('#dc-date');
   const yday = await mgr.locator('#dc-date option').nth(1).getAttribute('value');
@@ -142,6 +155,9 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   await mei.goto(`${url}#today`);
   await mei.reload();
   await mei.waitForSelector('#nav a');
+  ok(/週末加推酸辣湯餃/.test(await mei.locator('main').innerText()), '員工今天頁看到新公告');
+  ok(await act(mei, 'main [data-act=readNote]') === 200, '員工按已讀');
+  ok(!/新公告/.test(await mei.locator('main').innerText()), '已讀後今天頁不再顯示公告');
   ok(/\d/.test(await mei.locator('.bell').innerText()), '員工有未讀通知');
   await mei.locator('.bell').click();
   await mei.waitForSelector('#modal .msg');
@@ -159,7 +175,7 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   await owner.goto(`${url}#sales`); // 換頁就會同步
   await synced;
   await owner.waitForTimeout(100);
-  await owner.waitForSelector('.kpi');
+  await owner.waitForSelector('.chain .node');
   ok(/48,200/.test(await owner.locator('main').innerText()), '老闆看到日結營收');
   await shot(owner, '07-owner-sales');
   await owner.goto(`${url}#team`);
@@ -178,12 +194,12 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
     await page.locator('#modal [data-act=close]').last().click();
     ok(await page.locator('#modal').isHidden(), `${label} 說明可以關閉`);
   };
-  for (const v of ['today', 'sales', 'schedule', 'stock']) {
+  for (const v of ['today', 'schedule', 'stock']) {
     await owner.goto(`${url}#${v}`);
     await owner.waitForSelector('main .kpis');
     const cards = owner.locator('main button.kpi');
     const n = await cards.count();
-    ok(n >= 3, `${v} 頁的數字卡可以點（${n} 張）`);
+    ok(n >= 2, `${v} 頁的數字卡可以點（${n} 張）`);
     for (let k = 0; k < n; k += 1) await openWhy(owner, cards.nth(k), `${v} 第 ${k + 1} 張數字卡`);
   }
   await owner.goto(`${url}#today`);
@@ -195,27 +211,27 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   await owner.locator('#modal [data-act=whyBack]').click();
   ok(/預估單量/.test(await owner.locator('#modal h2').innerText()), '「上一個」回到原本的數字');
   await owner.locator('#modal [data-act=close]').last().click();
+  await openWhy(owner, owner.locator('main button.ring'), '任務完成圓圈');
   await owner.goto(`${url}#schedule`);
   await owner.locator('.heat td button').nth(12).click();
   await owner.waitForSelector('#modal .why');
   ok(/人力/.test(await owner.locator('#modal h2').innerText()), '熱圖每格都能看怎麼算');
   await owner.locator('#modal [data-act=close]').last().click();
-  // 數字地圖：四條鏈，每個點都能點開
+  // 數字地圖（在報表裡）：四條鏈，每個點都能點開；舊的 #map 連結也會到報表
   await owner.goto(`${url}#map`);
+  await owner.waitForSelector('#dc-date');
   await owner.waitForSelector('.chain .node');
   const nodes = owner.locator('.chain .node');
   const nn = await nodes.count();
   ok(nn >= 18, `老闆的數字地圖有 ${nn} 個點`);
   await shot(owner, '10-owner-map');
   for (let k = 0; k < nn; k += 1) await openWhy(owner, nodes.nth(k), `數字地圖第 ${k + 1} 點`);
-  // 員工：數字地圖沒有金額；預估和店長看到的一樣
-  await mei.goto(`${url}#map`);
-  await mei.waitForSelector('.chain .node');
-  // 只有「我本週工時」那一格可以有錢（自己的薪水），其他都不能出現店的金額
-  const meiMap = await mei.locator('main .chain .node:not([data-k=myWeek])').allInnerTexts();
-  ok(meiMap.length >= 10 && !/NT\$/.test(meiMap.join(' ')), '員工的數字地圖除了自己的薪水，沒有店的金額');
+  // 員工：沒有報表；預估和老闆看到的一樣
+  await mei.goto(`${url}#sales`);
+  await mei.waitForSelector('#nav a');
+  ok(!(await mei.locator('.chain .node').count()) && !(await mei.locator('#dc-date').count()), '員工打不開報表與數字地圖');
   ok((await mei.evaluate(() => window.OS.lD.fc.n)) === (await owner.evaluate(() => window.OS.lD.fc.n)), '員工和老闆看到同一個今日預估');
-  await shot(mei, '11-staff-map-phone');
+  await shot(mei, '11-staff-today-phone');
   await mei.goto(`${url}#today`);
   await mei.locator('main button.kpi[data-k=fc]').click();
   await mei.waitForSelector('#modal .why');

@@ -154,7 +154,7 @@
       from: [ref('wkShifts', w, '排了幾個班', ''), ref('wkFc', w, `${w ? '下週' : '本週'}預估單量`, `${orders} 單`)],
       to: [ref('mLabor', '', '本月人力成本（打卡）', money(D.month.labor))],
       why: [ticket ? `每單人力成本 ${money(perOrder)}，約占客單價 ${money(ticket)} 的 ${pct(perOrder / ticket)}。常見的人力成本是營收的 25%–35%。` : '有了日結之後，可以和客單價比較每單人力成本合不合理（常見 25%–35%）。',
-        '這是排班的預估；實際成本以打卡時間計算，在「日結與報表」的本月人力成本。'],
+        '這是排班的預估；實際成本以打卡時間計算，在「人員」的本月人力成本。'],
       todo: [{ text: '去排班', view: 'schedule', rank: 2 }],
     };
   });
@@ -236,13 +236,13 @@
   });
 
   def('tasks', 1, (st, D) => {
-    const list = D.tasks;
+    const list = D.myTasks; // 店長老闆＝全店；員工＝自己這一組（和「今天的任務」圓圈同一個數字）
     const done = list.filter((t) => t.done);
     const over = list.filter((t) => t.overdue);
     const by = {};
     done.forEach((t) => { by[t.done.by] = (by[t.done.by] || 0) + 1; });
     return {
-      title: '今天的任務',
+      title: `今天的任務（${D.mgr ? '全店' : L.AREA[D.me.area] || '我的'}）`,
       value: `${done.length}／${list.length}`,
       calc: [`今天的任務 ${list.length} 項（每天的固定任務 ${list.filter((t) => !t.date).length} 項 ＋ 只有今天的 ${list.filter((t) => t.date).length} 項）`,
         `已完成 ${done.length} 項${Object.keys(by).length ? `：${Object.entries(by).map(([id, n]) => `${name(st, id)} ${n} 項`).join('、')}` : ''}`,

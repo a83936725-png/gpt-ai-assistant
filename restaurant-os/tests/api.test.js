@@ -5,7 +5,9 @@ import {
 import express from 'express';
 import axios from 'axios';
 import { createRestaurantRouter, loadEngine } from '../../restaurant-api/index.js';
-import { MemoryStore, RedisRestStore } from '../../mom-api/store.js';
+import {
+  MemoryStore, RedisRestStore, redisRestEnv, databaseEnvNames, storeFromEnv,
+} from '../../mom-api/store.js';
 import { fakeRedis } from '../../mom-app/tests/fake-redis.js';
 
 const api = axios.create({ validateStatus: () => true, maxRedirects: 0 });
@@ -210,7 +212,23 @@ describe('正式主機沒有接資料庫', () => {
     const { server, base } = await serve(createRestaurantRouter({ store: new MemoryStore(), env: { NODE_ENV: 'test', VERCEL: '1' }, OS }));
     const r = await api.get(`${base}/config`);
     expect(r.status).toBe(503);
-    expect(r.data).toEqual({ ok: false, error: 'no_database' });
+    expect(r.data).toEqual({ ok: false, error: 'no_database', seen: [] });
     await close(server);
+  });
+});
+
+describe('資料庫設定的名稱', () => {
+  test('標準名稱、Upstash 名稱、Vercel 自訂前綴都認得；標準名稱優先', () => {
+    expect(redisRestEnv({ KV_REST_API_URL: 'https://a', KV_REST_API_TOKEN: 't' })).toEqual({ url: 'https://a', token: 't' });
+    expect(redisRestEnv({ UPSTASH_REDIS_REST_URL: 'https://b', UPSTASH_REDIS_REST_TOKEN: 'u' })).toEqual({ url: 'https://b', token: 'u' });
+    expect(redisRestEnv({ STORAGE_REST_API_URL: 'https://c', STORAGE_REST_API_TOKEN: 'v', STORAGE_REST_API_READ_ONLY_TOKEN: 'ro' })).toEqual({ url: 'https://c', token: 'v' });
+    expect(redisRestEnv({ MY_REDIS_REST_URL: 'https://d', MY_REDIS_REST_TOKEN: 'w' })).toEqual({ url: 'https://d', token: 'w' });
+    expect(redisRestEnv({ STORAGE_REST_API_URL: 'https://c', STORAGE_REST_API_TOKEN: 'v', KV_REST_API_URL: 'https://a', KV_REST_API_TOKEN: 't' }).url).toBe('https://a');
+  });
+  test('只有 REDIS_URL（不是 REST）或少了 token → 不算接上，只回報名稱', () => {
+    const env = { REDIS_URL: 'redis://x', KV_REST_API_URL: 'https://a', SECRET: 's' };
+    expect(redisRestEnv(env)).toBeNull();
+    expect(storeFromEnv(env).kind).toBe('memory');
+    expect(databaseEnvNames(env)).toEqual(['KV_REST_API_URL', 'REDIS_URL']);
   });
 });

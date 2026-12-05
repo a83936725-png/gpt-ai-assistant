@@ -384,9 +384,19 @@ export class RedisRestStore {
   }
 }
 
+// Vercel KV / Upstash REST settings. The standard names come first; a database connected on Vercel with a custom
+// prefix (e.g. STORAGE_REST_API_URL / STORAGE_REST_API_TOKEN, or MY_REDIS_REST_URL / MY_REDIS_REST_TOKEN) also works.
+export function redisRestEnv(env = process.env) {
+  const pairs = [['KV_REST_API_URL', 'KV_REST_API_TOKEN'], ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN']];
+  Object.keys(env).sort().forEach((k) => { if (/^[A-Z0-9_]+_(REST_API|REDIS_REST)_URL$/.test(k)) pairs.push([k, k.replace(/_URL$/, '_TOKEN')]); });
+  const hit = pairs.find(([u, t]) => /^https:\/\//.test(env[u] || '') && env[t]);
+  return hit ? { url: env[hit[0]], token: env[hit[1]] } : null;
+}
+// names only (never values) of the database-looking settings, to tell why no database was found
+export const databaseEnvNames = (env = process.env) => Object.keys(env).filter((k) => /KV|REDIS|UPSTASH/i.test(k)).sort().slice(0, 12);
+
 export function storeFromEnv(env = process.env) {
-  const url = env.KV_REST_API_URL || env.UPSTASH_REDIS_REST_URL;
-  const token = env.KV_REST_API_TOKEN || env.UPSTASH_REDIS_REST_TOKEN;
-  if (url && token) return new RedisRestStore({ url, token });
+  const kv = redisRestEnv(env);
+  if (kv) return new RedisRestStore(kv);
   return new MemoryStore();
 }

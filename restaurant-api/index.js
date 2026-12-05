@@ -7,7 +7,7 @@
  *   POST /restore  → 老闆用備份檔還原（PIN 沿用；新出現的人給臨時 PIN 1234，第一次登入要改）
  *   POST /wipe     → 老闆輸入 PIN 後清除全部資料
  * 營運規則全部在 restaurant-os/js/live.js，瀏覽器的單機試用和這裡跑的是同一份程式。
- * Env: KV_REST_API_URL + KV_REST_API_TOKEN（或 UPSTASH_REDIS_REST_URL/TOKEN）存資料；
+ * Env: KV_REST_API_URL + KV_REST_API_TOKEN（或 UPSTASH_REDIS_REST_URL/TOKEN，或 Vercel 自訂前綴的 *_REST_API_URL/TOKEN）存資料；
  *      RESTAURANT_AUTH_SECRET（≥32 字元；沒有就用 MOM_AUTH_SECRET，再沒有就自動產生一組存在資料庫）；
  *      RESTAURANT_SETUP_KEY（選填：開通時要輸入的開通碼，避免別人搶先開通）。 */
 import express from 'express';
@@ -15,7 +15,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import vm from 'vm';
-import { storeFromEnv } from '../mom-api/store.js';
+import { storeFromEnv, databaseEnvNames } from '../mom-api/store.js';
 import {
   hashPassword, verifyPassword, makeSigner, ipBucket, safeEqual, DUMMY_HASH,
 } from '../mom-api/auth.js';
@@ -112,7 +112,8 @@ export function createRestaurantRouter({
     res.status(500).json({ error: '伺服器出了點問題，請再試一次' });
   });
   router.use((req, res, next) => {
-    if (noDb) { res.status(503).json({ ok: false, error: 'no_database' }); return; }
+    // seen：伺服器看到的資料庫相關設定「名稱」（不含值），用來判斷是沒接上、接錯專案還是名稱不同
+    if (noDb) { res.status(503).json({ ok: false, error: 'no_database', seen: databaseEnvNames(env) }); return; }
     next();
   });
 

@@ -20,6 +20,7 @@
   L.ROLE = { staff: '員工', manager: '店長', owner: '老闆' };
   L.AREA = { owner: '老闆', manager: '管理', kitchen: '廚房', floor: '外場' };
   L.KEEP_DAYS = 120;
+  L.MIN_WAGE = 196; // 2026 年基本工資（時薪，2026-01-01 起）；低於這個只提醒、不擋
 
   /* ---------- 時間：一律用台灣時間（UTC+8），伺服器在哪個時區都一樣 ---------- */
   // offset：試用模式把「現在」移到別的時間（毫秒）；正式營運一直是 0
@@ -120,9 +121,13 @@
     st.shifts.forEach((sh) => { const p = where(sh.date); if (p) shifts.push({ ...sh, w: p.w, d: p.d }); });
     const leaves = [];
     st.leaves.forEach((l) => { const p = where(l.date); if (p) leaves.push({ ...l, w: p.w, d: p.d }); });
+    // 本週以前兩週的班（已發布的）：連續上班要跨週算，g＝離本週一幾天（上週日＝-1）
+    const prior = [];
+    const from = L.addDays(mon0, -14);
+    st.shifts.forEach((sh) => { if (sh.date < mon0 && sh.date >= from && !sh.draft) prior.push({ sid: sh.sid, g: Math.round((Date.parse(sh.date) - Date.parse(mon0)) / 864e5) }); });
     const actor = staffOf(st, me);
     return {
-      staff: L.crew(st), avail: st.avail, shifts, leaves, swaps: st.swaps, seq: st.seq, log: [], msgs: [],
+      staff: L.crew(st), avail: st.avail, shifts, leaves, prior, swaps: st.swaps, seq: st.seq, log: [], msgs: [],
       dow: now.dow, clock: now.min, role: 'staff', me, actorName: actor ? actor.name : '',
       pubW: [!!st.pub[mon0], !!st.pub[L.addDays(mon0, 7)]], mon0, dates,
       fcFn: (w, d, h) => L.hourForecast(st, dates[w][d], h),
@@ -669,6 +674,7 @@
   });
 
   /* 員工與設定 */
+  L.lowWage = (s) => !!s && s.role !== 'owner' && s.wage < L.MIN_WAGE;
   def('staffSave', 'manager', (st, a, c) => {
     const myRank = rankOf(st, c.me);
     const role = L.RANK[a.role] ? a.role : 'staff';
@@ -689,8 +695,9 @@
     Object.assign(s, { name, title: txt(a.title, 10) || L.ROLE[role], area: role === 'owner' ? 'owner' : area === 'owner' ? 'manager' : area, role, wage: Math.max(0, Math.round(num(a.wage))), ft: !!a.ft, cap: a.ft ? 0 : Math.max(0, Math.round(num(a.cap, 24))) });
     if (a.pinHash) { s.pin = a.pinHash; s.pinTemp = true; s.tv = (s.tv || 1) + 1; }
     if (isNew) notify(st, c.now, s.id, `【歡迎】${name}，用你的名字和 PIN 登入；第一次登入請改成自己的 PIN`);
-    log(st, c.now, c.who.name, `${c.who.name} ${isNew ? '新增' : '修改'}人員：${name}`, [`${L.ROLE[role]}・${L.AREA[s.area]}・${s.ft ? '全職' : `兼職每週 ≤${s.cap}h`}・時薪 ${OS.money(s.wage)}`, a.pinHash && !isNew ? 'PIN 已重設，舊的登入失效' : ''].filter(Boolean));
-    return `已儲存 ${name}`;
+    const low = L.lowWage(s) ? `注意：時薪 ${OS.money(s.wage)} 低於 2026 年基本工資 ${OS.money(L.MIN_WAGE)}` : '';
+    log(st, c.now, c.who.name, `${c.who.name} ${isNew ? '新增' : '修改'}人員：${name}`, [`${L.ROLE[role]}・${L.AREA[s.area]}・${s.ft ? '全職' : `兼職每週 ≤${s.cap}h`}・時薪 ${OS.money(s.wage)}`, low, a.pinHash && !isNew ? 'PIN 已重設，舊的登入失效' : ''].filter(Boolean));
+    return low ? `已儲存 ${name}（${low}）` : `已儲存 ${name}`;
   });
   def('staffRemove', 'manager', (st, a, c) => {
     const s = staffOf(st, a.id) || no('找不到這個人');

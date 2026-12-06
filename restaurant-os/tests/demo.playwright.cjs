@@ -278,7 +278,7 @@ const TIMES = ['09:35', '12:15', '15:00', '18:30', '21:05'];
   for (const [sid, name] of ROLES) {
     await ph.locator(`#demo [data-act=demoMe][data-id=${sid}]`).click();
     await ph.waitForSelector(`#demo [data-id=${sid}][aria-pressed=true]`);
-    ok(await ph.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `手機 ${name}：沒有橫向捲動`);
+    ok(await ph.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `手機 ${name}：沒有橫向捲動`);
     const right = await ph.locator('#demo button').evaluateAll((bs) => Math.max(...bs.map((b) => b.getBoundingClientRect().right)));
     ok(right <= 390, `手機 ${name}：試用列每個按鈕都在畫面內（${Math.round(right)}）`);
   }

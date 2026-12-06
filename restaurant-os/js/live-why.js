@@ -494,6 +494,21 @@
   /* ================= 財務：抽成、支出、固定成本、淨利、損益兩平 ================= */
   def('fee', 2, (st, D, a) => {
     const { M, F } = fm(st, D, a);
+    if (F.royalty) {
+      // 加盟店：外送抽成＋權利金＋行銷基金
+      return {
+        title: `${mName(D, M)}外送抽成＋權利金`,
+        value: money(F.fee),
+        calc: [`外送營收 ${money(F.delivRev)} × 抽成 ${pct(F.rate)} ＝ ${money(F.delivFee)}`,
+          `營收 ${money(M.rev)} × 權利金 ${pct(F.roy.pct, 1)} ＋ 行銷基金 ${pct(F.roy.mkt, 1)} ＝ ${money(F.royalty)}`,
+          `合計 ${money(F.delivFee)} ＋ ${money(F.royalty)} ＝ ${money(F.fee)}`,
+          M.rev ? `占營收 ${pct(F.fee / M.rev, 1)}（其中權利金與行銷基金 ${pct(F.royRate, 1)}）` : ''].filter(Boolean),
+        from: [ref('mRev', ma(D, M), `${mName(D, M)}營收`, money(M.rev))],
+        to: [ref('pl', ma(D, M), '淨利', ''), ref('contrib', ma(D, M), '扣掉變動成本後', ''), ref('breakEven', ma(D, M), '損益兩平', '')],
+        why: ['權利金和行銷基金照加盟合約、由總部設定，照營收收：營收越高付越多，所以算在「跟著營收變動的成本」。', '外送抽成率由老闆在財務頁設定，要包含平台佣金和金流手續費。'],
+        todo: [],
+      };
+    }
     return {
       title: `${mName(D, M)}外送平台抽成`,
       value: money(F.fee),
@@ -555,8 +570,8 @@
     return {
       title: `${mName(D, M)}扣掉變動成本後`,
       value: money(left),
-      calc: [`營收 ${money(M.rev)}`, `− 食材 ${money(M.food)} − 人力 ${money(M.labor)} − 外送抽成 ${money(F.fee)} − 其他支出 ${money(F.other)}`, `＝ ${money(left)}${M.rev ? `（每收 100 元剩 ${per100(left, M.rev)} 元）` : ''}`],
-      from: [ref('mRev', ma(D, M), '營收', money(M.rev)), ref('mFood', ma(D, M), '食材', money(M.food)), ref('mLabor', ma(D, M), '人力', money(M.labor)), ref('fee', ma(D, M), '外送抽成', money(F.fee)), ref('expM', ma(D, M), '其他支出', money(F.other))],
+      calc: [`營收 ${money(M.rev)}`, `− 食材 ${money(M.food)} − 人力 ${money(M.labor)} − ${L.feeName(F)} ${money(F.fee)} − 其他支出 ${money(F.other)}`, `＝ ${money(left)}${M.rev ? `（每收 100 元剩 ${per100(left, M.rev)} 元）` : ''}`],
+      from: [ref('mRev', ma(D, M), '營收', money(M.rev)), ref('mFood', ma(D, M), '食材', money(M.food)), ref('mLabor', ma(D, M), '人力', money(M.labor)), ref('fee', ma(D, M), L.feeName(F), money(F.fee)), ref('expM', ma(D, M), '其他支出', money(F.other))],
       to: [ref('pl', ma(D, M), '淨利', '')],
       why: ['這是現場可以控制的部分：食材份量、排班、耗材都會影響。', '還要再付房租、老闆薪資這類固定成本，剩下的才是淨利（只有老闆看得到）。'],
       todo: [],
@@ -586,13 +601,13 @@
       calc: [`營收 ${money(M.rev)}（已日結 ${F.n} 天）`,
         `− 食材 ${money(M.food)}（叫貨 ${money(M.po)}＋臨時採購 ${money(M.buy)}）`,
         `− 人力 ${money(M.labor)}（打卡工時 × 時薪）`,
-        `− 外送抽成 ${money(F.fee)}（外送營收 ${money(F.delivRev)} × ${pct(F.rate)}）`,
+        F.royalty ? `− 抽成＋權利金 ${money(F.fee)}（外送抽成 ${money(F.delivFee)}＋權利金與行銷基金 ${money(F.royalty)}）` : `− 外送抽成 ${money(F.fee)}（外送營收 ${money(F.delivRev)} × ${pct(F.rate)}）`,
         `− 其他支出 ${money(F.other)}`,
         `− 固定成本 ${money(F.fixed)}（每月 ${money(F.fixedM)} × ${F.n} ÷ ${M.dim} 天）`,
         `＝ ${money(F.net)}${r != null ? `，淨利率 ${pct(r, 1)}` : ''}`,
         F.pend ? `其中 ${F.pend.dates.map((x) => L.md(x)).join('、')} 還沒日結：成本 ${money(F.pend.cost)} 已經扣了，營收還沒加` : '',
         M.rev ? `每收 100 元：${rows.map(([l, v]) => `${l} ${per100(v, M.rev)}`).join('、')}，剩 ${per100(F.net, M.rev)} 元` : ''].filter(Boolean),
-      from: [ref('mRev', ma(D, M), '營收', money(M.rev)), ref('mFood', ma(D, M), '食材', money(M.food)), ref('mLabor', ma(D, M), '人力', money(M.labor)), ref('fee', ma(D, M), '外送抽成', money(F.fee)), ref('expM', ma(D, M), '其他支出', money(F.other)), ref('fixedM', ma(D, M), '固定成本', money(F.fixed))],
+      from: [ref('mRev', ma(D, M), '營收', money(M.rev)), ref('mFood', ma(D, M), '食材', money(M.food)), ref('mLabor', ma(D, M), '人力', money(M.labor)), ref('fee', ma(D, M), L.feeName(F), money(F.fee)), ref('expM', ma(D, M), '其他支出', money(F.other)), ref('fixedM', ma(D, M), '固定成本', money(F.fixed))],
       to: [...(past ? [] : [ref('plProj', '', '月底預估淨利', '')]), ref('breakEven', ma(D, M), '損益兩平', '')],
       why: [r == null ? '還沒有日結，無法算淨利。' : r < 0 ? '目前是虧損：先看「每收 100 元」裡最大的那幾項，跟常見範圍比（食材 28–35、人力 25–35）。' : r < 0.08 ? `淨利率 ${pct(r, 1)}，偏薄：一筆維修或一個雨天就可能變虧損。` : r <= 0.2 ? `淨利率 ${pct(r, 1)}，在小餐廳常見的 8%–20% 之間。` : `淨利率 ${pct(r, 1)}，表現很好；確認固定成本都有填（例如老闆自己的薪資）。`,
         F.items.length ? '' : '還沒設定房租等固定成本，淨利會被高估。'].filter(Boolean),
@@ -660,7 +675,7 @@
     return {
       title: `${L.dayLabel(date)} 損益`,
       value: money(own ? x.net : left),
-      calc: [`營收 ${money(x.rev)}`, `− 食材 ${money(x.food)}（當天叫貨＋臨時採購）`, `− 人力 ${money(x.labor)}（當天打卡）`, `− 外送抽成 ${money(x.fee)}`, `− 其他支出 ${money(x.other)}`,
+      calc: [`營收 ${money(x.rev)}`, `− 食材 ${money(x.food)}（當天叫貨＋臨時採購）`, `− 人力 ${money(x.labor)}（當天打卡）`, `− ${L.feeName(F)} ${money(x.fee)}`, `− 其他支出 ${money(x.other)}`,
         own ? `− 固定成本 ${money(x.fixed)}（每月 ${money(F.fixedM)} ÷ ${L.dim(date)} 天）` : '', `＝ ${money(own ? x.net : left)}${own ? '' : '（還沒扣固定成本）'}`].filter(Boolean),
       from: [ref('sale', date, '當天日結', money(x.rev))],
       to: [ref(own ? 'pl' : 'contrib', ma(D, { pre: date.slice(0, 7) }), own ? '當月淨利' : '當月扣掉變動成本後', '')],
@@ -875,7 +890,7 @@
         ref('mFood', '', '食材成本', money(M.food)),
         ref('mLabor', '', '人力成本', money(M.labor)),
         bad(ref('prime', '', '主要成本率', M.rev ? pct((M.labor + M.food) / M.rev, 1) : '—'), M.rev && (M.labor + M.food) / M.rev > 0.65),
-        F ? ref('fee', '', '外送抽成', money(F.fee)) : null,
+        F ? ref('fee', '', L.feeName(F), money(F.fee)) : null,
         F ? ref('expM', '', '其他支出', money(F.other)) : null,
         F && D.rank < 3 ? ref('contrib', '', '扣掉變動成本後', money(M.rev - F.varCost)) : null,
         F ? ref('fixedM', '', '固定成本', money(F.fixedM)) : null,

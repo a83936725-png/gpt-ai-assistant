@@ -9,7 +9,7 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   OS.esc = esc;
   const { hm, money, pct, qty, sum } = OS;
-  const nm = (st, id) => { const s = L.staffOf(st, id); return s ? esc(s.name) : '（已離職）'; };
+  const nm = (st, id) => { if (id === 'hq') return '總部'; const s = L.staffOf(st, id); return s ? esc(s.name) : '（已離職）'; };
   // why = [key, arg]：整張卡片變成按鈕，點開看這個數字怎麼算、跟哪些數字相連（live-why.js）
   const whyAttr = (k, a) => `data-act="why" data-k="${k}" data-a="${esc(a == null ? '' : a)}"`;
   const kpi = (l, v, d, meter, why) => {
@@ -369,7 +369,7 @@
       plRow({ label: '營收', sub: `${F.n} 天日結`, v: M.rev, rev: M.rev, k: 'mRev', a, cls: 'top', span: [0, run[0]], x }),
       plRow({ label: '食材', sub: `叫貨 ${money(M.po)}・臨時採購 ${money(M.buy)}`, v: M.food, rev: M.rev, k: 'mFood', a, minus: 1, lo: 0.28, hi: 0.35, span: [run[1], run[0]], x }),
       plRow({ label: '人力', sub: '打卡工時 × 時薪', v: M.labor, rev: M.rev, k: 'mLabor', a, minus: 1, lo: 0.25, hi: 0.35, span: [run[2], run[1]], x }),
-      plRow({ label: '外送抽成', sub: `外送 ${money(F.delivRev)} × ${pct(F.rate)}`, v: F.fee, rev: M.rev, k: 'fee', a, minus: 1, span: [run[3], run[2]], x }),
+      plRow({ label: L.feeName(F), sub: F.royalty ? `外送 ${money(F.delivFee)}＋權利金 ${money(F.royalty)}` : `外送 ${money(F.delivRev)} × ${pct(F.rate)}`, v: F.fee, rev: M.rev, k: 'fee', a, minus: 1, span: [run[3], run[2]], x }),
       plRow({ label: '其他支出', sub: '水電、耗材、維修、行銷', v: F.other, rev: M.rev, k: 'expM', a, minus: 1, lo: 0.03, hi: 0.1, wait: !past, span: [run[4], run[3]], x }),
       plRow({ label: '扣掉變動成本後', sub: '現場能控制的部分', v: left, rev: M.rev, k: 'contrib', a, cls: 'sub', neg: left < 0, span: [0, left], x }),
       ...(own ? [
@@ -659,6 +659,7 @@
         <div class="mt" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="export">下載備份</button>${owner ? '<label class="btn">還原備份<input type="file" id="restore" accept="application/json" hidden></label>' : ''}<a class="btn" href="?demo=1">開啟試用模式（範例店）</a></div>
         ${owner ? '<p class="mt"><button class="btn" data-act="wipe">清除全部資料、重新開始</button></p>' : ''}`}</section>
     </div>
+    ${OS.hq ? OS.hq.modeCard(st, D, OS.lapp && OS.lapp.chain, !!st.demo || !!(OS.lapp && OS.lapp.chain)) : ''}
     <section class="pn mt"><h2>每日任務<span class="r"><button class="btn sm p" data-act="taskNew">新增任務</button></span></h2>
       <div class="list">${tasks.map((t) => `<div class="li"><span class="tm">${hm(t.due)}</span><div class="m"><b>${esc(t.title)}</b><p>${S.areas[t.area] || '全員'}${t.sop ? `・${esc(t.sop)}` : ''}</p></div><button class="btn sm" data-act="taskEdit" data-id="${t.id}">編輯</button></div>`).join('') || '<p class="empty">還沒有每日任務。</p>'}</div></section>`;
   };
@@ -758,7 +759,7 @@
     <div class="two"><label class="field">新 PIN<input id="pn-1" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password"></label><label class="field">再輸入一次<input id="pn-2" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password"></label></div>
     <div class="acts"><button class="btn" data-act="close">${forced ? '下次再說' : '取消'}</button><button class="btn p" data-act="pinSave">儲存</button></div>`;
   V.inbox = (st, D) => `<h2>通知<span class="r">${D.mgr ? '<button class="btn sm" data-act="noteNew">發布公告</button>' : ''}</span></h2>
-    ${st.notes.length ? `<h3 class="mt" style="font-size:15px">公告</h3><div class="list">${st.notes.slice(0, 5).map((n) => { const read = n.read.includes(D.me.id); return `<div class="li"><span class="chip ${read ? '' : 'red'}">${read ? '已讀' : '新'}</span><div class="m"><b>${esc(n.title)}</b><p>${esc(n.body)}</p><p>${L.md(n.date)}・${nm(st, n.by)}${D.mgr ? `・${n.read.length}/${L.active(st).length} 人已讀` : ''}</p></div>${read ? '' : `<button class="btn sm" data-act="readNote" data-id="${n.id}">已讀</button>`}</div>`; }).join('')}</div><h3 class="mt" style="font-size:15px">訊息</h3>` : ''}<div class="list">${D.msgs.filter((m) => !(st.notes.length && /^【公告】/.test(m.text))).slice(0, 60).map((m) => `<div class="msg"><div class="h"><span class="to">給 ${esc(({ all: '全體', manager: '店長', owner: '老闆', kitchen: '廚房組', floor: '外場組' })[m.to] || (m.to === D.me.id ? '你' : (L.staffOf(st, m.to) || { name: '' }).name))}</span><span class="tm">${L.md(m.date)} ${hm(m.t)}</span></div><p>${esc(m.text)}</p></div>`).join('') || '<p class="empty">目前沒有通知。</p>'}</div>
+    ${st.notes.length ? `<h3 class="mt" style="font-size:15px">公告</h3><div class="list">${st.notes.slice(0, 5).map((n) => { const read = n.read.includes(D.me.id); return `<div class="li"><span class="chip ${read ? '' : 'red'}">${read ? '已讀' : '新'}</span><div class="m"><b>${esc(n.title)}</b><p>${esc(n.body)}</p><p>${L.md(n.date)}・${nm(st, n.by)}${D.mgr ? `・${n.read.length}/${L.active(st).length} 人已讀` : ''}</p></div>${read ? '' : `<button class="btn sm" data-act="readNote" data-id="${n.id}">已讀</button>`}</div>`; }).join('')}</div><h3 class="mt" style="font-size:15px">訊息</h3>` : ''}<div class="list">${D.msgs.filter((m) => !(st.notes.length && /^【(總部)?公告】/.test(m.text))).slice(0, 60).map((m) => `<div class="msg"><div class="h"><span class="to">給 ${esc(({ all: '全體', manager: '店長', owner: '老闆', kitchen: '廚房組', floor: '外場組' })[m.to] || (m.to === D.me.id ? '你' : (L.staffOf(st, m.to) || { name: '' }).name))}</span><span class="tm">${L.md(m.date)} ${hm(m.t)}</span></div><p>${esc(m.text)}</p></div>`).join('') || '<p class="empty">目前沒有通知。</p>'}</div>
     ${D.mgr && st.log.length ? `<h3 class="mt" style="font-size:15px">操作紀錄</h3><div>${st.log.slice(0, 40).map((l) => `<div class="lg"><div class="h"><span class="tm">${L.md(l.date)} ${hm(l.t)}</span><b>${esc(l.text)}</b></div>${l.chain.length ? `<ol>${l.chain.map((c) => `<li>${esc(c)}</li>`).join('')}</ol>` : ''}</div>`).join('')}</div>` : ''}
     <div class="acts"><button class="btn p" data-act="close">關閉</button></div>`;
 

@@ -48,22 +48,26 @@
 
   /* ---------- 每天的單量、營收與食材用量 ---------- */
   const avgWF = Sch.WF.reduce((a, b) => a + b, 0) / 7;
+  // 連鎖試用的其他門市（st.demo.v）：單量、客單價、食材浪費、客訴多寡不同，每天的起伏也不同（salt）
+  const vOf = (st) => st.demo.v || {};
   function sales(st, date) {
+    const V = vOf(st);
+    const R = V.salt ? (...k) => rnd(V.salt, ...k) : rnd;
     const k = Math.max(0, (Date.parse(date) - Date.parse(st.demo.from)) / 864e5);
-    let f = (Sch.WF[L.dowOf(date)] / avgWF) * (1 + 0.04 * (k / 28)) * (0.93 + 0.14 * rnd(date, 'n'));
+    let f = (Sch.WF[L.dowOf(date)] / avgWF) * (1 + 0.04 * (k / 28)) * (0.93 + 0.14 * R(date, 'n'));
     let note = '';
-    const ev = rnd(date, 'ev');
+    const ev = R(date, 'ev');
     if (ev < 0.07) { f *= 0.84; note = '下雨，來客少'; } else if (ev > 0.95) { f *= 1.12; note = '附近有活動'; }
-    const orders = Math.round(240 * f);
-    const rev = Math.round((orders * (202 + 14 * rnd(date, 't'))) / 10) * 10;
-    const dine = Math.round(rev * (0.52 + 0.06 * rnd(date, 'd')));
-    const take = Math.round(rev * (0.28 + 0.04 * rnd(date, 'k')));
+    const orders = Math.round(240 * f * (V.demand || 1));
+    const rev = Math.round((orders * (202 + 14 * R(date, 't')) * (V.ticket || 1)) / 10) * 10;
+    const dine = Math.round(rev * (0.52 + 0.06 * R(date, 'd')));
+    const take = Math.round(rev * (0.28 + 0.04 * R(date, 'k')));
     return { rev, orders, dine, take, deliv: rev - dine - take, note };
   }
   const longLead = (i) => (i.lead || 0) >= 720;
   const round = (i, v) => (i.step >= 5 && Number.isInteger(i.par) ? Math.round(v) : Math.round(v * 10) / 10);
   function use(st, i, date, orders) {
-    const u = i.par * (longLead(i) ? 0.27 : 0.44) * (1 + 0.35 * (orders / 240 - 1)) * (0.94 + 0.12 * rnd(date, i.id, 'use'));
+    const u = i.par * (longLead(i) ? 0.27 : 0.44) * (1 + 0.35 * (orders / 240 - 1)) * (0.94 + 0.12 * rnd(date, i.id, 'use')) * (vOf(st).waste || 1);
     return u;
   }
 
@@ -137,8 +141,9 @@
     const amt = (lo, hi, key) => Math.round((lo + (hi - lo) * rnd(date, 'exp', key)) / 10) * 10;
     const spend = (min, cat, v, note) => ev(min, () => run(st, 'expAdd', { date, cat, amt: v, note }, boss(st, date), date, min));
     const lastM = +L.prevMonth(date).slice(5);
-    spend(13 * 60 + 10, 'food', amt(2800, 4600, 'mk'), '市場補貨：蔥薑蒜、香菜、辣椒、豆芽');
-    if (dow === 0) spend(13 * 60 + 20, 'food', amt(7000, 9500, 'sauce'), '醬料、飲料補貨');
+    const W = vOf(st).waste || 1;
+    spend(13 * 60 + 10, 'food', Math.round((amt(2800, 4600, 'mk') * W) / 10) * 10, '市場補貨：蔥薑蒜、香菜、辣椒、豆芽');
+    if (dow === 0) spend(13 * 60 + 20, 'food', Math.round((amt(7000, 9500, 'sauce') * W) / 10) * 10, '醬料、飲料補貨');
     if (dow === 1) spend(13 * 60 + 30, 'supply', amt(3600, 5200, 'box'), '外帶餐盒、提袋、免洗筷');
     if (dow === 4) spend(13 * 60 + 40, 'misc', amt(800, 1500, 'clean'), '清潔用品、垃圾清運');
     if (dom % 10 === 3) spend(14 * 60, 'util', amt(4000, 4600, 'gas'), '瓦斯桶 ×3');
@@ -204,7 +209,21 @@
       0: [[12 * 60 + 5, 'add', { ch: 'deliv', cat: 'order', text: '外送少了一杯紅茶，客人在平台反映', ref: '外送單 #2041' }], [14 * 60 + 50, 'close', '外送少了一杯紅茶，客人在平台反映', { how: 'coupon', amt: 45, cause: 'flow', prevent: '外送出餐前對單' }],
         [18 * 60 + 20, 'add', { ch: 'floor', cat: 'slow', text: '晚餐等了 25 分鐘還沒上，客人有點生氣', ref: 'A4' }]],
     };
-    (CMP[String(k)] || []).forEach(([m, type, x, y]) => ev(m, () => {
+    // 其他門市：客訴少的只留幾件；客訴多的另外加（人手不夠、服務），有兩件到今天還沒結案
+    const CV = vOf(st).cmp;
+    const MORE = {
+      '-20': [[19 * 60 + 30, 'add', { ch: 'floor', cat: 'service', text: '問服務生問題都不太理人', ref: 'D2' }], [20 * 60 + 30, 'close', '問服務生問題都不太理人', { how: 'sorry', cause: 'care', prevent: '晨會練習點餐應對', doc: 'MKT-01' }]],
+      '-14': [[19 * 60 + 5, 'add', { ch: 'floor', cat: 'slow', text: '晚餐等了 35 分鐘，隔壁桌先上', ref: 'B6' }], [20 * 60 + 40, 'close', '晚餐等了 35 分鐘，隔壁桌先上', { how: 'treat', amt: 40, cause: 'staff' }]],
+      '-12': [[15 * 60 + 40, 'add', { ch: 'floor', cat: 'clean', lvl: 'low', text: '廁所沒有衛生紙', ref: '廁所' }], [16 * 60, 'close', '廁所沒有衛生紙', { how: 'sorry', cause: 'staff', prevent: '每 2 小時巡一次廁所' }]],
+      '-8': [[12 * 60 + 30, 'add', { ch: 'phone', cat: 'slow', text: '外帶說 10 分鐘，等了 25 分鐘' }, 'mgr'], [16 * 60, 'close', '外帶說 10 分鐘，等了 25 分鐘', { how: 'coupon', amt: 50, cause: 'flow', prevent: '外帶單另外排序' }]],
+      '-5': [[21 * 60 + 40, 'add', { ch: 'review', cat: 'service', text: 'Google 評論 1 星：店員一直滑手機，叫了好幾次', t: 19 * 60 + 30 }, 'mgr']],
+      '-3': [[12 * 60 + 40, 'add', { ch: 'floor', cat: 'slow', text: '午餐等 30 分鐘，問誰都說不知道', ref: 'A6' }]],
+      '-1': [[18 * 60 + 40, 'add', { ch: 'floor', cat: 'food', lvl: 'low', text: '湯是溫的，不夠熱', ref: 'C2' }], [19 * 60, 'close', '湯是溫的，不夠熱', { how: 'remake', amt: 120, cause: 'care', prevent: '出餐前確認湯溫' }]],
+      0: [[12 * 60 + 25, 'add', { ch: 'floor', cat: 'slow', text: '中午等很久，外場只有一個人', ref: 'B3' }]],
+    };
+    const FEW = ['-26', '-15', '-9', '-3'];
+    const today = CV === 'few' ? (FEW.includes(String(k)) ? CMP[String(k)] : []) : [...(CMP[String(k)] || []), ...(CV === 'many' ? MORE[String(k)] || [] : [])];
+    (today || []).forEach(([m, type, x, y]) => ev(m, () => {
       if (type === 'add') { run(st, 'cmpAdd', { date, lvl: 'mid', ...x, t: x.t != null ? x.t : m }, by(y, m), date, m); return; }
       const c = find(x);
       if (!c) return;
@@ -228,19 +247,23 @@
   };
 
   /* ---------- 產生範例店：從 4 週前的週一開始營業，一路做到 targetTs ---------- */
-  DEMO.seed = function seed(targetTs) {
+  // opt（連鎖試用的其他門市）：store 店名、owner 老闆、ownerTitle、names 員工名字、rent 房租、roy 權利金、v 差異
+  DEMO.seed = function seed(targetTs, opt) {
+    const o = opt || {};
     const now = L.clock(targetTs);
     const from = L.addDays(L.monday(now.date), -28);
-    const st = L.create({ store: '日日麵飯館 信義店', ownerName: '林老闆', ownerPin: PIN, sample: true, samplePin: PIN }, at(from, 7 * 60));
-    st.staff.forEach((s) => { s.pinTemp = false; });
-    st.demo = { from, day: now.date, fill: {}, at: targetTs };
+    const st = L.create({ store: o.store || '日日麵飯館 信義店', ownerName: o.owner || '林老闆', ownerPin: PIN, sample: true, samplePin: PIN }, at(from, 7 * 60));
+    st.staff.forEach((s, i) => { s.pinTemp = false; if (i && o.names && o.names[i - 1]) s.name = o.names[i - 1]; });
+    if (o.ownerTitle) st.staff[0].title = o.ownerTitle;
+    st.demo = { from, day: now.date, fill: {}, at: targetTs, ...(o.v ? { v: o.v } : {}) };
     // 店長、外場、廚房三個試用角色固定每週休兩天，避開今天：打開試用時他們都有班
     const today = L.dowOf(now.date);
     Object.entries(OFF).forEach(([sid, days]) => {
       const off = days.filter((d) => d !== today).slice(0, 2);
       st.avail[sid] = OS.WEEK.map((_, d) => (off.includes(d) ? 'off' : 'all'));
     });
-    run(st, 'finSet', { fixed: FIXED, deliv: 30 }, OWNER, from, 7 * 60 + 30);
+    run(st, 'finSet', { fixed: o.rent ? FIXED.map((f) => (f.name === '房租' ? { ...f, amt: o.rent } : f)) : FIXED, deliv: 30 }, OWNER, from, 7 * 60 + 30);
+    if (o.roy) st.fin.roy = { ...o.roy };
     run(st, 'autoSchedule', { w: 0 }, MGR, from, 8 * 60);
     run(st, 'publish', { w: 0 }, MGR, from, 8 * 60 + 5);
     return DEMO.advance(st, at(from, 8 * 60 + 5), targetTs);

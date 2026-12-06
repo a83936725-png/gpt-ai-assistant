@@ -137,7 +137,7 @@ button.ring:focus-visible{outline:2px solid var(--red);outline-offset:2px}
 .ring span{width:48px;height:48px;border-radius:50%;background:var(--bg);display:grid;place-items:center;font:600 16px var(--num)}
 .phs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}
 /* tables */
-.scroll{overflow-x:auto}
+.scroll{overflow-x:auto;position:relative} /* 裡面給螢幕閱讀器的隱藏文字（.vh 絕對定位）才不會跑出捲動框、把整頁撐寬 */
 table{border-collapse:collapse;width:100%;font-size:14px}
 th{font-weight:500;color:var(--mute);text-align:left;font-size:13px}
 th,td{padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
@@ -546,3 +546,28 @@ fieldset.field legend{font-size:13px;color:var(--mute);margin-bottom:4px;padding
   .ol{grid-template-columns:repeat(2,minmax(0,1fr))}
   .on{min-width:0}
 }
+
+/* ===== 加盟連鎖（試用）：總部 ===== */
+.hqt th[scope=row]{white-space:nowrap;min-width:9.5em;position:sticky;left:0;z-index:1;background:var(--bg)}
+.hqt th[scope=row] small{display:block;font-size:12px;color:var(--mute);font-weight:400;margin-top:3px}
+.hqt td.over,.hqt td.over .lnk{color:var(--red);font-weight:700}
+.hqt td.over{background:var(--redbg)}
+.stores{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:12px}
+.store h2{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.sx{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+.sx div{background:var(--sf);border-radius:8px;padding:8px 10px}
+.sx dt{font-size:12.5px;color:var(--mute)}
+.sx dd{margin:2px 0 0;font:600 17px/1.2 var(--num)}
+.steps{margin:10px 0 0;padding-left:1.4em;font-size:14px}
+.steps li{padding:2px 0}
+.fac th[scope=row]{white-space:nowrap;vertical-align:top;color:var(--ink);font-weight:600}
+.fac td{vertical-align:top;font-size:14px;line-height:1.55;min-width:12em}
+.demo .sites button[data-act=demoMode][data-v=single]{border-right:1px solid rgba(255,255,255,.45)}
+@media(max-width:600px){.demo .sites{order:1}.demo .tools{order:2}.demo .roles{order:3}.demo .times{order:4}}
+@media(max-width:600px){.hqt th[scope=row]{min-width:0}.hqt th[scope=row] small{display:none}.hqt th[scope=row] .chip{display:table;margin-top:4px;padding:3px 6px}.hqt td.n{font-size:14px}}
+/* 因素彙整：手機上一項一張卡（單店／加盟連鎖上下排），不用橫向捲動 */
+@media(max-width:600px){.fac thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.fac,.fac tbody,.fac tr,.fac th,.fac td{display:block;width:auto}.fac tr{padding:10px 0;border-bottom:1px solid var(--line)}.fac th[scope=row],.fac td{border:0;padding:2px 0;min-width:0}.fac th[scope=row]{font-size:15px;margin-bottom:4px}.fac td::before{content:attr(data-l) "：";font-weight:600;color:var(--mute)}}
+.hqt td.n .lnk{display:inline-block;min-width:24px;min-height:24px;text-align:right}
+.hqt .chip.lnk{min-height:24px}
+.field.chkrow{flex-direction:row;align-items:center;gap:10px;line-height:1.45}
+.field.chkrow input[type=checkbox]{width:24px;height:24px;flex:none;margin:0}

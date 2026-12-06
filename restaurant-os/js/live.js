@@ -103,6 +103,18 @@
     st.msgs.unshift({ id: st.seq.msg, date: now.date, t: now.min, to, text });
     if (st.msgs.length > 200) st.msgs.length = 200;
   }
+  // 總部公告（加盟連鎖）：發到門市的公告欄，全員通知；by 'hq' 顯示成「總部」
+  L.hqNote = (st, ts, title, body) => {
+    const now = L.clock(ts);
+    const t = txt(title, 30);
+    if (!t) throw new L.Oops('請填標題');
+    st.seq.note += 1;
+    st.notes.unshift({ id: `n${st.seq.note}`, date: now.date, title: t, body: txt(body, 300), by: 'hq', read: [] });
+    if (st.notes.length > 50) st.notes.length = 50;
+    notify(st, now, 'all', `【總部公告】${t}`);
+    log(st, now, '總部', '總部發布公告', [t, '通知全體']);
+    st.rev = (st.rev || 0) + 1;
+  };
   L.msgFor = (st, sid) => {
     const me = staffOf(st, sid);
     if (!me) return [];
@@ -244,6 +256,7 @@
     const M = L.month(st, n);
     return { M, F: L.fin(st, n, M, n !== now), past: n !== now };
   };
+  L.feeName = (F) => (F && F.royalty ? '抽成＋權利金' : '外送抽成');
   L.prevMonth = (date) => { const [y, m] = parts(date); return m === 1 ? `${y - 1}-12` : `${y}-${pad(m - 1)}`; };
   /* ---------- 財務：本月損益（到目前、月底預估）、損益兩平、每日損益、供應商 ---------- */
   // 營收 − 食材（叫貨＋臨時採購）− 人力（打卡）− 外送平台抽成 − 其他支出 − 固定成本（依已日結天數攤提）＝ 淨利
@@ -255,7 +268,12 @@
     const other = sum(exp.filter((e) => e.cat !== 'food'), (e) => e.amt);
     const rate = Math.min(0.6, Math.max(0, num(F.deliv, 0)));
     const delivRev = sum(M.days, (d) => (st.sales[d].ch || [])[2] || 0);
-    const fee = Math.round(delivRev * rate);
+    // 加盟店：權利金＋行銷基金照營收收（總部設定），跟外送抽成一樣是「跟著營收變動的成本」
+    const roy = F.roy ? { pct: Math.max(0, num(F.roy.pct, 0)), mkt: Math.max(0, num(F.roy.mkt, 0)) } : null;
+    const royRate = roy ? roy.pct + roy.mkt : 0;
+    const royalty = Math.round(M.rev * royRate);
+    const delivFee = Math.round(delivRev * rate);
+    const fee = delivFee + royalty;
     const fixedM = sum(F.fixed || [], (f) => f.amt);
     const n = M.days.length;
     const fixed = Math.round((fixedM * n) / M.dim);
@@ -279,14 +297,14 @@
       const labor = sum(st.att.filter((a) => a.date === d), (a) => L.attCost(st, a, now));
       const o = sum(exp.filter((e) => e.date === d && e.cat !== 'food'), (e) => e.amt);
       if (!s) return { date: d, rev: null, food, labor, fee: 0, other: o, fixed: 0, net: null, pend: food + labor + o };
-      const f = Math.round(((s.ch || [])[2] || 0) * rate);
+      const f = Math.round(((s.ch || [])[2] || 0) * rate) + Math.round(s.rev * royRate);
       return { date: d, rev: s.rev, food, labor, fee: f, other: o, fixed: fx, net: s.rev - food - labor - f - o - fx };
     });
     const pd = days.filter((d) => d.pend != null);
     const pend = pd.length ? { n: pd.length, dates: pd.map((d) => d.date), food: sum(pd, (d) => d.food), labor: sum(pd, (d) => d.labor), other: sum(pd, (d) => d.other), cost: sum(pd, (d) => d.pend) } : null;
     const sup = {};
     st.pos.filter((p) => p.date.startsWith(M.pre)).forEach((p) => { const x = p.sup || '其他'; sup[x] = sup[x] || { n: 0, cost: 0 }; sup[x].n += 1; sup[x].cost += p.cost; });
-    return { exp, byCat, other, prevOther, otherM, rate, delivRev, fee, fixedM, fixed, sv, varCost, net, projNet, vr, be, beDay: be != null ? be / M.dim : null, days, pend, sup, n, hidden: !!F.hidden, items: F.fixed || [] };
+    return { exp, byCat, other, prevOther, otherM, rate, delivRev, delivFee, roy, royRate, royalty, fee, fixedM, fixed, sv, varCost, net, projNet, vr, be, beDay: be != null ? be / M.dim : null, days, pend, sup, n, hidden: !!F.hidden, items: F.fixed || [] };
   };
 
   /* ---------- 客訴：待處理、本月統計、重複的類別 ---------- */
@@ -886,7 +904,7 @@
     const old = st.fin || { deliv: 0.3 };
     const has = a.deliv !== '' && a.deliv != null && Number.isFinite(Number(a.deliv));
     const deliv = has ? Math.min(0.6, Math.max(0, Number(a.deliv) / 100)) : num(old.deliv, 0.3);
-    st.fin = { fixed, deliv };
+    st.fin = { ...(old.roy ? { roy: old.roy } : {}), fixed, deliv }; // 加盟店的權利金由總部設定，這裡不改
     log(st, c.now, c.who.name, `${c.who.name} 修改固定成本`, [fixed.length ? `${fixed.map((f) => `${f.name} ${OS.money(f.amt)}`).join('、')}，每月 ${OS.money(sum(fixed, (f) => f.amt))}` : '沒有固定成本', `外送平台抽成 ${Math.round(deliv * 100)}%`]);
     return '固定成本已儲存';
   });

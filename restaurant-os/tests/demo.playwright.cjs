@@ -307,6 +307,18 @@ const TIMES = ['09:35', '12:15', '15:00', '18:30', '21:05'];
   await page.waitForSelector('#demo [data-act=demoMe]');
   ok(/日日麵飯館/.test(await page.locator('#store').innerText()), '開通畫面可以再進入試用');
 
+  /* ---------- 8. 營業日：半夜打開試用，範例店還是前一天（4:00 才換日） ---------- */
+  const night = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+  await night.clock.install({ time: new Date('2026-12-05T00:30:00+08:00') }); // 週六 00:30
+  const np = await night.newPage();
+  watch(np, '半夜');
+  await np.goto(`${base}?demo=1`);
+  await np.waitForSelector('#demo [data-act=demoMe]');
+  const nightDay = await np.evaluate(() => JSON.parse(localStorage.getItem('restaurant-os-demo-v1')).demo.day);
+  ok(nightDay === '2026-12-04', `週六 00:30 打開試用，範例店的「今天」是週五（${nightDay}）`);
+  ok(/12\/4（五）/.test(await np.locator('main .head p').first().innerText()), '半夜打開試用，標題的日期是週五');
+  await night.close();
+
   await browser.close();
   server.close();
   if (errors.length) { console.error(errors.join('\n')); process.exit(1); }

@@ -595,6 +595,29 @@ describe('正式主機沒有接資料庫', () => {
   });
 });
 
+describe('營業日：伺服器也照 4:00 換日', () => {
+  test('週六 00:20 打烊日結（沒選日期）記在週五；週五晚上上班、週六 01:30 下班是同一筆', async () => {
+    let clock = Date.parse('2026-12-04T18:00:00+08:00'); // 週五
+    const { server, base } = await serve(createRestaurantRouter({
+      store: new MemoryStore(), env: { NODE_ENV: 'test', RESTAURANT_AUTH_SECRET: 'b'.repeat(40) }, now: () => clock, OS,
+    }));
+    try {
+      const tok = (await api.post(`${base}/setup`, { store: '夜貓店', name: '林老闆', pin: '567890' })).data.token;
+      const act = (type, arg) => api.post(`${base}/action`, { type, arg }, auth(tok));
+      expect((await act('clockIn')).status).toBe(200);
+      clock = Date.parse('2026-12-05T00:20:00+08:00');
+      const dc = await act('dayClose', { rev: 30000, orders: 150 });
+      expect(dc.status).toBe(200);
+      expect(dc.data.msg).toBe('已完成 12/4 日結');
+      expect(Object.keys(dc.data.state.sales)).toEqual(['2026-12-04']);
+      clock = Date.parse('2026-12-05T01:30:00+08:00');
+      const out = await act('clockOut');
+      expect(out.data.msg).toBe('下班打卡完成，今天 7.0 小時');
+      expect(out.data.state.att).toEqual([expect.objectContaining({ date: '2026-12-04', in: 1080, out: 1530 })]);
+    } finally { await close(server); }
+  });
+});
+
 describe('資料太大：先自動精簡，還是太大就不存', () => {
   test('超過 stateSoft 自動精簡舊紀錄後照存；超過 stateMax 回 413、資料不動，並寫 console.warn', async () => {
     const db = new MemoryStore();

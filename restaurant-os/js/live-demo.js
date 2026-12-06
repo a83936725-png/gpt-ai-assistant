@@ -152,11 +152,11 @@
 
   /* ---------- 時間往後撥：照每天的行程做到 toTs ---------- */
   DEMO.advance = function advance(st, fromTs, toTs) {
-    const a = L.clock(fromTs);
-    const b = L.clock(toTs);
+    const a = L.at(st, fromTs);
+    const b = L.at(st, toTs);
     for (let d = a.date; d <= b.date; d = L.addDays(d, 1)) {
       const lo = d === a.date ? a.min : -1;
-      const hi = d === b.date ? b.min : 24 * 60;
+      const hi = d === b.date ? b.min : 1440 + b.cut; // 營業日到換日時間才結束
       dayPlan(st, d).forEach((e) => { if (e.min > lo && e.min <= hi) e.fn(); });
     }
     st.demo.at = toTs;
@@ -165,7 +165,7 @@
 
   /* ---------- 產生範例店：從 4 週前的週一開始營業，一路做到 targetTs ---------- */
   DEMO.seed = function seed(targetTs) {
-    const now = L.clock(targetTs);
+    const now = L.clock(targetTs, L.DAY_START);
     const from = L.addDays(L.monday(now.date), -28);
     const st = L.create({ store: '日日麵飯館 信義店', ownerName: '林老闆', ownerPin: PIN, sample: true, samplePin: PIN }, at(from, 7 * 60));
     st.staff.forEach((s) => { s.pinTemp = false; });

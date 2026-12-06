@@ -7,7 +7,9 @@
   const sum = (a, f) => a.reduce((n, x) => n + (f ? f(x) : x), 0);
   const pad = (n) => String(n).padStart(2, '0');
 
+  // 時間都是「從營業日 0 點算起的分鐘」：過了午夜會 ≥ 1440（例如 1460＝隔天 00:20），hm 照樣寫 00:20
   OS.hm = (m) => { const v = Math.floor(m); return `${pad(Math.floor(v / 60) % 24)}:${pad(v % 60)}`; };
+  OS.hmd = (m) => (m >= 1440 ? `隔天 ${OS.hm(m)}` : OS.hm(m)); // 需要分清楚是不是過了午夜的地方用
   OS.money = (n) => `NT$${Math.round(n).toLocaleString('en-US')}`;
   OS.pct = (x, d) => `${(x * 100).toFixed(d || 0)}%`;
   OS.qty = (x, unit) => `${Number(x.toFixed(x >= 100 || Number.isInteger(x) ? 0 : 1))} ${unit}`;

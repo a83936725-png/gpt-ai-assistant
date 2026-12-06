@@ -24,6 +24,7 @@
 - 餐廳營運中樞: a phone that cannot reach the server shows 「連不上伺服器」 with a retry button instead of quietly switching to device-only mode; the footer shows the last successful sync and an offline marker
 - 餐廳營運中樞: labor-law estimates count consecutive work days across weeks (at most 6), pay overtime at ×1.34 for the first 2 hours and ×1.67 for hours 3–4, and warn about wages under NT$196/h
 - 餐廳營運中樞：知識中心查不到的問題不再一題開一個任務，全部併進一個「補充 SOP」任務（同一題只算一次、記問了幾次和誰問的），店長在知識中心可以直接把問題寫成 SOP，寫好後自動從清單拿掉；每人每小時最多問 20 題
+- 餐廳營運中樞：營業日到凌晨 4:00 才換日（店長可以在設定改 0–6 點）：週五晚上做到週六 01:30 是同一筆週五的打卡、週六 00:20 日結記在週五；班可以跨過午夜（例如 22:00–隔天 02:00，算前一天的工時和間隔）。沒設定過的舊門市自動用 4:00，更新前已經記下的資料不搬動
 - 餐廳營運中樞：存檔前檢查資料大小，超過 600 KB 自動精簡舊紀錄，超過 800 KB 不存並清楚說明（避免碰到資料庫單筆上限把整家店存壞）；請假、打卡也加上合理的上限
 - The mom-app API, like the restaurant API, only disables itself when it fails to load, instead of taking the LINE bot down with it
 - Errors no route handled get a short JSON answer without error details

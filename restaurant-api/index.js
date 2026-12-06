@@ -184,7 +184,7 @@ export function createRestaurantRouter({
     let size = Buffer.byteLength(JSON.stringify(st));
     if (size > R.stateSoft) {
       const before = size;
-      L.compact(st, L.clock(now()));
+      L.compact(st, L.at(st, now()));
       size = Buffer.byteLength(JSON.stringify(st));
       console.warn('[restaurant-api]', `資料 ${kb(before)} KB 超過 ${kb(R.stateSoft)} KB，自動精簡舊紀錄後是 ${kb(size)} KB`);
     }

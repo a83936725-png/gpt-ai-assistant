@@ -380,6 +380,7 @@
     if (res.pinTemp && !res.state) { temp = { ...(res.who || { name: '', title: '' }), short: !!res.short }; pinScreen(); return; }
     temp = null;
     st = res.state;
+    if (st) L.cut = L.cutOf(st); // 這家店幾點換日：畫面上的時鐘、「今天」都照這個算
   }
   // 開通或還原後，把臨時 PIN 給老闆看這一次
   function showTempPins(res, why) { if (res && res.tempPins && res.tempPins.length) openModal(V.tempPins(res.tempPins, why)); }
@@ -591,7 +592,7 @@
       case 'docEdit': m(V.docModal(st, D, d.id, true)); break;
       case 'docSave': run('docSave', { id: d.id || null, title: val('#dc-title'), cat: val('#dc-cat'), steps: $('#dc-steps').value, kw: val('#dc-kw') }); break;
       case 'qa': ask(d.q); break;
-      case 'settings': run('settings', { name: val('#set-name'), target: val('#set-target'), base: val('#set-base'), capacity: val('#set-cap') }); break;
+      case 'settings': run('settings', { name: val('#set-name'), target: val('#set-target'), base: val('#set-base'), capacity: val('#set-cap'), dayStart: val('#set-day') }); break;
       case 'taskNew': m(V.taskModal(st, D, null)); break;
       case 'taskEdit': m(V.taskModal(st, D, d.id)); break;
       case 'taskSave': run('taskSave', { id: d.id || null, title: val('#tk-title'), due: +val('#tk-due'), area: val('#tk-area'), sop: val('#tk-sop'), today: !!($('#tk-today') && $('#tk-today').checked) }); break;

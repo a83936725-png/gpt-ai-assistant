@@ -136,6 +136,14 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   ok((await mgr.locator('.shift.draft').count()) > 10, '下週有草稿班');
   ok(await act(mgr, '[data-act=publish]') === 200, '發布下週班表');
   ok((await mgr.locator('.shift.draft').count()) === 0, '發布後沒有草稿');
+  // 跨過午夜的班：下班選單有「隔天 02:00」，存成 22:00–02:00
+  await mgr.locator('main .shift[data-act=shift]').first().click();
+  await mgr.waitForSelector('#modal #sh-e');
+  ok(/隔天 02:00/.test(await mgr.locator('#modal #sh-e').innerText()), '下班時間可以選到隔天');
+  await mgr.selectOption('#sh-s', '1320');
+  await mgr.selectOption('#sh-e', '1560');
+  ok(await act(mgr, '#modal [data-act=shiftSave]') === 200, '排一個 22:00–02:00 的班');
+  ok(await mgr.locator('main .shift', { hasText: '22:00–02:00' }).count() === 1, '班表上看到 22:00–02:00');
   await shot(mgr, '04-manager-schedule-tablet');
   await mgr.goto(`${url}#stock`);
   await mgr.waitForSelector('[data-act=order]');
@@ -179,6 +187,15 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   await mgr.selectOption('#sf-ft', '0');
   await mgr.fill('#sf-pin', '147036');
   ok(await act(mgr, '[data-act=staffSave]') === 200, '店長新增員工');
+  // 換日時間：預設凌晨 4:00，可以改
+  await mgr.goto(`${url}#settings`);
+  await mgr.waitForSelector('#set-day');
+  ok(await mgr.locator('#set-day').inputValue() === '240', '換日時間預設 04:00');
+  await mgr.selectOption('#set-day', '300');
+  ok(await act(mgr, '[data-act=settings]') === 200, '改成 05:00 換日');
+  ok(await mgr.evaluate(() => window.OS.live.cut === 300 && window.OS.lD.now.cut === 300), '畫面的時鐘照新的換日時間');
+  await mgr.selectOption('#set-day', '240');
+  ok(await act(mgr, '[data-act=settings]') === 200, '改回 04:00 換日');
 
   // 員工：重新整理後看到請假核准通知、下週班表
   await mei.goto(`${url}#today`);

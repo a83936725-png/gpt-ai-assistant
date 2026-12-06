@@ -8,3 +8,5 @@ restaurant-os/tests
 restaurant-os/docs
 restaurant-os/README.md
 restaurant-os/.eslintrc.cjs
+# 動畫範本（Manim）是在自己電腦上產生影片的工具，不上線
+restaurant-os/anim

@@ -299,7 +299,9 @@
         return '下週還沒排班';
       }
       v.pref = L.prefMap(st, now);
-      Sch.auto(v, 1, 0);
+      const trace = [];
+      Sch.auto(v, 1, 0, { trace });
+      L.autoRec(st, v, 1, 0, trace, Sch.shifts(v, 1), { now, who: { name: '系統' } }, true); // 排班過程一樣可以重播
     }
     const x = Sch.stats(v, 1);
     if (x.bad) {

@@ -604,6 +604,31 @@
     return `已更新 ${s.name} 的班`;
   });
   const weekOf = (a) => (a.w === 0 ? 0 : 1);
+  /* 一鍵排班的過程紀錄（給「看排班過程」動畫和數字說明）：當下的預估、需要人數、每個班是哪一步排的、為什麼挑他、結果和勞基法檢查。
+     存當下的數字，之後重播不會因為新的日結或改了時薪而跟當時不一樣；只留最近一次。 */
+  function autoRec(st, v, w, from, trace, made, c, sys) {
+    const X = Sch.stats(v, w);
+    const law = {};
+    Sch.law(v, w).issues.forEach((x) => { law[x.rule] = (law[x.rule] || 0) + 1; });
+    const H = OS.HOURS;
+    const r2 = (x) => Math.round(x * 100) / 100;
+    st.autoRun = {
+      id: ((st.autoRun && st.autoRun.id) || 0) + 1,
+      mon: v.dates[w][0], from, date: c.now.date, t: c.now.min, by: c.who.name, sys: sys ? 1 : 0, pref: !!v.pref, cap: S.capacity,
+      fc: OS.WEEK.map((_, d) => H.map((h) => Sch.fc(v, w, d, h))),
+      need: OS.WEEK.map((_, d) => H.map((h) => OS.need(Sch.fc(v, w, d, h)))),
+      // 員工：[代號, 全職, 時薪, 區域, 這週可以排的天數, 請假天數]
+      crew: v.staff.map((s) => [s.id, s.ft ? 1 : 0, s.wage, s.area,
+        OS.WEEK.filter((_, d) => d >= from && ((v.avail[s.id] || [])[d] || 'all') !== 'off').length,
+        new Set(v.leaves.filter((l) => l.sid === s.id && l.w === w && l.d >= from && l.st !== 'no').map((l) => l.d)).size]),
+      kept: Sch.shifts(v, w).filter((x) => x.d < from).map((x) => [x.sid, x.d, x.s, x.e]),
+      // 每個班：[第幾步 1 店長收店／2 廚房備料／3 補缺口, 員工, 星期, 上班, 下班, 補到幾個缺人的小時, 多出來幾小時, 廚房缺人幾小時, 適合度（-1＝沒有時段資料）, 全職未滿 32 小時, 班的代號]
+      steps: trace.map((x, i) => [x.ph, x.sid, x.d, x.s, x.e, x.gain, x.waste, x.kg, x.fit == null ? -1 : r2(x.fit), x.bonus ? 1 : 0, made[i] ? made[i].id : '']),
+      res: { shifts: X.shifts, hours: X.hours, cost: X.cost, ok: X.okSlots, slots: X.slots, short: X.short.length, shortH: sum(X.short, (y) => y.short), bad: X.bad, warn: X.warn },
+      law,
+    };
+  }
+  L.autoRec = autoRec;
   def('autoSchedule', 'manager', (st, a, c) => {
     const w = weekOf(a);
     const from = w ? 0 : c.now.dow + (c.now.min >= 9 * 60 ? 1 : 0);
@@ -611,7 +636,10 @@
     if (L.crew(st).length < 2) no('先到「員工」新增至少 2 位員工');
     const v = L.view(st, c.now, c.me);
     if (L.prefMap) v.pref = L.prefMap(st, c.now); // 同樣能補缺口時，先排常上這個時段的人
-    const msg = Sch.auto(v, w, from);
+    const trace = [];
+    const old = new Set(v.shifts.map((x) => x.id));
+    const msg = Sch.auto(v, w, from, { trace });
+    autoRec(st, v, w, from, trace, v.shifts.filter((x) => !old.has(x.id)), c);
     writeBack(st, v, c.now);
     return msg;
   });
@@ -1170,6 +1198,7 @@
       const own = (o) => (o ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v && v[me] ? { [me]: v[me] } : {}])) : o);
       out.ack = own(out.ack);
       out.ackRem = own(out.ackRem);
+      delete out.autoRun; // 排班過程有時薪、全部人的班，店長以上才看得到
     }
     if (r < 2) {
       // 員工看不到金額，但單數照給：大家的預估、需要人數才會一樣

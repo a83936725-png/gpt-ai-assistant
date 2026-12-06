@@ -265,6 +265,54 @@ const TIMES = ['09:35', '12:15', '15:00', '18:30', '21:05'];
   ok(await page.locator('#org .on').count() >= 5 && await page.locator('#org .on.me').count() === 1, '人員：組織圖列出每個人，自己有標記');
   await shot(page, 'demo-06b-組織圖');
 
+  /* ---------- 4d. 一鍵排班：按下去直接演分析過程（預估 → 人力 → 排班 → 勞基法 → 完成），數字和排班頁一樣 ---------- */
+  await asRole('u2');
+  await goView('schedule');
+  await page.locator('[data-act=week][data-w="1"]').click();
+  await page.waitForSelector('[data-act=week][data-w="1"][aria-pressed=true]');
+  const aaStep = () => page.evaluate(() => { const li = document.querySelector('#modal .aa-st li.on'); return li ? +li.dataset.st : -1; });
+  await page.locator('#sch1 [data-act=auto]').click();
+  await page.waitForSelector('#modal .aa');
+  ok(await aaStep() === 0, '一鍵排班：排好直接打開分析過程，從「預估」開始');
+  ok(await page.locator('#modal .aa-fd').count() === 7, '預估：一週 7 天各一根柱子');
+  await page.waitForFunction(() => document.querySelector('#modal .aa-st li.on') && +document.querySelector('#modal .aa-st li.on').dataset.st === 2, null, { timeout: 8000 });
+  await page.waitForFunction(() => +document.querySelector('#modal [data-n=n]').textContent > 3, null, { timeout: 8000 });
+  const mid = await page.evaluate(() => ({ n: +document.querySelector('#modal [data-n=n]').textContent, on: document.querySelectorAll('#modal .aa-b.on').length, log: document.querySelector('#modal [data-log]').textContent }));
+  ok(mid.on === mid.n && /週. \d\d:\d\d–\d\d:\d\d/.test(mid.log), `排班：班一個一個落進週表，計數和畫面上的班一樣（${mid.n}/${mid.on}），旁邊說明這個班為什麼排他`);
+  await shot(page, 'demo-06c-一鍵排班-排班中', false);
+  await page.locator('#modal [data-act=aaSkip]').click();
+  await page.waitForSelector('#modal .aa.end');
+  ok(await aaStep() === 4, '略過動畫：直接跳到「完成」');
+  const R = await page.evaluate(() => window.OS.lS.autoRun);
+  const fin = await page.evaluate(() => ({ n: +document.querySelector('#modal [data-n=n]').textContent, ok: document.querySelector('#modal [data-n=ok]').textContent, cost: document.querySelector('#modal [data-n=cost]').textContent, bars: document.querySelectorAll('#modal .aa-b.on').length, k: [...document.querySelectorAll('#modal .aa-k .v')].map((e) => e.textContent) }));
+  ok(fin.n === R.res.shifts && fin.bars === R.res.shifts && +fin.ok === R.res.ok, `最後的計數＝這次排班的結果（${fin.n} 個班、${fin.ok}/${R.res.slots}）`);
+  ok(fin.cost === fin.k[2], `排班過程算的成本和結果一樣（${fin.cost}）`);
+  ok(await page.locator('#modal .aa-flow [data-act=publish]').count() === 1 && await page.locator('#modal .aa-flow [data-act=fill]').count() === 1, '完成：接下來的操作有一鍵配對、發布並通知');
+  await shot(page, 'demo-06d-一鍵排班-完成', false);
+  // 結果的數字點得開，和排班頁的 KPI 一樣
+  await page.locator('#modal .aa-k button').nth(2).click();
+  await page.waitForSelector('#modal .why');
+  ok(/人力成本約/.test(await page.locator('#modal .calc').innerText()), '點結果的數字：看這次排班怎麼算');
+  await page.keyboard.press('Escape');
+  const pageCost = (await page.locator('.kpis .kpi').first().locator('.v').innerText()).trim();
+  ok(pageCost === fin.k[2], `排班頁的人力成本＝分析過程的結果（${pageCost}）`);
+  // 回去看第 3 步；排班頁可以重播
+  ok(await page.locator('#sch1 [data-act=autoAnim]').count() === 1, '排班頁有「看排班過程」');
+  await page.locator('#sch1 [data-act=autoAnim]').click();
+  await page.waitForSelector('#modal .aa');
+  await page.locator('#modal [data-act=aaStage][data-i="3"]').click();
+  await page.waitForSelector('#modal .aa.end');
+  ok(await aaStep() === 3 && await page.locator('#modal [data-pn="3"]').isVisible(), '點上面的步驟：跳到那一步看');
+  ok(await page.locator('#modal .aa-law li').count() === 7, '勞基法：七條規則逐條列出結果');
+  await page.keyboard.press('Escape');
+  // 減少動態效果：不演，直接顯示結果
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.locator('#sch1 [data-act=autoAnim]').click();
+  await page.waitForSelector('#modal .aa.end', { timeout: 1500 });
+  ok(await aaStep() === 4, '減少動態效果：直接顯示結果');
+  await page.keyboard.press('Escape');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+
   /* ---------- 5. 往前＝重新產生；重設 ---------- */
   await asRole('u2');
   const d0 = dialogs;

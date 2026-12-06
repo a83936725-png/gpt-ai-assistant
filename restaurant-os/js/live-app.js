@@ -510,6 +510,7 @@
   }
   function closeModal() {
     if (modal.hidden) return;
+    if (OS.lanim) OS.lanim.stop();
     modal.hidden = true;
     modal.innerHTML = '';
     scrim.hidden = true;
@@ -554,12 +555,20 @@
       render();
       toast(res.msg);
       if (ui.closing && CLOSE_ACT[type]) closeNext(res.msg); else ui.closing = false;
+      return true;
     } catch (e) {
       toast(e.message || '沒有成功，請再試一次');
       if (e.status === 401) { await refreshCfg(); loginScreen(); }
     } finally { busy = false; }
+    return false;
   }
   const sure = (msg) => window.confirm(msg);
+  // 一鍵排班的分析過程動畫（live-autoanim.js）：照這次排班的紀錄一步一步演
+  function autoAnim() {
+    if (!st || !st.autoRun || !OS.lanim) return;
+    openModal(V.autoAnim(st, D));
+    OS.lanim.play(st);
+  }
 
   /* ---------- 事件 ---------- */
   document.addEventListener('click', (e) => {
@@ -764,7 +773,16 @@
       case 'noteNew': m(V.noteModal(st, D)); break;
       case 'noteSend': run('note', { title: val('#nt-title'), body: val('#nt-body') }); break;
       case 'week': ui.week = +d.w; render(); break;
-      case 'auto': if (!OS.sched.shifts(D.v, ui.week).length || sure('重新產生會取代目前的草稿與還沒開始的班，確定嗎？')) run('autoSchedule', { w: ui.week }); break;
+      case 'auto': {
+        if (OS.sched.shifts(D.v, ui.week).length && !sure('重新產生會取代目前的草稿與還沒開始的班，確定嗎？')) break;
+        const was = st.autoRun ? st.autoRun.id : 0;
+        // 排好之後直接演一遍：預估 → 人力 → 排班 → 勞基法 → 接下來的操作
+        run('autoSchedule', { w: ui.week }).then((ok) => { if (ok && st && st.autoRun && st.autoRun.id !== was) autoAnim(); });
+        break;
+      }
+      case 'autoAnim': autoAnim(); break;
+      case 'aaSkip': if (OS.lanim) OS.lanim.skip(); break;
+      case 'aaStage': if (OS.lanim) OS.lanim.show(+d.i); break;
       case 'publish': run('publish', { w: ui.week }); break;
       case 'fill': run('fillGaps', { w: ui.week }); break;
       case 'schedCfgOpen': m(V.schedCfgModal(st, D)); break;

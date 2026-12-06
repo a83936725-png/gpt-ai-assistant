@@ -117,8 +117,13 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   ok(await act(mgr, '[data-act=leave][data-ok="1"]') === 200, '店長核准請假');
   await mgr.locator('[data-act=week][data-w="1"]').click();
   ok(await act(mgr, '[data-act=auto]') === 200, 'AI 排下週');
+  // 排好直接演分析過程（正式版：紀錄從伺服器來）；略過動畫，從「接下來」直接發布
+  await mgr.waitForSelector('#modal .aa');
+  await mgr.locator('#modal [data-act=aaSkip]').click();
+  await mgr.waitForSelector('#modal .aa.end');
+  ok(+(await mgr.locator('#modal [data-n=n]').innerText()) === (await mgr.evaluate(() => window.OS.lS.autoRun.res.shifts)), '正式版：排班過程的班數＝伺服器存的結果');
   ok((await mgr.locator('.shift.draft').count()) > 10, '下週有草稿班');
-  ok(await act(mgr, '[data-act=publish]') === 200, '發布下週班表');
+  ok(await act(mgr, '#modal .aa-flow [data-act=publish]') === 200, '從排班過程的「接下來」直接發布下週班表');
   ok((await mgr.locator('.shift.draft').count()) === 0, '發布後沒有草稿');
   await shot(mgr, '04-manager-schedule-tablet');
   await mgr.goto(`${url}#stock`);
@@ -191,6 +196,7 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   await mei.locator('[data-act=week][data-w="1"]').click();
   ok((await mei.locator('.shift.me').count()) > 0, '員工看到自己下週的班');
   ok(!(await mei.locator('[data-act=auto]').count()), '員工沒有 AI 排班按鈕');
+  ok(await mei.evaluate(() => !('autoRun' in window.OS.lS)) && !(await mei.locator('[data-act=autoAnim]').count()), '員工拿不到排班過程（有時薪），也沒有「看排班過程」');
   await shot(mei, '06-staff-schedule-phone');
 
   // 老闆：看到日結營收、叫貨成本、新員工；員工看不到營收

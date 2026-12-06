@@ -1691,6 +1691,142 @@
       todo: [],
     });
   });
+  /* 一鍵排班的過程（st.autoRun，live.js autoRec 存的當下數字）：
+     '' 整次結果、d0–d6 那天的預估和需要人數、s0… 第幾個班為什麼排他、law 勞基法、crew 人力 */
+  const AUTO_PH = { 1: '店長排收店', 2: '廚房備料', 3: '補缺口' };
+  L.AUTO_PH = AUTO_PH;
+  L.AUTO_RULES = [
+    { t: '請假的日子不排', k: ['請假當天有班'] },
+    { t: '只排在登記的可上班時段', k: ['超出可上班時段'], warn: 1 },
+    { t: '兩班之間至少隔 11 小時', k: ['兩班間隔不到 11 小時'] },
+    { t: '每 7 天至少休 1 天（全職最多排 5 天、兼職 6 天）', k: ['7 天都有班'] },
+    { t: '一天不超過 12 小時（排的時候上限 10 小時）', k: ['單日工時超過 12 小時'] },
+    { t: '一週超過 40 小時算加班，每月加班不超過 46 小時', k: ['加班可能超過每月 46 小時', '有加班'], warn: 1 },
+    { t: '兼職不超過約定的每週時數', k: ['超過兼職約定時數'], warn: 1 },
+  ];
+  // 每條規則的結果：0＝符合；有違規算違規，只有提醒算提醒
+  L.autoRule = (R, r) => {
+    const n = sum(r.k, (k) => R.law[k] || 0);
+    const bad = sum(r.k.filter((k) => k !== '有加班' && k !== '超出可上班時段' && k !== '超過兼職約定時數'), (k) => R.law[k] || 0);
+    return { n, bad, text: !n ? '符合' : bad ? `${bad} 項違規` : `${n} 項提醒` };
+  };
+  // 這次排班的週是本週（0）、下週（1），還是已經過了（null）
+  L.autoWeek = (R, D) => (R && D.dates ? [0, 1].find((w) => D.dates[w][0] === R.mon) : undefined);
+  L.autoScore = (R, x) => {
+    const [, sid, , s, e, gain, waste, kg, fit, bonus] = x;
+    const c = R.crew.find((y) => y[0] === sid);
+    const wh = OS.workH({ s, e });
+    const parts = { gain: gain * 10, kg: kg * 8, waste: -waste * 4, cost: -(wh * (c ? c[2] : 0)) / 200, fit: fit >= 0 ? fit * Sch.PREF_PTS : 0, bonus: bonus ? wh * 1.5 : 0 };
+    return { ...parts, wh, wage: c ? c[2] : 0, total: sum(Object.values(parts)) };
+  };
+  L.autoBy = (R) => `${L.dayLabel(R.date)} ${hm(R.t)} ${R.sys ? '每週自動發布前，系統自動排班' : `${R.by}按下一鍵排班`}`;
+  const f1 = (x) => (Math.round(x * 10) / 10).toFixed(1).replace(/\.0$/, '').replace('-', '−');
+  def('autoRun', 2, (st, D, a) => {
+    const R = st.autoRun;
+    if (!R) return null;
+    const date = (d) => L.addDays(R.mon, d);
+    const w = L.autoWeek(R, D);
+    const sOf = (x) => ({ sid: x[1], d: x[2], s: x[3], e: x[4] });
+    const all = R.kept.map(([sid, d, s, e]) => ({ sid, d, s, e })).concat(R.steps.map(sOf));
+    const k = String(a || '');
+    const at = L.autoBy(R);
+    const now = w == null ? [] : [ref('wkSlots', w, `${w ? '下週' : '本週'}時段人力足夠（現在）`, ''), ref('wkCost', w, '人力成本（現在）', ''), ref('wkLaw', w, '勞基法檢查（現在）', '')];
+    const sig = (x) => `${x.sid}|${x.d}|${x.s}|${x.e}`;
+    const changed = w != null && Sch.shifts(D.v, w).map(sig).sort().join(',') !== all.map(sig).sort().join(',');
+    const note = changed ? '之後有人手動調整過班表：這裡是當時排出來的結果，現在的數字看排班頁。' : '';
+    if (/^d[0-6]$/.test(k)) {
+      const d = +k.slice(1);
+      const fc = R.fc[d];
+      const nd = R.need[d];
+      const on = R.steps.map((x, i) => [x, i]).filter(([x]) => x[2] === d);
+      return clean({
+        title: `${L.dayLabel(date(d))} 預估和需要人數（排班當時）`,
+        value: `${sum(fc)} 單・${sum(nd)} 人時`,
+        calc: [`每小時需要人數＝預估單量 ÷ 每人每小時 ${R.cap} 單 ＋ 1，最少 2 人`,
+          ...OS.HOURS.map((h, i) => `${h}:00　預估 ${fc[i]} 單 → 需要 ${nd[i]} 人`),
+          `合計 ${sum(fc)} 單、${sum(nd)} 人時`,
+          d < R.from ? '這天已經過了，班不動' : `這天排了 ${on.length} 個班：${on.map(([x]) => `${name(st, x[1])} ${hm(x[3])}–${hm(x[4])}`).join('、') || '沒有'}`],
+        from: [ref('fc', date(d), `${L.dayLabel(date(d))} 預估（現在）`, '')],
+        to: on.slice(0, 6).map(([x, i]) => ref('autoRun', `s${i}`, `${name(st, x[1])} ${hm(x[3])}–${hm(x[4])}`, AUTO_PH[x[0]])),
+        why: ['預估越多單的小時需要越多人；一鍵排班先補缺最多人的時段。每小時的預估＝這天的預估單量 × 這個小時平常占一天的比例。'],
+        todo: [],
+      });
+    }
+    if (/^s\d+$/.test(k)) {
+      const i = +k.slice(1);
+      const x = R.steps[i];
+      if (!x) return null;
+      const [ph, sid, d, s, e, gain, waste, kg, fit] = x;
+      const who = name(st, sid);
+      const order = R.fc.map((f, dd) => ({ dd, n: sum(f) })).filter((y) => y.dd >= R.from).sort((p, q) => q.n - p.n);
+      const sc = L.autoScore(R, x);
+      const calc = ph === 1
+        ? [`店長上收店班 ${hm(s)}–${hm(e)}：打烊的日結、叫貨要店長做`,
+          `${wd(date(d))}預估 ${sum(R.fc[d])} 單，是這次要排的 ${order.length} 天裡第 ${order.findIndex((y) => y.dd === d) + 1} 多的一天`,
+          '從預估最多的一天往下排，排到不能再排（全職一週最多 5 天、登記不行或請假的那天跳過）']
+        : ph === 2
+          ? [`每天 09:30 要有一位廚房全職先備料：${hm(s)}–${hm(e)}`, `挑當時這週排最少小時、這天可以上班的廚房全職：${who}`]
+          : [`補到 ${gain} 個缺人的小時 × 10 ＝ ${f1(sc.gain)}`,
+            kg ? `其中廚房缺人的小時 ${kg} × 8 ＝ ${f1(sc.kg)}` : '',
+            waste ? `多出來的 ${waste} 小時 × −4 ＝ ${f1(sc.waste)}` : '',
+            `成本：${f1(sc.wh)} 小時 × 時薪 ${money(sc.wage)} ÷ 200 ＝ ${f1(sc.cost)}`,
+            fit >= 0 ? `${who}的時段適合度 ${fit.toFixed(2)} × ${Sch.PREF_PTS} ＝ ${f1(sc.fit)}` : '',
+            sc.bonus ? `全職這週還不到 32 小時，優先排滿：${f1(sc.wh)} × 1.5 ＝ ${f1(sc.bonus)}` : '',
+            `合計約 ${f1(sc.total)} 分：這一輪所有可以排的人和班別裡最高的`];
+      const real = x[10] && st.shifts.find((y) => y.id === x[10]);
+      return clean({
+        title: `${who} ${L.dayLabel(date(d))} ${hm(s)}–${hm(e)}`,
+        value: `第 ${i + 1} 個班・${AUTO_PH[ph]}`,
+        calc: [...calc, '每一個人、每一種班別都要先過勞基法和可上班時段的檢查，過不了的不會被挑'],
+        from: [ref('autoRun', `d${d}`, `${wd(date(d))}預估和需要人數`, `${sum(R.need[d])} 人時`), R.pref ? ref('pref', sid, `${who}的時段分析`, '') : null, real ? ref('shift', real.id, '這個班現在', '') : null],
+        to: [ref('autoRun', '', '這次排班的結果', '')],
+        why: [ph === 3 ? '分數高＝補到的缺口多、多出來的少、比較省；同樣能補時，先排常上這個時段的人。' : ph === 1 ? '最忙的日子最需要店長在場。' : '早上備料要有經驗的廚房全職，開店前才準備得好。', note],
+        todo: [],
+      });
+    }
+    if (k === 'law') {
+      return clean({
+        title: '一鍵排班的勞基法檢查（排班當時）',
+        value: R.res.bad ? `${R.res.bad} 項違規` : '沒有違規',
+        calc: L.AUTO_RULES.map((r) => `${r.t}：${L.autoRule(R, r).text}`),
+        from: [ref('autoRun', '', '這次排班的結果', '')],
+        to: now.filter((r) => r.k === 'wkLaw'),
+        why: ['排的時候每個班都先檢查：請假、可上班時段、一天最多 10 小時、全職一週最多 40 小時、休息天數、兩班間隔 11 小時，過不了就換人；排完再整週檢查一次。簡化版規則，正式使用請依最新法規確認。', note],
+        todo: [],
+      });
+    }
+    if (k === 'crew') {
+      const n = (sid) => all.filter((y) => y.sid === sid);
+      return clean({
+        title: '一鍵排班用到的人力（排班當時）',
+        value: `${R.crew.length} 人`,
+        calc: R.crew.map(([sid, ft, wage, area, days, lv]) => `${name(st, sid)}（${OS.SEED.areas[area] || area}・${ft ? '全職' : '兼職'}・時薪 ${money(wage)}）：可以排 ${days} 天${lv ? `、請假 ${lv} 天` : ''} → 排了 ${n(sid).length} 個班、${h1(sum(n(sid), OS.workH))} 小時`),
+        from: R.pref ? R.crew.slice(0, 6).map(([sid]) => ref('pref', sid, `${name(st, sid)}的時段分析`, '')) : [],
+        to: [ref('autoRun', '', '這次排班的結果', '')],
+        why: ['可以排的天數＝這週還能排的日子扣掉登記「不行」的；請假的那天不排。', note],
+        todo: [],
+      });
+    }
+    const ph = [1, 2, 3].map((p) => R.steps.filter((x) => x[0] === p).length);
+    const X = R.res;
+    return clean({
+      title: `一鍵排班：${L.md(R.mon)} 那週`,
+      value: `${X.shifts} 個班`,
+      calc: [at,
+        `預估 ${sum(R.fc.slice(R.from), (f) => sum(f))} 單、需要 ${sum(R.need.slice(R.from), (f) => sum(f))} 人時（${R.from ? `週${OS.WEEK[R.from]}起` : '整週'}）`,
+        R.kept.length ? `已經過的日子 ${R.kept.length} 個班不動` : '',
+        `① ${AUTO_PH[1]} ${ph[0]} 個班：從預估最忙的一天排起`,
+        `② ${AUTO_PH[2]} ${ph[1]} 個班：每天 09:30 一位廚房全職`,
+        `③ ${AUTO_PH[3]} ${ph[2]} 個班：每次挑補到最多缺口、浪費最少、成本最低的人和班別${R.pref ? '；同樣能補時，先排常上這個時段的人' : ''}`,
+        `結果：${X.shifts} 個班、${h1(X.hours)} 小時、人力成本約 ${money(X.cost)}`,
+        `${X.ok}/${X.slots} 個時段人力足夠${X.short ? `，${X.short} 個時段沒人可排（缺 ${X.shortH} 人時）` : ''}`,
+        `勞基法：${X.bad ? `${X.bad} 項違規` : '沒有違規'}${X.warn ? `、${X.warn} 項提醒` : ''}`],
+      from: [ref('autoRun', 'crew', '用到的人力', `${R.crew.length} 人`), ref('autoRun', 'law', '勞基法檢查', X.bad ? `${X.bad} 項違規` : '沒有違規')],
+      to: now,
+      why: [X.short ? '還缺的時段代表現有人力的可上班時段或工時上限不夠：看排班頁的備用名單和新增人力試算。' : '每個時段都排夠了。', '同樣的資料再按一次，結果會一樣：每一步都照同一套規則挑。', note],
+      todo: w == null ? [] : [{ text: '去排班', view: 'schedule', rank: 2 }],
+    });
+  });
   def('schedAuto', 2, (st, D) => {
     const c = L.schedCfgOf(st);
     const nx = L.schedNext(st, D.now);

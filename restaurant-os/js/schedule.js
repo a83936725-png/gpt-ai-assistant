@@ -82,6 +82,14 @@
     return '';
   };
 
+  /* ---------- 一個人一週的工時與薪資：每天超過 8 小時或一週超過 40 小時算加班（取多的），加班以 1.34 倍估 ---------- */
+  Sch.payOf = (s, mine) => {
+    const dayH = OS.WEEK.map((_, d) => sum(mine.filter((x) => x.d === d), OS.workH));
+    const hours = sum(dayH);
+    const ot = Math.max(sum(dayH, (h) => Math.max(0, h - 8)), hours - 40);
+    return { dayH, hours, ot, pay: hours * s.wage + ot * s.wage * 0.34 };
+  };
+
   /* ---------- 勞基法與排班規則檢查 ---------- */
   Sch.law = function law(st, w) {
     const list = Sch.shifts(st, w);
@@ -91,9 +99,8 @@
     st.staff.forEach((s) => {
       const mine = list.filter((x) => x.sid === s.id);
       const days = OS.WEEK.map((_, d) => mine.filter((x) => x.d === d).sort((a, b) => a.s - b.s));
-      const dayH = days.map((ds) => sum(ds, OS.workH));
-      const hours = sum(dayH);
-      const ot = Math.max(sum(dayH, (h) => Math.max(0, h - 8)), hours - 40);
+      const p = Sch.payOf(s, mine);
+      const { dayH, hours, ot } = p;
       const worked = dayH.filter((h) => h > 0).length;
       const add = (d, lvl, rule, text, id) => issues.push({ sid: s.id, w, d, lvl, rule, text, id });
       dayH.forEach((h, d) => { if (h > 12) add(d, 'bad', '單日工時超過 12 小時', `${day(w, d)} 排了 ${h} 小時`, days[d][0].id); });
@@ -113,7 +120,7 @@
         if ((w > 0 || x.d > st.dow) && !OS.availOk(st.avail, s.id, x.d, x.s, x.e)) add(x.d, 'warn', '超出可上班時段', `${day(w, x.d)} 登記「${S.availName[st.avail[s.id][x.d]]}」，排了 ${hm(x.s)}–${hm(x.e)}`, x.id);
         if (st.leaves.some((l) => l.sid === s.id && l.w === w && l.d === x.d && l.st === 'ok')) add(x.d, 'bad', '請假當天有班', `${day(w, x.d)} 已核准請假`, x.id);
       });
-      per[s.id] = { hours, ot, worked, dayH, pay: hours * s.wage + ot * s.wage * 0.34 };
+      per[s.id] = { hours, ot, worked, dayH, pay: p.pay };
     });
     return { issues, per };
   };
@@ -138,11 +145,13 @@
 
   /* ---------- AI 自動排班（下週） ----------
      o.fill：一鍵配對＝已經排好的班全部保留，只幫缺人的時段補人（已發布的週，補上的班直接生效）
-     st.pref（選填）：{ 員工: { 時段: 適合度 0–1 } }，同樣能補缺口時，先排常上這個時段的人 */
+     st.pref（選填）：{ 員工: { 時段: 適合度 0–1 } }，同樣能補缺口時，先排常上這個時段的人
+     o.trace（選填）：傳一個陣列進來，會照排的順序記下每個班是哪一步排的、補了幾小時缺口、適合度（給排班過程動畫用；結果不變） */
   Sch.auto = function auto(st, wk, fromDay, o) {
     const w = wk == null ? 1 : wk;
     const from = fromDay || 0;
     const fill = !!(o && o.fill);
+    const trace = o && Array.isArray(o.trace) ? o.trace : null;
     const keep = fill ? Sch.shifts(st, w) : Sch.shifts(st, w).filter((x) => x.d < from);
     if (!fill) st.shifts = st.shifts.filter((x) => (x.w || 0) !== w || x.d < from);
     const prevSun = w ? Sch.shifts(st, w - 1).filter((x) => x.d === 6) : [];
@@ -161,7 +170,21 @@
     const opt = (s) => ({ maxDay: 10, ftCap: 40, maxDays: s.ft ? 5 : 6, gap: 60 });
     const ok = (s, d, t) => d >= from && !Sch.canWork(st, plan, prevSun, s.id, w, d, t.s, t.e, opt(s));
     const hrs = {}; // 每個人目前排了幾小時（邊排邊加，不用每次重算）
-    const put = (s, d, t, kept) => {
+    const put = (s, d, t, kept, why) => {
+      if (trace && !kept) {
+        // 排之前算：這個班補到幾個缺人的小時、幾個小時是多的
+        let gain = 0;
+        let waste = 0;
+        let kg = 0;
+        OS.HOURS.forEach((h, i) => {
+          if (!covers(t, h)) return;
+          if (need[d][i] - have[d][i] > 0) gain += 1; else waste += 1;
+          if (s.area === 'kitchen' && kNeed[d][i] - kHave[d][i] > 0) kg += 1;
+        });
+        trace.push({
+          ph: why || 3, sid: s.id, d, s: t.s, e: t.e, gain, waste, kg, fit: st.pref ? Sch.fitOf(st.pref[s.id], t) : null, bonus: !!s.ft && (hrs[s.id] || 0) < 32,
+        });
+      }
       plan.push({ sid: s.id, w, d, s: t.s, e: t.e, kept });
       hrs[s.id] = (hrs[s.id] || 0) + OS.workH(t);
       OS.HOURS.forEach((h, i) => { if (covers(t, h)) { have[d][i] += 1; if (s.area === 'kitchen') kHave[d][i] += 1; } });
@@ -173,7 +196,7 @@
     const full = T.find((t) => t.k === '收店');
     if (!fill) {
       st.staff.filter((s) => s.area === 'manager').forEach((s) => {
-        dayLoad.slice().reverse().forEach(({ d }) => { if (ok(s, d, full)) put(s, d, full); });
+        dayLoad.slice().reverse().forEach(({ d }) => { if (ok(s, d, full)) put(s, d, full, false, 1); });
       });
     }
     // 2. 每天 09:30 要有一位廚房全職備料（一鍵配對：那天已經有人備料就不用）
@@ -181,7 +204,7 @@
     for (let d = from; d < 7; d += 1) {
       if (fill && plan.some((p) => p.d === d && p.s <= early.s && p.e > early.s && OS.staffOf(st, p.sid).area === 'kitchen')) continue; // eslint-disable-line no-continue
       const k = st.staff.filter((s) => s.area === 'kitchen' && s.ft && ok(s, d, early)).sort((a, b) => hoursOf(a.id) - hoursOf(b.id))[0];
-      if (k) put(k, d, early);
+      if (k) put(k, d, early, false, 2);
     }
     // 3. 補缺口：每次挑「補到最多缺口、浪費最少、成本最低」的人和班別
     for (let guard = 0; guard < 400; guard += 1) {

@@ -211,10 +211,16 @@
       : `<p class="empty">${!fp.has ? '這週還沒排班：先按上面的「一鍵排班」。' : fp.before ? `<button class="lnk" ${whyAttr('fillPre', w)}>還缺 ${fp.before} 人時（${fp.slotsBefore} 個時段），但現有人力都排滿了：可上班時段、每週工時上限或勞基法不允許。臨時缺人先找右邊的備用名單，長期看下面的新增人力試算。</button>` : '每個時段人力都夠，不用補。'}</p>`;
     const name = (c) => (c.length ? c.map((x) => nm(st, x.sid)).join('、') : '沒有');
     const right = sb.length ? `<div class="list">${sb.map((x) => `<div class="li"><button class="m" ${whyAttr('standby', x.date)}><b>${L.dayLabel(x.date)}</b><p>${x.slots.map((sl) => `${L.BAND[sl.band]}：${name(sl.c)}`).join('　')}</p></button></div>`).join('')}</div>` : '<p class="empty">這週已經沒有要排的日子。</p>';
+    const note = '<p class="note mt" data-nowhy>中午＝午間尖峰支援班、晚上＝晚間尖峰支援班；照適合度排前兩位，勞基法和可上班時段都檢查過。點班表上的班可以直接改給備選人力。</p>';
+    // 沒有可以補的班：不要留半邊空白，備用名單直接排成一格一天
+    if (!fp.list.length && sb.length) {
+      return `<section class="pn mt"><h2>一鍵配對與備用名單<span class="r"><button class="lnk" ${whyAttr('fillPre', w)}>缺 ${fp.before} → ${fp.after} 人時</button></span></h2>${left.replace('class="empty"', 'class="empty" style="margin-bottom:12px"').replace('右邊的備用名單', '下面的備用名單')}
+        <h3 class="sub">備用名單：那天沒排班、臨時可以支援</h3>
+        <div class="sbgrid">${sb.map((x) => `<button class="sbd" ${whyAttr('standby', x.date)}><b>${L.dayLabel(x.date)}</b>${x.slots.map((sl) => `<span>${L.BAND[sl.band]}：${name(sl.c)}</span>`).join('')}</button>`).join('')}</div>${note}</section>`;
+    }
     return `<div class="g g2 mt">
       <section class="pn"><h2>一鍵配對會補這些班<span class="r"><button class="lnk" ${whyAttr('fillPre', w)}>缺 ${fp.before} → ${fp.after} 人時</button></span></h2>${left}</section>
-      <section class="pn"><h2>備用名單<span class="r">那天沒排班、臨時可以支援</span></h2>${right}
-        <p class="note mt" data-nowhy>中午＝午間尖峰支援班、晚上＝晚間尖峰支援班；照適合度排前兩位，勞基法和可上班時段都檢查過。點班表上的班可以直接改給備選人力。</p></section>
+      <section class="pn"><h2>備用名單<span class="r">那天沒排班、臨時可以支援</span></h2>${right}${note}</section>
     </div>`;
   }
   function hireSection(st, D, w) {

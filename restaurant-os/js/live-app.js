@@ -17,6 +17,7 @@
   const LKEY = 'restaurant-os-live-v1';
   const MEKEY = 'restaurant-os-live-me';
   const TOKKEY = 'restaurant-os-live-token';
+  const REVOKEKEY = 'restaurant-os-live-revoke'; // 沒網路時登出的 token，連上後再作廢
   const SEENKEY = 'restaurant-os-live-seen';
   const DKEY = 'restaurant-os-demo-v1';
   const DMEKEY = 'restaurant-os-demo-me';
@@ -211,7 +212,16 @@
       return j;
     },
     keep(j) { if (j.token) localStorage.setItem(TOKKEY, j.token); if (j.me) localStorage.setItem(MEKEY, j.me); return j; },
-    config() { return this.req('config'); },
+    async config() { const c = await this.req('config'); this.flushRevoke(); return c; }, // 連得上伺服器：順便作廢沒網路時登出的 token
+    // 沒網路時按登出：token 先記在 REVOKEKEY，下次連得上伺服器時再請伺服器讓它失效
+    async flushRevoke() {
+      const old = localStorage.getItem(REVOKEKEY);
+      if (!old) return;
+      try {
+        const r = await fetch('api/logout', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${old}` }, body: '{}', cache: 'no-store' });
+        if (r.ok) localStorage.removeItem(REVOKEKEY);
+      } catch (e) { /* 還是連不上：下次再試 */ }
+    },
     async setup(o) { return this.keep(await this.req('setup', o)); },
     async login(sid, pin) { return this.keep(await this.req('login', { sid, pin })); },
     async session() { if (!this.tok()) return null; try { return await this.req('state'); } catch (e) { if (e.status === 401) return null; throw e; } },
@@ -221,7 +231,10 @@
     // 先請伺服器讓這個 token 失效，再清掉這台的登入；all＝所有裝置都登出（沒成功就不清，讓他知道其他裝置還登入著）
     async logout(all) {
       if (this.tok()) {
-        try { await this.req('logout', all ? { all: true } : {}, 6000); } catch (e) { if (all) throw e; }
+        try { await this.req('logout', all ? { all: true } : {}, 6000); } catch (e) {
+          if (all) throw e;
+          if (e.offline) localStorage.setItem(REVOKEKEY, this.tok()); // 連不上：先清掉這台的登入，token 等連上再作廢
+        }
       }
       localStorage.removeItem(TOKKEY);
       localStorage.removeItem(MEKEY);
@@ -239,7 +252,7 @@
       const r = await fetch('api/config', { cache: 'no-store', signal: ctl.signal });
       clearTimeout(t);
       const j = await r.json().catch(() => null);
-      if (r.ok && j && j.ok) { cfg = j; return server; }
+      if (r.ok && j && j.ok) { cfg = j; server.flushRevoke(); return server; }
       down = j && j.error === 'no_database' ? { noDb: true, where: j } : { status: r.status };
     } catch (e) { down = { status: 0 }; }
     return server;

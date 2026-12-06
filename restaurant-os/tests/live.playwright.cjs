@@ -319,6 +319,20 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   ok(!(await mei.evaluate(() => localStorage.getItem('restaurant-os-live-token'))), '登出後手機上沒有 token');
   const reuse = await mei.evaluate(async (t) => (await fetch('api/state', { headers: { Authorization: `Bearer ${t}` } })).status, meiTok);
   ok(reuse === 401, '登出後舊的 token 不能再用');
+  // 沒網路時登出：先清掉這台的登入，連上伺服器後再把 token 作廢
+  await login(mei, url, '王小美', '246813');
+  const offTok = await mei.evaluate(() => localStorage.getItem('restaurant-os-live-token'));
+  await meiCtx.setOffline(true);
+  await mei.locator('[data-act=account]').click();
+  await mei.locator('#modal [data-act=logout]').click();
+  await mei.waitForSelector('[data-act=pick]');
+  ok(await mei.evaluate(() => !localStorage.getItem('restaurant-os-live-token') && !!localStorage.getItem('restaurant-os-live-revoke')), '沒網路時登出：清掉登入、記下待作廢的 token');
+  await meiCtx.setOffline(false);
+  await mei.reload();
+  await mei.waitForSelector('[data-act=pick]');
+  await mei.waitForFunction(() => !localStorage.getItem('restaurant-os-live-revoke'), null, { timeout: 5000 }).catch(() => {});
+  ok(await mei.evaluate(() => !localStorage.getItem('restaurant-os-live-revoke')), '連上後送出作廢');
+  ok(await mei.evaluate(async (t) => (await fetch('api/state', { headers: { Authorization: `Bearer ${t}` } })).status, offTok) === 401, '沒網路時登出的 token，連上後也不能再用');
 
   // 伺服器沒接資料庫：不改用單機模式（資料只會存在這支手機），紅色提醒寫出要接的專案、環境和目前的部署，可以重試
   const ndCtx = await browser.newContext({ ...devices['iPhone 13'] });

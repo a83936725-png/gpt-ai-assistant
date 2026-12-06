@@ -816,6 +816,518 @@
   def('setCap', 1, (st, D) => ({ title: '每人每小時可處理幾單', value: `${st.store.capacity} 單`, calc: ['在設定填的數字'], from: [], to: [ref('need', `${D.now.date}|${peakH(st, D.now.date)}`, '尖峰需要人數', '')], why: ['數字越大，需要的人越少；請依員工實際熟練度調整。'], todo: [{ text: '去設定', view: 'settings', rank: 2 }] }));
   def('setTarget', 2, (st) => ({ title: '每日營收目標', value: money(st.store.target), calc: ['在設定填的目標'], from: [], to: [ref('mTarget', '', '本月目標', ''), ref('mProj', '', '月底預估', '')], why: ['日結的達成率、本月目標都用這個數字。'], todo: [{ text: '去設定', view: 'settings', rank: 2 }] }));
 
+  /* ================= 每一筆資料也都點得開：班、打卡、請假換班、叫貨單、供應商、支出、人員、加盟店的對帳單和巡店 ================= */
+  const BREAK = '有薪工時：一班超過 4 小時扣 30 分鐘休息、超過 8.5 小時扣 1 小時。';
+  const paidH = (m) => OS.workH({ s: 0, e: m });
+  const seeMoney = (D, sid) => D.mgr || (D.me && D.me.id === sid);
+  const covRef = (D, date, min) => { const h = Math.floor(min / 60); const c = OS.HOURS.includes(h) && cell(D, date, h); return c ? ref('cov', `${date}|${h}`, `${L.md(date)} ${h}:00 排了／需要`, `${c.c.sched}／${c.c.need} 人`) : null; };
+  const mon = (D, pre) => (pre === D.month.pre ? '' : pre); // 財務的月份參數：本月＝''
+  const clean = (o) => ({ ...o, calc: o.calc.filter(Boolean), why: o.why.filter(Boolean), from: (o.from || []).filter(Boolean), to: (o.to || []).filter(Boolean), todo: o.todo || [] });
+
+  def('shift', 1, (st, D, a) => {
+    const sh = st.shifts.find((x) => x.id === a);
+    if (!sh || (!D.mgr && sh.draft)) return null;
+    const s = L.staffOf(st, sh.sid);
+    const today = sh.date === D.now.date;
+    const self = D.mgr || (D.me && D.me.id === sh.sid); // 員工看別人的班：只看班表，不看打卡和薪資
+    const at = !self ? null : st.att.find((x) => x.shift === sh.id) || (today ? D.attOf(sh) : null);
+    const h = OS.workH(sh);
+    const wage = seeMoney(D, sh.sid) && s && s.wage;
+    const miss = self && !at && today && sh.s + 5 < D.now.min && sh.e > D.now.min;
+    const w = D.dates.findIndex((ds) => ds.includes(sh.date));
+    return clean({
+      title: `${s ? s.name : '（已離職）'} ${L.md(sh.date)} 的班`,
+      value: `${hm(sh.s)}–${hm(sh.e)}`,
+      calc: [`${L.dayLabel(sh.date)} ${hm(sh.s)}–${hm(sh.e)}：在店 ${h1((sh.e - sh.s) / 60)} 小時，扣休息後有薪 ${h} 小時${sh.draft ? '（草稿，還沒發布）' : ''}`,
+        wage ? `班表預估薪資：${h} 小時 × 時薪 ${money(s.wage)} ＝ ${money(h * s.wage)}` : '',
+        at ? `打卡上班 ${hm(at.in)}${at.late > 5 ? `：比班表晚 ${at.late} 分鐘，算遲到` : at.late > 0 ? `：晚 ${at.late} 分鐘（5 分鐘內不算遲到）` : '：準時'}` : '',
+        at ? (at.out != null ? `打卡下班 ${hm(at.out)}：實際有薪 ${h1(paidH(L.workMin(at, D.now)))} 小時` : `還在上班：到現在 ${h1(L.workMin(at, D.now) / 60)} 小時`) : '',
+        at && wage ? `照打卡算的人力成本 ${money(L.attCost(st, at, D.now))}` : '',
+        !at && self ? (miss ? `班 ${hm(sh.s)} 開始，已經過了 ${D.now.min - sh.s} 分鐘還沒打卡` : sh.date < D.now.date || (today && sh.e <= D.now.min) ? '這個班沒有打卡紀錄' : '還沒到上班時間') : ''],
+      from: [covRef(D, sh.date, sh.s)],
+      to: [today && D.mgr ? ref('laborToday', '', '今天人力成本', '') : null, w >= 0 ? (D.mgr ? ref('wkStaff', `${sh.sid}|${w}`, `${s ? s.name : ''}${w ? '下週' : '本週'}工時`, '') : D.me.id === sh.sid ? ref('myWeek', w, `我${w ? '下週' : '本週'}的工時`, '') : null) : null],
+      why: [miss ? '超過 5 分鐘還沒打卡，會出現在店長的「需要處理」：可能遲到、忘了打卡或沒來，請店長先聯絡本人。' : '',
+        at && at.late > 5 ? '遲到會算進「人員」的本月遲到次數；常遲到的時段可以考慮調班。' : '',
+        BREAK, self ? '薪資和人力成本照打卡時間算；班表是預估。' : '同事的打卡和薪資只有本人和店長看得到。'],
+      todo: D.mgr ? [{ text: '看排班', view: 'schedule', rank: 2 }] : [],
+    });
+  });
+
+  def('attRec', 1, (st, D, a) => {
+    const at = st.att.find((x) => x.id === a);
+    if (!at || (!D.mgr && at.sid !== D.me.id)) return null;
+    const s = L.staffOf(st, at.sid);
+    const sh = st.shifts.find((x) => x.id === at.shift);
+    const m = L.workMin(at, D.now);
+    const forgot = at.out == null && at.date < D.now.date;
+    const wage = seeMoney(D, at.sid) && s && s.wage;
+    return clean({
+      title: `${s ? s.name : '（已離職）'} ${L.md(at.date)} 的打卡`,
+      value: forgot ? '沒有下班紀錄' : `有薪 ${h1(paidH(m))} 小時`,
+      calc: [sh ? `班表 ${hm(sh.s)}–${hm(sh.e)}` : '沒有排班：臨時打卡',
+        `上班 ${hm(at.in)}${sh ? (at.late > 5 ? `：晚 ${at.late} 分鐘，算遲到` : '：準時') : ''}`,
+        forgot ? '沒有打下班卡：補登之前工時先算 0' : at.out == null ? `還在上班，到現在 ${h1(m / 60)} 小時` : `下班 ${hm(at.out)}${at.fixedBy ? `（${name(st, at.fixedBy)} 補登）` : ''}`,
+        forgot ? '' : `在店 ${h1(m / 60)} 小時，扣休息後有薪 ${h1(paidH(m))} 小時`,
+        wage && !forgot ? `${h1(paidH(m))} 小時 × 時薪 ${money(s.wage)} ＝ ${money(L.attCost(st, at, D.now))}` : ''],
+      from: [sh ? ref('shift', sh.id, `${L.md(sh.date)} 的班`, `${hm(sh.s)}–${hm(sh.e)}`) : null],
+      to: [D.mgr ? ref('staffM', at.sid, `${s ? s.name : ''}本月工時`, '') : null, D.mgr && at.date.startsWith(D.month.pre) ? ref('mLabor', '', '本月人力成本', '') : null],
+      why: [forgot ? '忘記打下班卡：店長在「人員」補登下班時間後，工時和薪資才會算對。' : '', !sh ? '沒有排班的臨時打卡也會算工時；常常臨時支援的時段，代表排班可能少排了。' : '', BREAK],
+      todo: forgot && D.mgr ? [{ text: '去補登', view: 'team', rank: 2 }] : [],
+    });
+  });
+
+  const reqLine = (st, l) => `${name(st, l.sid)} 請假 ${L.dayLabel(l.date)}${l.why ? `（${l.why}）` : ''}`;
+  const swapLine = (st, w) => { const sh = st.shifts.find((x) => x.id === w.shift); return `${name(st, w.from)} → ${name(st, w.to)} 換班${sh ? ` ${L.dayLabel(sh.date)} ${hm(sh.s)}–${hm(sh.e)}` : ''}`; };
+  const ST3 = { pending: '待核准', ok: '已核准', no: '已退回' };
+  def('leave', 1, (st, D, a) => {
+    const l = st.leaves.find((x) => x.id === a);
+    if (!l || (!D.mgr && l.sid !== D.me.id)) return null;
+    const has = st.shifts.filter((x) => x.sid === l.sid && x.date === l.date && !x.draft);
+    return clean({
+      title: `請假：${name(st, l.sid)} ${L.md(l.date)}`,
+      value: ST3[l.st] || l.st,
+      calc: [`${reqLine(st, l)}・${l.at ? `${L.md(l.at)} 申請` : ''}`,
+        has.length ? `這天排了 ${has.map((x) => `${hm(x.s)}–${hm(x.e)}`).join('、')}（有薪 ${sum(has, (x) => OS.workH(x))} 小時）${l.st === 'pending' ? '，核准後會自動移除' : ''}` : '這天沒有排班'],
+      from: [],
+      to: has.length ? [covRef(D, l.date, has[0].s)] : [],
+      why: ['依 HR-01：請假要先申請，店長核准後當天的班自動移除。', l.st === 'pending' && has.length ? '核准前先看那幾個小時會不會變成缺人（排班頁的人力熱圖），缺的話要找人補。' : ''],
+      todo: D.mgr && l.st === 'pending' ? [{ text: '去核准', view: 'schedule', rank: 2 }] : [],
+    });
+  });
+  def('swap', 1, (st, D, a) => {
+    const w = st.swaps.find((x) => x.id === a);
+    if (!w || (!D.mgr && w.from !== D.me.id && w.to !== D.me.id)) return null;
+    const sh = st.shifts.find((x) => x.id === w.shift);
+    const f = L.staffOf(st, w.from);
+    const t = L.staffOf(st, w.to);
+    return clean({
+      title: `換班：${name(st, w.from)} → ${name(st, w.to)}`,
+      value: ST3[w.st] || w.st,
+      calc: [swapLine(st, w), w.why ? `原因：${w.why}` : '',
+        sh && D.mgr && f && t ? `人力成本差 ${OS.workH(sh)} 小時 × (${money(t.wage)} − ${money(f.wage)}) ＝ ${money(OS.workH(sh) * (t.wage - f.wage))}` : ''],
+      from: [sh ? ref('shift', sh.id, '這個班', `${hm(sh.s)}–${hm(sh.e)}`) : null],
+      to: [],
+      why: ['依 HR-01：換班要先找好代班同事再申請，店長核准後班表才會換人，兩個人都會收到通知。', sh && t && !OS.availOk(st.avail, w.to, L.dowOf(sh.date), sh.s, sh.e) ? `${t.name}這天登記的可上班時段不包含這個班，核准前先確認。` : ''],
+      todo: D.mgr && w.st === 'pending' ? [{ text: '去核准', view: 'schedule', rank: 2 }] : [],
+    });
+  });
+  def('reqs', 1, (st, D) => {
+    const lv = D.mgr ? D.pendingLeaves : st.leaves.filter((l) => l.sid === D.me.id && l.st === 'pending');
+    const sw = D.mgr ? D.pendingSwaps : st.swaps.filter((s) => s.from === D.me.id && s.st === 'pending');
+    return clean({
+      title: D.mgr ? '待核准的請假與換班' : '我的申請（待核准）',
+      value: `${lv.length + sw.length} 件`,
+      calc: lv.length + sw.length ? [...lv.map((l) => reqLine(st, l)), ...sw.map((w) => swapLine(st, w))] : ['目前沒有待核准的申請'],
+      from: [],
+      to: [D.mgr && lv.length + sw.length ? ref('alerts', '', '需要處理', '') : null],
+      why: [D.mgr ? '待核准的申請會一直留在「需要處理」，越早核准，員工和代班的人越好安排。' : '店長核准或退回後會通知你；臨時請假請直接打給店長。'],
+      todo: [{ text: '看申請', view: 'schedule', rank: 1 }],
+    });
+  });
+
+  def('closeDue', 2, (st, D) => {
+    const c = st.sales[D.now.date];
+    const close = st.store.close || OS.END;
+    const P = D.fin && D.fin.days.find((d) => d.date === D.now.date && d.pend != null);
+    return clean({
+      title: '今天的日結',
+      value: c ? money(c.rev) : '還沒做',
+      calc: [c ? `今天已日結：營收 ${money(c.rev)}、${c.orders} 單` : `今天還沒日結；${hm(close)} 打烊，打烊前 30 分鐘還沒做會出現在「需要處理」`,
+        '打烊三步：盤點 → 日結 → 照建議叫貨（日結是第 2 步）',
+        !c && P ? `今天的成本已經算進財務（食材 ${money(P.food)}、人力 ${money(P.labor)}），營收要等日結後才加進來` : ''],
+      from: [],
+      to: [ref('mRev', '', '本月營收', ''), ref('fc', L.addDays(D.now.date, 7), '下週同一天的預估', '')],
+      why: ['日結的營收和單數是預估、排班、叫貨和財務的源頭：下週同一天的預估就用今天的單數。', '照抄 POS 的日結表：營收和單數必填；外送金額會用來算平台抽成。'],
+      todo: c ? [] : [{ act: 'closeStep', id: 'close', text: '填日結', rank: 2 }],
+    });
+  });
+  def('pubDue', 2, (st, D) => {
+    const n0 = L.addDays(D.mon0, 7);
+    const list = st.shifts.filter((x) => x.date >= n0 && x.date < L.addDays(n0, 7));
+    const X = Sch.stats(D.v, 1);
+    return clean({
+      title: '下週班表',
+      value: st.pub[n0] ? '已發布' : list.length ? `草稿 ${list.length} 個班` : '還沒排',
+      calc: [`下週 ${L.md(n0)}–${L.md(L.addDays(n0, 6))}`, `已排 ${list.length} 個班、${X.hours} 小時`, `時段人力足夠 ${X.okSlots}／${X.slots}`, X.bad ? `勞基法違規 ${X.bad} 項，要先調整` : '勞基法沒有違規', st.pub[n0] ? '已發布，員工都收到通知' : '還沒發布，員工看不到'],
+      from: [ref('wkSlots', 1, '下週時段足夠', ''), ref('wkLaw', 1, '下週勞基法', '')],
+      to: [ref('wkCost', 1, '下週人力成本', '')],
+      why: ['依 HR-01：班表每週四公布，員工提早知道才好安排，臨時換班也會變少。', '發布前員工看不到草稿；發布後每個人都會收到自己的班。'],
+      todo: st.pub[n0] ? [] : [{ text: '去排下週', view: 'schedule', rank: 2 }],
+    });
+  });
+
+  def('cmpItem', 1, (st, D, a) => {
+    const c0 = D.cmp.all.find((x) => x.id === a);
+    if (!c0) return null;
+    const c = D.cmp.open.find((x) => x.id === a) || c0;
+    const due = L.fromAbs(c.dueAt);
+    const nowA = L.absMin(D.now.date, D.now.min);
+    const end = c.fix ? L.absMin(c.fix.date, c.fix.t) : null;
+    const reg = c.at || { date: c.date, t: c.t };
+    return clean({
+      title: `客訴：${L.CMP_CAT[c.cat]}（${L.md(c.date)}）`,
+      value: c.st === 'done' ? '已結案' : L.leftText(c.dueAt - nowA),
+      calc: [`發生：${L.dayLabel(c.date)} ${hm(c.t)}（${L.CMP_CH[c.ch]}）`, `${L.dayLabel(reg.date)} ${hm(reg.t)} ${name(st, c.by)} 登記，負責 ${name(st, c.to)}`,
+        `${L.CMP_LVL[c.lvl]}：${L.CMP_DUE[c.lvl] / 60} 小時內結案 → 期限 ${L.dayLabel(due.date)} ${hm(due.t)}`,
+        c.fix ? `${L.dayLabel(c.fix.date)} ${hm(c.fix.t)} 結案，花了 ${h1((end - L.absMin(reg.date, reg.t)) / 60)} 小時，${end <= c.dueAt ? '準時' : '超過期限'}` : `現在 ${hm(D.now.min)}：${c.dueAt < nowA ? '已經' : ''}${L.leftText(c.dueAt - nowA)}`,
+        c.fix && c.fix.amt && D.mgr ? `補償：${L.CMP_FIX[c.fix.how]} ${money(c.fix.amt)}${c.fix.how === 'refund' ? '（POS 已扣，不另記支出）' : '，記到支出「客訴補償」'}` : '',
+        c.fix ? `原因：${L.CMP_CAUSE[c.fix.cause]}${c.fix.note ? `（${c.fix.note}）` : ''}` : ''],
+      from: [],
+      to: [c.st !== 'done' ? ref('cmpOpen', '', D.mgr ? '待處理客訴' : '指派給我的客訴', '') : null, D.mgr ? ref('cmpCat', c.cat, `${L.CMP_CAT[c.cat]}（近 30 天）`, '') : null, D.mgr && c.fix ? ref('cmpTime', '', '平均結案時間', '') : null, D.mgr && c.fix && c.fix.amt ? ref('cmpComp', '', '本月補償', '') : null],
+      why: [DUE_WHY, c.lvl === 'high' ? '嚴重客訴（異物、吃了不舒服、受傷）期限最短，登記當下就通知老闆。' : '',
+        c.st !== 'done' && c.dueAt < nowA ? '已經超過期限：客人等越久越容易變成網路負評，先打電話或回覆平台。' : ''],
+      todo: [],
+    });
+  });
+  def('cmpHour', 2, (st, D, a) => {
+    const h = +a;
+    const r30 = D.cmp.r30;
+    const list = r30.filter((c) => Math.floor(c.t / 60) === h);
+    const share = list.length / Math.max(1, r30.length);
+    const hs = L.hourShare(h);
+    return clean({
+      title: `${h}:00–${h + 1}:00 的客訴（近 30 天）`,
+      value: `${list.length} 件`,
+      calc: [...list.slice(0, 6).map((c) => cmpLine(st, c)), list.length > 6 ? `還有 ${list.length - 6} 件` : '',
+        `近 30 天共 ${r30.length} 件，這個小時占 ${pct(share)}`, `這個小時的單量平常占一天的 ${pct(hs)}（來客曲線）`],
+      from: [covRef(D, D.now.date, h * 60)],
+      to: [ref('cmpM', '', '本月客訴', '')],
+      why: [list.length && share > hs * 1.5 ? '客訴的比例比單量的比例高很多：這個時段可能人手不夠或備料來不及，排班和備料先看這裡。' : list.length ? '客訴的比例和單量的比例差不多：單量多的時段客訴本來就會多一點。' : '這個小時近 30 天沒有客訴。'],
+      todo: [],
+    });
+  });
+  def('cmpMine', 1, (st, D) => {
+    const xs = D.cmp.mine;
+    return clean({
+      title: '我登記的客訴',
+      value: `${xs.length} 件`,
+      calc: xs.length ? [...xs.slice(0, 6).map((c) => `${cmpLine(st, c)}・${c.st === 'done' ? '已結案' : '處理中'}`), `已結案 ${xs.filter((c) => c.st === 'done').length} 件`] : ['還沒有登記過'],
+      from: [],
+      to: [],
+      why: ['客人反映的事先照客人的話記下來，店長會指派、處理和決定補償；結案後你也看得到結果。'],
+      todo: [],
+    });
+  });
+
+  def('staffM', 2, (st, D, a) => {
+    const s = L.staffOf(st, a);
+    if (!s) return null;
+    const M = D.month;
+    const att = st.att.filter((x) => x.sid === a && x.date.startsWith(M.pre)).sort((x, y) => (x.date + String(x.in).padStart(4, '0')).localeCompare(y.date + String(y.in).padStart(4, '0')));
+    const hrs = M.hours[a] || 0;
+    const late = att.filter((x) => x.late > 5).length;
+    return clean({
+      title: `${s.name} 本月工時與薪資`,
+      value: s.wage ? `${hrs.toFixed(1)} 小時・${money(hrs * s.wage)}` : `${hrs.toFixed(1)} 小時`,
+      calc: [`本月打卡 ${att.length} 次`, ...att.slice(-5).map((x) => `${L.md(x.date)} ${hm(x.in)}–${x.out != null ? hm(x.out) : '（還在上班或沒打下班卡）'}：有薪 ${h1(paidH(L.workMin(x, D.now)))} 小時`),
+        att.length > 5 ? `…前面還有 ${att.length - 5} 次` : '', s.wage ? `合計 ${hrs.toFixed(1)} 小時 × 時薪 ${money(s.wage)} ＝ ${money(hrs * s.wage)}` : `合計 ${hrs.toFixed(1)} 小時（沒有設定時薪）`,
+        `遲到 ${late} 次（晚 5 分鐘以上）`, s.role === 'staff' ? (s.ft ? '全職' : `兼職，每週最多 ${s.cap} 小時`) : L.ROLE[s.role]],
+      from: att.length ? [ref('attRec', att[att.length - 1].id, '最近一次打卡', '')] : [],
+      to: [ref('mLabor', '', '本月人力成本', money(M.labor))],
+      why: [BREAK, '這是照打卡算的估計；加班費、勞健保、獎金另外算，實際以薪資單為準。', late >= 3 ? '本月遲到 3 次以上：可以了解原因，或調整到比較適合的班。' : ''],
+      todo: [],
+    });
+  });
+  def('lateM', 2, (st, D) => {
+    const M = D.month;
+    const xs = st.att.filter((x) => x.date.startsWith(M.pre) && x.late > 5);
+    return clean({
+      title: '本月遲到',
+      value: `${xs.length} 次`,
+      calc: xs.length ? xs.slice(-8).map((x) => `${L.md(x.date)} ${name(st, x.sid)}：${hm(x.in)} 上班，晚 ${x.late} 分鐘`) : ['本月還沒有人遲到'],
+      from: [],
+      to: [],
+      why: ['打卡比班表晚 5 分鐘以上才算遲到。', '同一個人或同一個時段常遲到，可以先了解原因（交通、課表），再調整班表。'],
+      todo: [],
+    });
+  });
+  def('wkStaff', 1, (st, D, a) => {
+    const [sid, w0] = String(a).split('|');
+    const w = +w0 || 0;
+    if (!D.mgr && sid !== D.me.id) return null;
+    const s = L.staffOf(st, sid);
+    if (!s) return null;
+    const Lw = Sch.law(D.v, w);
+    const p = Lw.per[sid] || { hours: 0, ot: 0, pay: 0 };
+    const mine = Sch.shifts(D.v, w).filter((x) => x.sid === sid && (D.mgr || !x.draft)).sort((x, y) => x.d - y.d || x.s - y.s);
+    const iss = Lw.issues.filter((i) => i.sid === sid);
+    return clean({
+      title: `${s.name}${w ? '下週' : '本週'}的工時`,
+      value: `${p.hours} 小時${p.ot ? `・加班 ${p.ot} 小時` : ''}`,
+      calc: [...mine.map((x) => `${L.dayLabel(D.dates[w][x.d])} ${hm(x.s)}–${hm(x.e)}：有薪 ${OS.workH(x)} 小時${x.draft ? '（草稿）' : ''}`), mine.length ? '' : '這週沒有排班',
+        `合計 ${p.hours} 小時${p.ot ? `，超過 40 小時的 ${p.ot} 小時算加班` : ''}`,
+        s.wage ? `${p.hours} 小時 × ${money(s.wage)}${p.ot ? ` ＋ 加班 ${p.ot} 小時 × ${money(s.wage)} × 0.34` : ''} ＝ ${money(p.pay)}` : '',
+        s.role === 'staff' && !s.ft ? `兼職每週最多 ${s.cap} 小時${p.hours > s.cap ? `：多排了 ${h1(p.hours - s.cap)} 小時` : ''}` : '',
+        ...iss.map((i) => `${i.lvl === 'bad' ? '違規' : '提醒'}：${i.rule}（${i.text}）`)],
+      from: [],
+      to: [D.mgr ? ref('wkCost', w, `${w ? '下週' : '本週'}人力成本`, '') : null, iss.length ? ref('wkLaw', w, '勞基法檢查', '') : null],
+      why: [iss.some((i) => i.lvl === 'bad') ? '有違反勞基法的班：要先調整再發布。' : '', p.ot ? '一週超過 40 小時要付加班費（這裡用 1.34 倍估）；可以把部分時段改給工時還不多的人。' : '', BREAK],
+      todo: D.mgr ? [{ text: '看排班', view: 'schedule', rank: 2 }] : [],
+    });
+  });
+  def('org', 2, (st, D, a) => {
+    const xs = st.staff.filter((s) => s.active && s.role === 'staff' && s.area === a);
+    if (!xs.length) return null;
+    const cap = sum(xs, (s) => (s.ft ? 40 : s.cap || 0));
+    return clean({
+      title: `${a === 'kitchen' ? '廚房' : a === 'floor' ? '外場' : L.AREA[a]}的人力`,
+      value: `${xs.length} 人`,
+      calc: [...xs.map((s) => `${s.name}：${s.ft ? '全職（每週約 40 小時）' : `兼職，每週最多 ${s.cap} 小時`}${D.rank >= 2 ? `・時薪 ${money(s.wage)}` : ''}`), `全職 ${xs.filter((s) => s.ft).length} 人、兼職 ${xs.filter((s) => !s.ft).length} 人，每週最多可排約 ${cap} 小時`],
+      from: [],
+      to: [ref('wkSlots', 0, '本週時段足夠', '')],
+      why: ['每一組能排的時數上限，決定 AI 排班排得出多少時段；尖峰常缺人時，先看是哪一組的人不夠。'],
+      todo: [],
+    });
+  });
+
+  def('po', 1, (st, D, a) => {
+    const p = st.pos.find((x) => x.id === a);
+    if (!p) return null;
+    const i = st.ing.find((x) => x.id === p.iid) || { name: '（已刪除的食材）', unit: '' };
+    const arr = p.st === 'arrived' && p.arr;
+    const less = arr && p.got != null && p.got !== p.qty;
+    return clean({
+      title: `叫貨單 ${p.id}`,
+      value: `${i.name} ${qty(p.qty, i.unit)}`,
+      calc: [`${L.dayLabel(p.date)} ${hm(p.at)}${p.by ? ` ${name(st, p.by)}` : ''} 叫貨：${i.name} ${qty(p.qty, i.unit)}，${p.sup}`,
+        D.mgr ? `金額：${qty(p.qty, i.unit)} × 單價 ${money(p.qty ? p.cost / p.qty : 0)} ＝ ${money(p.cost)}` : '',
+        p.ship ? `總部 ${L.md(p.ship.date)} ${hm(p.ship.at)} 出貨` : '',
+        arr ? `${L.md(arr.date)} ${hm(arr.at)} 驗收 ${qty(p.got != null ? p.got : p.qty, i.unit)}${less ? `（少 ${qty(p.qty - p.got, i.unit)}）` : ''}` : `在途：${L.dueText(p, D.now)}`],
+      from: [i.id ? ref('ing', p.iid, i.name, '') : null],
+      to: [D.mgr ? ref('mFood', p.date.startsWith(D.month.pre) ? '' : p.date.slice(0, 7), '食材成本', '') : null, !arr ? ref('inbound', '', '叫貨在途', '') : null, D.mgr && st.hq && p.sup === '中央廚房' ? ref('sup', `中央廚房|${mon(D, p.date.slice(0, 7))}`, '供應商：中央廚房', '') : null],
+      why: [arr ? '驗收後庫存才會增加；到貨少的照實收量入庫。' : '貨到了請廚房按「驗收」，填實際收到的量，庫存和成本才會對。',
+        D.mgr ? '叫貨金額算在叫貨那天的食材成本（不是用掉那天）。' : '',
+        st.hq && p.sup === '中央廚房' ? '中央廚房的物料款：加盟店在下個月的總部對帳單一起付；直營店是內部調撥。' : ''],
+      todo: arr ? [] : [{ act: 'receive', id: p.id, text: '驗收', rank: 1 }],
+    });
+  });
+  def('sup', 2, (st, D, a) => {
+    const [sn, m0] = String(a).split('|');
+    const { M, F } = fm(st, D, m0);
+    const x = F.sup[sn];
+    if (!x) return null;
+    const list = st.pos.filter((p) => (p.sup || '其他') === sn && p.date.startsWith(M.pre));
+    const by = {};
+    list.forEach((p) => { by[p.iid] = (by[p.iid] || 0) + p.cost; });
+    const share = x.cost / Math.max(1, M.po);
+    return clean({
+      title: `供應商：${sn}（${mName(D, M)}）`,
+      value: money(x.cost),
+      calc: [`${mName(D, M)}叫貨 ${x.n} 張，合計 ${money(x.cost)}`, ...Object.entries(by).sort((p, q) => q[1] - p[1]).slice(0, 5).map(([iid, c]) => `${(st.ing.find((y) => y.id === iid) || { name: '（已刪除）' }).name}：${money(c)}`),
+        `占全部叫貨 ${money(M.po)} 的 ${pct(share)}`],
+      from: [],
+      to: [ref('mFood', ma(D, M), '食材成本', '')],
+      why: [share >= 0.4 ? '叫貨集中在這一家：量大有議價空間，但也要有第二家備用，避免缺貨。' : '叫貨分散在幾家：比較不怕單一供應商缺貨。', sn === '中央廚房' && st.hq ? '中央廚房是總部指定的供應商：物料款會進總部對帳單，到貨少的照實收量算。' : ''],
+      todo: [],
+    });
+  });
+  def('exp', 2, (st, D, a) => {
+    if (!a) {
+      const F = D.fin;
+      return clean({
+        title: '本月支出紀錄',
+        value: `${F.exp.length} 筆・${money(sum(F.exp, (e) => e.amt))}`,
+        calc: [...Object.keys(F.byCat).sort((p, q) => F.byCat[q] - F.byCat[p]).map((c) => `${L.EXP[c]}：${money(F.byCat[c])}`), `合計 ${money(sum(F.exp, (e) => e.amt))}（臨時採購 ${money(F.byCat.food || 0)} 算食材，其他 ${money(F.other)} 算其他支出）`],
+        from: [],
+        to: [ref('expM', '', '其他支出', ''), ref('mFood', '', '食材成本', '')],
+        why: ['店長和老闆在「財務 → 登記支出」記的每一筆；客訴補償結案時會自動記一筆。'],
+        todo: [],
+      });
+    }
+    const e = (st.exp || []).find((x) => x.id === a);
+    if (!e) return null;
+    const m0 = mon(D, e.date.slice(0, 7));
+    return clean({
+      title: `支出：${e.note || L.EXP[e.cat]}`,
+      value: money(e.amt),
+      calc: [`${L.dayLabel(e.date)} ${hm(e.at || 0)} ${name(st, e.by)} 登記`, `類別：${L.EXP[e.cat] || e.cat}`, e.cat === 'food' ? '算進食材成本（臨時採購）' : '算進其他支出',
+        e.cmp ? '這筆是客訴補償：結案時自動記的' : '', e.amt >= 3000 ? '3,000 元以上：店長登記時會通知老闆' : ''],
+      from: [],
+      to: [e.cat === 'food' ? ref('mFood', m0, '食材成本', '') : ref('expM', m0, '其他支出', ''), ref('expCat', `${e.cat}|${m0}`, L.EXP[e.cat], ''), ref('finDay', e.date, `${L.md(e.date)} 的損益`, '')],
+      why: ['支出算在登記的那一天：每日損益那一天的「食材」或「其他」就包含這一筆。'],
+      todo: [],
+    });
+  });
+  def('per100', 2, (st, D, a) => {
+    const { M, F } = fm(st, D, a);
+    if (!M.rev) return null;
+    const own = D.rank >= 3 && !F.hidden;
+    const p = (x) => Math.round((x / M.rev) * 100);
+    const left = own ? F.net : M.rev - F.varCost;
+    const parts = [['食材', M.food], ['人力', M.labor], [L.feeName(F), F.fee], ['其他支出', F.other], ...(own ? [['固定成本', F.fixed]] : [])];
+    return clean({
+      title: `${mName(D, M)}每收 100 元`,
+      value: `${own ? '最後剩' : '扣掉後剩'} ${p(left)} 元`,
+      calc: [...parts.map(([l, v]) => `${l} ${money(v)} ÷ 營收 ${money(M.rev)} × 100 ＝ ${p(v)} 元`), `100 − ${parts.map(([, v]) => p(v)).join(' − ')} ≈ ${p(left)} 元（四捨五入，可能差 1 元）`],
+      from: [ref('mFood', ma(D, M), '食材', ''), ref('mLabor', ma(D, M), '人力', ''), ref('fee', ma(D, M), L.feeName(F), ''), ref('expM', ma(D, M), '其他支出', ''), own ? ref('fixedM', ma(D, M), '固定成本', '') : null],
+      to: [own ? ref('pl', ma(D, M), '淨利', '') : ref('contrib', ma(D, M), '扣掉變動成本後', '')],
+      why: ['把每一塊錢拆開看：哪一項吃掉最多，就從那一項先改。', own ? '一般餐廳每收 100 元最後剩 8–20 元。' : '扣掉變動成本後剩的錢，還要付房租、老闆薪資這些固定成本。'],
+      todo: [],
+    });
+  });
+  def('flow', 1, (st, D) => {
+    const steps = L.flow(st, D);
+    const nm0 = { done: '已完成', now: '該做了', todo: '還沒到' };
+    return clean({
+      title: '今天的流程',
+      value: `${steps.filter((x) => x.state === 'done').length}／${steps.length} 完成`,
+      calc: steps.map((x, i) => `${i + 1}. ${x.title}：${x.sub}（${nm0[x.state]}）`),
+      from: [],
+      to: [],
+      why: [`依你的角色（${L.ROLE[D.me.role]}）和現在的時間排出今天要做的事；做完會自動打勾。`, '「該做了」是時間到了，或有東西在等你（例如貨到了、有人還沒打卡）。'],
+      todo: [],
+    });
+  });
+
+  // 加盟連鎖的門市：總部對帳單、巡店改善、總部 SOP、總部菜單、開放加盟前的準備度
+  def('bill', 3, (st, D, a) => {
+    const C = L.chain;
+    const b = D.hq && D.hq.bills.find((x) => x.id === a);
+    if (!b) return null;
+    const mn = `${+b.mon.slice(5)} 月`;
+    return clean({
+      title: `${mn}總部對帳單`,
+      value: money(b.total),
+      calc: [`${mn}日結 ${b.days} 天${b.from ? `（${L.md(b.from)}–${L.md(b.to)}）` : ''}，營收合計 ${money(b.rev)}`,
+        `權利金：${money(b.rev)} × ${(b.pct * 100).toFixed(1)}% ＝ ${money(b.roy)}`, `行銷基金：${money(b.rev)} × ${(b.mkt * 100).toFixed(1)}% ＝ ${money(b.mktAmt)}`,
+        `中央廚房物料：${b.cenN} 張叫貨單 ＝ ${money(b.cen)}（到貨少的照實收量）`, `合計 ${money(b.roy)} ＋ ${money(b.mktAmt)} ＋ ${money(b.cen)} ＝ ${money(b.total)}`,
+        ...(b.pay || []).map((x) => `${L.md(x.date)} 付款 ${money(x.amt)}（${C.PAY_HOW[x.how] || x.how}）`), `已付 ${money(b.paidAmt)}，還要付 ${money(b.left)}，${L.dayLabel(b.due)} 前`, `狀態：${b.label}`],
+      from: [ref('mRev', b.mon === D.month.pre ? '' : b.mon, `${mn}營收`, money(b.rev)), ref('fee', b.mon === D.month.pre ? '' : b.mon, `${mn}抽成＋權利金`, ''), ref('sup', `中央廚房|${b.mon === D.month.pre ? '' : b.mon}`, '供應商：中央廚房', '')],
+      to: [],
+      why: ['權利金和行銷基金照日結的營收算，跟財務頁「抽成＋權利金」裡的是同一筆；物料款可以對「供應商：中央廚房」。',
+        b.st === 'sent' ? '金額沒問題就按確認；有疑問寫清楚哪裡，總部回覆後會重開。' : b.st === 'ask' ? '你提出的疑問總部會回覆，重開後再確認一次。' : '',
+        b.over ? `已經超過 ${L.md(b.due)} 的付款期限，總部會提醒。` : ''],
+      todo: [],
+    });
+  });
+  def('fix', 2, (st, D, a) => {
+    const C = L.chain;
+    const [aid, item] = String(a).split('|');
+    const au = ((st.hq && st.hq.audits) || []).find((x) => x.id === aid);
+    const f = au && au.fixes.find((x) => x.item === item);
+    if (!f) return null;
+    const it = C.AUDIT_ITEMS.find((x) => x.id === item);
+    const over = f.st === 'open' && D.now.date > f.due;
+    return clean({
+      title: '巡店改善事項',
+      value: f.st === 'ok' ? '已結案' : f.st === 'done' ? '等總部確認' : over ? '逾期' : `${L.md(f.due)} 前`,
+      calc: [`${L.dayLabel(au.date)} ${au.by} 巡店：${au.score} 分（${C.grade(au.score)}）`, it ? `不合格的項目：${it.sec}・${it.t}` : '', `看到的：${f.text}`,
+        `要在 ${C.AUDIT_FIX_DAYS} 天內改善 → ${L.dayLabel(f.due)} 前回報`, f.done ? `${L.md(f.done.date)} ${f.done.by} 回報：${f.done.note}` : over ? `已經過了期限 ${Math.round((Date.parse(D.now.date) - Date.parse(f.due)) / 864e5)} 天，還沒回報` : '還沒回報',
+        ...(f.hist || []).map((x) => `${L.md(x.date)} ${x.text}`)],
+      from: [],
+      to: [],
+      why: ['巡店不合格的項目會變成改善事項：店長回報怎麼改善，總部督導確認後才結案；不行就退回並寫原因，期限延 2 天。', over ? '逾期會出現在總部的「需要總部處理」，督導會來追。' : ''],
+      todo: [],
+    });
+  });
+  def('hqDoc', 1, (st, D, a) => {
+    const d = st.docs.find((x) => x.id === a);
+    if (!d || !d.upd) return null;
+    const act = L.active(st);
+    const read = act.filter((s) => d.upd.ack.includes(s.id));
+    const me = d.upd.ack.includes(D.me.id);
+    return clean({
+      title: `${d.id}《${d.title}》${d.ver}`,
+      value: D.mgr ? `已讀 ${read.length}／${act.length} 人` : me ? '你已讀' : '你還沒讀',
+      calc: [`總部 ${L.dayLabel(d.upd.date)} 更新到 ${d.ver}`, `改了什麼：${d.upd.chg || '內容更新'}`,
+        D.mgr ? `已讀：${read.map((s) => s.name).join('、') || '還沒有人'}` : '', D.mgr && read.length < act.length ? `還沒讀：${act.filter((s) => !d.upd.ack.includes(s.id)).map((s) => s.name).join('、')}` : ''],
+      from: [],
+      to: [],
+      why: ['總部的 SOP 門市不能改，每家店同時換成新版；已讀人數總部看得到，太少會請店長在朝會提醒。'],
+      todo: me ? [] : [{ act: 'hqDocRead', id: d.id, text: '看內容', rank: 1 }],
+    });
+  });
+  def('menu', 1, (st, D, a) => {
+    const C = L.chain;
+    const m = (st.menu || []).find((x) => x.id === a);
+    if (!m) return null;
+    const now = C.priceOn(m, D.now.date);
+    return clean({
+      title: `${m.name}（${C.MENU_CAT[m.cat] || ''}）`,
+      value: money(now),
+      calc: [`現在售價 ${money(now)}`, m.next ? (m.next.from > D.now.date ? `總部已設定：${L.dayLabel(m.next.from)} 起改成 ${money(m.next.price)}（${m.next.price >= m.price ? '+' : '−'}${money(Math.abs(m.next.price - m.price))}）` : `${L.md(m.next.from)} 起從 ${money(m.price)} 調成 ${money(m.next.price)}`) : '',
+        m.portion ? `標準份量：${m.portion}` : ''],
+      from: [],
+      to: [],
+      why: ['菜單和售價由總部統一，每家店一樣；到了生效日各店的菜單自動換。', '標準份量是出餐和巡店檢查的依據，也是算食材成本的基準。'],
+      todo: [],
+    });
+  });
+  def('ready', 2, (st, D, a) => {
+    const C = L.chain;
+    const r = C.ready(st, D).find((x) => x.k === a);
+    if (!r) return null;
+    const lines = {
+      days: [`已經做了日結的天數：${Object.keys(st.sales).length} 天`],
+      net: D.rank >= 3 && D.fin ? [`本月淨利 ${money(D.fin.net)} ÷ 營收 ${money(D.month.rev)}`, `本月已日結 ${D.fin.n} 天（少於 ${C.MINDAYS} 天先不判斷）`] : ['淨利只有老闆看得到'],
+      prime: [`（食材 ${money(D.month.food)} ＋ 人力 ${money(D.month.labor)}）÷ 營收 ${money(D.month.rev)}`],
+      cmp: ['近 30 天客訴件數 ÷ 近 30 天單數 × 1,000；逾期＝超過期限還沒結案'],
+      sop: [`知識中心的文件 ${st.docs.length} 份`],
+      tasks: [`設定裡有標準時間的每日任務 ${st.tasks.filter((t) => !t.date).length} 項`],
+      central: [`供應商是中央廚房的食材：${st.ing.filter((i) => /中央廚房/.test(i.sup || '')).map((i) => i.name).join('、') || '沒有'}`],
+    };
+    return clean({
+      title: `開放加盟前的準備度：${r.label}`,
+      value: r.value,
+      calc: [...(lines[a] || []), `標準：${r.need}`, r.ok == null ? '看不到，不判斷' : r.ok ? '已達成' : '還沒達成'],
+      from: [a === 'prime' ? ref('prime', '', '主要成本率', '') : a === 'net' ? ref('pl', '', '淨利', '') : a === 'cmp' ? ref('cmpM', '', '本月客訴', '') : null],
+      to: [],
+      why: ['加盟店照第一家店複製：第一家店的數字穩、流程寫成 SOP 和每日任務、味道靠中央廚房一致，加盟主才做得起來。'],
+      todo: [],
+    });
+  });
+  // 建議頁：四象限和總計
+  def('advQ', 2, (st, D, a) => {
+    const open = (D.advice || []).filter((x) => !x.mark);
+    const Q = { hot: ['馬上處理', (x) => x.lvl === 'high' && x.imp < 10000], top: ['先做', (x) => x.lvl === 'high' && x.imp >= 10000], low: ['有空再做', (x) => x.lvl !== 'high' && x.imp < 10000], plan: ['排進計畫', (x) => x.lvl !== 'high' && x.imp >= 10000] };
+    const q = Q[a];
+    if (!q) return null;
+    const xs = open.filter(q[1]).sort((x, y) => y.imp - x.imp);
+    return clean({
+      title: `四象限：${q[0]}`,
+      value: `${xs.length} 項`,
+      calc: [`急不急：${a === 'hot' || a === 'top' ? '「先處理」等級' : '不是「先處理」等級'}；金額：每月影響${a === 'top' || a === 'plan' ? ' 1 萬以上' : '不到 1 萬'}`, ...xs.map((x) => `${x.title}${x.kind !== 'none' ? `：${x.kind === 'gain' ? '每月約 +' : '每月約多花 '}${money(x.imp)}` : ''}`)],
+      from: xs.slice(0, 4).map((x) => ref('adv', x.id, x.title, '')),
+      to: [],
+      why: ['先做「急又金額大」的，再做「急但金額小」的；不急的照金額排進計畫。'],
+      todo: [],
+    });
+  });
+  def('advSum', 2, (st, D, a) => {
+    const all = D.advice || [];
+    const open = all.filter((x) => !x.mark);
+    const pick = { gain: open.filter((x) => x.kind === 'gain'), cost: open.filter((x) => x.kind === 'cost'), high: open.filter((x) => x.lvl === 'high'), done: all.filter((x) => x.mark) }[a];
+    if (!pick) return null;
+    const T = { gain: '全部做到，每月約多', cost: '補上缺口要多花', high: '要先處理', done: '已處理' };
+    const money0 = a === 'gain' || a === 'cost';
+    return clean({
+      title: T[a],
+      value: money0 ? money(sum(pick, (x) => x.imp)) : `${pick.length} 項`,
+      calc: pick.length ? [...pick.map((x) => `${x.title}${money0 ? `：${money(x.imp)}` : x.mark ? `（${x.mark.st === 'done' ? '採用' : '略過'}）` : ''}`), money0 ? `合計 ${money(sum(pick, (x) => x.imp))}` : ''] : ['目前沒有'],
+      from: pick.slice(0, 5).map((x) => ref('adv', x.id, x.title, '')),
+      to: [],
+      why: [a === 'gain' ? '每一項都用保守的比例估（例如 10%），加起來是全部做到的上限，實際要看執行。' : a === 'cost' ? '補人、補時段要多付的人力成本；換到的是尖峰不缺人、出餐不慢、客訴變少。' : a === 'high' ? '「先處理」是會直接影響客人或今天營運的事。' : '採用或略過的建議，資料變了（下週或下個月）會重新出現。'],
+      todo: [],
+    });
+  });
+
+  def('task', 1, (st, D, a) => {
+    const t = D.tasks.find((x) => x.id === a);
+    if (!t) return null;
+    const S0 = OS.SEED;
+    const ph = S0 && S0.phases.find((p) => t.due >= p.s && t.due < p.e);
+    return clean({
+      title: `任務：${t.title}`,
+      value: t.done ? `${name(st, t.done.by)} ${hm(t.done.at)} 完成` : t.overdue ? '逾時' : `${hm(t.due)} 前`,
+      calc: [`標準時間：${hm(t.due)} 前${ph ? `（${ph.name}）` : ''}`, `負責：${L.AREA[t.area] || '全員'}`, t.date ? '只有今天的任務（店長臨時加的）' : '每天的固定任務',
+        t.done ? `${name(st, t.done.by)} ${hm(t.done.at)} 打勾${t.done.at > t.due ? `，比標準晚 ${t.done.at - t.due} 分鐘` : '，在時間內'}` : t.overdue ? `現在 ${hm(D.now.min)}，已經過了 ${D.now.min - t.due} 分鐘還沒勾` : `還有 ${t.due - D.now.min} 分鐘`,
+        t.sop ? `做法看 ${t.sop}` : ''],
+      from: [],
+      to: [ref('tasks', '', '今天的任務', '')],
+      why: ['每日任務來自設定，每天重新開始；打勾會記錄是誰、幾點完成，店長和總部巡店都看得到。', t.overdue ? '過了標準時間還沒勾，會出現在店長的「需要處理」。' : ''],
+      todo: [],
+    });
+  });
   /* ================= 對外 ================= */
   L.whyRank = (k) => RANK[k] || 3;
   // 連結沒寫數字時，補上那個數字現在的值（只算一層，不會互相無限呼叫）

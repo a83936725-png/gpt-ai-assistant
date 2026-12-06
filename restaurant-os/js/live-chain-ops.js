@@ -746,4 +746,252 @@
   C.demoShipped = function demoShipped(st) {
     st.pos.filter((p) => p.sup === C.CK && p.st === 'arrived' && p.arr && !p.ship).forEach((p) => { p.ship = { date: p.arr.date, at: Math.max(0, Math.min(p.arr.at - 60, 8 * 60)), by: '陳師傅' }; });
   };
+  /* ================= 總部的數字說明（第二階段）：對帳、巡店、中央採購、SOP 已讀、菜單、標準、提醒 =================
+     每一個回傳 { title, value, calc[], why[], rel[] }；rel 是相關的數字，可以一路點下去（h＝C.view() 的結果）。 */
+  const W = C.WHY;
+  const md = (d) => L.md(d);
+  const hmm = (t) => OS.hm(t);
+  const mnOf = (mon) => `${+mon.slice(5)} 月`;
+  const rel = (k, id, label) => ({ k, id: id == null ? '' : String(id), label });
+  const rowOf = (h, id) => (h.dash ? h.dash.rows.find((x) => x.id === id) : null);
+  const ok = (o) => ({ ...o, calc: o.calc.filter(Boolean), why: o.why.filter(Boolean), rel: (o.rel || []).filter(Boolean) });
+  const allBills = (h) => (h.bills ? [...h.bills.rows.map((r) => ({ id: r.id, short: r.short, b: r.bill, calc: r.calc })), ...h.bills.old.map((r) => ({ id: r.id, short: r.short, b: r.bill }))] : []);
+  const days = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
+
+  W.bill = (h, id) => {
+    const [sid, mon] = id.split('|');
+    const r = allBills(h).find((x) => x.id === sid && ((x.b && x.b.mon === mon) || (!x.b && x.calc && x.calc.mon === mon)));
+    if (!r) return null;
+    const b = r.b;
+    const x = b || r.calc;
+    const mn = mnOf(mon);
+    return ok({
+      title: `${r.short} ${mn}對帳單`,
+      value: money(x.total),
+      calc: [`${mn}日結 ${x.days} 天${x.from ? `（${md(x.from)}–${md(x.to)}）` : ''}，營收合計 ${money(x.rev)}`,
+        `權利金：${money(x.rev)} × ${(x.pct * 100).toFixed(1)}% ＝ ${money(x.roy)}`, `行銷基金：${money(x.rev)} × ${(x.mkt * 100).toFixed(1)}% ＝ ${money(x.mktAmt)}`,
+        `中央廚房物料：${x.cenN} 張叫貨單 ＝ ${money(x.cen)}（到貨少的照實收量）`, `合計 ${money(x.roy)} ＋ ${money(x.mktAmt)} ＋ ${money(x.cen)} ＝ ${money(x.total)}`,
+        ...(b ? [...(b.hist || []).map((y) => `${md(y.date)} ${hmm(y.t)} ${y.text}`), `已收 ${money(b.paidAmt)}，還差 ${money(b.left)}；${md(b.due)} 前付款`, `狀態：${b.label}`] : [`還沒開立：開立後 ${md(C.billDue(mon))} 前付款`])],
+      why: ['權利金和行銷基金照加盟店每天的日結營收算，跟加盟店財務頁「抽成＋權利金」是同一筆；物料款對得上加盟店的「供應商：中央廚房」。兩邊對得起來，加盟主才放心。',
+        !b ? '每月 1 日開立上個月的對帳單；按「開立」之後加盟主會收到通知。' : b.st === 'ask' ? `加盟主的疑問：「${b.ask.note}」。回覆並重開後，金額會照最新的日結和叫貨單重算一次。` : b.st === 'sent' ? '等加盟主在自己的「財務」確認金額。' : '',
+        b && b.over ? '已經過了付款期限：先聯絡加盟主確認付款時間；分期就分次登記收款。' : ''],
+      rel: [rowOf(h, sid) && rowOf(h, sid).royAll != null ? rel('roy', sid, `${r.short} 本月權利金（到目前）`) : null, h.bills && mon === h.bills.mon ? rel('billTot', 'total', `${mn}應收合計`) : null],
+    });
+  };
+  W.billTot = (h, id) => {
+    const bv = h.bills;
+    if (!bv) return null;
+    const t = bv.tot;
+    const mn = mnOf(bv.mon);
+    const issued = bv.rows.filter((r) => r.bill);
+    const T = {
+      total: [`${mn}應收`, money(t.total), [...issued.map((r) => `${r.short}：${money(r.bill.total)}`), ...bv.rows.filter((r) => !r.bill).map((r) => `${r.short}：還沒開立（試算 ${money(r.calc.total)}，不算進應收）`), `已開立 ${t.issued}／${t.n} 家，合計 ${money(t.total)}`], '只算已經開立的對帳單。'],
+      paid: ['已收', money(t.paid), [...issued.map((r) => `${r.short}：${money(r.bill.paidAmt)}`), `合計 ${money(t.paid)} ÷ 應收 ${money(t.total)} ＝ ${t.total ? Math.round((t.paid / t.total) * 100) : 0}%`], '登記收款時記的金額；分期就分次登記。'],
+      left: ['未收', money(t.left), [...issued.map((r) => `${r.short}：${money(r.bill.total)} − 已收 ${money(r.bill.paidAmt)} ＝ ${money(r.bill.left)}`), `合計 ${money(t.left)}，${md(bv.due)} 到期`], `${mn}的對帳單在次月 ${C.BILL_DUE} 日（${md(bv.due)}）前付款。`],
+      over: ['逾期未收', money(t.over), [...allBills(h).filter((x) => x.b && x.b.over).map((x) => `${x.short} ${mnOf(x.b.mon)}：還差 ${money(x.b.left)}（${md(x.b.due)} 到期）`), `合計 ${money(t.over)}（${t.overN} 張）`], '過了付款期限還沒收齊的，包括之前月份的；會出現在總覽的「需要總部處理」。'],
+    }[id];
+    if (!T) return null;
+    return ok({ title: T[0], value: T[1], calc: T[2], why: [T[3], '權利金照日結營收算，物料款照叫貨單算：加盟主在自己的財務頁看得到同樣的數字。'], rel: issued.map((r) => rel('bill', `${r.id}|${bv.mon}`, `${r.short} ${mn}對帳單`)) });
+  };
+  W.policy = (h) => {
+    const p = h.meta.policy;
+    const fr = h.meta.stores.filter((s) => s.type === 'fr');
+    return ok({
+      title: '總部標準：權利金、分享設定、門檻',
+      value: `權利金 ${p.roy}%＋行銷基金 ${p.mkt}%`,
+      calc: [`權利金＝營收 × ${p.roy}%；行銷基金＝營收 × ${p.mkt}%；直營店不收`, `套用的加盟店 ${fr.length} 家${fr.length ? `：${fr.map((s) => s.short).join('、')}` : ''}`,
+        `加盟店分享給總部：營收與單數${Object.keys(C.SHARE).filter((k) => p.share[k]).map((k) => `、${C.SHARE[k]}`).join('')}${Object.keys(C.SHARE).some((k) => !p.share[k]) ? `（不分享：${Object.keys(C.SHARE).filter((k) => !p.share[k]).map((k) => C.SHARE[k]).join('、')}）` : ''}`,
+        `門檻：${Object.entries(C.TH).map(([k, x]) => `${x.label} ${x.hi ? '≤' : '≥'} ${p.th[k]}${k === 'cmp' ? ' 件' : '%'}`).join('、')}`],
+      why: ['照營收收：營收越好，總部和加盟主一起賺。門檻超過會出現在總覽的「需要總部處理」。', '在「總部標準」修改，要跟加盟合約寫的一致；改了之後這個月的數字會重算。'],
+      rel: [h.dash && h.dash.tot.royAll != null ? rel('totRoy', '', '本月權利金＋行銷基金') : null],
+    });
+  };
+  W.std = (h, id) => {
+    const sd = h.std;
+    const lib = h.meta.lib;
+    const T = {
+      tasks: [`每日任務 ${sd.tasks} 項`, S.tasks.slice().sort((a, b) => a.due - b.due).map((t) => `${hmm(t.due)} ${t.title}`), '每一項有標準時間，開店到打烊；新店開幕就照這份做，總部巡店也照這份檢查。'],
+      docs: [`SOP ${sd.docs} 份、菜單 ${sd.menu} 項`, [...lib.docs.map((d) => `${d.id}《${d.title}》${d.ver}`), `菜單：${lib.menu.map((m) => m.name).join('、')}`], '總部改一次，同步到每一家；門市不能改，員工看完按「已讀」。'],
+      ing: [`標準食材 ${sd.ing} 項`, S.ing.map((i) => `${i.name}：安全量 ${OS.qty(i.safety, i.unit)}、標準量 ${OS.qty(i.par, i.unit)}`), '安全量以下會提醒叫貨；標準量是叫貨要補到的量。'],
+      sups: [`指定供應商 ${sd.sups.length} 家`, sd.sups.map((x) => `${x}：${S.ing.filter((i) => i.sup === x).map((i) => i.name).join('、')}`), '同一家供應商，品質和價格才一致；中央廚房的叫貨會彙總到「中央採購」。'],
+    }[id];
+    if (!T) return null;
+    return ok({ title: `總部統一的內容：${T[0]}`, value: T[0], calc: T[1], why: [T[2], '開新店時會自動套用。'], rel: [] });
+  };
+  W.store = (h, id) => {
+    const s = h.meta.stores.find((x) => x.id === id);
+    if (!s) return null;
+    const k = rowOf(h, id);
+    const p = h.meta.policy;
+    return ok({
+      title: `${s.short}（${C.TYPE[s.type]}）`,
+      value: `${s.type === 'fr' ? '加盟主' : '負責人'} ${s.owner}`,
+      calc: [`${String(s.opened || '').replace(/-/g, '/')} 開幕${s.opened ? `，到今天 ${days(s.opened, h.now.date)} 天` : ''}`, k ? `本月營收 ${money(k.rev)}・已日結 ${k.days} 天・員工 ${k.crew} 人` : '',
+        s.type === 'fr' ? `權利金 ${p.roy}%＋行銷基金 ${p.mkt}%，照營收算` : '直營店：總部自己的店，不收權利金',
+        s.type === 'fr' ? `分享給總部：營收與單數${Object.keys(C.SHARE).filter((x) => p.share[x]).map((x) => `、${C.SHARE[x]}`).join('')}` : '總部看得到全部數字'],
+      why: [s.type === 'fr' ? '加盟店的錢是加盟主的：總部只看分享設定允許的數字，要跟加盟合約一致。' : '直營店是品牌的樣板：新的加盟店照這家店的流程和數字複製。'],
+      rel: k ? [rel('rev', id, `${s.short} 本月營收`), k.royAll != null && s.type === 'fr' ? rel('roy', id, `${s.short} 權利金`) : null] : [],
+    });
+  };
+  W.crew = (h, id) => {
+    const k = rowOf(h, id);
+    if (!k) return null;
+    return ok({ title: `${k.short} 員工`, value: `${k.crew} 人`, calc: [`門市「人員」裡在職、會排班的人：${k.crew} 人（不含老闆／加盟主）`], why: ['人數只是參考；人力夠不夠看人力成本率和尖峰有沒有缺人。', '員工的名字、時薪、班表只有門市自己看得到。'], rel: [k.labor != null ? rel('labor', id, `${k.short} 人力成本率`) : null] });
+  };
+  W.avg = (h, id) => {
+    const k = rowOf(h, id);
+    if (!k) return null;
+    return ok({ title: `${k.short} 客單價（本月）`, value: k.avg ? money(k.avg) : '—', calc: [k.orders ? `營收 ${money(k.rev)} ÷ ${k.orders.toLocaleString('en-US')} 單 ＝ ${money(k.avg)}` : '本月還沒有日結'], why: ['客單價高代表加點、套餐賣得好；跟其他店差很多時，看點餐推薦和菜單有沒有照總部標準。'], rel: [rel('rev', id, `${k.short} 本月營收`)] });
+  };
+  W.auditS = (h, id) => {
+    const r = h.audits && h.audits.rows.find((x) => x.id === id);
+    if (!r) return null;
+    const fx = h.audits.fixes.filter((f) => f.id === id);
+    return ok({
+      title: `${r.short} 巡店`,
+      value: r.last ? `${r.last.score} 分（${C.grade(r.last.score)}）` : '還沒巡過',
+      calc: [r.last ? `上次：${md(r.last.date)} ${r.last.by}，${r.days} 天前` : '還沒有巡店紀錄', r.last ? `分數＝合格項數 ÷（合格＋不合格）× 100，不適用的不算；90 分以上優良、75 分以上合格` : '',
+        `改善中 ${r.open} 項、等總部確認 ${r.wait} 項、逾期 ${r.over} 項`, ...fx.map((f) => `${f.text}（${f.st === 'done' ? '門市回報已改善' : f.over ? '逾期' : `${md(f.due)} 前`}）`)],
+      why: [r.days == null || r.days > 30 ? '超過 30 天沒巡店：建議每月至少巡一次。' : '建議每月至少巡一次。', r.over ? '有逾期的改善事項：門市還沒回報，督導要追。' : ''],
+      rel: r.last ? [rel('auditA', `${id}|${r.last.id}`, '上次巡店的結果')] : [],
+    });
+  };
+  W.auditA = (h, id) => {
+    const [sid, aid] = id.split('|');
+    const x = h.audits && h.audits.hist.find((y) => y.id === sid && y.a.id === aid);
+    if (!x) return null;
+    const fx = h.audits.fixes.filter((f) => f.id === sid && f.aid === aid);
+    return ok({
+      title: `${x.short} ${md(x.a.date)} 巡店`,
+      value: `${x.a.score} 分（${C.grade(x.a.score)}）`,
+      calc: [`${md(x.a.date)} ${hmm(x.a.t)} ${x.a.by} 巡店，檢查 ${C.AUDIT_ITEMS.length} 項`, `不合格 ${x.a.bad} 項；分數＝合格 ÷（合格＋不合格）× 100，不適用的不算`, '90 分以上優良、75 分以上合格、以下待改善',
+        x.a.sum ? `總評：${x.a.sum}` : '', ...fx.map((f) => `還沒結案：${f.text}（${f.st === 'done' ? '門市回報已改善' : `${md(f.due)} 前`}）`)],
+      why: [`不合格的項目變成改善事項，店長要在 ${C.AUDIT_FIX_DAYS} 天內回報，督導確認後才結案。`],
+      rel: [rel('auditS', sid, `${x.short} 巡店狀況`)],
+    });
+  };
+  W.fixH = (h, id) => {
+    const [sid, aid, item] = id.split('|');
+    const f = h.audits && h.audits.fixes.find((y) => y.id === sid && y.aid === aid && y.item === item);
+    if (!f) return null;
+    const it = C.AUDIT_ITEMS.find((y) => y.id === item);
+    return ok({
+      title: `改善事項：${f.short}`,
+      value: f.st === 'done' ? '等總部確認' : f.over ? '逾期' : `${md(f.due)} 前`,
+      calc: [`${md(f.adate)} 巡店${it ? `：${it.sec}・${it.t}` : ''}不合格`, `看到的：${f.text}`, `${C.AUDIT_FIX_DAYS} 天內改善 → ${md(f.due)} 前回報`,
+        f.done ? `${md(f.done.date)} ${f.done.by} 回報：${f.done.note}` : f.over ? `已經過了期限 ${days(f.due, h.now.date)} 天，門市還沒回報` : '門市還沒回報', ...(f.hist || []).map((y) => `${md(y.date)} ${y.text}`)],
+      why: [f.st === 'done' ? '門市回報已改善：沒問題就按「確認結案」；還不行就退回並寫原因，期限延 2 天。' : f.over ? '逾期會出現在「需要總部處理」：請督導聯絡店長。' : '店長在門市的「今天」頁回報怎麼改善。'],
+      rel: [rel('auditA', `${sid}|${aid}`, '那次巡店')],
+    });
+  };
+  W.fixes = (h) => {
+    const av = h.audits;
+    if (!av) return null;
+    const wait = av.fixes.filter((f) => f.st === 'done');
+    return ok({ title: '還沒結案的改善事項', value: `${av.fixes.length} 項`, calc: av.fixes.length ? [...av.fixes.map((f) => `${f.short}：${f.text}（${f.st === 'done' ? '等你確認' : f.over ? '逾期' : `${md(f.due)} 前`}）`), `等你確認 ${wait.length} 項、逾期 ${av.fixes.filter((f) => f.over).length} 項`] : ['目前沒有'], why: ['先確認門市已經回報的，再追逾期的。'], rel: av.fixes.slice(0, 4).map((f) => rel('fixH', `${f.id}|${f.aid}|${f.item}`, `${f.short}：${f.text}`)) });
+  };
+  W.pick = (h, id) => {
+    const p = h.supply && h.supply.pick.find((x) => x.iid === id);
+    if (!p) return null;
+    return ok({ title: `揀貨單：${p.name}`, value: OS.qty(p.qty, p.unit), calc: [...p.by.map((b) => `${b.short} ${OS.qty(b.qty, p.unit)}`), `${p.by.map((b) => OS.qty(b.qty, p.unit)).join(' ＋ ')} ＝ ${OS.qty(p.qty, p.unit)}`], why: ['各店叫中央廚房的貨，還沒出貨的加總起來，照這個量備貨。', '出貨後門市照原本的流程驗收；到貨少的照實收量算物料款。'], rel: [rel('supTot', 'wait', '待出貨的叫貨單')] });
+  };
+  const ST = { wait: ['待出貨', (x) => `${md(x.date)} ${hmm(x.at)} 叫貨`], ship: ['配送中', (x) => `${md(x.ship.date)} ${hmm(x.ship.at)} 出貨`], arr: ['今天已到貨', (x) => `${hmm(x.arr.at)} 驗收`] };
+  const poLine = (x) => `${x.po} ${x.name} ${OS.qty(x.qty, x.unit)}${x.got != null && x.got !== x.qty ? `（實收 ${OS.qty(x.got, x.unit)}）` : ''}・${money(x.cost)}`;
+  W.poG = (h, id) => {
+    const [state, sid, nos] = id.split('|');
+    const sv = h.supply;
+    if (!sv || !ST[state]) return null;
+    const set = (nos || '').split(',');
+    const xs = sv[state].filter((x) => x.id === sid && set.includes(x.po));
+    if (!xs.length) return null;
+    return ok({
+      title: `${xs[0].short}・${ST[state][0]}`,
+      value: `${xs.length} 張`,
+      calc: [`${ST[state][1](xs[0])}`, ...xs.map(poLine), `物料金額合計 ${money(sum(xs, (x) => x.cost))}`],
+      why: [state === 'wait' ? '門市叫了中央廚房的貨：照揀貨單備貨後按「出貨」，門市會收到通知。' : state === 'ship' ? '已出貨，等門市驗收入庫。' : '門市已驗收入庫；到貨少的照實收量算物料款。', (h.meta.stores.find((s) => s.id === sid) || {}).type === 'fr' ? '加盟店的物料款下個月 1 日進對帳單。' : '直營店是內部調撥，不收款。'],
+      rel: [rel('supTot', state, ST[state][0])],
+    });
+  };
+  W.supTot = (h, id) => {
+    const sv = h.supply;
+    if (!sv || !ST[id]) return null;
+    const xs = sv[id];
+    const by = {};
+    xs.forEach((x) => { by[x.short] = (by[x.short] || 0) + 1; });
+    return ok({ title: `中央採購：${ST[id][0]}`, value: `${xs.length} 張`, calc: xs.length ? [...Object.entries(by).map(([k, n]) => `${k}：${n} 張`), `合計 ${xs.length} 張・物料 ${money(sum(xs, (x) => x.cost))}`] : ['目前沒有'], why: ['門市叫「中央廚房」的貨 → 總部出貨 → 門市驗收入庫，三個狀態各自列出。'], rel: id === 'wait' ? sv.pick.slice(0, 4).map((p) => rel('pick', p.iid, `揀貨：${p.name}`)) : [] });
+  };
+  W.cenM = (h, id) => {
+    const sv = h.supply;
+    const m = sv && sv.month.find((x) => x.id === id);
+    if (!m) return null;
+    return ok({ title: `${m.short} ${mnOf(sv.mon)}中央廚房物料`, value: money(m.amt), calc: [`${mnOf(sv.mon)}到目前叫中央廚房的貨 ${m.n} 張，金額合計 ${money(m.amt)}`, m.type === 'fr' ? `下個月 1 日開立對帳單時，照實收量重算後進對帳單` : '直營店：內部調撥，不收款'], why: ['物料款跟權利金一起進加盟店的對帳單；加盟店財務頁的「供應商：中央廚房」是同一個金額。'], rel: [] });
+  };
+  W.ack = (h, id) => {
+    const [did, sid] = id.split('|');
+    const d = h.lib && h.lib.docs.find((x) => x.id === did);
+    if (!d || !d.upd) return null;
+    const list = sid ? d.acks.filter((a) => a.id === sid) : d.acks;
+    if (!list.length) return null;
+    const age = days(d.upd.date, h.now.date);
+    const n = sum(list, (a) => a.n);
+    const of = sum(list, (a) => a.of);
+    return ok({
+      title: `${d.id}《${d.title}》${d.ver} 已讀${sid ? `：${list[0].short}` : ''}`,
+      value: `${n}/${of} 人`,
+      calc: [`${md(d.upd.date)} ${d.upd.by || '總部'} 更新：${d.upd.chg}`, `到今天 ${age} 天`, ...list.map((a) => `${a.short}：在職 ${a.of} 人，已讀 ${a.n} 人（${a.of ? Math.round((a.n / a.of) * 100) : 0}%）`)],
+      why: ['員工在「知識中心」看完按「已讀」才算；總部只看得到人數。', '更新 1 天後還不到 6 成的店會出現在「需要總部處理」：請店長在朝會提醒。'],
+      rel: sid ? [rel('ack', did, '各店已讀')] : d.acks.map((a) => rel('ack', `${did}|${a.id}`, `${a.short} 已讀`)),
+    });
+  };
+  W.doc = (h, id) => {
+    const d = h.lib && h.lib.docs.find((x) => x.id === id);
+    if (!d) return null;
+    return ok({ title: `${d.id}《${d.title}》`, value: d.ver, calc: [`${S.docCats[d.cat] || d.cat}・${d.steps.length} 個步驟`, d.upd ? `${md(d.upd.date)} ${d.upd.by || '總部'} 更新：${d.upd.chg}` : '開店時的版本，還沒更新過'], why: ['總部版本：門市不能改；總部更新後同步到每一家，員工會收到通知。'], rel: d.upd ? [rel('ack', d.id, '各店已讀')] : [] });
+  };
+  W.menuH = (h, id) => {
+    const m = h.lib && h.lib.menu.find((x) => x.id === id);
+    if (!m) return null;
+    return ok({
+      title: `${m.name}（${C.MENU_CAT[m.cat] || ''}）`,
+      value: money(m.now),
+      calc: [`現在售價 ${money(m.now)}`, m.next ? (m.next.from > h.now.date ? `已設定：${md(m.next.from)} 起 ${money(m.next.price)}（${m.next.price >= m.price ? '+' : '−'}${money(Math.abs(m.next.price - m.price))}），到那天各店自動換` : `${md(m.next.from)} 起從 ${money(m.price)} 調成 ${money(m.next.price)}`) : '', m.portion ? `標準份量：${m.portion}` : ''],
+      why: ['菜單和售價由總部統一，每家店一樣；份量是廚房出餐和巡店檢查的標準，也是食材成本率的基準。'],
+      rel: [],
+    });
+  };
+  W.ready = (h, id) => {
+    const r = (h.ready || []).find((x) => x.k === id);
+    if (!r) return null;
+    return ok({ title: `開放加盟前的準備度：${r.label}`, value: r.value, calc: [`用${h.readyStore || '直營店'}的數字：${r.value}`, `標準：${r.need}`, r.ok == null ? '看不到，不判斷' : r.ok ? '已達成' : '還沒達成'], why: ['加盟店照第一家直營店複製：數字穩、流程寫成 SOP 和每日任務、味道靠中央廚房一致，加盟主才做得起來。'], rel: [rel('readyAll', '', '全部準備度')] });
+  };
+  W.readyAll = (h) => {
+    const xs = h.ready || [];
+    if (!xs.length) return null;
+    return ok({ title: '開放加盟前的準備度', value: `${xs.filter((r) => r.ok).length}／${xs.length} 項`, calc: xs.map((r) => `${r.ok == null ? '—' : r.ok ? '✓' : '✗'} ${r.label}：${r.value}（要：${r.need}）`), why: [`用${h.readyStore || '直營店'}（直營）的數字檢查；全部達成再開放加盟比較穩。`], rel: xs.map((r) => rel('ready', r.k, r.label)) });
+  };
+  // 「需要總部處理」：每一項點開，看背後的數字（id＝第幾項）
+  W.flag = (h, id) => {
+    const f = h.dash && h.dash.flags[+id];
+    if (!f) return null;
+    const pick = () => {
+      if (['food', 'labor', 'prime', 'cmp', 'net'].includes(f.k)) return C.why(h.meta, h.dash, f.k, f.id, h);
+      if (f.k === 'cmpOver') return C.why(h.meta, h.dash, 'cmp', f.id, h);
+      if (f.k === 'new') return C.why(h.meta, h.dash, 'rev', f.id, h);
+      if (f.k === 'billAsk' || f.k === 'billOver') { const b = allBills(h).find((x) => x.id === f.id && x.b && (f.k === 'billAsk' ? x.b.st === 'ask' : x.b.over)); return b ? W.bill(h, `${b.id}|${b.b.mon}`) : null; }
+      if (f.k === 'billNew') return W.billTot(h, 'total');
+      if (f.k === 'fixWait') return W.fixes(h);
+      if (f.k === 'fixOver') { const x = h.audits && h.audits.fixes.find((y) => y.id === f.id && y.over && f.title.endsWith(y.text)); return x ? W.fixH(h, `${x.id}|${x.aid}|${x.item}`) : null; }
+      if (f.k === 'auditOld') return W.auditS(h, f.id);
+      if (f.k === 'ship') return W.supTot(h, 'wait');
+      if (f.k === 'ack') { const d = h.lib && h.lib.docs.find((y) => y.upd && f.title.includes(` ${y.id} `)); return d ? W.ack(h, `${d.id}|${f.id}`) : null; }
+      return null;
+    };
+    const n = pick();
+    const base = n || { title: f.title, value: '', calc: [f.text], why: [] };
+    return ok({ ...base, title: f.title, why: [...(base.why || []), f.lvl === 'high' ? '紅點＝要先處理：會影響客人、加盟主或品牌。' : '這一項超過總部標準或有事要總部做。'], rel: base.rel || [] });
+  };
+  W.flags = (h) => {
+    const fs = (h.dash && h.dash.flags) || [];
+    return ok({ title: '需要總部處理', value: `${fs.length} 項`, calc: fs.length ? fs.map((f) => `${f.lvl === 'high' ? '●' : '○'} ${f.title}`) : ['目前沒有'], why: ['每次打開都重算：各店數字超過總部標準、對帳單有疑問或逾期、巡店改善逾期或等確認、中央廚房待出貨、SOP 已讀太少。處理完就會消失。'], rel: fs.slice(0, 5).map((f, i) => rel('flag', i, f.title)) });
+  };
 })(typeof window !== 'undefined' ? window : globalThis);

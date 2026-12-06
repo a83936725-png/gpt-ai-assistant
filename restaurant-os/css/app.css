@@ -19,7 +19,8 @@
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-html,body{height:100%}
+html{height:100%}
+body{min-height:100%} /* 不能用 height:100%：會讓上方紅條和選單的 sticky 只黏一個螢幕高 */
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 var(--sans);overflow-x:clip}
 button,input,select,textarea{font:inherit;color:inherit}
 h1,h2,h3,p{margin:0}
@@ -293,7 +294,6 @@ button.kpi:hover{background:var(--sf2)}
 @media (max-width:600px){.kpis>:last-child:nth-child(odd){grid-column:1/-1}}
 @media (max-width:640px){.chain{flex-direction:column}.node{flex:none;max-width:none}.arr{transform:rotate(90deg)}}
 @media(max-width:600px){.links{grid-template-columns:minmax(0,1fr)}}
-@media(prefers-reduced-motion:reduce){.lg.new{animation:none}.toast{transition:none}}
 .demo{flex-basis:100%;order:9;display:flex;gap:8px;align-items:center;overflow-x:auto;scrollbar-width:none;padding:2px 0}
 .demo::-webkit-scrollbar{display:none}
 .demo .tag{flex:none;font-weight:700;font-size:12.5px;background:#fff;color:#9e1d16;border-radius:6px;padding:4px 8px}
@@ -425,7 +425,9 @@ button.row.lnk:hover{background:var(--sf)}
 h3.sub{font-size:14px;color:var(--mute);font-weight:500;margin:0 0 8px}
 .row .v small{font:500 12px var(--sans);color:var(--mute);margin-left:6px}
 .hb{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:4px;height:120px;align-items:end}
-.hb div{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:2px}
+.hb button{all:unset;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:2px;border-radius:6px}
+.hb button:hover{background:var(--sf)}
+.hb button:focus-visible{outline:2px solid var(--red);outline-offset:1px}
 .hb i{display:block;width:70%;min-height:2px;border-radius:4px 4px 0 0;background:var(--s2)}
 .hb b{font:600 12px var(--num);min-height:1em}
 .hb span{font:500 11px var(--num);color:var(--mute)}
@@ -525,10 +527,10 @@ fieldset.field legend{font-size:13px;color:var(--mute);margin-bottom:4px;padding
 .olv{display:flex;justify-content:center;flex-wrap:wrap;gap:10px;position:relative;padding-top:20px}
 .olv:first-child{padding-top:0}
 .olv:not(:first-child)::before,.ocols::after{content:'';position:absolute;top:0;left:50%;width:2px;height:20px;margin-left:-1px;background:var(--mute);opacity:.5}
-.on{min-width:132px;max-width:180px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center}
-.on b{font-size:14px}.on small{color:var(--mute);font-size:12px}
-.on .chip{margin-top:2px}
-.on.me{border-color:var(--s2);box-shadow:inset 0 0 0 1px var(--s2)}
+.org .on{min-width:132px;max-width:180px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center}
+.org .on b{font-size:14px}.org .on small{color:var(--mute);font-size:12px}
+.org .on .chip{margin-top:2px}
+.org .on.me{border-color:var(--s2);box-shadow:inset 0 0 0 1px var(--s2)}
 .ocols{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:16px;position:relative;padding-top:40px}
 .ocols::after{height:20px}
 .ocols::before{content:'';position:absolute;top:20px;height:2px;left:calc(50% / var(--n));right:calc(50% / var(--n));background:var(--mute);opacity:.5}
@@ -544,7 +546,7 @@ fieldset.field legend{font-size:13px;color:var(--mute);margin-bottom:4px;padding
   .ocol{padding-top:0}
   .ocol+.ocol{margin-top:4px}
   .ol{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .on{min-width:0}
+  .org .on{min-width:0}
 }
 
 /* ===== 加盟連鎖（試用）：總部 ===== */
@@ -602,3 +604,79 @@ fieldset.ai .note{margin:2px 0 6px}
 @media(max-width:600px){.li:has(.acts2){flex-wrap:wrap}.li .acts2{margin-left:0;width:100%}.li .acts2 .btn{flex:1}.hqt.bills td:last-child .btn{white-space:nowrap}}
 .note.lead{margin:-4px 0 14px}
 .li .m p.items{color:var(--ink);font-size:14px}
+
+/* ================= 互動質感（live-fx.js＋對話框） =================
+   原則：點得開的數字看得出來點得開；按下去有回饋；打開、換內容、回上一個有方向感；
+   動畫只用透明度和很小的位移、200ms 內結束；「減少動態效果」全部關掉。 */
+/* 說明按鈕：外觀照舊，只把瀏覽器預設的按鈕樣式拿掉 */
+:where(button.mw,button.gb,button.tm,button.due){all:unset;cursor:pointer;border-radius:6px}
+:where(button.mw,button.gb){display:block;width:100%}
+.chk button.tm,.cmp button.due{padding-block:4px} /* 手機點擊目標至少 24px 高 */
+button.chip{min-height:24px}
+@media(max-width:600px){.scroll td:first-child{white-space:nowrap}} /* 手機：名字和日期不要一個字一行，表格改成可以橫向捲 */
+:where(button.mw,button.gb,button.tm,button.due):focus-visible{outline:2px solid var(--red);outline-offset:2px}
+button.mw:hover b,button.gb:hover b,.cmp button.due:hover,.chk button.tm:hover{color:var(--red)}
+/* 整列點得開：表格列、甘特圖列、卡片；滑過淡淡上色 */
+tr[data-act=why],tr[data-act=hqWhy],.gr[data-act=why],:is(div,p,span,h3,li)[data-act=why],:is(div,p,span,h3,li)[data-act=hqWhy]{cursor:pointer}
+tr[data-act=why]:hover>td,tr[data-act=hqWhy]:hover>td{background:var(--sf)}
+.gr[data-act=why]:hover{background:linear-gradient(90deg,var(--sf),transparent)}
+:is(p,span,h3)[data-act=why]:hover,:is(p,span,h3)[data-act=hqWhy]:hover{text-decoration:underline dotted;text-underline-offset:4px;text-decoration-color:var(--mute)}
+.proj[data-act=why]:hover{border-color:var(--mute)}
+rect[data-act=why]{cursor:pointer}
+rect[data-act=why]:hover{opacity:.82}
+/* 按下去的回饋 */
+@media(prefers-reduced-motion:no-preference){
+  .btn,button.kpi,.lk,.node,.qi,.cov>button,.hb button,.heat td button,button.ring{transition:transform .12s ease-out,background-color .15s,border-color .15s,box-shadow .15s}
+  .btn:active,button.kpi:active,.lk:active,.node:active,.qi:active,.cov>button:active,.hb button:active,button.ring:active{transform:scale(.97)}
+  .li button.m:active,button.mw:active,button.gb:active{opacity:.7}
+}
+button.kpi{position:relative}
+button.kpi:hover .l::after{content:"怎麼算 ›";margin-left:auto;font-size:12px;color:var(--red);white-space:nowrap}
+button.kpi:hover .l:has(.hint)::after{content:none}
+.lk{transition:border-color .15s,background-color .15s}
+.lk:hover{background:var(--sf)}
+/* 說明視窗：路徑列 */
+.crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;font-size:12.5px;color:var(--mute);margin:-4px 0 10px;padding-bottom:8px;border-bottom:1px dashed var(--line)}
+.crumbs button{all:unset;cursor:pointer;max-width:14em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 6px;border-radius:6px;background:var(--sf)}
+.crumbs button:hover{color:var(--red);background:var(--redbg)}
+.crumbs button:focus-visible{outline:2px solid var(--red);outline-offset:1px}
+.crumbs b{font-weight:600;color:var(--ink);padding:3px 0}
+.calc li::marker{font:600 13px var(--num);color:var(--mute)}
+/* 懸停預覽（只在有滑鼠的裝置，aria-hidden） */
+.peek{position:fixed;z-index:30;display:flex;flex-direction:column;gap:2px;padding:10px 12px;border-radius:12px;background:var(--bg);border:1px solid var(--line);box-shadow:0 8px 28px rgba(20,12,10,.18);pointer-events:none;opacity:0;transform:translateY(4px);transition:opacity .14s ease-out,transform .14s ease-out}
+.peek[hidden]{display:none}
+.peek.on{opacity:1;transform:none}
+.peek small{font-size:12px;color:var(--mute)}
+.peek b{font:600 20px/1.2 var(--num)}
+.peek span{font-size:13px;line-height:1.45}
+.peek em{font-style:normal;font-size:12px;color:var(--red);margin-top:2px}
+/* 數字變動：閃一下＋旁邊標出變多少（::after，不進文字） */
+.kpi .v[data-dlt]::after{content:attr(data-dlt);display:inline-block;vertical-align:middle;margin-left:8px;padding:1px 7px;border-radius:999px;background:var(--sf2);color:var(--ink);font:600 12.5px/1.5 var(--num);animation:dltOut 3.2s ease-in forwards}
+@keyframes dltOut{0%,75%{opacity:1}to{opacity:0}}
+.kpi.chg{animation:chg 1.4s ease-out}
+@keyframes chg{from{box-shadow:inset 0 0 0 2px var(--red);background:var(--redbg)}to{box-shadow:inset 0 0 0 2px transparent}}
+@media(prefers-reduced-motion:no-preference){
+  /* 換頁：一區一區淡入（只改透明度，不移動，點擊和測試不用等） */
+  main.pg-in>*{animation:pgIn .26s ease-out both}
+  main.pg-in>:nth-child(2){animation-delay:.03s}
+  main.pg-in>:nth-child(3){animation-delay:.06s}
+  main.pg-in>:nth-child(4){animation-delay:.09s}
+  main.pg-in>:nth-child(n+5){animation-delay:.12s}
+  /* 對話框：第一次打開往上浮出；換內容時往下一個從右邊、回上一個從左邊 */
+  .modal:not([hidden]) .box{animation:boxIn .18s cubic-bezier(.2,.8,.3,1)}
+  .modal:not([hidden]) .box.swap{animation:swapIn .16s ease-out}
+  .modal:not([hidden]) .box.swap.sb{animation-name:swapBack}
+  .scrim:not([hidden]){animation:pgIn .18s ease-out}
+  .why .calc li{animation:pgIn .22s ease-out both;animation-delay:calc(var(--i,0)*35ms + 60ms)}
+  .toast{transition:opacity .2s,transform .2s;transform:translate(-50%,8px)}
+  .toast.on{transform:translate(-50%,0)}
+}
+@keyframes pgIn{from{opacity:0}to{opacity:1}}
+@keyframes boxIn{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
+@keyframes swapIn{from{opacity:0;transform:translateX(14px)}to{opacity:1;transform:none}}
+@keyframes swapBack{from{opacity:0;transform:translateX(-14px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){
+  .lg.new,.kpi.chg,.kpi .v[data-dlt]::after{animation:none}
+  .kpi .v[data-dlt]::after{content:none}
+  .toast,.peek{transition:none}
+}

@@ -47,6 +47,11 @@
   let dbWhere = null; // 伺服器回報自己是哪個 Vercel 專案、哪種環境、哪一次部署（沒接資料庫時用來指路）
   let whyStack = []; // 數字說明裡一路點下去的路徑，給「上一個」用
   let whyCur = null;
+  // 說明路徑：一路點過來的每一個數字的標題
+  const whyPath = () => whyStack.map(([k, a]) => { const n = hq ? L.chain.why(hq.meta, hq.dash, k, a, hq) : L.why(st, D, k, a); return n ? n.title : '…'; });
+  let swapDir = ''; // 對話框換內容的方向：fwd 往下一個、back 回上一個（淡入的方向）
+  // 總部數字說明的「看這家店」：試用版、說明的是某一家店時才有
+  const hqStoreBtn = (id) => (api.mode === 'demo' && hq && hq.meta.stores.some((s) => s.id === id) ? id : '');
   let hq = null; // 加盟連鎖試用、在總部時：{ meta, dash, ready, std }（這時 st 是 null）
   let chainInfo = null; // 加盟連鎖試用：品牌、門市清單、現在在哪裡、總部標準
 
@@ -363,6 +368,7 @@
     if (cur && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = cur.offsetLeft - (nav.clientWidth - cur.offsetWidth) / 2;
   }
   function renderHQ() {
+    OS.lH = hq; // 測試用：檢查每個點得開的總部數字都有說明
     if (!hq.pages.includes(view)) view = hq.pages[0]; // 中央廚房沒有總覽：首頁是中央採購
     renderClock();
     renderTop();
@@ -378,6 +384,7 @@
     if (!st) return;
     D = L.derive(st, me);
     OS.lD = D;
+    OS.lS = st; // 測試用：檢查每個點得開的數字都有說明
     if (!D.me) { logout(); return; }
     const views = V.NAV[D.me.role];
     if (!views.includes(view)) view = 'today';
@@ -441,7 +448,7 @@
     chainInfo = res.chain || null;
     if (OS.lapp) OS.lapp.chain = chainInfo;
     if (res.hq) {
-      hq = res.hq; st = null; D = null; me = 'hq'; OS.lD = null;
+      hq = res.hq; st = null; D = null; me = 'hq'; OS.lD = null; OS.lS = null;
       if (res.pinTemp && !pinAsked) { pinAsked = true; setTimeout(() => openModal(V.pinModal(null, null, true, 'hqPinSave')), 50); }
       return;
     }
@@ -454,8 +461,11 @@
 
   /* ---------- 對話框與路由 ---------- */
   function openModal(html) {
-    if (modal.hidden) lastFocus = document.activeElement; // 對話框裡換內容時，關閉後仍回到原本的按鈕
-    modal.innerHTML = `<div class="box" role="dialog" aria-modal="true" tabindex="-1">${html}</div>`;
+    const was = !modal.hidden;
+    if (!was) lastFocus = document.activeElement; // 對話框裡換內容時，關閉後仍回到原本的按鈕
+    // 第一次打開：整個框彈出；已經開著換內容：只淡入，方向照往下一個／回上一個
+    modal.innerHTML = `<div class="box${was ? ` swap${swapDir === 'back' ? ' sb' : ''}` : ''}" role="dialog" aria-modal="true" tabindex="-1">${html}</div>`;
+    swapDir = '';
     modal.hidden = false;
     scrim.hidden = false;
     const box = modal.firstElementChild;
@@ -581,8 +591,19 @@
         break;
       }
       case 'hqWhy': {
-        const n = hq && L.chain.why(hq.meta, hq.dash, d.k, d.id);
-        if (n) m(H.why(n, api.mode === 'demo' ? d.id : ''));
+        const n = hq && L.chain.why(hq.meta, hq.dash, d.k, d.id, hq);
+        if (!n) { toast('這個數字現在沒有資料'); break; }
+        const inside = !modal.hidden && modal.querySelector('.why');
+        if (inside && whyCur) whyStack.push(whyCur); else whyStack = [];
+        whyCur = [d.k, d.id];
+        swapDir = 'fwd';
+        m(H.why(n, hqStoreBtn(d.id), whyPath()));
+        break;
+      }
+      case 'hqWhyBack': {
+        const prev = whyStack.pop();
+        const n = prev && hq && L.chain.why(hq.meta, hq.dash, prev[0], prev[1], hq);
+        if (n) { whyCur = prev; swapDir = 'back'; m(H.why(n, hqStoreBtn(prev[1]), whyPath())); }
         break;
       }
       case 'hqOpen': m(H.openModal(hq)); break;
@@ -654,13 +675,21 @@
         const inside = !modal.hidden && modal.querySelector('.why');
         if (inside && whyCur) whyStack.push(whyCur); else whyStack = [];
         whyCur = [d.k, d.a];
-        m(V.why(st, D, n, whyStack.length > 0));
+        swapDir = 'fwd';
+        m(V.why(st, D, n, whyPath()));
         break;
       }
-      case 'whyBack': {
-        const prev = whyStack.pop();
-        const n = prev && L.why(st, D, prev[0], prev[1]);
-        if (n) { whyCur = prev; m(V.why(st, D, n, whyStack.length > 0)); }
+      case 'whyBack': case 'whyJump': {
+        // 上一個＝路徑的最後一個；點路徑上的某一個＝回到那一層
+        const i = d.act === 'whyJump' ? +d.i : whyStack.length - 1;
+        const prev = whyStack[i];
+        if (!prev) break;
+        whyStack = whyStack.slice(0, i);
+        whyCur = prev;
+        swapDir = 'back';
+        if (hq) { const n = L.chain.why(hq.meta, hq.dash, prev[0], prev[1], hq); if (n) m(H.why(n, hqStoreBtn(prev[1]), whyPath())); break; }
+        const n = L.why(st, D, prev[0], prev[1]);
+        if (n) m(V.why(st, D, n, whyPath()));
         break;
       }
       case 'pick': picked = d.id; loginScreen(); break;

@@ -351,39 +351,40 @@
 
   function alerts(st, D) {
     const A = [];
-    const add = (lvl, view, text, sub, min) => { if (D.rank >= (min || 1)) A.push({ lvl, view, text, sub }); };
-    D.late.forEach((sh) => add('high', 'today', `${staffOf(st, sh.sid).name} ${OS.hm(sh.s)} 的班還沒打卡`, `已過 ${D.now.min - sh.s} 分鐘`, 2));
-    D.forgot.forEach((a) => add('mid', 'team', `${staffOf(st, a.sid).name} ${L.md(a.date)} 忘記打卡下班`, '請店長補登下班時間', 2));
+    // why＝[key, arg]：點開看這一項怎麼來的（live-why.js）
+    const add = (lvl, view, text, sub, min, why) => { if (D.rank >= (min || 1)) A.push({ lvl, view, text, sub, why: why || null }); };
+    D.late.forEach((sh) => add('high', 'today', `${staffOf(st, sh.sid).name} ${OS.hm(sh.s)} 的班還沒打卡`, `已過 ${D.now.min - sh.s} 分鐘`, 2, ['shift', sh.id]));
+    D.forgot.forEach((a) => add('mid', 'team', `${staffOf(st, a.sid).name} ${L.md(a.date)} 忘記打卡下班`, '請店長補登下班時間', 2, ['attRec', a.id]));
     const shortNow = D.cov.filter((c) => c.short > 0 && c.h * 60 + 60 > D.now.min);
     if (shortNow.length) {
       const runs = [];
       shortNow.forEach((c) => { const r = runs[runs.length - 1]; if (r && r[1] === c.h) r[1] = c.h + 1; else runs.push([c.h, c.h + 1]); });
       const none = !D.cov.some((c) => c.sched > 0);
-      add('mid', 'schedule', none ? '今天還沒有排班' : `今天 ${runs.map(([a, b]) => `${a}:00–${b}:00`).join('、')} 人力不足`, `預估 ${D.fc.n} 單，缺 ${shortNow.reduce((n, c) => n + c.short, 0)} 人時（${D.fc.src}）`, 2);
+      add('mid', 'schedule', none ? '今天還沒有排班' : `今天 ${runs.map(([a, b]) => `${a}:00–${b}:00`).join('、')} 人力不足`, `預估 ${D.fc.n} 單，缺 ${shortNow.reduce((n, c) => n + c.short, 0)} 人時（${D.fc.src}）`, 2, ['cov', `${D.now.date}|${shortNow[0].h}`]);
     }
     // 低庫存：店長、老闆和廚房看得到（外場不用管叫貨）
-    if (D.rank >= 2 || (D.me && D.me.area === 'kitchen')) D.inv.filter((i) => i.status === 'out' || i.status === 'low').forEach((i) => add(i.status === 'out' ? 'high' : 'mid', 'stock', `${i.name} ${i.status === 'out' ? '沒了' : '低於安全量'}`, `剩 ${OS.qty(Math.max(0, i.stock), i.unit)}${i.inQty ? `，在途 ${OS.qty(i.inQty, i.unit)}` : ''}`, 1));
-    D.inv.filter((i) => i.odd).forEach((i) => add('mid', 'stock', `${i.name} 用量比平常多`, `上次 ${OS.qty(i.last, i.unit)}，平均 ${OS.qty(i.avg, i.unit)}`, 2));
-    D.pendingLeaves.forEach((l) => add('info', 'schedule', `${staffOf(st, l.sid).name} 申請 ${L.dayLabel(l.date)} 請假`, '等待核准', 2));
-    D.pendingSwaps.forEach((s) => add('info', 'schedule', `${staffOf(st, s.from).name} 想換班給 ${staffOf(st, s.to).name}`, '等待核准', 2));
+    if (D.rank >= 2 || (D.me && D.me.area === 'kitchen')) D.inv.filter((i) => i.status === 'out' || i.status === 'low').forEach((i) => add(i.status === 'out' ? 'high' : 'mid', 'stock', `${i.name} ${i.status === 'out' ? '沒了' : '低於安全量'}`, `剩 ${OS.qty(Math.max(0, i.stock), i.unit)}${i.inQty ? `，在途 ${OS.qty(i.inQty, i.unit)}` : ''}`, 1, ['ing', i.id]));
+    D.inv.filter((i) => i.odd).forEach((i) => add('mid', 'stock', `${i.name} 用量比平常多`, `上次 ${OS.qty(i.last, i.unit)}，平均 ${OS.qty(i.avg, i.unit)}`, 2, ['ing', i.id]));
+    D.pendingLeaves.forEach((l) => add('info', 'schedule', `${staffOf(st, l.sid).name} 申請 ${L.dayLabel(l.date)} 請假`, '等待核准', 2, ['leave', l.id]));
+    D.pendingSwaps.forEach((s) => add('info', 'schedule', `${staffOf(st, s.from).name} 想換班給 ${staffOf(st, s.to).name}`, '等待核准', 2, ['swap', s.id]));
     // 客訴：店長看逾時、嚴重、待處理；員工看指派給自己的
     const C = D.cmp;
     if (D.mgr) {
-      if (C.over.length) add('high', 'cmp', `${C.over.length} 件客訴超過期限還沒結案`, C.over.slice(0, 2).map((c) => `${L.CMP_CAT[c.cat]}（${L.md(c.date)}，${L.leftText(c.left)}）`).join('、'), 2);
+      if (C.over.length) add('high', 'cmp', `${C.over.length} 件客訴超過期限還沒結案`, C.over.slice(0, 2).map((c) => `${L.CMP_CAT[c.cat]}（${L.md(c.date)}，${L.leftText(c.left)}）`).join('、'), 2, ['cmpOpen']);
       const fresh = C.open.filter((c) => !c.over);
-      fresh.filter((c) => c.lvl === 'high').forEach((c) => add('high', 'cmp', `嚴重客訴：${L.CMP_CAT[c.cat]}`, `${cut(c.text, 18)}・${L.leftText(c.left)}`, 2));
+      fresh.filter((c) => c.lvl === 'high').forEach((c) => add('high', 'cmp', `嚴重客訴：${L.CMP_CAT[c.cat]}`, `${cut(c.text, 18)}・${L.leftText(c.left)}`, 2, ['cmpItem', c.id]));
       const rest = fresh.filter((c) => c.lvl !== 'high');
-      if (rest.length) add('mid', 'cmp', `${rest.length} 件客訴待處理`, `${L.CMP_CAT[rest[0].cat]}：${cut(rest[0].text, 14)}・${L.leftText(rest[0].left)}`, 2);
-    } else C.toMe.forEach((c) => add('mid', 'cmp', `指派給你的客訴：${L.CMP_CAT[c.cat]}`, `${cut(c.text, 18)}・${L.leftText(c.left)}`, 1));
+      if (rest.length) add('mid', 'cmp', `${rest.length} 件客訴待處理`, `${L.CMP_CAT[rest[0].cat]}：${cut(rest[0].text, 14)}・${L.leftText(rest[0].left)}`, 2, ['cmpOpen']);
+    } else C.toMe.forEach((c) => add('mid', 'cmp', `指派給你的客訴：${L.CMP_CAT[c.cat]}`, `${cut(c.text, 18)}・${L.leftText(c.left)}`, 1, ['cmpItem', c.id]));
     const od = D.myTasks.filter((t) => t.overdue);
-    if (od.length) add('mid', 'today', `${od.length} 項任務逾時`, od.slice(0, 2).map((t) => t.title).join('、'), 1);
-    if (!D.closed && D.now.min >= (st.store.close || OS.END) - 30) add('mid', 'sales', '今天還沒日結', '打烊後輸入營收與單數，報表與預估才會準', 2);
+    if (od.length) add('mid', 'today', `${od.length} 項任務逾時`, od.slice(0, 2).map((t) => t.title).join('、'), 1, ['tasks']);
+    if (!D.closed && D.now.min >= (st.store.close || OS.END) - 30) add('mid', 'sales', '今天還沒日結', '打烊後輸入營收與單數，報表與預估才會準', 2, ['closeDue']);
     // 財務（只有老闆）：照目前速度會虧、還沒設定固定成本
     const F = D.fin;
-    if (F && D.rank >= 3 && F.projNet != null && F.projNet < 0) add('high', 'finance', `照目前的速度，本月會虧 ${OS.money(-F.projNet)}`, F.beDay ? `每天要做到 ${OS.money(F.beDay)} 才不虧，現在平均 ${OS.money(D.month.rev / F.n)}` : '看財務頁哪一項成本偏高', 3);
-    if (F && D.rank >= 3 && !F.items.length && D.month.days.length >= 3) add('info', 'finance', '還沒設定房租等固定成本', '到「財務」填好，淨利和損益兩平才算得準', 3);
+    if (F && D.rank >= 3 && F.projNet != null && F.projNet < 0) add('high', 'finance', `照目前的速度，本月會虧 ${OS.money(-F.projNet)}`, F.beDay ? `每天要做到 ${OS.money(F.beDay)} 才不虧，現在平均 ${OS.money(D.month.rev / F.n)}` : '看財務頁哪一項成本偏高', 3, ['plProj']);
+    if (F && D.rank >= 3 && !F.items.length && D.month.days.length >= 3) add('info', 'finance', '還沒設定房租等固定成本', '到「財務」填好，淨利和損益兩平才算得準', 3, ['fixedM']);
     const nextPub = st.pub[L.addDays(D.mon0, 7)];
-    if (!nextPub && D.now.dow >= 3) add('mid', 'schedule', '下週班表還沒發布', '依 HR-01，班表每週四公布', 2);
+    if (!nextPub && D.now.dow >= 3) add('mid', 'schedule', '下週班表還沒發布', '依 HR-01，班表每週四公布', 2, ['pubDue']);
     return A;
   }
 

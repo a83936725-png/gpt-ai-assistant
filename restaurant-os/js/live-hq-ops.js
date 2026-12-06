@@ -11,6 +11,8 @@
   const mn = (mon) => `${+mon.slice(5)} 月`;
   const today = (h) => h.now.date;
   const admin = (h) => h.role === 'admin';
+  const hw = (k, id) => `data-act="hqWhy" data-k="${k}" data-id="${esc(id == null ? '' : id)}"`; // 點開看怎麼算（C.WHY）
+  const hkpi = (l, v, d, k, id, cls) => `<button class="kpi lnk" ${hw(k, id)}><span class="l">${l}<span class="hint">怎麼算 ›</span></span><span class="v${cls || ''}">${v}</span><span class="d">${d}</span></button>`;
 
   /* ================= 對帳 ================= */
   const billRow = (h, r) => {
@@ -20,7 +22,8 @@
     let act = '';
     if (b && b.st === 'ask') act = `<button class="btn sm p" data-act="hqReplyOpen" data-id="${esc(r.id)}" data-v="${esc(b.mon)}">回覆並重開<span class="vh">：${esc(r.short)}</span></button>`;
     else if (b && b.st !== 'paid') act = `<button class="btn sm" data-act="hqPayOpen" data-id="${esc(r.id)}" data-v="${esc(b.id)}">登記收款<span class="vh">：${esc(r.short)}</span></button>`;
-    return `<tr${b ? '' : ' class="dim"'}><th scope="row"><b>${esc(r.short)}</b><small>加盟主 ${esc(r.owner || '')}</small></th>
+    const mon = b ? b.mon : r.calc.mon;
+    return `<tr${b ? '' : ' class="dim"'} ${hw('bill', `${r.id}|${mon}`)}><th scope="row"><button class="lnk" ${hw('bill', `${r.id}|${mon}`)}><b>${esc(r.short)}</b></button><small>加盟主 ${esc(r.owner || '')}</small></th>
       <td class="n">${money(x.rev)}<small>日結 ${x.days} 天</small></td><td class="n">${money(x.roy)}</td><td class="n">${money(x.mktAmt)}</td><td class="n">${money(x.cen)}<small>${x.cenN} 張</small></td>
       <td class="n"><b>${money(x.total)}</b></td><td class="n">${b ? money(b.paidAmt) : '—'}</td><td>${st}</td><td>${act}</td></tr>`;
   };
@@ -31,22 +34,22 @@
     const todo = bv.rows.filter((r) => !r.bill && r.calc.days).length;
     const p = h.meta.policy;
     return `${head(h, '對帳', `${mn(bv.mon)}對帳單・${L.md(bv.due)} 前付款`, todo ? `<button class="btn p" data-act="hqBillIssue" data-v="${esc(bv.mon)}">開立 ${mn(bv.mon)}對帳單（${todo} 家）</button>` : '')}
-    <p class="note lead">每月 1 日開立上個月的：權利金 ${p.roy}%＋行銷基金 ${p.mkt}%（照日結營收）＋中央廚房物料（照那個月的叫貨單）。加盟主在自己的「財務」確認金額或提出疑問；有疑問的會出現在總覽。</p>
+    <p class="note lead" ${hw('policy', '')}>每月 1 日開立上個月的：權利金 ${p.roy}%＋行銷基金 ${p.mkt}%（照日結營收）＋中央廚房物料（照那個月的叫貨單）。加盟主在自己的「財務」確認金額或提出疑問；有疑問的會出現在總覽。</p>
     <section class="kpis">
-      <div class="kpi"><span class="l">${mn(bv.mon)}應收</span><span class="v">${money(t.total)}</span><span class="d">已開立 ${t.issued}／${t.n} 家</span></div>
-      <div class="kpi"><span class="l">已收</span><span class="v">${money(t.paid)}</span><span class="d">${t.total ? `${Math.round((t.paid / t.total) * 100)}%` : '—'}</span></div>
-      <div class="kpi"><span class="l">未收</span><span class="v">${money(t.left)}</span><span class="d">${L.md(bv.due)} 到期</span></div>
-      <div class="kpi"><span class="l">逾期未收</span><span class="v${t.over ? ' dn' : ''}">${money(t.over)}</span><span class="d">${t.overN ? `${t.overN} 張` : '目前沒有'}</span></div>
+      ${hkpi(`${mn(bv.mon)}應收`, money(t.total), `已開立 ${t.issued}／${t.n} 家`, 'billTot', 'total')}
+      ${hkpi('已收', money(t.paid), t.total ? `${Math.round((t.paid / t.total) * 100)}%` : '—', 'billTot', 'paid')}
+      ${hkpi('未收', money(t.left), `${L.md(bv.due)} 到期`, 'billTot', 'left')}
+      ${hkpi('逾期未收', money(t.over), t.overN ? `${t.overN} 張` : '目前沒有', 'billTot', 'over', t.over ? ' dn' : '')}
     </section>
-    <section class="pn"><h2>${mn(bv.mon)}對帳單<span class="r">${bv.rows.length} 家加盟店</span></h2>
+    <section class="pn"><h2><button class="lnk" ${hw('billTot', 'total')}>${mn(bv.mon)}對帳單</button><span class="r" data-nowhy>${bv.rows.length} 家加盟店</span></h2>
       <div class="scroll"><table class="hqt bills"><thead><tr><th>門市</th><th class="n">營收</th><th class="n">權利金</th><th class="n">行銷基金</th><th class="n">中央廚房物料</th><th class="n">合計</th><th class="n">已收</th><th>狀態</th><th><span class="vh">動作</span></th></tr></thead>
       <tbody>${bv.rows.map((r) => billRow(h, r)).join('') || '<tr><td colspan="9" class="empty">還沒有加盟店</td></tr>'}</tbody></table></div>
-      <p class="note mt">權利金＋行銷基金＝加盟店財務頁「抽成＋權利金」裡的同一筆；中央廚房物料＝加盟店財務頁「供應商：中央廚房」那個月的金額（到貨少的照實收量）。兩邊對得起來，加盟主才放心。</p></section>
-    ${bv.rows.filter((r) => r.bill).length ? `<div class="stores mt">${bv.rows.filter((r) => r.bill).map((r) => `<section class="pn"><h2>${esc(r.short)}・${mn(r.bill.mon)}<span class="r"><span class="chip ${H.billChip(r.bill)}">${esc(r.bill.label)}</span></span></h2>
+      <p class="note mt" data-nowhy>權利金＋行銷基金＝加盟店財務頁「抽成＋權利金」裡的同一筆；中央廚房物料＝加盟店財務頁「供應商：中央廚房」那個月的金額（到貨少的照實收量）。兩邊對得起來，加盟主才放心。</p></section>
+    ${bv.rows.filter((r) => r.bill).length ? `<div class="stores mt">${bv.rows.filter((r) => r.bill).map((r) => `<section class="pn" ${hw('bill', `${r.id}|${r.bill.mon}`)}><h2><button class="lnk" ${hw('bill', `${r.id}|${r.bill.mon}`)}>${esc(r.short)}・${mn(r.bill.mon)}</button><span class="r"><span class="chip ${H.billChip(r.bill)}">${esc(r.bill.label)}</span></span></h2>
       ${r.bill.st === 'ask' ? `<p class="banner bad">加盟主的疑問：${esc(r.bill.ask.note)}</p>` : ''}
       ${billHist(r.bill)}
       ${r.bill.pay.length ? `<p class="note">收款：${r.bill.pay.map((x) => `${L.md(x.date)} ${money(x.amt)}（${C.PAY_HOW[x.how]}）`).join('、')}${r.bill.left ? `；還差 ${money(r.bill.left)}` : ''}</p>` : ''}</section>`).join('')}</div>` : ''}
-    ${bv.old.length ? `<section class="pn mt"><h2>之前的對帳單</h2><div class="list">${bv.old.map((r) => `<div class="li"><span class="chip ${H.billChip(r.bill)}">${esc(r.bill.label)}</span><div class="m"><b>${esc(r.short)} ${mn(r.bill.mon)}：${money(r.bill.total)}</b><p>已收 ${money(r.bill.paidAmt)}${r.bill.left ? `、還差 ${money(r.bill.left)}` : ''}</p></div>${r.bill.st === 'paid' ? '' : r.bill.st === 'ask' ? `<button class="btn sm" data-act="hqReplyOpen" data-id="${esc(r.id)}" data-v="${esc(r.bill.mon)}">回覆並重開</button>` : `<button class="btn sm" data-act="hqPayOpen" data-id="${esc(r.id)}" data-v="${esc(r.bill.id)}">登記收款</button>`}</div>`).join('')}</div></section>` : ''}`;
+    ${bv.old.length ? `<section class="pn mt"><h2>之前的對帳單</h2><div class="list">${bv.old.map((r) => `<div class="li"><span class="chip ${H.billChip(r.bill)}">${esc(r.bill.label)}</span><button class="m" ${hw('bill', `${r.id}|${r.bill.mon}`)}><b>${esc(r.short)} ${mn(r.bill.mon)}：${money(r.bill.total)}</b><p>已收 ${money(r.bill.paidAmt)}${r.bill.left ? `、還差 ${money(r.bill.left)}` : ''}</p></button>${r.bill.st === 'paid' ? '' : r.bill.st === 'ask' ? `<button class="btn sm" data-act="hqReplyOpen" data-id="${esc(r.id)}" data-v="${esc(r.bill.mon)}">回覆並重開</button>` : `<button class="btn sm" data-act="hqPayOpen" data-id="${esc(r.id)}" data-v="${esc(r.bill.id)}">登記收款</button>`}</div>`).join('')}</div></section>` : ''}`;
   };
   const findBill = (h, sid, test) => {
     const all = [...h.bills.rows.filter((r) => r.bill), ...h.bills.old];
@@ -82,19 +85,19 @@
     const av = h.audits;
     const wait = av.fixes.filter((f) => f.st === 'done');
     return `${head(h, '巡店', `${C.AUDIT_ITEMS.length} 項檢查・不合格的變成改善事項`)}
-    ${h.role === 'sup' ? `<p class="note lead">你負責：${esc(av.rows.map((r) => r.short).join('、'))}。</p>` : ''}
+    ${h.role === 'sup' ? `<p class="note lead" data-nowhy>你負責：${esc(av.rows.map((r) => r.short).join('、'))}。</p>` : ''}
     <section class="pn"><h2>各店<span class="r">建議每月至少巡一次</span></h2>
       <div class="scroll"><table class="hqt"><thead><tr><th>門市</th><th>上次巡店</th><th class="n">分數</th><th class="n">改善中</th><th class="n">等確認</th><th class="n">逾期</th><th><span class="vh">動作</span></th></tr></thead>
-      <tbody>${av.rows.map((r) => `<tr><th scope="row"><b>${esc(r.short)}</b> <span class="chip ${r.type === 'fr' ? 'amber' : ''}">${C.TYPE[r.type]}</span></th>
+      <tbody>${av.rows.map((r) => `<tr ${hw('auditS', r.id)}><th scope="row"><button class="lnk" ${hw('auditS', r.id)}><b>${esc(r.short)}</b></button> <span class="chip ${r.type === 'fr' ? 'amber' : ''}">${C.TYPE[r.type]}</span></th>
         <td>${r.last ? `${L.md(r.last.date)}・${esc(r.last.by)}<small>${r.days} 天前</small>` : '還沒巡過'}</td>
         <td class="n">${r.last ? `${r.last.score} 分<small>${C.grade(r.last.score)}</small>` : '—'}</td><td class="n">${r.open}</td><td class="n">${r.wait}</td><td class="n${r.over ? ' over' : ''}">${r.over}</td>
         <td><button class="btn sm p" data-act="hqAuditOpen" data-id="${esc(r.id)}">開始巡店<span class="vh">：${esc(r.short)}</span></button></td></tr>`).join('')}</tbody></table></div></section>
-    <section class="pn mt"><h2>改善事項<span class="r">${wait.length ? `${wait.length} 項等你確認` : `${av.fixes.length} 項還沒結案`}</span></h2>
-      ${av.fixes.length ? `<div class="list">${av.fixes.map((f) => `<div class="li fix">${fixSt(f)}<div class="m"><b>${esc(f.short)}：${esc(f.text)}</b>
-        <p>${L.md(f.adate)} 巡店・${L.md(f.due)} 前改善</p>${f.done ? `<p>門市回報（${esc(f.done.by)}，${L.md(f.done.date)}）：${esc(f.done.note)}</p>` : ''}${f.hist.filter((x) => /退回/.test(x.text)).map((x) => `<p>${esc(x.text)}</p>`).join('')}</div>
+    <section class="pn mt"><h2>改善事項<span class="r"><button class="lnk" ${hw('fixes', '')}>${wait.length ? `${wait.length} 項等你確認` : `${av.fixes.length} 項還沒結案`}</button></span></h2>
+      ${av.fixes.length ? `<div class="list">${av.fixes.map((f) => `<div class="li fix">${fixSt(f)}<button class="m" ${hw('fixH', `${f.id}|${f.aid}|${f.item}`)}><b>${esc(f.short)}：${esc(f.text)}</b>
+        <p>${L.md(f.adate)} 巡店・${L.md(f.due)} 前改善</p>${f.done ? `<p>門市回報（${esc(f.done.by)}，${L.md(f.done.date)}）：${esc(f.done.note)}</p>` : ''}${f.hist.filter((x) => /退回/.test(x.text)).map((x) => `<p>${esc(x.text)}</p>`).join('')}</button>
         ${f.st === 'done' ? `<div class="acts2"><button class="btn sm" data-act="hqFixNo" data-id="${esc(f.id)}" data-a="${esc(f.aid)}" data-v="${esc(f.item)}">退回<span class="vh">：${esc(f.text)}</span></button><button class="btn sm p" data-act="hqFixOk" data-id="${esc(f.id)}" data-a="${esc(f.aid)}" data-v="${esc(f.item)}">確認結案<span class="vh">：${esc(f.text)}</span></button></div>` : ''}</div>`).join('')}</div>` : '<p class="empty">目前沒有還沒結案的改善事項。</p>'}
-      <p class="note mt">流程：巡店勾「不合格」→ 店長在門市的「今天」頁回報怎麼改善 → 督導確認結案，還不行就退回並寫原因（延 2 天）。</p></section>
-    <section class="pn mt"><h2>巡店紀錄</h2>${av.hist.length ? `<div class="list">${av.hist.map((x) => `<div class="li"><span class="chip ${x.a.score >= 90 ? 'green' : x.a.score >= 75 ? '' : 'red'}">${x.a.score} 分</span><div class="m"><b>${esc(x.short)}・${L.md(x.a.date)} ${OS.hm(x.a.t)}・${esc(x.a.by)}</b><p>${x.a.bad ? `${x.a.bad} 項要改善` : '全部合格'}${x.a.sum ? `：${esc(x.a.sum)}` : ''}</p></div></div>`).join('')}</div>` : '<p class="empty">還沒有巡店紀錄。</p>'}</section>`;
+      <p class="note mt" data-nowhy>流程：巡店勾「不合格」→ 店長在門市的「今天」頁回報怎麼改善 → 督導確認結案，還不行就退回並寫原因（延 2 天）。</p></section>
+    <section class="pn mt"><h2>巡店紀錄</h2>${av.hist.length ? `<div class="list">${av.hist.map((x) => `<div class="li"><span class="chip ${x.a.score >= 90 ? 'green' : x.a.score >= 75 ? '' : 'red'}" ${hw('auditA', `${x.id}|${x.a.id}`)}>${x.a.score} 分</span><button class="m" ${hw('auditA', `${x.id}|${x.a.id}`)}><b>${esc(x.short)}・${L.md(x.a.date)} ${OS.hm(x.a.t)}・${esc(x.a.by)}</b><p>${x.a.bad ? `${x.a.bad} 項要改善` : '全部合格'}${x.a.sum ? `：${esc(x.a.sum)}` : ''}</p></button></div>`).join('')}</div>` : '<p class="empty">還沒有巡店紀錄。</p>'}</section>`;
   };
   H.auditModal = (h, sid) => {
     const r = h.audits.rows.find((x) => x.id === sid);
@@ -130,7 +133,7 @@
   };
   const poItems = (g, got) => g.list.map((x) => `${esc(x.name)} ${OS.qty(x.qty, x.unit)}${got && x.got != null && x.got !== x.qty ? `（實收 ${OS.qty(x.got, x.unit)}）` : ''}`).join('、');
   const poNos = (g) => g.list.map((x) => esc(x.po)).join('、');
-  const poList = (groups, got, btn) => `<div class="list">${groups.map((g) => `<div class="li"><div class="m"><b>${esc(g.short)}<span class="note"> ${g.list.length} 張</span></b><p class="items">${poItems(g, got)}</p><p>${g.at}・${poNos(g)}</p></div>${btn ? btn(g) : ''}</div>`).join('')}</div>`;
+  const poList = (groups, got, btn, state) => `<div class="list">${groups.map((g) => `<div class="li"><button class="m" ${hw('poG', `${state}|${g.id}|${g.list.map((x) => x.po).join(',')}`)}><b>${esc(g.short)}<span class="note"> ${g.list.length} 張</span></b><p class="items">${poItems(g, got)}</p><p>${g.at}・${poNos(g)}</p></button>${btn ? btn(g) : ''}</div>`).join('')}</div>`;
   H.hqSupply = function hqSupply(h) {
     const sv = h.supply;
     const can = h.pages.includes('hqSupply');
@@ -140,19 +143,19 @@
     const first = new Set();
     const shipBtn = (g) => (can && !first.has(g.id) && first.add(g.id) ? `<button class="btn sm" data-act="hqShip" data-id="${esc(g.id)}">出貨<span class="vh">：${esc(g.short)}</span></button>` : '');
     return `${head(h, '中央採購', sv.wait.length ? `${sv.stores} 家 ${sv.wait.length} 張待出貨` : '目前沒有待出貨', sv.wait.length && can ? `<button class="btn p" data-act="hqShipAll">全部出貨（${sv.wait.length} 張）</button>` : '')}
-    <p class="note lead">各店叫「${C.CK}」的貨（滷肉、手工水餃、滷蛋、紅茶基底）會彙總到這裡：照揀貨單備貨、出貨，門市照原本的流程驗收入庫。物料款每月進加盟店的對帳單（直營店是內部調撥，不收款）。</p>
+    <p class="note lead" data-nowhy>各店叫「${C.CK}」的貨（滷肉、手工水餃、滷蛋、紅茶基底）會彙總到這裡：照揀貨單備貨、出貨，門市照原本的流程驗收入庫。物料款每月進加盟店的對帳單（直營店是內部調撥，不收款）。</p>
     <div class="g g2">
       <section class="pn"><h2>揀貨單<span class="r">待出貨・各店加總</span></h2>
-        ${sv.pick.length ? `<div class="scroll"><table class="hqt"><thead><tr><th>品項</th><th class="n">合計</th><th>各店</th></tr></thead><tbody>${sv.pick.map((p) => `<tr><th scope="row"><b>${esc(p.name)}</b></th><td class="n"><b>${OS.qty(p.qty, p.unit)}</b></td><td>${p.by.map((b) => `${esc(b.short)} ${OS.qty(b.qty, p.unit)}`).join('、')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">目前沒有待出貨的叫貨單。</p>'}</section>
+        ${sv.pick.length ? `<div class="scroll"><table class="hqt"><thead><tr><th>品項</th><th class="n">合計</th><th>各店</th></tr></thead><tbody>${sv.pick.map((p) => `<tr ${hw('pick', p.iid)}><th scope="row"><button class="lnk" ${hw('pick', p.iid)}><b>${esc(p.name)}</b></button></th><td class="n"><b>${OS.qty(p.qty, p.unit)}</b></td><td>${p.by.map((b) => `${esc(b.short)} ${OS.qty(b.qty, p.unit)}`).join('、')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">目前沒有待出貨的叫貨單。</p>'}</section>
       <section class="pn"><h2>待出貨<span class="r">照門市</span></h2>
-        ${wait.length ? poList(wait, false, shipBtn) : '<p class="empty">都出貨了。</p>'}</section>
+        ${wait.length ? poList(wait, false, shipBtn, 'wait') : '<p class="empty">都出貨了。</p>'}</section>
     </div>
     <div class="g g2 mt">
-      <section class="pn"><h2>配送中<span class="r">${sv.ship.length} 張</span></h2>${ship.length ? poList(ship) : '<p class="empty">沒有配送中的貨。</p>'}</section>
-      <section class="pn"><h2>今天已到貨<span class="r">${sv.arr.length} 張</span></h2>${arr.length ? poList(arr, true) : '<p class="empty">今天還沒有到貨。</p>'}</section>
+      <section class="pn"><h2>配送中<span class="r"><button class="lnk" ${hw('supTot', 'ship')}>${sv.ship.length} 張</button></span></h2>${ship.length ? poList(ship, false, null, 'ship') : '<p class="empty">沒有配送中的貨。</p>'}</section>
+      <section class="pn"><h2>今天已到貨<span class="r"><button class="lnk" ${hw('supTot', 'arr')}>${sv.arr.length} 張</button></span></h2>${arr.length ? poList(arr, true, null, 'arr') : '<p class="empty">今天還沒有到貨。</p>'}</section>
     </div>
-    ${h.role === 'admin' ? `<section class="pn mt"><h2>${mn(sv.mon)}中央廚房物料<span class="r">到目前</span></h2>
-      <div class="scroll"><table class="hqt"><thead><tr><th>門市</th><th class="n">叫貨單</th><th class="n">金額</th><th>怎麼收</th></tr></thead><tbody>${sv.month.map((m) => `<tr><th scope="row"><b>${esc(m.short)}</b></th><td class="n">${m.n} 張</td><td class="n">${money(m.amt)}</td><td>${m.type === 'fr' ? '下個月 1 日進對帳單' : '直營：內部調撥，不收款'}</td></tr>`).join('')}</tbody></table></div></section>` : ''}`;
+    ${h.role === 'admin' ? `<section class="pn mt"><h2 data-nowhy>${mn(sv.mon)}中央廚房物料<span class="r">到目前</span></h2>
+      <div class="scroll"><table class="hqt"><thead><tr><th>門市</th><th class="n">叫貨單</th><th class="n">金額</th><th>怎麼收</th></tr></thead><tbody>${sv.month.map((m) => `<tr ${hw('cenM', m.id)}><th scope="row"><button class="lnk" ${hw('cenM', m.id)}><b>${esc(m.short)}</b></button></th><td class="n">${m.n} 張</td><td class="n">${money(m.amt)}</td><td>${m.type === 'fr' ? '下個月 1 日進對帳單' : '直營：內部調撥，不收款'}</td></tr>`).join('')}</tbody></table></div></section>` : ''}`;
   };
 
   /* ================= 菜單和 SOP ================= */
@@ -161,15 +164,15 @@
     const ad = admin(h);
     const latest = lv.docs.filter((d) => d.upd).sort((a, b) => (b.upd.date + b.upd.t).localeCompare(a.upd.date + a.upd.t));
     return `${head(h, '菜單和 SOP', '總部改一次，同步到每一家')}
-    <p class="note lead">門市不能改總部的 SOP 和菜單（門市自己另外寫的 SOP 可以）。總部更新後，每家店全員都會收到通知，員工在「知識中心」看完按「已讀」，這裡看得到每家讀了幾人。</p>
-    ${latest.length ? `<section class="pn"><h2>最近的更新<span class="r">已讀人數</span></h2><div class="list">${latest.map((d) => `<div class="li"><div class="m"><b>${esc(d.id)}《${esc(d.title)}》${esc(d.ver)}</b><p>${L.md(d.upd.date)}・${esc(d.upd.by || '')}：${esc(d.upd.chg)}</p>
-      <p class="acks">${d.acks.map((a) => `<span class="chip ${a.of && a.n === a.of ? 'green' : a.of && a.n / a.of < 0.6 ? 'red' : 'amber'}">${esc(a.short)} ${a.n}/${a.of}</span>`).join(' ')}</p></div></div>`).join('')}</div></section>` : ''}
+    <p class="note lead" data-nowhy>門市不能改總部的 SOP 和菜單（門市自己另外寫的 SOP 可以）。總部更新後，每家店全員都會收到通知，員工在「知識中心」看完按「已讀」，這裡看得到每家讀了幾人。</p>
+    ${latest.length ? `<section class="pn"><h2>最近的更新<span class="r">已讀人數</span></h2><div class="list">${latest.map((d) => `<div class="li"><div class="m"><button class="lnk" ${hw('ack', d.id)}><b>${esc(d.id)}《${esc(d.title)}》${esc(d.ver)}</b></button><p ${hw('ack', d.id)}>${L.md(d.upd.date)}・${esc(d.upd.by || '')}：${esc(d.upd.chg)}</p>
+      <p class="acks">${d.acks.map((a) => `<button class="chip lnk ${a.of && a.n === a.of ? 'green' : a.of && a.n / a.of < 0.6 ? 'red' : 'amber'}" ${hw('ack', `${d.id}|${a.id}`)}>${esc(a.short)} ${a.n}/${a.of}<span class="vh">人已讀，看怎麼算</span></button>`).join(' ')}</p></div></div>`).join('')}</div></section>` : ''}
     <div class="g g2 mt">
-      <section class="pn"><h2>總部 SOP<span class="r">${lv.docs.length} 份</span></h2>${ad ? '<div class="mb"><button class="btn sm" data-act="hqDocEdit">＋ 新增 SOP</button></div>' : ''}
-        <div class="list">${lv.docs.map((d) => `<div class="li"><span class="chip">${esc(d.ver)}</span><div class="m"><b>${esc(d.id)}《${esc(d.title)}》</b><p>${esc(OS.SEED.docCats[d.cat] || d.cat)}・${d.steps.length} 個步驟${d.upd ? `・${L.md(d.upd.date)} 更新` : ''}</p></div>
+      <section class="pn"><h2>總部 SOP<span class="r" data-nowhy>${lv.docs.length} 份</span></h2>${ad ? '<div class="mb"><button class="btn sm" data-act="hqDocEdit">＋ 新增 SOP</button></div>' : ''}
+        <div class="list">${lv.docs.map((d) => `<div class="li"><span class="chip">${esc(d.ver)}</span><button class="m" ${hw('doc', d.id)}><b>${esc(d.id)}《${esc(d.title)}》</b><p>${esc(OS.SEED.docCats[d.cat] || d.cat)}・${d.steps.length} 個步驟${d.upd ? `・${L.md(d.upd.date)} 更新` : ''}</p></button>
           <div class="acts2"><button class="btn sm" data-act="hqDocView" data-id="${esc(d.id)}">看內容<span class="vh">：${esc(d.title)}</span></button>${ad ? `<button class="btn sm" data-act="hqDocEdit" data-id="${esc(d.id)}">更新<span class="vh">：${esc(d.title)}</span></button>` : ''}</div></div>`).join('')}</div></section>
-      <section class="pn"><h2>總部菜單<span class="r">${lv.menu.length} 項</span></h2>${ad ? '<div class="mb"><button class="btn sm" data-act="hqMenuEdit">＋ 新增品項</button></div>' : ''}
-        <div class="list">${lv.menu.map((m) => `<div class="li"><span class="chip">${esc(C.MENU_CAT[m.cat] || '')}</span><div class="m"><b>${esc(m.name)}　${money(m.now)}</b>${m.next && m.next.from > today(h) ? `<p><span class="chip amber">${L.md(m.next.from)} 起 ${money(m.next.price)}</span></p>` : ''}<p>${esc(m.portion || '')}</p></div>${ad ? `<button class="btn sm" data-act="hqMenuEdit" data-id="${esc(m.id)}">修改<span class="vh">：${esc(m.name)}</span></button>` : ''}</div>`).join('')}</div>
+      <section class="pn"><h2>總部菜單<span class="r" data-nowhy>${lv.menu.length} 項</span></h2>${ad ? '<div class="mb"><button class="btn sm" data-act="hqMenuEdit">＋ 新增品項</button></div>' : ''}
+        <div class="list">${lv.menu.map((m) => `<div class="li"><span class="chip">${esc(C.MENU_CAT[m.cat] || '')}</span><button class="m" ${hw('menuH', m.id)}><b>${esc(m.name)}　${money(m.now)}</b>${m.next && m.next.from > today(h) ? `<p><span class="chip amber">${L.md(m.next.from)} 起 ${money(m.next.price)}</span></p>` : ''}<p>${esc(m.portion || '')}</p></button>${ad ? `<button class="btn sm" data-act="hqMenuEdit" data-id="${esc(m.id)}">修改<span class="vh">：${esc(m.name)}</span></button>` : ''}</div>`).join('')}</div>
         <p class="note mt">售價可以設「幾月幾日起」，到那天各店的菜單自動換；份量是給廚房和稽核用的標準。</p></section>
     </div>`;
   };
@@ -244,21 +247,22 @@
 
   /* ================= 門市那邊：對帳單、巡店改善、總部 SOP、菜單 ================= */
   const S = (OS.hqStore = {});
+  const wa = (k, a) => OS.lv.whyAttr(k, a); // 點開看怎麼算（live-why.js）
   // 今天頁：要讀的總部 SOP（每個人）、巡店改善（店長以上）、待確認的對帳單（加盟主）
   S.today = function today2(st, D) {
     const x = D.hq;
     if (!x) return '';
     const parts = [];
     if (x.docs.length) {
-      parts.push(`<section class="pn hqs"><h2>總部更新的 SOP<span class="r">請閱讀後按已讀</span></h2><div class="list">${x.docs.map((d) => `<div class="li"><span class="chip amber">${esc(d.ver)}</span><div class="m"><b>${esc(d.id)}《${esc(d.title)}》</b><p>${L.md(d.upd.date)}：${esc(d.upd.chg)}</p></div>
+      parts.push(`<section class="pn hqs"><h2>總部更新的 SOP<span class="r">請閱讀後按已讀</span></h2><div class="list">${x.docs.map((d) => `<div class="li"><span class="chip amber">${esc(d.ver)}</span><button class="m" ${wa('hqDoc', d.id)}><b>${esc(d.id)}《${esc(d.title)}》</b><p>${L.md(d.upd.date)}：${esc(d.upd.chg)}</p></button>
         <div class="acts2"><button class="btn sm" data-act="hqDocRead" data-id="${esc(d.id)}">看內容<span class="vh">：${esc(d.title)}</span></button><button class="btn sm p" data-act="docAck" data-id="${esc(d.id)}">已讀<span class="vh">：${esc(d.title)}</span></button></div></div>`).join('')}</div></section>`);
     }
     if (x.fixes.length || x.fixWait.length) {
-      parts.push(`<section class="pn hqs"><h2>巡店改善<span class="r">${x.fixes.length ? `${x.fixes.length} 項要回報` : '等總部確認'}</span></h2><div class="list">${[...x.fixes, ...x.fixWait].map((f) => `<div class="li">${f.st === 'done' ? '<span class="chip amber">等總部確認</span>' : f.over ? '<span class="chip red">逾期</span>' : `<span class="chip">${L.md(f.due)} 前</span>`}<div class="m"><b>${esc(f.text)}</b><p>${L.md(f.adate)} ${esc(f.by)} 巡店${f.done ? `・已回報：${esc(f.done.note)}` : ''}${f.hist.filter((y) => /退回/.test(y.text)).map((y) => `・${esc(y.text)}`).join('')}</p></div>
+      parts.push(`<section class="pn hqs"><h2>巡店改善<span class="r" data-nowhy>${x.fixes.length ? `${x.fixes.length} 項要回報` : '等總部確認'}</span></h2><div class="list">${[...x.fixes, ...x.fixWait].map((f) => `<div class="li">${f.st === 'done' ? '<span class="chip amber">等總部確認</span>' : f.over ? '<span class="chip red">逾期</span>' : `<span class="chip">${L.md(f.due)} 前</span>`}<button class="m" ${wa('fix', `${f.aid}|${f.item}`)}><b>${esc(f.text)}</b><p>${L.md(f.adate)} ${esc(f.by)} 巡店${f.done ? `・已回報：${esc(f.done.note)}` : ''}${f.hist.filter((y) => /退回/.test(y.text)).map((y) => `・${esc(y.text)}`).join('')}</p></button>
         ${f.st === 'open' ? `<button class="btn sm p" data-act="auditFixOpen" data-id="${esc(f.aid)}" data-v="${esc(f.item)}">回報已改善<span class="vh">：${esc(f.text)}</span></button>` : ''}</div>`).join('')}</div></section>`);
     }
     if (x.billTodo.length) {
-      parts.push(`<section class="pn hqs"><h2>總部對帳單<span class="r">請確認金額</span></h2><div class="list">${x.billTodo.map((b) => `<div class="li"><div class="m"><b>${mn(b.mon)}：${money(b.total)}</b><p>${L.md(b.due)} 前付款</p></div><button class="btn sm p" data-act="go" data-v="finance">到財務確認</button></div>`).join('')}</div></section>`);
+      parts.push(`<section class="pn hqs"><h2>總部對帳單<span class="r">請確認金額</span></h2><div class="list">${x.billTodo.map((b) => `<div class="li"><button class="m" ${wa('bill', b.id)}><b>${mn(b.mon)}：${money(b.total)}</b><p>${L.md(b.due)} 前付款</p></button><button class="btn sm p" data-act="go" data-v="finance">到財務確認</button></div>`).join('')}</div></section>`);
     }
     return parts.join('');
   };
@@ -267,9 +271,9 @@
     const x = D.hq;
     if (!x || !x.bills.length) return '';
     return `<section class="pn mt" id="hqbills"><h2>總部對帳單<span class="r">權利金＋行銷基金＋中央廚房物料</span></h2>
-      ${x.bills.map((b) => `<div class="bill"><div class="phs"><b>${mn(b.mon)}</b><span class="chip ${H.billChip(b)}">${esc(b.label)}</span><span class="note">${L.md(b.due)} 前付款</span></div>
+      ${x.bills.map((b) => `<div class="bill" ${wa('bill', b.id)}><div class="phs"><button class="lnk" ${wa('bill', b.id)}><b>${mn(b.mon)}</b></button><span class="chip ${H.billChip(b)}">${esc(b.label)}</span><span class="note">${L.md(b.due)} 前付款</span></div>
         <dl class="sx"><div><dt>營收（日結 ${b.days} 天）</dt><dd>${money(b.rev)}</dd></div><div><dt>權利金 ${(b.pct * 100).toFixed(1)}%</dt><dd>${money(b.roy)}</dd></div><div><dt>行銷基金 ${(b.mkt * 100).toFixed(1)}%</dt><dd>${money(b.mktAmt)}</dd></div><div><dt>中央廚房物料（${b.cenN} 張）</dt><dd>${money(b.cen)}</dd></div><div><dt>合計</dt><dd>${money(b.total)}</dd></div><div><dt>已付</dt><dd>${money(b.paidAmt)}</dd></div></dl>
-        <p class="note">權利金＋行銷基金就是這個月「抽成＋權利金」裡的那一筆；物料款可以對「供應商：中央廚房」。</p>
+        <p class="note" data-nowhy>權利金＋行銷基金就是這個月「抽成＋權利金」裡的那一筆；物料款可以對「供應商：中央廚房」。</p>
         ${b.note ? `<p class="note">總部備註：${esc(b.note)}</p>` : ''}
         <ol class="calc">${(b.hist || []).map((y) => `<li>${L.md(y.date)} ${OS.hm(y.t)}　${esc(y.text)}</li>`).join('')}</ol>
         ${['sent', 'ask', 'ok'].includes(b.st) ? `<div class="acts2">${b.st !== 'ask' ? `<button class="btn sm" data-act="billAskOpen" data-id="${esc(b.id)}">有疑問<span class="vh">：${mn(b.mon)}對帳單</span></button>` : ''}${b.st !== 'ok' ? `<button class="btn sm p" data-act="billOk" data-id="${esc(b.id)}">金額沒問題，確認<span class="vh">：${mn(b.mon)}對帳單</span></button>` : ''}</div>` : ''}</div>`).join('')}
@@ -302,7 +306,7 @@
   S.menu = function menu(st, D) {
     if (!D.hq || !D.hq.menu.length) return '';
     return `<section class="pn mt" id="menu"><h2>總部菜單<span class="r">售價與標準份量・總部統一</span></h2>
-      <div class="scroll"><table class="hqt menu"><thead><tr><th>品項</th><th class="n">售價</th><th>標準份量</th></tr></thead><tbody>${D.hq.menu.map((m) => `<tr><th scope="row"><b>${esc(m.name)}</b><small>${esc(C.MENU_CAT[m.cat] || '')}</small></th><td class="n">${money(m.now)}${m.next && m.next.from > D.now.date ? `<small>${L.md(m.next.from)} 起 ${money(m.next.price)}</small>` : ''}</td><td>${esc(m.portion || '')}</td></tr>`).join('')}</tbody></table></div>
+      <div class="scroll"><table class="hqt menu"><thead><tr><th>品項</th><th class="n">售價</th><th>標準份量</th></tr></thead><tbody>${D.hq.menu.map((m) => `<tr ${wa('menu', m.id)}><th scope="row"><button class="lnk" ${wa('menu', m.id)}><b>${esc(m.name)}</b></button><small>${esc(C.MENU_CAT[m.cat] || '')}</small></th><td class="n">${money(m.now)}${m.next && m.next.from > D.now.date ? `<small>${L.md(m.next.from)} 起 ${money(m.next.price)}</small>` : ''}</td><td>${esc(m.portion || '')}</td></tr>`).join('')}</tbody></table></div>
       <p class="note mt">菜單和售價由總部統一，要調整請聯絡總部。</p></section>`;
   };
 })();

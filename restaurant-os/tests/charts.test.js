@@ -63,7 +63,9 @@ describe('甘特圖（今天的現場出勤）', () => {
     const { D, html } = view('u2', 'today');
     const extra = D.attToday.filter((a) => !D.today.some((sh) => sh.sid === a.sid)).length;
     expect(html).toContain('class="gt"');
-    expect(count(html, /<div class="gr( miss)?" role="row">/g)).toBe(D.today.length + extra);
+    expect(count(html, /<div class="gr( miss)?" role="row" data-act="why" data-k="(shift|attRec)"/g)).toBe(D.today.length + extra);
+    // 每一列點開看這個班（或臨時打卡）怎麼算；名字是可以用鍵盤按的按鈕
+    expect(count(html, /<button class="gb" data-act="why" data-k="shift"/g)).toBe(D.today.length);
     expect(count(html, /class="gp"/g)).toBe(D.today.length);
     expect(count(html, /class="gw"/g)).toBe(D.today.filter((sh) => D.attOf(sh)).length + extra);
     expect(html).toContain('class="now"');
@@ -83,7 +85,8 @@ describe('四象限矩陣（建議）', () => {
     const { D, html } = view('u1', 'advice');
     const open = D.advice.filter((x) => !x.mark);
     expect(html).toContain('id="advq"');
-    const quads = [...html.matchAll(/<div class="qd (q-\w+)[^"]*"><h3>[^<]*<span class="n">(\d+)<\/span>/g)].map((m) => ({ k: m[1], n: +m[2] }));
+    const quads = [...html.matchAll(/<div class="qd (q-\w+)[^"]*"><h3><button class="lnk" data-act="why" data-k="advQ" data-a="(\w+)">[^<]*<span class="n">(\d+)<\/span>/g)].map((m) => ({ k: m[1], a: m[2], n: +m[3] }));
+    expect(quads.every((q) => q.k === `q-${q.a}`)).toBe(true); // 象限的件數點開看是哪幾項
     expect(quads.map((q) => q.k)).toEqual(['q-hot', 'q-top', 'q-low', 'q-plan']);
     expect(quads.reduce((n, q) => n + q.n, 0)).toBe(open.length);
     const rule = { 'q-hot': (x) => x.lvl === 'high' && x.imp < 10000, 'q-top': (x) => x.lvl === 'high' && x.imp >= 10000, 'q-low': (x) => x.lvl !== 'high' && x.imp < 10000, 'q-plan': (x) => x.lvl !== 'high' && x.imp >= 10000 };
@@ -104,7 +107,7 @@ describe('魚骨圖（客訴原因）', () => {
     expect(cat).toBeTruthy();
     const list = C.r30.filter((c) => c.cat === cat);
     expect(html).toContain(`<b>${L.CMP_CAT[cat]}</b><span>近 30 天 ${list.length} 件</span>`);
-    const bones = [...html.matchAll(/<div class="bn[^"]*"><h4>([^<]+)<span class="n">(\d+) 件<\/span>/g)].map((m) => ({ t: m[1], n: +m[2] }));
+    const bones = [...html.matchAll(/<div class="bn[^"]*" data-act="why" data-k="cmpCat" data-a="\w+"><h4>([^<]+)<span class="n">(\d+) 件<\/span>/g)].map((m) => ({ t: m[1], n: +m[2] }));
     expect(bones.slice(0, 4).map((b) => b.t).sort()).toEqual(['人', '外部', '流程', '食材'].sort());
     expect(bones.reduce((n, b) => n + b.n, 0)).toBe(list.length);
     const people = list.filter((c) => c.fix && ['staff', 'care'].includes(c.fix.cause)).length;
@@ -127,8 +130,8 @@ describe('組織圖（人員）', () => {
     const { html } = view('u2', 'team');
     const org = html.slice(html.indexOf('id="org"'), html.indexOf('</section>', html.indexOf('id="org"')));
     const active = st.staff.filter((s) => s.active);
-    expect(count(org, /<div class="on( me)?">/g)).toBe(active.length);
-    expect(count(org, /<div class="on me">/g)).toBe(1);
+    expect(count(org, /<div class="on( me)?" data-act="why" data-k="staffM"/g)).toBe(active.length);
+    expect(count(org, /<div class="on me"/g)).toBe(1);
     const pos = (role) => Math.min(...active.filter((s) => s.role === role).map((s) => org.indexOf(`<b>${s.name}</b>`)));
     expect(pos('owner')).toBeLessThan(pos('manager'));
     expect(pos('manager')).toBeLessThan(pos('staff'));

@@ -27,6 +27,7 @@
   }
   H.head = head;
   const kpi = (l, v, d, why) => `<button class="kpi lnk" ${whyAttr(why[0], why[1])}><span class="l">${l}<span class="hint">怎麼算 ›</span></span><span class="v">${v}</span>${d ? `<span class="d">${d}</span>` : ''}</button>`;
+  const dd = (k, id, v) => `<dd><button class="lnk" ${whyAttr(k, id)}>${v}</button></dd>`; // 卡片裡的一格，點開看怎麼算
   const typeChip = (t) => `<span class="chip ${t === 'fr' ? 'amber' : ''}">${C.TYPE[t]}</span>`;
   const ownerOf = (s) => `${s.type === 'fr' ? '加盟主' : '負責人'} ${esc(s.owner)}`;
   const mn = (h) => `${+h.dash.mon.slice(5)} 月`;
@@ -53,7 +54,7 @@
     if (H.demo(h)) return `<button class="btn sm" data-act="hqStore" data-id="${esc(f.id)}">看這家店<span class="vh">：${esc(f.title)}</span></button>`;
     return h.pages.includes('hqAudit') ? `<button class="btn sm" data-act="go" data-v="hqAudit">安排巡店<span class="vh">：${esc(f.title)}</span></button>` : '';
   };
-  H.flagList = (h, flags, empty) => (flags.length ? `<div class="list">${flags.map((f) => `<div class="li"><span class="dot ${dot[f.lvl]}"></span><div class="m"><b>${esc(f.title)}</b><p>${esc(f.text)}</p></div>${flagBtn(h, f)}</div>`).join('')}</div>` : `<p class="empty">${empty}</p>`);
+  H.flagList = (h, flags, empty) => (flags.length ? `<div class="list">${flags.map((f, i) => `<div class="li"><span class="dot ${dot[f.lvl]}"></span><button class="m" ${whyAttr('flag', i)}><b>${esc(f.title)}</b><p>${esc(f.text)}</p></button>${flagBtn(h, f)}</div>`).join('')}</div>` : `<p class="empty">${empty}</p>`);
 
   /* ================= 總部總覽 ================= */
   H.hq = function hq(h) {
@@ -62,28 +63,28 @@
     const flags = dash.flags;
     const showRoy = t.royAll != null;
     return `${head(h, '總部總覽', `${t.stores} 家門市（直營 ${t.direct}・加盟 ${t.fr}）・${mn(h)}到目前`)}
-    ${H.demo(h) ? `<p class="banner">加盟連鎖試用：總部＋${t.stores} 家範例店。總部只看各店打烊日結後的數字；加盟店照「總部標準 → 分享設定」決定總部看得到哪些。用上方試用列切換總部的角色（總監、督導、中央廚房）或任一家店，用那個人的帳號操作看看。</p>` : ''}
-    ${h.role === 'sup' ? `<p class="note">你是督導：只看得到負責的 ${t.stores} 家門市；對帳和收款由總部管理處理。</p>` : ''}
+    ${H.demo(h) ? `<p class="banner" data-nowhy>加盟連鎖試用：總部＋${t.stores} 家範例店。總部只看各店打烊日結後的數字；加盟店照「總部標準 → 分享設定」決定總部看得到哪些。用上方試用列切換總部的角色（總監、督導、中央廚房）或任一家店，用那個人的帳號操作看看。</p>` : ''}
+    ${h.role === 'sup' ? `<p class="note" data-nowhy>你是督導：只看得到負責的 ${t.stores} 家門市；對帳和收款由總部管理處理。</p>` : ''}
     <section class="kpis">
       ${kpi('品牌本月營收', money(t.rev), `${t.stores} 家合計・${t.orders.toLocaleString('en-US')} 單`, ['totRev'])}
       ${showRoy ? kpi('權利金＋行銷基金', money(t.royAll), `加盟 ${t.fr} 家・本月應收`, ['totRoy']) : ''}
       ${kpi('平均食材成本率', pc(t.food), `${t.costN} 家有分享・標準 ${meta.policy.th.food}% 以內`, ['totFood'])}
       ${kpi('客訴超過期限', `${t.cmpOver} 件`, `近 30 天客訴 ${t.cmpN} 件（${t.cmpStores} 家有分享）`, ['totCmp'])}
     </section>
-    <section class="pn"><h2>需要總部處理<span class="r">${flags.length ? `${flags.length} 項` : '目前沒有'}</span></h2>
+    <section class="pn"><h2>需要總部處理<span class="r"><button class="lnk" ${whyAttr('flags', '')}>${flags.length ? `${flags.length} 項` : '目前沒有'}</button></span></h2>
       ${H.flagList(h, flags, '各店都在總部標準以內，也沒有待處理的對帳、巡店改善和出貨。')}
-      ${H.demo(h) ? '<p class="note mt">「看這家店」會切換到那家店的老闆／加盟主畫面（試用）；「去處理」到總部的那一頁。</p>' : ''}</section>
+      ${H.demo(h) ? '<p class="note mt" data-nowhy>「看這家店」會切換到那家店的老闆／加盟主畫面（試用）；「去處理」到總部的那一頁。</p>' : ''}</section>
     <section class="pn mt"><h2>各店比較<span class="r">紅字＝超過總部標準・點數字看怎麼算</span></h2>
       <div class="scroll"><table class="hqt"><thead><tr><th>門市</th><th class="n">營收</th><th class="n">客單價</th><th class="n">食材</th><th class="n">人力</th><th class="n">主要成本</th><th class="n">客訴／千單</th><th class="n">逾期</th><th class="n">淨利率</th>${showRoy ? '<th class="n">權利金＋基金</th>' : ''}</tr></thead>
-      <tbody>${dash.rows.map((k) => `<tr><th scope="row"><b>${esc(k.short)}</b> ${typeChip(k.type)}<small>${ownerOf(k)}・${k.days ? `已日結 ${k.days} 天` : '還沒日結'}</small></th>
+      <tbody>${dash.rows.map((k) => `<tr><th scope="row"><b>${esc(k.short)}</b> ${typeChip(k.type)}<small ${whyAttr('store', k.id)}>${ownerOf(k)}・${k.days ? `已日結 ${k.days} 天` : '還沒日結'}</small></th>
         <td class="n"><button class="lnk" ${whyAttr('rev', k.id)}>${money(k.rev)}</button></td>
-        <td class="n">${k.avg ? money(k.avg) : '—'}</td>
+        <td class="n">${k.avg ? `<button class="lnk" ${whyAttr('avg', k.id)}>${money(k.avg)}</button>` : '—'}</td>
         ${cell(h, k, 'food', pc(k.food))}${cell(h, k, 'labor', pc(k.labor))}${cell(h, k, 'prime', pc(k.prime))}
         ${cell(h, k, 'cmpRate', k.cmpRate != null ? k.cmpRate.toFixed(1) : '—')}
-        <td class="n${k.cmpOver ? ' over' : ''}">${k.cmpOver == null ? '—' : `${k.cmpOver} 件`}</td>
+        <td class="n${k.cmpOver ? ' over' : ''}">${k.cmpOver == null ? '—' : `<button class="lnk" ${whyAttr('cmp', k.id)}>${k.cmpOver} 件</button>`}</td>
         ${cell(h, k, 'netR', pc(k.netR))}
         ${showRoy ? `<td class="n"><button class="lnk" ${whyAttr('roy', k.id)}>${k.type === 'fr' ? money(k.royAll) : '不收'}</button></td>` : ''}</tr>`).join('')}</tbody></table></div>
-      <p class="note mt">本月日結少於 ${C.MINDAYS} 天的店，成本率和淨利率先不提醒（一兩天的叫貨會讓比率失真）。客訴用每千單比較，生意好的店才不會吃虧。</p></section>`;
+      <p class="note mt" data-nowhy>本月日結少於 ${C.MINDAYS} 天的店，成本率和淨利率先不提醒（一兩天的叫貨會讓比率失真）。客訴用每千單比較，生意好的店才不會吃虧。</p></section>`;
   };
 
   /* ================= 門市 ================= */
@@ -97,15 +98,15 @@
       const au = h.audits ? h.audits.rows.find((x) => x.id === k.id) : null;
       const br = h.bills ? h.bills.rows.find((x) => x.id === k.id) : null;
       return `<article class="pn store"><h2>${esc(k.short)} ${typeChip(k.type)}${s.sample ? '' : ' <span class="chip green">新開幕</span>'}</h2>
-        <p class="note">${ownerOf(k)}・${esc(String(k.opened || '').replace(/-/g, '/'))} 開幕</p>
-        <dl class="sx"><div><dt>本月營收</dt><dd>${money(k.rev)}</dd></div><div><dt>已日結</dt><dd>${k.days} 天</dd></div><div><dt>員工</dt><dd>${k.crew} 人</dd></div>${k.royAll != null ? `<div><dt>權利金＋基金</dt><dd>${k.type === 'fr' ? money(k.royAll) : '不收'}</dd></div>` : `<div><dt>經營方式</dt><dd>${C.TYPE[k.type]}</dd></div>`}
-          ${au ? `<div><dt>上次巡店</dt><dd>${au.last ? `${au.last.score} 分` : '還沒巡'}</dd></div><div><dt>改善中</dt><dd>${au.open + au.wait} 項${au.over ? `<span class="vh">，逾期 ${au.over} 項</span>` : ''}</dd></div>` : ''}</dl>
-        ${br && br.bill ? `<p class="note">${+h.bills.mon.slice(5)} 月對帳單：<span class="chip ${billChip(br.bill)}">${esc(br.bill.label)}</span> ${money(br.bill.total)}</p>` : ''}
-        ${k.type === 'fr' ? `<p class="note">分享給總部：${esc(shareText(meta.policy))}</p>` : '<p class="note">直營店：總部看得到全部數字。</p>'}
-        ${fresh ? '<ol class="steps"><li>到「人員」新增員工和 PIN</li><li>到「財務」設定房租等固定成本</li><li>每天打烊日結：數字就會回到總部</li></ol>' : ''}
+        <p class="note" ${whyAttr('store', k.id)}>${ownerOf(k)}・${esc(String(k.opened || '').replace(/-/g, '/'))} 開幕</p>
+        <dl class="sx"><div><dt>本月營收</dt>${dd('rev', k.id, money(k.rev))}</div><div><dt>已日結</dt>${dd('rev', k.id, `${k.days} 天`)}</div><div><dt>員工</dt>${dd('crew', k.id, `${k.crew} 人`)}</div>${k.royAll != null ? `<div><dt>權利金＋基金</dt>${dd('roy', k.id, k.type === 'fr' ? money(k.royAll) : '不收')}</div>` : `<div><dt>經營方式</dt>${dd('store', k.id, C.TYPE[k.type])}</div>`}
+          ${au ? `<div><dt>上次巡店</dt>${dd('auditS', k.id, au.last ? `${au.last.score} 分` : '還沒巡')}</div><div><dt>改善中</dt>${dd('auditS', k.id, `${au.open + au.wait} 項${au.over ? `<span class="vh">，逾期 ${au.over} 項</span>` : ''}`)}</div>` : ''}</dl>
+        ${br && br.bill ? `<p class="note" ${whyAttr('bill', `${k.id}|${h.bills.mon}`)}>${+h.bills.mon.slice(5)} 月對帳單：<span class="chip ${billChip(br.bill)}">${esc(br.bill.label)}</span> ${money(br.bill.total)}</p>` : ''}
+        ${k.type === 'fr' ? `<p class="note" ${whyAttr('policy', '')}>分享給總部：${esc(shareText(meta.policy))}</p>` : '<p class="note" data-nowhy>直營店：總部看得到全部數字。</p>'}
+        ${fresh ? '<ol class="steps" data-nowhy><li>到「人員」新增員工和 PIN</li><li>到「財務」設定房租等固定成本</li><li>每天打烊日結：數字就會回到總部</li></ol>' : ''}
         <div class="mt" style="display:flex;gap:8px;flex-wrap:wrap">${H.demo(h) ? `<button class="btn" data-act="hqStore" data-id="${esc(k.id)}">切換到這家店（試用）</button>` : ''}${h.pages.includes('hqAudit') ? `<button class="btn" data-act="hqAuditOpen" data-id="${esc(k.id)}">巡店<span class="vh">：${esc(k.short)}</span></button>` : ''}</div></article>`;
     }).join('')}</div>
-    <p class="note mt">${H.demo(h) ? '試用版最多 12 家。' : '最多 12 家。'}開店後總部標準（每日任務、SOP、菜單、標準食材與指定供應商、權利金）會自動套用；新店沒有歷史資料，要從日結開始累積。</p>`;
+    <p class="note mt" data-nowhy>${H.demo(h) ? '試用版最多 12 家。' : '最多 12 家。'}開店後總部標準（每日任務、SOP、菜單、標準食材與指定供應商、權利金）會自動套用；新店沒有歷史資料，要從日結開始累積。</p>`;
   };
   const billChip = (b) => (b.over || b.st === 'ask' ? 'red' : b.st === 'paid' ? 'green' : 'amber');
   H.billChip = billChip;
@@ -131,7 +132,7 @@
     const box = (k) => `<label class="field chkrow"><input type="checkbox" id="hp-${k}" ${p.share[k] ? 'checked' : ''}> ${C.SHARE[k]}</label>`;
     return `${head(h, '總部標準', '權利金、分享設定、門檻、統一的內容、總部公告')}
     <div class="g g2">
-      <section class="pn"><h2>權利金與分享設定<span class="r">${h.dash.tot.fr} 家加盟店</span></h2>
+      <section class="pn"><h2>權利金與分享設定<span class="r"><button class="lnk" ${whyAttr('policy', '')}>${h.dash.tot.fr} 家加盟店</button></span></h2>
         <div class="two"><label class="field">權利金（營收 %）<input id="hp-roy" type="number" inputmode="decimal" min="0" max="15" step="0.5" value="${p.roy}"></label><label class="field">行銷基金（營收 %）<input id="hp-mkt" type="number" inputmode="decimal" min="0" max="5" step="0.5" value="${p.mkt}"></label></div>
         <p class="note">照營收收，進加盟店財務頁的「抽成＋權利金」；直營店不收。改了之後，這個月的數字會重算。</p>
         <h3 class="mt" style="font-size:15px">加盟店分享給總部的數字</h3>
@@ -145,35 +146,36 @@
     <div class="mt"><button class="btn p" data-act="hqPolicySave">儲存總部標準</button></div>
     <div class="g g2 mt">
       <section class="pn"><h2>總部統一的內容</h2>
-        <div class="list"><div class="li"><div class="m"><b>每日任務 ${sd.tasks} 項</b><p>開店、備料、尖峰、打烊，每項有標準時間</p></div></div><div class="li"><div class="m"><b>SOP ${sd.docs} 份、菜單 ${sd.menu} 項</b><p>總部改一次，同步到每一家；門市不能改，員工按「已讀」</p></div><button class="btn sm" data-act="go" data-v="hqLib">看菜單和 SOP</button></div><div class="li"><div class="m"><b>標準食材 ${sd.ing} 項</b><p>安全量、標準量、叫貨單位</p></div></div><div class="li"><div class="m"><b>指定供應商 ${sd.sups.length} 家</b><p>${esc(sd.sups.join('、'))}；中央廚房的叫貨彙總到「中央採購」</p></div></div></div></section>
+        <div class="list"><div class="li"><button class="m" ${whyAttr('std', 'tasks')}><b>每日任務 ${sd.tasks} 項</b><p>開店、備料、尖峰、打烊，每項有標準時間</p></button></div><div class="li"><button class="m" ${whyAttr('std', 'docs')}><b>SOP ${sd.docs} 份、菜單 ${sd.menu} 項</b><p>總部改一次，同步到每一家；門市不能改，員工按「已讀」</p></button><button class="btn sm" data-act="go" data-v="hqLib">看菜單和 SOP</button></div><div class="li"><button class="m" ${whyAttr('std', 'ing')}><b>標準食材 ${sd.ing} 項</b><p>安全量、標準量、叫貨單位</p></button></div><div class="li"><button class="m" ${whyAttr('std', 'sups')}><b>指定供應商 ${sd.sups.length} 家</b><p>${esc(sd.sups.join('、'))}；中央廚房的叫貨彙總到「中央採購」</p></button></div></div></section>
       <section class="pn"><h2>總部公告<span class="r">發到每一家門市</span></h2>
         <label class="field">標題<input id="hn-title" maxlength="30" placeholder="例如：冬季新品 12/15 上市"></label>
         <label class="field">內容<textarea id="hn-body" rows="3" maxlength="300" placeholder="例如：牛肉湯麵改用新配方，SOP 已更新，請各店 12/14 前完成試做"></textarea></label>
         <div class="mt"><button class="btn p" data-act="hqNoteSend">發布到 ${h.dash.tot.stores} 家門市</button></div>
         <p class="note mt">每家店的全體員工都會收到通知，公告也會出現在他們的「今天」頁。</p>
-        ${h.meta.log.length ? `<h3 class="mt" style="font-size:15px">總部紀錄</h3><div>${h.meta.log.slice(0, 12).map((l) => `<div class="lg"><div class="h"><span class="tm">${L.md(l.date)} ${OS.hm(l.t)}</span><b>${esc(l.text)}</b>${l.who ? `<span class="note">${esc(l.who)}</span>` : ''}</div>${l.more.length ? `<ol>${l.more.map((c) => `<li>${esc(c)}</li>`).join('')}</ol>` : ''}</div>`).join('')}</div>` : ''}</section>
+        ${h.meta.log.length ? `<h3 class="mt" style="font-size:15px">總部紀錄</h3><div data-nowhy>${h.meta.log.slice(0, 12).map((l) => `<div class="lg"><div class="h"><span class="tm">${L.md(l.date)} ${OS.hm(l.t)}</span><b>${esc(l.text)}</b>${l.who ? `<span class="note">${esc(l.who)}</span>` : ''}</div>${l.more.length ? `<ol>${l.more.map((c) => `<li>${esc(c)}</li>`).join('')}</ol>` : ''}</div>`).join('')}</div>` : ''}</section>
     </div>`;
   };
 
   /* ================= 加盟策略：因素彙整 ================= */
   H.factors = () => `<div class="scroll"><table class="fac"><thead><tr><th scope="col">因素</th><th scope="col">單店</th><th scope="col">加盟連鎖</th></tr></thead><tbody>${C.FACTORS.map((f) => `<tr><th scope="row">${esc(f.k)}</th><td data-l="單店">${esc(f.single)}</td><td data-l="加盟連鎖">${esc(f.chain)}</td></tr>`).join('')}</tbody></table></div>`;
-  H.readyList = (items) => `<div class="list">${items.map((r) => `<div class="li"><span class="chip ${r.ok == null ? '' : r.ok ? 'green' : 'red'}">${r.ok == null ? '—' : r.ok ? '達成' : '還沒'}</span><div class="m"><b>${esc(r.label)}：${esc(r.value)}</b><p>要：${esc(r.need)}</p></div></div>`).join('')}</div>`;
+  // at(r)：點開看這一項怎麼算的屬性（門市用 live-why.js，總部用 C.why）
+  H.readyList = (items, at) => `<div class="list">${items.map((r) => `<div class="li"><span class="chip ${r.ok == null ? '' : r.ok ? 'green' : 'red'}">${r.ok == null ? '—' : r.ok ? '達成' : '還沒'}</span><button class="m" ${at(r)}><b>${esc(r.label)}：${esc(r.value)}</b><p>要：${esc(r.need)}</p></button></div>`).join('')}</div>`;
   H.hqPlan = function hqPlan(h) {
     const p = h.meta.policy;
     const t = h.dash.tot;
     const ok = h.ready.filter((r) => r.ok).length;
     return `${head(h, '加盟策略', '單店 vs 加盟連鎖・要考慮的因素')}
-    <section class="pn"><h2>單店 vs 加盟連鎖：要考慮的因素<span class="r">${C.FACTORS.length} 項</span></h2>${H.factors()}</section>
+    <section class="pn"><h2>單店 vs 加盟連鎖：要考慮的因素<span class="r" data-nowhy>${C.FACTORS.length} 項</span></h2>${H.factors()}</section>
     <div class="g g2 mt">
-      <section class="pn"><h2>開放加盟前的準備度<span class="r">${ok}／${h.ready.length} 項・用${esc(h.readyStore)}（直營）的數字</span></h2>${H.readyList(h.ready)}
-        <p class="note mt">第一家直營店的數字穩定、流程寫成 SOP、味道靠中央廚房一致，加盟店才複製得起來。</p></section>
+      <section class="pn"><h2>開放加盟前的準備度<span class="r"><button class="lnk" ${whyAttr('readyAll', '')}>${ok}／${h.ready.length} 項・用${esc(h.readyStore)}（直營）的數字</button></span></h2>${H.readyList(h.ready, (r) => whyAttr('ready', r.k))}
+        <p class="note mt" data-nowhy>第一家直營店的數字穩定、流程寫成 SOP、味道靠中央廚房一致，加盟店才複製得起來。</p></section>
       <section class="pn"><h2>${H.demo(h) ? '這個試用版的設定' : '目前的設定'}</h2>
         <div class="list">
-          <div class="li"><div class="m"><b>權利金 ${p.roy}%＋行銷基金 ${p.mkt}%（照營收）</b><p>本月應收 ${money(t.royAll)}：加盟 ${t.fr} 家，營收合計 ${money(h.dash.rows.filter((k) => k.type === 'fr').reduce((n, k) => n + k.rev, 0))}</p></div></div>
-          <div class="li"><div class="m"><b>分享給總部</b><p>${esc(shareText(p))}</p></div></div>
-          <div class="li"><div class="m"><b>門檻</b><p>食材 ${p.th.food}%・人力 ${p.th.labor}%・主要成本 ${p.th.prime}%・客訴每千單 ${p.th.cmp} 件・淨利率 ${p.th.net}%</p></div></div>
-          <div class="li"><div class="m"><b>新店開幕自動套用</b><p>每日任務 ${h.std.tasks} 項、SOP ${h.std.docs} 份、標準食材 ${h.std.ing} 項與指定供應商</p></div></div>
-          <div class="li"><div class="m"><b>直營 ${t.direct} 家・加盟 ${t.fr} 家</b><p>到「門市」可以開新的加盟店或直營店</p></div></div>
+          <div class="li"><button class="m" ${whyAttr('totRoy', '')}><b>權利金 ${p.roy}%＋行銷基金 ${p.mkt}%（照營收）</b><p>本月應收 ${money(t.royAll)}：加盟 ${t.fr} 家，營收合計 ${money(h.dash.rows.filter((k) => k.type === 'fr').reduce((n, k) => n + k.rev, 0))}</p></button></div>
+          <div class="li"><button class="m" ${whyAttr('policy', '')}><b>分享給總部</b><p>${esc(shareText(p))}</p></button></div>
+          <div class="li"><button class="m" ${whyAttr('policy', '')}><b>門檻</b><p>食材 ${p.th.food}%・人力 ${p.th.labor}%・主要成本 ${p.th.prime}%・客訴每千單 ${p.th.cmp} 件・淨利率 ${p.th.net}%</p></button></div>
+          <div class="li"><button class="m" ${whyAttr('std', 'tasks')}><b>新店開幕自動套用</b><p>每日任務 ${h.std.tasks} 項、SOP ${h.std.docs} 份、標準食材 ${h.std.ing} 項與指定供應商</p></button></div>
+          <div class="li"><button class="m" ${whyAttr('totRev', '')}><b>直營 ${t.direct} 家・加盟 ${t.fr} 家</b><p>到「門市」可以開新的加盟店或直營店</p></button></div>
         </div>
         <div class="mt"><button class="btn" data-act="go" data-v="hqStd">改總部標準</button></div></section>
     </div>
@@ -184,11 +186,13 @@
   };
 
   /* ================= 總部的數字說明 ================= */
-  H.why = (n, id) => `<div class="why">
-    <p class="note">總部數字說明</p><h2>${esc(n.title)}</h2><p class="whyv">${esc(n.value)}</p>
-    <h3>怎麼算</h3><ol class="calc">${n.calc.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>
+  // rel：相關的數字，點下去看那一個（「上一個」回來）
+  H.why = (n, id, path) => `<div class="why">
+    ${OS.lv.crumbs(path)}<p class="note">總部數字說明</p><h2>${esc(n.title)}</h2><p class="whyv">${esc(n.value)}</p>
+    <h3>怎麼算</h3><ol class="calc">${n.calc.map((x, i) => `<li style="--i:${i}">${esc(x)}</li>`).join('')}</ol>
     ${n.why.length ? `<h3>為什麼／代表什麼</h3><ul class="reason">${n.why.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
-    <div class="acts">${id ? `<button class="btn" data-act="hqStore" data-id="${esc(id)}">看這家店</button>` : ''}<button class="btn p" data-act="close">關閉</button></div></div>`;
+    ${n.rel && n.rel.length ? `<div class="links"><div><h3>相關的數字</h3><div class="lks">${n.rel.map((r) => `<button class="lk" ${whyAttr(r.k, r.id)}><span>${esc(r.label)}</span></button>`).join('')}</div></div></div>` : ''}
+    <div class="acts">${path && path.length ? '<button class="btn" data-act="hqWhyBack">‹ 上一個</button>' : ''}${id ? `<button class="btn" data-act="hqStore" data-id="${esc(id)}">看這家店</button>` : ''}<button class="btn p" data-act="close">關閉</button></div></div>`;
 
   /* ================= 門市的「設定」頁：經營方式（單店 → 開加盟店；加盟店 → 看總部的設定） ================= */
   H.modeCard = function modeCard(st, D, chain, isDemo) {
@@ -198,7 +202,7 @@
       const fr = s.type === 'fr';
       return `<section class="pn mt"><h2>經營方式<span class="r">${esc(chain.brand)}・${C.TYPE[s.type] || ''}店</span></h2>
         <div class="list">
-          <div class="li"><div class="m"><b>${fr ? `加盟店（加盟主 ${esc(s.owner)}）` : '直營店（總部自己的店）'}</b><p>${fr ? `權利金 ${p.roy}%＋行銷基金 ${p.mkt}%，照營收算，在「財務」的「抽成＋權利金」裡` : '不收權利金'}</p></div></div>
+          <div class="li"><div class="m" ${fr && D.rank >= L.whyRank('fee') ? OS.lv.whyAttr('fee', '') : 'data-nowhy'}><b>${fr ? `加盟店（加盟主 ${esc(s.owner)}）` : '直營店（總部自己的店）'}</b><p>${fr ? `權利金 ${p.roy}%＋行銷基金 ${p.mkt}%，照營收算，在「財務」的「抽成＋權利金」裡` : '不收權利金'}</p></div></div>
           <div class="li"><div class="m"><b>總部看得到</b><p>${fr ? esc(shareText(p)) : '全部數字'}</p></div></div>
           <div class="li"><div class="m"><b>總部統一</b><p>每日任務、SOP、標準食材與指定供應商；總部公告會出現在通知和「今天」頁</p></div></div>
         </div>
@@ -210,8 +214,8 @@
     // 正式版（伺服器）的老闆：可以把這家店改成加盟連鎖
     const real = !isDemo && OS.lapp && OS.lapp.mode === 'server' && D.me && D.me.role === 'owner';
     return `<section class="pn mt"><h2>經營方式<span class="r">目前：單店</span></h2>
-      <p class="note">想開分店或開放加盟？先看這家店的準備度（${ok}／${items.length} 項達成），再試用加盟連鎖：總部＋3 家範例店，不會動到這家店的資料。${real ? '準備好了，就可以把這家店改成加盟連鎖。' : ''}</p>
-      ${H.readyList(items)}
+      <p class="note" data-nowhy>想開分店或開放加盟？先看這家店的準備度（${ok}／${items.length} 項達成），再試用加盟連鎖：總部＋3 家範例店，不會動到這家店的資料。${real ? '準備好了，就可以把這家店改成加盟連鎖。' : ''}</p>
+      ${H.readyList(items, (r) => OS.lv.whyAttr('ready', r.k))}
       <div class="mt" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="factors">單店 vs 加盟：要考慮的因素</button>${go}${real ? '<button class="btn p" data-act="upgradeOpen">改成加盟連鎖</button>' : ''}</div></section>`;
   };
   H.upgradeModal = (st, D) => `<h2>改成加盟連鎖</h2>

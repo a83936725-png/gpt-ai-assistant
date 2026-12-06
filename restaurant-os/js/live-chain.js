@@ -148,7 +148,33 @@
   };
 
   /* ---------- 總部的數字說明：每一格都講得出怎麼算 ---------- */
-  C.why = function why(meta, dash, key, id) {
+  // 第二階段的數字（對帳、巡店、中央採購、SOP 已讀…）在 live-chain-ops.js 登記到 C.WHY；h＝C.view() 的結果
+  C.WHY = {};
+  // 相關的數字：品牌合計 ↔ 各店、同一家店的營收 ↔ 成本 ↔ 淨利 ↔ 權利金（點下去看那一個，「上一個」回來）
+  const RELS = {
+    totRev: (d) => d.rows.map((x) => ['rev', x.id, `${x.short} 營收`]),
+    totRoy: (d) => d.rows.filter((x) => x.type === 'fr').map((x) => ['roy', x.id, `${x.short} 權利金`]),
+    totFood: (d) => d.rows.filter((x) => x.food != null && x.rev).map((x) => ['food', x.id, `${x.short} 食材成本率`]),
+    totCmp: (d) => d.rows.filter((x) => x.cmpN != null).map((x) => ['cmp', x.id, `${x.short} 客訴`]),
+    rev: (d, k) => [['totRev', '', '品牌營收合計'], k.type === 'fr' ? ['roy', k.id, '這家的權利金'] : null, ['net', k.id, '這家的淨利']],
+    food: (d, k) => [['labor', k.id, '人力成本率'], ['prime', k.id, '主要成本率'], ['totFood', '', '品牌平均食材成本率']],
+    labor: (d, k) => [['food', k.id, '食材成本率'], ['prime', k.id, '主要成本率']],
+    prime: (d, k) => [['food', k.id, '食材成本率'], ['labor', k.id, '人力成本率'], ['net', k.id, '這家的淨利']],
+    cmp: () => [['totCmp', '', '各店客訴超過期限']],
+    net: (d, k) => [['rev', k.id, '這家的營收'], k.food != null ? ['prime', k.id, '主要成本率'] : null, k.type === 'fr' ? ['roy', k.id, '這家的權利金'] : null],
+    roy: (d, k) => (k.type === 'fr' ? [['rev', k.id, '這家的營收'], ['totRoy', '', '品牌權利金合計']] : []),
+  };
+  C.why = function why(meta, dash, key, id, h) {
+    if (C.WHY[key]) return h ? C.WHY[key](h, id == null ? '' : String(id)) : null;
+    if (!dash) return null;
+    const n = baseWhy(meta, dash, key, id);
+    if (n && !n.rel && RELS[key] && n.value !== '未分享') {
+      const k = dash.rows.find((x) => x.id === id);
+      if (k || key.startsWith('tot')) n.rel = RELS[key](dash, k).filter(Boolean).map(([rk, rid, label]) => ({ k: rk, id: rid, label }));
+    }
+    return n;
+  };
+  function baseWhy(meta, dash, key, id) {
     const k = dash.rows.find((x) => x.id === id);
     const th = meta.policy.th;
     const mn = `${+dash.mon.slice(5)} 月`;
@@ -190,15 +216,15 @@
     }
     if (key === 'net') {
       if (k.net == null && k.hid.includes('net')) return hidden('net');
-      if (k.net == null) return { title: `${k.short} 淨利`, value: '—', calc: ['還沒日結'], why: [] };
+      if (k.net == null) return { title: `${k.short} 淨利`, value: '—', calc: ['還沒日結'], why: ['淨利要有日結的營收才算得出來：門市每天打烊日結之後就會出現。'] };
       return { title: `${k.short} 淨利（到目前）`, value: money(k.net), calc: [`營收 − 食材 − 人力 − 抽成${k.type === 'fr' ? '＋權利金' : ''} − 其他支出 − 固定成本 ＝ ${money(k.net)}`, `淨利率 ${money(k.net)} ÷ ${money(k.rev)} ＝ ${pct(k.netR)}`, `總部標準 ${th.net}% 以上`], why: [k.type === 'direct' ? '直營店是總部自己的店，數字全部看得到。' : '這家加盟店有分享淨利給總部。'] };
     }
     if (key === 'roy') {
-      if (k.type !== 'fr') return { title: `${k.short} 權利金`, value: '不收', calc: ['直營店是總部自己的店，不收權利金'], why: [] };
-      return { title: `${k.short} ${mn}權利金＋行銷基金`, value: money(k.royAll), calc: [`營收 ${money(k.rev)} × 權利金 ${meta.policy.roy}% ＝ ${money(k.roy)}`, `營收 ${money(k.rev)} × 行銷基金 ${meta.policy.mkt}% ＝ ${money(k.mktFund)}`, `合計 ${money(k.royAll)}`], why: ['加盟店財務頁「抽成＋權利金」裡面就是這筆，兩邊數字一樣。', '試用版先算應收；正式版會加上每月對帳單、加盟主確認和收款紀錄。'] };
+      if (k.type !== 'fr') return { title: `${k.short} 權利金`, value: '不收', calc: ['直營店是總部自己的店，不收權利金'], why: ['直營店的利潤本來就是總部的，不另外收權利金和行銷基金；直營店也不開對帳單。'] };
+      return { title: `${k.short} ${mn}權利金＋行銷基金`, value: money(k.royAll), calc: [`營收 ${money(k.rev)} × 權利金 ${meta.policy.roy}% ＝ ${money(k.roy)}`, `營收 ${money(k.rev)} × 行銷基金 ${meta.policy.mkt}% ＝ ${money(k.mktFund)}`, `合計 ${money(k.royAll)}`], why: ['加盟店財務頁「抽成＋權利金」裡面就是這筆，兩邊數字一樣。', '這是本月到目前的應收；下個月 1 日開立對帳單（加上中央廚房物料），加盟主確認後登記收款，在「對帳」頁。'] };
     }
     return null;
-  };
+  }
 
   /* ---------- 經營方式：單店 vs 加盟連鎖，要考慮的因素 ---------- */
   C.FACTORS = [

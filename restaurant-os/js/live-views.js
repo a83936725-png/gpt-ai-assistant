@@ -230,9 +230,12 @@
   }
   function mailSection(st) {
     const bs = L.mailBatches(st).slice(0, 4);
-    if (!bs.length) return '';
-    return `<section class="pn mt"><h2>寄信紀錄<span class="r">發布班表時寄給有填信箱的人</span></h2><div class="list">${bs.map((b) => `<div class="li"><button class="m" ${whyAttr('mailLog', b.k)}><b>${L.dayLabel(b.date)} ${hm(b.t)}・${b.list.length} 封</b><p>${Object.entries(b.n).map(([k, n]) => `${L.MAIL_ST[k] || k} ${n}`).join('・')}</p></button></div>`).join('')}</div>
-      <p class="note mt" data-nowhy>正式版要在伺服器設定寄信服務（RESEND_API_KEY、MAIL_FROM）才會真的寄出；沒設定時員工一樣收到系統內通知。</p></section>`;
+    // 寄信服務有沒有設定（伺服器只回有沒有，不回金鑰）
+    const how = st.demo ? '試用版不會真的寄出；正式版要在伺服器設定寄信服務（RESEND_API_KEY、MAIL_FROM）。'
+      : OS.lcfg && OS.lcfg.mail ? '伺服器已設定寄信服務：發布時會寄出，每封的狀態在這裡看得到。'
+        : '伺服器還沒設定寄信服務（RESEND_API_KEY、MAIL_FROM），信不會寄出；員工一樣收到系統內通知。';
+    return `<section class="pn mt"><h2>寄信紀錄<span class="r">發布班表時寄給有填信箱的人</span></h2>${bs.length ? `<div class="list">${bs.map((b) => `<div class="li"><button class="m" ${whyAttr('mailLog', b.k)}><b>${L.dayLabel(b.date)} ${hm(b.t)}・${b.list.length} 封</b><p>${Object.entries(b.n).map(([k, n]) => `${L.MAIL_ST[k] || k} ${n}`).join('・')}</p></button></div>`).join('')}</div>` : '<p class="empty">還沒有寄過信。</p>'}
+      <p class="note mt" data-nowhy>${how}</p></section>`;
   }
   V.schedCfgModal = (st) => {
     const c = L.schedCfgOf(st);

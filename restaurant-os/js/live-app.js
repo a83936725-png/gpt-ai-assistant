@@ -110,7 +110,7 @@
       const sid = localStorage.getItem(MEKEY);
       const s = x && x.staff.find((y) => y.id === sid && y.active);
       // 每週自動發布：時間到了，打開時做一次（單機版不會真的寄信）
-      if (s && L.schedTick && L.schedTick(x)) { L.mailMark(x, 'local'); this.save(x); }
+      if (s && L.tick && L.tick(x)) { L.mailMark(x, 'local'); this.save(x); }
       return s ? { me: sid, state: L.visible(x, sid), pinTemp: !!s.pinTemp } : null;
     },
     async act(type, arg) {
@@ -286,6 +286,7 @@
     async upgrade(o) { return this.keep(await this.req('upgrade', o)); },
     async session(rev) { if (!this.tok()) return null; try { return await this.req(rev == null ? 'state' : `state?rev=${encodeURIComponent(rev)}`); } catch (e) { if (e.status === 401) return null; throw e; } },
     async act(type, arg) { return this.keep(await this.req('action', { type, arg })); },
+    lineCode() { return this.req('line/code', {}); }, // LINE 綁定碼（10 分鐘內有效）
     restore(obj) { return this.req('restore', { state: obj }); },
     wipe(pin) { return this.req('wipe', { pin }); },
     logout() { this.req('logout', {}).catch(() => {}); localStorage.removeItem(TOKKEY); localStorage.removeItem(MEKEY); },
@@ -783,7 +784,21 @@
       }
       case 'shiftDel': if (sure('確定刪除這個班？')) run('editShift', { id: d.id, remove: true }); break;
       case 'swapSend': run('swapReq', { shift: d.id, to: val('#sw-to'), why: val('#sw-why') }); break;
-      case 'leave': run('leaveDecide', { id: d.id, ok: d.ok === '1', cover: d.cover === '1' }); break;
+      case 'leave': run('leaveDecide', { id: d.id, ok: d.ok === '1', cover: d.cover === '1', call: d.call === '1' }); break;
+      case 'ackWeek': run('ackWeek', { w: Number(d.id) }); break;
+      case 'ackRemind': run('ackRemind', { w: d.id != null && d.id !== '' ? Number(d.id) : ui.week }); break;
+      case 'callYes': run('callReply', { id: d.id, ok: true }); break;
+      case 'callNo': run('callReply', { id: d.id, ok: false }); break;
+      case 'callOff': if (sure('確定取消這次徵人？會通知被問的人不用來。')) run('callOff', { id: d.id }); break;
+      case 'callShift': run('callOpen', { shift: d.id }); break;
+      case 'callSlot': run('callOpen', { date: d.date, k: d.k }); break;
+      case 'lineBind':
+        if (api.mode === 'demo') m(V.lineModal(st, D, { demo: true }));
+        else if (api.mode !== 'server') toast('LINE 通知要用伺服器版（全店共用），並設定店的 LINE 官方帳號');
+        else api.lineCode().then((j) => m(V.lineModal(st, D, j))).catch((err) => toast(err.message));
+        break;
+      case 'lineOff': if (sure('解除後班表、徵人不會再傳到 LINE，確定嗎？')) run('lineOff'); break;
+      case 'lineDemo': run('lineDemo'); break;
       case 'shiftTo': run('editShift', { id: d.id, to: d.to }); break;
       case 'swap': run('swapDecide', { id: d.id, ok: d.ok === '1' }); break;
       case 'leaveSend': run('leaveReq', { date: val('#lv-day'), why: val('#lv-why') }); break;

@@ -201,7 +201,15 @@
   - **寄信**：發布（手動或自動）時 `L.mailWeek()` 把每個人自己那一週的班放進 `st.outbox`，伺服器用 Resend 批次 API 寄出（`RESEND_API_KEY`、`MAIL_FROM` 只在伺服器，帶 Idempotency-Key 避免重寄）；狀態：等待寄出、已寄出、寄送失敗（附原因，不會一直重試）、伺服器還沒設定寄信、試用版不寄出、單機版不寄出。員工的 `visible()` 拿不到別人的信箱，寄信紀錄只看得到自己的。
   - 數字說明 11 種（時段分析規則、每個人、每一格、一鍵配對、每一個補的班、備用名單、新增人力每一種、寄給誰、寄信紀錄、自動發布、備選分數），數字地圖多一條「排班 → 發布」。
   - 範例店：店長設定每週四 15:00 自動發布、6 位員工填了信箱（example.com），黃雅婷下週五的請假還沒核准、李佳穎和張家豪可以代班。範例店的人力已經排滿，一鍵配對補不到，新增人力試算看得出多一位外場全天兼職最有效。
-  - 還沒做：員工自己選想要的時段（現在用歷史推）、週末輪流的公平性、技能（誰會煮麵）、寄信以外的通道（LINE）、退信／收信確認。
+  - 還沒做：員工自己選想要的時段（現在用歷史推）、週末輪流的公平性、技能（誰會煮麵）、退信。
+- **通知升級（第十八輪）**：規則一樣在 `js/live-staffing.js`，伺服器在 `restaurant-api/index.js`。
+  - **每天一次的排程**：`vercel.json` 的 crons 每天 UTC 12:00（台灣 20:00）打 `GET /restaurant-os/api/cron`。`L.tick()` 一次做完 `schedTick`（每週自動發布）、`ackTick`（確認提醒）、`callTick`（徵人到時間結束），再送出等待中的信和 LINE；`L.tickDue()` 先看有沒有事要做，沒事就不拿寫入鎖。驗證：有 `CRON_SECRET`（或 `ROS_CRON_SECRET`）就比對 `Authorization: Bearer`（固定時間比較），沒有就只接受 `vercel-cron` User-Agent；10 分鐘最多 4 次。同步、每個動作前也會呼叫 `L.tick()`，所以排程只是補沒人打開的時候。
+  - **LINE 通知**（店的官方帳號，Messaging API）：`st.outbox` 每一則多一個 `ch`（mail／line）。`L.send(…, { one })`：急的事（徵人、提醒）有 LINE 就只傳 LINE，班表兩邊都送。伺服器 `sendLines()` 用 push API 送（一次最多 30 則、5 秒逾時），徵人訊息是 confirm 樣板，postback `ros|門市|徵人|1/0`。綁定：`POST /line/code` 發 6 位數碼（`crypto.randomInt`，存 10 分鐘，帶門市資料的 epoch，清除資料後舊碼失效），員工傳給官方帳號；`POST /line/webhook` 先驗 `x-line-signature`（Channel secret 對原始內容 HMAC-SHA256），再處理：文字是 6 位數就綁定（`L.lineBind`，同一個 LINE 帳號只綁一個人）、postback 用綁定的人身分跑 `callReply`、unfollow 解除綁定、follow 回覆怎麼綁。`visible()` 把 `line` 變成 true／false，誰都拿不到 LINE 的 ID。試用版有「模擬綁定」（`lineDemo`，只在 `st.demo`）。
+  - **員工確認班表** `L.ackOf()`、`ackWeek`：`st.ack[週一][員工]`；只算員工角色、那週有正式的班。第一個還沒開始的班的前一天 18:00（`L.ACK_AT`）之後還沒確認的自動提醒一次（`st.ackRem` 記提醒過哪個班，同一週不再提醒）；店長也可以按提醒（`ackRemind`）。店長改了某人的班（加班、改時間、改給別人、代班、換班核准），`L.unack()` 清掉那個人那週的確認和提醒，要重新確認。
+  - **臨時徵人** `L.openCall()`、`callOpen`、`callReply`、`callOff`：一次問 `L.backups()` 能接的前 6 位（`L.CALL_MAX`），先回「我可以」的人再檢查一次 `L.canTake()` 才排進去（從一個班問就把那個班改給他，否則新增一個班；下週還沒發布就是草稿）；其他人收到「已經有人接了」。全部說不行通知店長；班開始了還開著就變「沒有人接」。入口：班的對話框「問備用名單」、請假「核准並問備用名單」（`leaveDecide` 的 `call`）、備用名單的「問中午／問晚上」。員工的 `visible()` 只拿到問自己的徵人，`ask`／`no` 只剩自己，`took` 只知道是不是自己。
+  - **Vercel 部署額度**：`vercel.json` 的 `git.deploymentEnabled` 關掉 `claude/` 分支的預覽部署，只有 main 會部署。
+  - 數字說明多 3 種（確認進度、我的確認、每一次徵人），寄給誰、通知紀錄、自動發布的說明加上 LINE。範例店：店長、王小美、吳俊傑、黃雅婷綁了 LINE；下週班表大部分人確認了、2 位還沒；今天早上店長開了一次徵人還在等回覆（試用時可以按「換成某某回覆」看員工那邊）；範例店人力排得很滿，有人有空的日子，前兩天還會多一次已經有人接的徵人。
+  - 還沒做：LINE 圖文選單（直接在 LINE 看班表）、員工在 LINE 上確認班表、退信／封鎖以外的送達狀態、一次徵人分批問（先問前 2 位，沒人回再問下一批）。
 - 部署、資料庫、安全與限制：[LIVE.md](LIVE.md)。
 
 ---

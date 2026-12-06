@@ -15,6 +15,16 @@
     {
       "path": "/instagram/cron",
       "schedule": "0 13 * * *"
+    },
+    {
+      "path": "/restaurant-os/api/cron",
+      "schedule": "0 12 * * *"
     }
-  ]
+  ],
+  "git": {
+    "deploymentEnabled": {
+      "claude/*": false,
+      "claude/**": false
+    }
+  }
 }

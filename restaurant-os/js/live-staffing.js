@@ -10,7 +10,12 @@
      按「新增並套用」直接建立帳號、照試算的時段排班。
    - 每週自動發布：店長設定每週幾、幾點；時間到了（之後第一次有人打開系統時）下週還沒排就先 AI 排一版，
      沒有勞基法違規就發布、通知、寄信；有違規就不發布，通知店長。
-   - 寄信：員工有填信箱就寄自己的班表。信先放進 st.outbox，由伺服器寄出（RESEND_API_KEY＋MAIL_FROM）；試用版、單機版不會真的寄。 */
+   - 寄信、LINE：員工有填信箱就寄、有綁定 LINE 就傳自己的班表。先放進 st.outbox（ch：mail／line），由伺服器送出
+     （RESEND_API_KEY＋MAIL_FROM、ROS_LINE_TOKEN＋ROS_LINE_SECRET）；試用版、單機版不會真的送。
+   - 確認班表：發布後員工按「確認收到」；班被店長改過就要重新確認。還沒確認的人，第一個班的前一天 18:00 之後提醒一次
+     （伺服器每天晚上 8 點多的排程、或有人打開系統時）。
+   - 臨時徵人：有人臨時不能來（或請假、或某天要多一個人），問備用名單（能接的人，最多 6 位），先回「我可以」的人排進去；
+     接之前再檢查一次勞基法、可上班時段、時間重疊。班開始了還沒人接就結束，通知店長。 */
 (function (root) {
   const OS = root.OS;
   const L = OS.live;
@@ -219,7 +224,7 @@
     const added = v.added || [];
     const pub = !!v.pubW[w];
     L.writeBack(st, v, c.now);
-    if (pub) added.forEach((sh) => notify(st, c.now, sh.sid, `【排班】${c.who.name}幫你加了 ${L.dayLabel(v.dates[w][sh.d])} ${hm(sh.s)}–${hm(sh.e)} 的班`));
+    if (pub) added.forEach((sh) => { notify(st, c.now, sh.sid, `【排班】${c.who.name}幫你加了 ${L.dayLabel(v.dates[w][sh.d])} ${hm(sh.s)}–${hm(sh.e)} 的班`); L.unack(st, sh.sid, v.dates[w][sh.d]); });
     return { msg, added, v };
   };
   def('fillGaps', 'manager', (st, a, c) => {
@@ -306,11 +311,11 @@
     Sch.publish(v, 1);
     L.writeBack(st, v, now);
     const n = L.mailWeek(st, now, next, '');
-    log(st, now, '系統', '每週自動發布：寄出班表', [when, `${x.shifts} 個班、${x.okSlots}/${x.slots} 個時段人力足夠`, n ? `寄信給 ${n} 位（有填信箱的人）` : '沒有人填信箱，只有系統內通知']);
+    log(st, now, '系統', '每週自動發布：寄出班表', [when, `${x.shifts} 個班、${x.okSlots}/${x.slots} 個時段人力足夠`, n.mail || n.line ? `${L.sentText(n)}（有填信箱、綁定 LINE 的人）` : '沒有人填信箱或綁定 LINE，只有系統內通知']);
     return '下週班表已自動發布';
   };
 
-  /* ---------- 寄信 ---------- */
+  /* ---------- 寄信、LINE ---------- */
   L.EMAIL = /^[^\s@<>()",;:\\]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63})*\.[A-Za-z]{2,24}$/;
   L.emailOk = (x) => {
     const e = String(x == null ? '' : x).trim();
@@ -321,42 +326,70 @@
   L.MAIL_ST = {
     wait: '等待寄出', sent: '已寄出', fail: '寄送失敗', nokey: '伺服器還沒設定寄信', demo: '試用版不寄出', local: '單機版不寄出', noaddr: '沒有信箱',
   };
-  L.mail = (st, now, sid, subj, text) => {
-    const s = L.staffOf(st, sid);
-    if (!s || !s.active || !s.email) return false;
+  L.LINE_ST = {
+    wait: '等待送出', sent: '已送出', fail: '送出失敗', nokey: '伺服器還沒設定 LINE', demo: '試用版不送出', local: '單機版不送出', noaddr: '沒有綁定 LINE',
+  };
+  L.CH = { mail: '信箱', line: 'LINE' };
+  L.OUTBOX_MAX = 200;
+  L.stName = (x) => ((x.ch === 'line' ? L.LINE_ST : L.MAIL_ST)[x.st] || x.st);
+  const queue = (st, now, sid, ch, subj, text, extra) => {
     st.seq.mail = (st.seq.mail || 0) + 1;
     st.outbox = st.outbox || [];
     st.outbox.unshift({
-      id: `m${st.seq.mail}`, date: now.date, t: now.min, to: sid, subj, text, st: st.demo ? 'demo' : 'wait',
+      id: `m${st.seq.mail}`, ch, date: now.date, t: now.min, to: sid, subj, text, st: st.demo ? 'demo' : 'wait', ...(extra || {}),
     });
-    if (st.outbox.length > 150) st.outbox.length = 150;
+    if (st.outbox.length > L.OUTBOX_MAX) st.outbox.length = L.OUTBOX_MAX;
+  };
+  L.mail = (st, now, sid, subj, text) => {
+    const s = L.staffOf(st, sid);
+    if (!s || !s.active || !s.email) return false;
+    queue(st, now, sid, 'mail', subj, text);
     return true;
   };
-  // 發布後寄每個人自己的班表（有填信箱的人）；回傳寄了幾封
+  // LINE：有綁定才傳。call：徵人的訊息（伺服器會加上「我可以／這次不行」按鈕）
+  L.line = (st, now, sid, text, call) => {
+    const s = L.staffOf(st, sid);
+    if (!s || !s.active || !s.line) return false;
+    queue(st, now, sid, 'line', '', text, call ? { call } : null);
+    return true;
+  };
+  // 兩個管道都送；one：有 LINE 就只傳 LINE（急的事，例如徵人）。回傳 { mail, line }
+  L.send = (st, now, sid, subj, text, o) => {
+    const line = L.line(st, now, sid, `${subj}\n${text}`, o && o.call);
+    const mail = o && o.one && line ? false : L.mail(st, now, sid, subj, text);
+    return { mail, line };
+  };
+  L.sentText = (r) => [r.mail ? `寄信給 ${r.mail} 位` : '', r.line ? `LINE ${r.line} 位` : ''].filter(Boolean).join('、');
+  // 發布後寄（傳）每個人自己的班表；回傳 { mail: 寄了幾封, line: 傳了幾則 }
   L.mailWeek = (st, now, mon, by) => {
     const end = L.addDays(mon, 6);
-    let n = 0;
+    const r = { mail: 0, line: 0 };
     L.crew(st).forEach((s) => {
-      if (!s.email) return;
+      if (!s.email && !s.line) return;
       const mine = st.shifts.filter((x) => x.sid === s.id && x.date >= mon && x.date <= end && !x.draft).sort((a, b) => a.date.localeCompare(b.date) || a.s - b.s);
       const lines = [`${s.name} 你好：`, '',
         mine.length ? `${L.md(mon)}–${L.md(end)} 你有 ${mine.length} 個班、${sum(mine, OS.workH)} 小時：` : `${L.md(mon)}–${L.md(end)} 沒有排你的班。`,
         ...mine.map((x) => `・${L.dayLabel(x.date)} ${hm(x.s)}–${hm(x.e)}`), '',
-        '請登入營運中樞確認；要請假或換班也在那裡申請。', `${st.store.name}${by ? `・${by}` : ''}`];
-      if (L.mail(st, now, s.id, `【${st.store.name}】${L.md(mon)}–${L.md(end)} 班表`, lines.join('\n'))) n += 1;
+        mine.length && s.role === 'staff' ? '請登入營運中樞按「確認收到」；要請假或換班也在那裡申請。' : '請登入營運中樞確認；要請假或換班也在那裡申請。', `${st.store.name}${by ? `・${by}` : ''}`];
+      const x = L.send(st, now, s.id, `【${st.store.name}】${L.md(mon)}–${L.md(end)} 班表`, lines.join('\n'));
+      if (x.mail) r.mail += 1;
+      if (x.line) r.line += 1;
     });
-    return n;
+    return r;
   };
   L.mailMark = (st, to) => { (st.outbox || []).forEach((x) => { if (x.st === 'wait') x.st = to; }); };
-  // 寄信紀錄：同一次發布（同一天同一分鐘）的信放一組，新的在前
+  // 通知紀錄：同一次發布（同一天同一分鐘）的信和 LINE 放一組，新的在前。n：各狀態幾則；c：各管道各狀態幾則
   L.mailBatches = (st) => {
     const g = [];
     (st.outbox || []).forEach((x) => {
       const k = `${x.date}|${x.t}`;
       let b = g.find((y) => y.k === k);
-      if (!b) { b = { k, date: x.date, t: x.t, list: [], n: {} }; g.push(b); }
+      if (!b) { b = { k, date: x.date, t: x.t, list: [], n: {}, c: {} }; g.push(b); }
       b.list.push(x);
       b.n[x.st] = (b.n[x.st] || 0) + 1;
+      const ch = x.ch || 'mail';
+      b.c[ch] = b.c[ch] || {};
+      b.c[ch][x.st] = (b.c[ch][x.st] || 0) + 1;
     });
     return g;
   };
@@ -366,4 +399,268 @@
     log(st, c.now, s.name, `${s.name} ${s.email ? '更新' : '刪除'}了收班表的信箱`, [s.email ? '之後發布班表會寄到這個信箱' : '之後只有系統內通知']);
     return s.email ? '信箱已更新，發布班表時會寄給你' : '已刪除信箱';
   });
+
+  /* ---------- LINE 綁定（綁定碼由伺服器發、LINE 的 webhook 收；試用版可以模擬） ---------- */
+  // 伺服器收到正確的綁定碼時呼叫：同一家店同一個 LINE 帳號只綁一個人
+  L.lineBind = (st, sid, uid, ts) => {
+    const now = L.clock(ts);
+    const s = L.staffOf(st, sid);
+    if (!s || !s.active) no('找不到這個人');
+    st.staff.forEach((x) => { if (x.line && x.line.id === uid && x.id !== sid) x.line = null; });
+    s.line = { id: uid, date: now.date };
+    notify(st, now, s.id, '【LINE】綁定完成：之後班表、徵人、提醒也會傳到 LINE');
+    log(st, now, s.name, `${s.name} 綁定 LINE 通知`, ['班表、徵人、確認提醒會傳到 LINE']);
+    st.rev = (st.rev || 0) + 1;
+    return s;
+  };
+  // 對方封鎖官方帳號（LINE 送來 unfollow）：解除綁定。回傳解除了幾個人
+  L.lineUnbind = (st, uid, ts) => {
+    const now = L.clock(ts);
+    const hit = st.staff.filter((x) => x.line && x.line.id === uid);
+    hit.forEach((x) => { x.line = null; log(st, now, '系統', `${x.name} 封鎖了 LINE 官方帳號，解除綁定`, ['之後只有系統內通知和信箱']); });
+    if (hit.length) st.rev = (st.rev || 0) + 1;
+    return hit.length;
+  };
+  def('lineOff', 'staff', (st, a, c) => {
+    const sid = a.sid && L.rankOf(st, c.me) >= 2 ? a.sid : c.me;
+    const s = L.staffOf(st, sid) || no('找不到這個人');
+    if (!s.line) no('還沒有綁定 LINE');
+    s.line = null;
+    log(st, c.now, c.who.name, `${c.who.name} 解除 ${s.name} 的 LINE 通知`, ['之後只有系統內通知和信箱']);
+    return '已解除 LINE 通知';
+  });
+  // 試用版：模擬綁定（正式版要傳綁定碼給官方帳號）
+  def('lineDemo', 'staff', (st, a, c) => {
+    if (!st.demo) no('正式版要用綁定碼綁定');
+    L.lineBind(st, c.me, `demo-${c.me}`, c.now.ts);
+    return '已綁定（試用版：不會真的傳到 LINE）';
+  });
+
+  /* ---------- 確認班表 ---------- */
+  L.ACK_AT = 18 * 60; // 第一個班的前一天幾點之後提醒
+  const monOf = (st, now, w) => L.addDays(L.monday(now.date), (w === 0 ? 0 : 1) * 7);
+  const started = (now, sh) => sh.date < now.date || (sh.date === now.date && sh.s <= now.min);
+  // 這一週要確認的人（員工，有已發布的班）：{ mon, pub, list: [{ sid, n, h, next, ack, rem }], done, left }
+  L.ackOf = (st, now, mon) => {
+    const end = L.addDays(mon, 6);
+    const A = (st.ack && st.ack[mon]) || {};
+    const R = (st.ackRem && st.ackRem[mon]) || {};
+    const list = L.crew(st).filter((s) => s.role === 'staff').map((s) => {
+      const mine = st.shifts.filter((x) => x.sid === s.id && !x.draft && x.date >= mon && x.date <= end).sort((a, b) => a.date.localeCompare(b.date) || a.s - b.s);
+      return {
+        sid: s.id, n: mine.length, h: sum(mine, OS.workH), next: mine.find((x) => !started(now, x)) || null, ack: A[s.id] || null, rem: R[s.id] || '',
+      };
+    }).filter((x) => x.n);
+    const pub = !!st.pub[mon];
+    return {
+      mon, pub, list, done: list.filter((x) => x.ack), left: pub ? list.filter((x) => !x.ack) : [],
+    };
+  };
+  // 班被店長改過：這個人要重新確認那一週（提醒也重來）
+  L.unack = (st, sid, date) => {
+    const mon = L.monday(date);
+    if (st.ack && st.ack[mon] && st.ack[mon][sid]) delete st.ack[mon][sid];
+    if (st.ackRem && st.ackRem[mon] && st.ackRem[mon][sid]) delete st.ackRem[mon][sid];
+  };
+  def('ackWeek', 'staff', (st, a, c) => {
+    const mon = monOf(st, c.now, a.w);
+    if (!st.pub[mon]) no('這週班表還沒發布');
+    const me = L.ackOf(st, c.now, mon).list.find((x) => x.sid === c.me);
+    if (!me) no('這週沒有排你的班');
+    st.ack = st.ack || {};
+    st.ack[mon] = st.ack[mon] || {};
+    st.ack[mon][c.me] = { date: c.now.date, t: c.now.min };
+    return `已確認收到 ${L.md(mon)}–${L.md(L.addDays(mon, 6))} 的班表`;
+  });
+  const remindText = (st, sh) => `【${st.store.name}】${L.dayLabel(sh.date)} ${hm(sh.s)}–${hm(sh.e)} 有班，你還沒確認這週班表，請打開營運中樞按「確認收到」`;
+  const remind = (st, now, mon, x) => {
+    notify(st, now, x.sid, remindText(st, x.next));
+    L.send(st, now, x.sid, `【${st.store.name}】請確認班表`, remindText(st, x.next), { one: true });
+    st.ackRem = st.ackRem || {};
+    st.ackRem[mon] = st.ackRem[mon] || {};
+    st.ackRem[mon][x.sid] = x.next.id;
+  };
+  def('ackRemind', 'manager', (st, a, c) => {
+    const mon = monOf(st, c.now, a.w);
+    const k = L.ackOf(st, c.now, mon);
+    if (!k.pub) no('這週班表還沒發布');
+    const left = k.left.filter((x) => x.next);
+    if (!left.length) no(k.left.length ? '還沒確認的人這週的班都已經開始了' : '大家都確認了');
+    left.forEach((x) => remind(st, c.now, mon, x));
+    log(st, c.now, c.who.name, `${c.who.name} 提醒還沒確認班表的人`, [`${L.md(mon)} 起的班表`, left.map((x) => L.staffOf(st, x.sid).name).join('、'), '系統內通知＋LINE（沒綁 LINE 的寄信）']);
+    return `已提醒 ${left.length} 位`;
+  });
+  // 自動提醒：第一個還沒開始的班的前一天 18:00 之後、班開始之前，還沒確認的人提醒一次
+  const ackDue = (st, now) => {
+    const out = [];
+    [0, 1].forEach((w) => {
+      const mon = monOf(st, now, w);
+      if (!st.pub[mon]) return;
+      L.ackOf(st, now, mon).left.forEach((x) => {
+        if (!x.next || x.rem) return; // 這週提醒過了（班被改過會重來）
+        if (L.absMin(now.date, now.min) >= L.absMin(L.addDays(x.next.date, -1), L.ACK_AT)) out.push([mon, x]);
+      });
+    });
+    return out;
+  };
+  L.ackTick = (st, ts) => {
+    const now = L.clock(ts);
+    const due = ackDue(st, now);
+    if (!due.length) return '';
+    due.forEach(([mon, x]) => remind(st, now, mon, x));
+    log(st, now, '系統', '提醒還沒確認班表的人', [due.map(([, x]) => `${L.staffOf(st, x.sid).name}（${L.dayLabel(x.next.date)} ${hm(x.next.s)} 有班）`).join('、'), `第一個班的前一天 ${hm(L.ACK_AT)} 之後提醒一次`]);
+    st.rev = (st.rev || 0) + 1;
+    return `提醒 ${due.length} 位確認班表`;
+  };
+
+  /* ---------- 臨時徵人：問備用名單，先回先排 ---------- */
+  L.CALL_MAX = 6;
+  L.CALL_ST = {
+    open: '等回覆', done: '有人接了', off: '已取消', gone: '沒有人接',
+  };
+  const slotText = (x) => `${L.dayLabel(x.date)} ${hm(x.s)}–${hm(x.e)}`;
+  L.slotText = slotText;
+  // sl：{ date, s, e, shift?（原本的班，有人接就改給他）, from?（原本是誰）, why }
+  L.openCall = (st, c, sl) => {
+    if (started(c.now, sl)) no('已經開始的班不能找人');
+    if ((st.calls || []).some((x) => x.st === 'open' && x.date === sl.date && x.s === sl.s && x.e === sl.e && x.shift === (sl.shift || ''))) no('這個班已經在問了');
+    const bk = L.backups(st, c.now, c.me, {
+      id: sl.shift || '', sid: sl.from || '', date: sl.date, s: sl.s, e: sl.e,
+    });
+    const ask = bk.ok.slice(0, L.CALL_MAX);
+    if (!ask.length) no('沒有人能接這個班（請假、可上班時段、勞基法或時間重疊）');
+    st.seq.call = (st.seq.call || 0) + 1;
+    const call = {
+      id: `c${st.seq.call}`, date: sl.date, s: sl.s, e: sl.e, shift: sl.shift || '', from: sl.from || '', why: sl.why || '', by: c.me, at: { date: c.now.date, t: c.now.min },
+      ask: ask.map((b) => ({ sid: b.sid, score: b.score, fit: b.fit })), no: [], st: 'open',
+    };
+    st.calls = st.calls || [];
+    st.calls.unshift(call);
+    if (st.calls.length > 60) st.calls.length = 60;
+    const text = `${slotText(call)} 缺人${call.why ? `（${call.why}）` : ''}，你可以來嗎？先回先排`;
+    ask.forEach((b) => {
+      notify(st, c.now, b.sid, `【徵人】${text}`);
+      L.send(st, c.now, b.sid, `【${st.store.name}】徵人`, `${text}\n請在營運中樞回覆「我可以」或「這次不行」。`, { one: true, call: call.id });
+    });
+    log(st, c.now, c.who.name, `${c.who.name} 問備用名單：${slotText(call)}`, [call.why || '臨時缺人', `問 ${ask.length} 位：${ask.map((b) => `${L.staffOf(st, b.sid).name}（${b.score} 分）`).join('、')}`, '先回「我可以」的人排進去；班開始了還沒人接就結束']);
+    return call;
+  };
+  def('callOpen', 'manager', (st, a, c) => {
+    if (a.shift) {
+      const sh = st.shifts.find((x) => x.id === a.shift) || no('這個班已經不在了');
+      const s = L.staffOf(st, sh.sid);
+      const call = L.openCall(st, c, {
+        date: sh.date, s: sh.s, e: sh.e, shift: sh.id, from: sh.sid, why: `${s.name}臨時不能來`,
+      });
+      return `已問 ${call.ask.length} 位，先回的人接${s.name}的班`;
+    }
+    const t = S.templates.find((x) => x.k === a.k) || no('請選時段');
+    if (!L.isDate(a.date)) no('請選日期');
+    const call = L.openCall(st, c, {
+      date: a.date, s: t.s, e: t.e, why: `${L.BAND[Sch.bandOf(t)]}加一個人`,
+    });
+    return `已問 ${call.ask.length} 位，先回的人排進去`;
+  });
+  const callOf = (st, id) => (st.calls || []).find((x) => x.id === id) || no('找不到這次徵人');
+  def('callReply', 'staff', (st, a, c) => {
+    const call = callOf(st, a.id);
+    if (!call.ask.some((x) => x.sid === c.me)) no('這次沒有問到你');
+    if (call.st === 'done') no(call.took === c.me ? '你已經接了這個班' : '已經有人接了，謝謝你');
+    if (call.st === 'off') no('店長已經取消了，不用來');
+    if (call.st !== 'open' || started(c.now, call)) no('這個班已經開始了');
+    const me = L.staffOf(st, c.me);
+    if (!a.ok) {
+      if (!call.no.includes(c.me)) call.no.push(c.me);
+      if (call.no.length >= call.ask.length) {
+        notify(st, c.now, call.by, `【徵人】${slotText(call)} 問過的 ${call.ask.length} 位都不行，請另外找人`);
+        L.send(st, c.now, call.by, `【${st.store.name}】徵人沒有人能來`, `${slotText(call)} 問過的 ${call.ask.length} 位都不行，請另外找人。`, { one: true });
+      }
+      log(st, c.now, me.name, `${me.name} 回覆徵人：這次不行`, [slotText(call), `${call.no.length}/${call.ask.length} 位說不行`]);
+      return '已回覆：這次不行';
+    }
+    // 接班：再檢查一次（問了之後班表可能變了）
+    const sh0 = call.shift ? st.shifts.find((x) => x.id === call.shift) : null;
+    const why = L.canTake(st, c.now, c.me, sh0 || {
+      id: '', sid: '', date: call.date, s: call.s, e: call.e,
+    }, c.me);
+    if (why) no(`你現在不能接：${why}`);
+    if (sh0) {
+      const old = sh0.sid;
+      sh0.sid = c.me;
+      if (old !== c.me) notify(st, c.now, old, `【徵人】${slotText(call)} 的班由 ${me.name} 接手`);
+    } else {
+      st.seq.shift += 1;
+      const sh = {
+        id: `sh${st.seq.shift}`, sid: c.me, date: call.date, s: call.s, e: call.e,
+      };
+      const mon = L.monday(call.date);
+      if (!st.pub[mon] && mon > L.monday(c.now.date)) sh.draft = true;
+      st.shifts.push(sh);
+      call.shift = sh.id;
+    }
+    call.st = 'done';
+    call.took = c.me;
+    call.tookAt = { date: c.now.date, t: c.now.min };
+    notify(st, c.now, call.by, `【徵人】${me.name} 接了 ${slotText(call)}`);
+    L.send(st, c.now, call.by, `【${st.store.name}】有人接了`, `${me.name} 接了 ${slotText(call)}。`, { one: true });
+    call.ask.filter((x) => x.sid !== c.me && !call.no.includes(x.sid)).forEach((x) => {
+      notify(st, c.now, x.sid, `【徵人】${slotText(call)} 已經有人接了，謝謝你`);
+      L.line(st, c.now, x.sid, `【${st.store.name}】${slotText(call)} 已經有人接了，謝謝你`);
+    });
+    const s = L.staffOf(st, c.me);
+    log(st, c.now, me.name, `${me.name} 接下徵人的班：${slotText(call)}`, [call.from ? `原本是 ${L.staffOf(st, call.from).name}` : '新加的班', `人力成本 +${OS.money(OS.workH(call) * s.wage)}`, '通知店長；其他被問的人通知已經有人接了']);
+    return `已接下 ${slotText(call)}，謝謝你`;
+  });
+  def('callOff', 'manager', (st, a, c) => {
+    const call = callOf(st, a.id);
+    if (call.st !== 'open') no('這次徵人已經結束了');
+    call.st = 'off';
+    call.offAt = { date: c.now.date, t: c.now.min };
+    call.ask.filter((x) => !call.no.includes(x.sid)).forEach((x) => {
+      notify(st, c.now, x.sid, `【徵人】${slotText(call)} 不用來了，謝謝`);
+      L.line(st, c.now, x.sid, `【${st.store.name}】${slotText(call)} 不用來了，謝謝`);
+    });
+    log(st, c.now, c.who.name, `${c.who.name} 取消徵人：${slotText(call)}`, ['通知被問的人不用來']);
+    return '已取消徵人';
+  });
+  const callDue = (st, now) => (st.calls || []).filter((x) => x.st === 'open' && started(now, x));
+  L.callTick = (st, ts) => {
+    const now = L.clock(ts);
+    const due = callDue(st, now);
+    if (!due.length) return '';
+    due.forEach((x) => {
+      x.st = 'gone';
+      notify(st, now, x.by, `【徵人】${slotText(x)} 到開始都沒有人接`);
+      log(st, now, '系統', `徵人結束：${slotText(x)} 沒有人接`, [`問了 ${x.ask.length} 位，${x.no.length} 位說不行`, '班開始了，自動結束']);
+    });
+    st.rev = (st.rev || 0) + 1;
+    return `${due.length} 次徵人沒有人接`;
+  };
+
+  /* ---------- 時間到了要做的事（伺服器排程、同步、每個動作前都會呼叫） ---------- */
+  L.tickDue = (st, ts) => {
+    const now = L.clock(ts);
+    return L.schedDue(st, ts) || ackDue(st, now).length > 0 || callDue(st, now).length > 0;
+  };
+  L.tick = (st, ts) => [L.schedTick(st, ts), L.ackTick(st, ts), L.callTick(st, ts)].filter(Boolean).join('；');
+  // 排程每天跑一次（台灣時間晚上 8 點多）：自動發布最晚什麼時候會做（沒人打開系統時）
+  L.CRON_H = 20;
+
+  /* ---------- 需要處理（今天頁）：被問能不能來、還沒確認的班表；店長看徵人進度 ---------- */
+  L.staffAlerts = (st, D, add) => {
+    const me = D.me;
+    if (!me) return;
+    const open = (st.calls || []).filter((x) => x.st === 'open' && !started(D.now, x));
+    if (!D.mgr) {
+      open.filter((x) => x.ask.some((b) => b.sid === me.id) && !x.no.includes(me.id)).forEach((x) => add('high', 'schedule', `${slotText(x)} 缺人，問你能不能來`, '先回先排：到排班頁回覆', 1, ['call', x.id]));
+      [0, 1].forEach((w) => {
+        const mon = monOf(st, D.now, w);
+        const k = L.ackOf(st, D.now, mon);
+        const mine = k.left.find((x) => x.sid === me.id);
+        if (mine && mine.next) add('mid', 'schedule', `${w ? '下週' : '本週'}班表還沒確認`, `${mine.n} 個班：到排班頁按「確認收到」`, 1, ['ackMe', w]);
+      });
+      return;
+    }
+    open.forEach((x) => add('mid', 'schedule', `徵人中：${slotText(x)}`, `問了 ${x.ask.length} 位，${x.no.length} 位說不行，等其他人回覆`, 2, ['call', x.id]));
+  };
 })(typeof window !== 'undefined' ? window : globalThis);

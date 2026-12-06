@@ -119,7 +119,13 @@
         if (L.schedTick) L.schedTick(st, at(date, 15 * 60));
         if (!st.pub[L.addDays(L.monday(date), 7)]) run(st, 'publish', { w: 1 }, MGR, date, 15 * 60);
       });
+      // 收到班表：多數人當天就按「確認收到」
+      ev(17 * 60, () => ['u3', 'u4', 'u6', 'u8'].forEach((sid) => run(st, 'ackWeek', { w: 1 }, sid, date, 17 * 60)));
     }
+    if (dow === 4) ev(12 * 60, () => run(st, 'ackWeek', { w: 1 }, 'u9', date, 12 * 60));
+    // 每天晚上 8 點的排程：提醒還沒確認班表的人（第一個班的前一天）、徵人到時間沒人接就結束
+    if (L.ackTick) ev(20 * 60, () => { L.ackTick(st, at(date, 20 * 60)); L.callTick(st, at(date, 20 * 60)); });
+    if (dow === 6) ev(21 * 60, () => run(st, 'ackWeek', { w: 1 }, 'u5', date, 21 * 60)); // 被提醒後才確認
 
     // 打卡：大多提早幾分鐘到；少數遲到；三天前有人忘了打下班卡；今天昨晚加排的午間支援遲到
     const crew = (x) => !['u2', 'u3', 'u4'].includes(x.sid);
@@ -188,6 +194,16 @@
       '-6': [[16 * 60, () => run(st, 'ask', { q: '客人說湯太鹹怎麼辦？' }, 'u6', date, 16 * 60)]],
       '-4': [[15 * 60 + 20, () => run(st, 'ask', { q: '外送平台備餐時間' }, 'u7', date, 15 * 60 + 20)]],
       '-2': [[16 * 60 + 10, () => run(st, 'note', { title: '本週主推：番茄牛肉麵', body: '點餐時主動推薦，加點小菜 9 折；晚班前記得補番茄。' }, MGR, date, 16 * 60 + 10)],
+        [19 * 60, () => { // 隔天（昨天）要多一個人：問備用名單，20 分鐘後有人接
+          if (!L.A.callOpen) return;
+          const now2 = L.clock(at(date, 19 * 60));
+          let k2 = '';
+          let n2 = 0;
+          ['午短', '晚短', '早班', '晚班'].forEach((tk) => { const tp = OS.SEED.templates.find((x) => x.k === tk); const n = L.backups(st, now2, MGR, { date: L.addDays(day, -1), s: tp.s, e: tp.e }).ok.length; if (n > n2) { n2 = n; k2 = tk; } });
+          if (k2) run(st, 'callOpen', { date: L.addDays(day, -1), k: k2 }, MGR, date, 19 * 60);
+        }],
+        [19 * 60 + 10, () => { const c = (st.calls || []).find((x) => x.st === 'open'); if (c && c.ask[1]) run(st, 'callReply', { id: c.id, ok: false }, c.ask[1].sid, date, 19 * 60 + 10); }],
+        [19 * 60 + 20, () => { const c = (st.calls || []).find((x) => x.st === 'open'); if (c) run(st, 'callReply', { id: c.id, ok: true }, c.ask[0].sid, date, 19 * 60 + 20); }],
         [18 * 60, () => { const n = st.notes[0]; if (n) ['u5', 'u6', 'u9'].forEach((s) => run(st, 'readNote', { id: n.id }, s, date, 18 * 60)); }]],
       '-1': [[11 * 60, () => { const n = st.notes[0]; if (n) ['u7', 'u8'].forEach((s) => run(st, 'readNote', { id: n.id }, s, date, 11 * 60)); }],
         [18 * 60, () => { // 店長加排明天午間支援 12:00–15:00
@@ -196,7 +212,22 @@
         }],
         [15 * 60 + 30, () => run(st, 'leaveReq', { date: L.addDays(L.monday(day), 11), why: '家裡有事' }, 'u8', date, 15 * 60 + 30)],
         [20 * 60 + 10, () => { const sh = st.shifts.filter((x) => x.sid === 'u7' && x.date > day && !x.draft).sort((a, b) => a.date.localeCompare(b.date))[0]; if (sh) run(st, 'swapReq', { shift: sh.id, to: 'u6', why: '學校考試' }, 'u7', date, 20 * 60 + 10); }]],
-      0: [[10 * 60 + 20, () => run(st, 'ask', { q: '停電怎麼辦' }, 'u3', date, 10 * 60 + 20)]],
+      0: [[10 * 60 + 20, () => run(st, 'ask', { q: '停電怎麼辦' }, 'u3', date, 10 * 60 + 20)],
+        [9 * 60 + 40, () => { // 店長問備用名單：這幾天能來的人最多的那個尖峰，多找一個人（試用時可以換成被問的人回覆）
+          if (!L.A.callOpen) return;
+          const now2 = L.clock(at(date, 9 * 60 + 40));
+          let best = null;
+          for (let k2 = 1; k2 <= 6; k2 += 1) {
+            const d2 = L.addDays(day, k2);
+            ['晚短', '午短'].forEach((tk) => {
+              const tp = OS.SEED.templates.find((x) => x.k === tk);
+              const n = L.backups(st, now2, MGR, { date: d2, s: tp.s, e: tp.e }).ok.length;
+              if (n && (!best || n > best.n)) best = { n, date: d2, k: tk };
+            });
+          }
+          if (best) run(st, 'callOpen', { date: best.date, k: best.k }, MGR, date, 9 * 60 + 40);
+        }],
+        [10 * 60 + 30, () => { const c = (st.calls || []).find((x) => x.st === 'open'); if (c && c.ask.length > 1) run(st, 'callReply', { id: c.id, ok: false }, c.ask[c.ask.length - 1].sid, date, 10 * 60 + 30); }]],
     };
     (once[String(k)] || []).forEach(([m, fn]) => ev(m, fn));
 
@@ -317,6 +348,7 @@
     run(st, 'revSet', { cs: ['u4', 'u6'] }, MGR, from, 7 * 60 + 35); // Google 評論交給外場組長和櫃台
     // 班表：每週四 15:00 自動發布下週、寄信給有填信箱的人（範例信箱都是 example.com，試用版不會真的寄）
     ['u2', 'u3', 'u4', 'u5', 'u6', 'u8'].forEach((sid) => { const s = L.staffOf(st, sid); if (s) s.email = `${sid}.demo@example.com`; });
+    ['u2', 'u4', 'u7', 'u8'].forEach((sid) => { const s = L.staffOf(st, sid); if (s) s.line = { id: `demo-${sid}`, date: from }; }); // 綁定 LINE 的人（試用版不會真的傳）
     if (L.A.schedCfg) run(st, 'schedCfg', { on: true, dow: 3, t: 15 * 60, make: true }, MGR, from, 7 * 60 + 40);
     run(st, 'autoSchedule', { w: 0 }, MGR, from, 8 * 60);
     run(st, 'publish', { w: 0 }, MGR, from, 8 * 60 + 5);

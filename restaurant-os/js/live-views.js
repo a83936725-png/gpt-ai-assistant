@@ -168,7 +168,7 @@
       const ok = L.backups(st, D.now, D.me.id, sh).ok;
       return {
         txt: `<p><button class="lnk" ${whyAttr('bk', `${sh.id}|${ok[0] ? ok[0].sid : ''}|${sh.date}|${sh.s}|${sh.e}|${sh.sid}`)}>${hm(sh.s)}–${hm(sh.e)} 的班：${ok.length ? `備選 ${nm(st, ok[0].sid)}${ok[1] ? `、備用 ${nm(st, ok[1].sid)}` : ''}` : '沒有人能代'}</button></p>`,
-        btn: ok.length ? `<button class="btn sm p" data-act="leave" data-id="${l.id}" data-ok="1" data-cover="1">核准並找代班</button>` : '',
+        btn: ok.length ? `<button class="btn sm p" data-act="leave" data-id="${l.id}" data-ok="1" data-cover="1">核准並找代班</button>${L.openCall && !sh.draft ? `<button class="btn sm" data-act="leave" data-id="${l.id}" data-ok="1" data-call="1">核准並問備用名單</button>` : ''}` : '',
       };
     };
     const rows = lv.map((l) => { const cv = cover(l); return `<div class="li"><span class="chip">請假</span><div class="m"><button class="mw" ${whyAttr('leave', l.id)}><b>${nm(st, l.sid)}・${L.dayLabel(l.date)}</b><p>${l.why ? esc(l.why) : '未填原因'}・${L.md(l.at)} 申請</p></button>${cv.txt}</div>${cv.btn}${status(l, 'leave')}</div>`; })
@@ -185,10 +185,59 @@
       <p class="mt"><button class="lnk" ${whyAttr('pref', me.id)}>${p.n ? `${esc(p.label)}・最適合${L.BAND[p.best]}` : '還沒有上班紀錄'}</button></p>` : '<p class="empty">還沒有上班紀錄。</p>';
     return `<div class="g g2 mt">
       <section class="pn"><h2>我常上的時段<button class="r lnk" ${whyAttr('pref', me.id)}>近 ${L.PREF_DAYS / 7} 週</button></h2>${bars}<p class="note mt" data-nowhy>店長排班、找人代班時會參考；想多排或少排哪個時段，改上面的可上班時段。</p></section>
-      <section class="pn"><h2>班表寄到信箱</h2><label class="field">我的信箱<input id="me-email" type="email" maxlength="120" autocomplete="email" value="${esc(me.email || '')}" placeholder="例如 name@example.com"></label>
-        <div class="mt"><button class="btn p" data-act="myEmail">存檔</button></div><p class="note mt" data-nowhy>店長發布班表時，會把你這週的班寄到這個信箱；只有你和店長看得到。留空＝不寄。</p></section>
+      <section class="pn" id="notify"><h2>班表寄到信箱、LINE</h2><label class="field">我的信箱<input id="me-email" type="email" maxlength="120" autocomplete="email" value="${esc(me.email || '')}" placeholder="例如 name@example.com"></label>
+        <div class="mt"><button class="btn p" data-act="myEmail">存檔</button></div><p class="note mt" data-nowhy>店長發布班表時，會把你這週的班寄到這個信箱；只有你和店長看得到。留空＝不寄。</p>
+        <h3 class="sub lnhd">LINE 通知</h3>
+        <div class="lnrow">${me.line ? '<span class="chip green">已綁定</span><span class="note">班表、徵人、確認提醒會傳到 LINE</span><button class="btn sm" data-act="lineOff">解除綁定</button>' : '<span class="chip">還沒綁定</span><span class="note">加店的官方帳號好友，傳綁定碼就好</span><button class="btn sm p" data-act="lineBind">綁定 LINE</button>'}</div></section>
     </div>`;
   }
+  /* ---------- 確認班表、臨時徵人 ---------- */
+  const tmOf = (o) => (o ? `${L.dayLabel(o.date)} ${hm(o.t)}` : '');
+  function ackPanel(st, D) {
+    const rows = [0, 1].map((w) => {
+      const k = L.ackOf(st, D.now, D.dates[w][0]);
+      const x = k.pub && k.list.find((y) => y.sid === D.me.id);
+      if (!x) return '';
+      return `<div class="li"><button class="m" ${whyAttr('ackMe', w)}><b>${w ? '下週' : '本週'} ${L.md(k.mon)}–${L.md(L.addDays(k.mon, 6))}・${x.n} 個班、${Math.round(x.h * 10) / 10} 小時</b><p>${x.ack ? `${tmOf(x.ack)} 確認收到` : '還沒確認：按右邊的「確認收到」'}</p></button>${x.ack ? '<span class="chip green">已確認</span>' : `<button class="btn sm p" data-act="ackWeek" data-id="${w}">確認收到</button>`}</div>`;
+    }).join('');
+    return rows ? `<section class="pn mt" id="ack"><h2>確認班表<span class="r">店長看得到你確認了沒</span></h2><div class="list">${rows}</div></section>` : '';
+  }
+  const callState = (c, me) => {
+    if (c.st === 'done') return c.took === me ? '你接了，謝謝' : '已經有人接了';
+    if (c.st === 'off') return '店長取消了，不用來';
+    if (c.st === 'gone') return '時間到了';
+    return c.no.includes(me) ? '你回覆了「這次不行」' : '先回先排';
+  };
+  function myCalls(st, D) {
+    const me = D.me.id;
+    const list = (st.calls || []).filter((c) => c.ask.some((b) => b.sid === me) && c.date >= D.now.date).slice(0, 4);
+    if (!list.length) return '';
+    return `<section class="pn mt" id="calls"><h2>臨時徵人<span class="r">店長問你能不能來</span></h2><div class="list">${list.map((c) => {
+      const can = c.st === 'open' && !c.no.includes(me);
+      return `<div class="li"><span class="chip ${can ? 'red' : c.took === me ? 'green' : ''}">徵人</span><button class="m" ${whyAttr('call', c.id)}><b>${L.slotText(c)}</b><p>${esc(c.why || '臨時缺人')}・${callState(c, me)}</p></button>${can ? `<button class="btn sm p" data-act="callYes" data-id="${c.id}">我可以</button><button class="btn sm" data-act="callNo" data-id="${c.id}">這次不行</button>` : ''}</div>`;
+    }).join('')}</div><p class="note mt" data-nowhy>只問排進去也合法的人（可上班時段、勞基法都檢查過），先回「我可以」的人排進去。</p></section>`;
+  }
+  function callSection(st, D) {
+    const list = (st.calls || []).slice(0, 6);
+    const chip = { open: 'amber', done: 'green', off: '', gone: 'red' };
+    const detail = (c) => {
+      if (c.st === 'done') return `${nm(st, c.took)} 接了・${tmOf(c.tookAt)}`;
+      if (c.st === 'off') return '已取消，通知被問的人不用來';
+      if (c.st === 'gone') return `問了 ${c.ask.length} 位，到開始都沒有人接`;
+      return `問了 ${c.ask.length} 位：${c.ask.map((b) => nm(st, b.sid)).join('、')}・${c.no.length} 位說不行`;
+    };
+    const rows = list.map((c) => {
+      const wait = c.st === 'open' ? c.ask.find((b) => !c.no.includes(b.sid)) : null;
+      return `<div class="li"><span class="chip ${chip[c.st]}">${L.CALL_ST[c.st]}</span><button class="m" ${whyAttr('call', c.id)}><b>${L.slotText(c)}${c.why ? `・${esc(c.why)}` : ''}</b><p>${detail(c)}</p></button>${st.demo && wait ? `<button class="btn sm" data-act="demoMe" data-id="${wait.sid}">試用：換成${nm(st, wait.sid)}回覆</button>` : ''}${c.st === 'open' ? `<button class="btn sm" data-act="callOff" data-id="${c.id}">取消</button>` : ''}</div>`;
+    }).join('');
+    return `<section class="pn mt" id="calls"><h2>臨時徵人<span class="r">先回先排</span></h2>${rows ? `<div class="list">${rows}</div>` : '<p class="empty">還沒有徵人。</p>'}
+      <p class="note mt" data-nowhy>有人臨時不能來：點班表上的班 →「問備用名單」；請假：按「核准並問備用名單」；某天要多一個人：在備用名單按「問中午／問晚上」。只問排進去也合法的人，一起問，先回「我可以」的人排進去；班開始了還沒人接就結束。有綁定 LINE 的人在 LINE 上就能直接回覆。</p></section>`;
+  }
+  V.lineModal = (st, D, j) => (j.demo
+    ? `<h2>綁定 LINE 通知</h2><ol class="howto" data-nowhy><li>用手機加店的 LINE 官方帳號好友</li><li>把綁定碼傳給官方帳號（正式版會在這裡顯示 6 位數，10 分鐘內有效）</li><li>官方帳號回「綁定完成」就好了：之後班表、徵人、確認提醒都會傳到 LINE，徵人可以直接在 LINE 上按「我可以」</li></ol>
+      <p class="note">試用版沒有真的官方帳號；按「模擬綁定」看看綁定後的樣子。</p><div class="acts"><button class="btn" data-act="close">取消</button><button class="btn p" data-act="lineDemo">模擬綁定</button></div>`
+    : `<h2>綁定 LINE 通知</h2><ol class="howto" data-nowhy><li>${j.add ? `<a href="${esc(j.add)}" target="_blank" rel="noopener">加「${esc(j.name || '店的官方帳號')}」好友</a>${j.basicId ? `（LINE ID ${esc(j.basicId)}）` : ''}` : '用手機加店的 LINE 官方帳號好友'}</li><li>把這組綁定碼傳給官方帳號：<b class="bigcode">${esc(j.code)}</b>（10 分鐘內有效）</li><li>官方帳號回「綁定完成」就好了；這個頁面幾秒後會顯示「已綁定」</li></ol>
+      <div class="acts"><button class="btn p" data-act="close">好</button></div>`);
   function prefSection(st, D) {
     const P = L.prefs(st, D.now);
     const B = Sch.BANDS;
@@ -210,13 +259,14 @@
         <div class="mt"><button class="btn p" data-act="fill">一鍵配對（補 ${fp.list.length} 個班）</button></div>`
       : `<p class="empty">${!fp.has ? '這週還沒排班：先按上面的「一鍵排班」。' : fp.before ? `<button class="lnk" ${whyAttr('fillPre', w)}>還缺 ${fp.before} 人時（${fp.slotsBefore} 個時段），但現有人力都排滿了：可上班時段、每週工時上限或勞基法不允許。臨時缺人先找右邊的備用名單，長期看下面的新增人力試算。</button>` : '每個時段人力都夠，不用補。'}</p>`;
     const name = (c) => (c.length ? c.map((x) => nm(st, x.sid)).join('、') : '沒有');
-    const right = sb.length ? `<div class="list">${sb.map((x) => `<div class="li"><button class="m" ${whyAttr('standby', x.date)}><b>${L.dayLabel(x.date)}</b><p>${x.slots.map((sl) => `${L.BAND[sl.band]}：${name(sl.c)}`).join('　')}</p></button></div>`).join('')}</div>` : '<p class="empty">這週已經沒有要排的日子。</p>';
-    const note = '<p class="note mt" data-nowhy>中午＝午間尖峰支援班、晚上＝晚間尖峰支援班；照適合度排前兩位，勞基法和可上班時段都檢查過。點班表上的班可以直接改給備選人力。</p>';
+    const ask = (x) => (L.openCall ? x.slots.filter((sl) => sl.c.length).map((sl) => `<button class="btn sm" data-act="callSlot" data-date="${x.date}" data-k="${sl.k}">問${L.BAND[sl.band]}<span class="vh">：${L.dayLabel(x.date)}</span></button>`).join('') : '');
+    const right = sb.length ? `<div class="list">${sb.map((x) => `<div class="li"><button class="m" ${whyAttr('standby', x.date)}><b>${L.dayLabel(x.date)}</b><p>${x.slots.map((sl) => `${L.BAND[sl.band]}：${name(sl.c)}`).join('　')}</p></button>${ask(x)}</div>`).join('')}</div>` : '<p class="empty">這週已經沒有要排的日子。</p>';
+    const note = '<p class="note mt" data-nowhy>中午＝午間尖峰支援班、晚上＝晚間尖峰支援班；照適合度排前兩位，勞基法和可上班時段都檢查過。按「問中午／問晚上」會同時問能來的人，先回的人排進去；點班表上的班可以直接改給備選人力。</p>';
     // 沒有可以補的班：不要留半邊空白，備用名單直接排成一格一天
     if (!fp.list.length && sb.length) {
       return `<section class="pn mt"><h2>一鍵配對與備用名單<span class="r"><button class="lnk" ${whyAttr('fillPre', w)}>缺 ${fp.before} → ${fp.after} 人時</button></span></h2>${left.replace('class="empty"', 'class="empty" style="margin-bottom:12px"').replace('右邊的備用名單', '下面的備用名單')}
         <h3 class="sub">備用名單：那天沒排班、臨時可以支援</h3>
-        <div class="sbgrid">${sb.map((x) => `<button class="sbd" ${whyAttr('standby', x.date)}><b>${L.dayLabel(x.date)}</b>${x.slots.map((sl) => `<span>${L.BAND[sl.band]}：${name(sl.c)}</span>`).join('')}</button>`).join('')}</div>${note}</section>`;
+        <div class="sbgrid">${sb.map((x) => `<div class="sbd"><button class="sbw" ${whyAttr('standby', x.date)}><b>${L.dayLabel(x.date)}</b>${x.slots.map((sl) => `<span>${L.BAND[sl.band]}：${name(sl.c)}</span>`).join('')}</button>${ask(x) ? `<div class="sbb">${ask(x)}</div>` : ''}</div>`).join('')}</div>${note}</section>`;
     }
     return `<div class="g g2 mt">
       <section class="pn"><h2>一鍵配對會補這些班<span class="r"><button class="lnk" ${whyAttr('fillPre', w)}>缺 ${fp.before} → ${fp.after} 人時</button></span></h2>${left}</section>
@@ -236,11 +286,13 @@
   }
   function mailSection(st) {
     const bs = L.mailBatches(st).slice(0, 4);
-    // 寄信服務有沒有設定（伺服器只回有沒有，不回金鑰）
-    const how = st.demo ? '試用版不會真的寄出；正式版要在伺服器設定寄信服務（RESEND_API_KEY、MAIL_FROM）。'
-      : OS.lcfg && OS.lcfg.mail ? '伺服器已設定寄信服務：發布時會寄出，每封的狀態在這裡看得到。'
-        : '伺服器還沒設定寄信服務（RESEND_API_KEY、MAIL_FROM），信不會寄出；員工一樣收到系統內通知。';
-    return `<section class="pn mt"><h2>寄信紀錄<span class="r">發布班表時寄給有填信箱的人</span></h2>${bs.length ? `<div class="list">${bs.map((b) => `<div class="li"><button class="m" ${whyAttr('mailLog', b.k)}><b>${L.dayLabel(b.date)} ${hm(b.t)}・${b.list.length} 封</b><p>${Object.entries(b.n).map(([k, n]) => `${L.MAIL_ST[k] || k} ${n}`).join('・')}</p></button></div>`).join('')}</div>` : '<p class="empty">還沒有寄過信。</p>'}
+    // 寄信服務、LINE 有沒有設定（伺服器只回有沒有，不回金鑰）
+    const cf = OS.lcfg || {};
+    const how = st.demo ? '試用版不會真的寄出或傳 LINE；正式版要在伺服器設定寄信服務（RESEND_API_KEY、MAIL_FROM）和店的 LINE 官方帳號（ROS_LINE_TOKEN、ROS_LINE_SECRET）。'
+      : `${cf.mail ? '寄信服務已設定。' : '寄信服務還沒設定（RESEND_API_KEY、MAIL_FROM），信不會寄出。'}${cf.line ? 'LINE 官方帳號已設定。' : 'LINE 官方帳號還沒設定（ROS_LINE_TOKEN、ROS_LINE_SECRET），不會傳 LINE。'}員工一樣收到系統內通知。`;
+    const sumOf = (o) => Object.values(o || {}).reduce((a, b) => a + b, 0);
+    const line = (b) => Object.entries(b.c || { mail: b.n }).map(([ch, o]) => `${L.CH[ch]} ${sumOf(o)}：${Object.entries(o).map(([k, n]) => `${(ch === 'line' ? L.LINE_ST : L.MAIL_ST)[k] || k} ${n}`).join('・')}`).join('　');
+    return `<section class="pn mt"><h2>通知紀錄<span class="r">發布班表、徵人、確認提醒寄的信和 LINE</span></h2>${bs.length ? `<div class="list">${bs.map((b) => `<div class="li"><button class="m" ${whyAttr('mailLog', b.k)}><b>${L.dayLabel(b.date)} ${hm(b.t)}・${b.list.length} 則</b><p>${line(b)}</p></button></div>`).join('')}</div>` : '<p class="empty">還沒有寄過信或傳過 LINE。</p>'}
       <p class="note mt" data-nowhy>${how}</p></section>`;
   }
   V.schedCfgModal = (st) => {
@@ -306,9 +358,10 @@
       return `${head(st, D, '班表', '我的班、請假、換班', tabs)}
       <section class="kpis">
         ${kpi(w ? '我下週' : '我本週', hidden ? '—' : `${p.hours} h`, hidden ? '還沒公布' : `${p.worked} 天・預估 ${money(p.pay)}${p.ot ? `・含加班 ${p.ot}h` : ''}`, null, hidden ? null : ['myWeek', w])}
-        ${kpi('下週班表', v.pubW[1] ? `${Sch.shifts(v, 1).filter((x) => x.sid === me.id).length} 個班` : '未公布', v.pubW[1] ? '已公布' : L.schedNext && L.schedNext(st, D.now) ? `${L.dayLabel(L.schedNext(st, D.now).date)} ${hm(L.schedCfgOf(st).t)} 自動公布` : '店長每週四公布', null, v.pubW[1] ? ['myWeek', 1] : null)}
+        ${kpi('下週班表', v.pubW[1] ? `${Sch.shifts(v, 1).filter((x) => x.sid === me.id).length} 個班` : '未公布', v.pubW[1] ? '已公布' : L.schedNext && L.schedNext(st, D.now) ? `<span>${L.dayLabel(L.schedNext(st, D.now).date)} ${hm(L.schedCfgOf(st).t)}</span> 自動公布` : '店長每週四公布', null, v.pubW[1] ? ['myWeek', 1] : null)}
         ${kpi('我的申請', `${st.leaves.filter((l) => l.sid === me.id && l.st === 'pending').length + st.swaps.filter((s) => s.from === me.id && s.st === 'pending').length}`, '件待核准', null, ['reqs'])}
       </section>
+      ${L.ackOf ? `${myCalls(st, D)}${ackPanel(st, D)}` : ''}
       ${grid}
       <div class="g g2 mt">
         <section class="pn"><h2>我的可上班時段<span class="r">AI 排班會照這個排</span></h2>
@@ -334,6 +387,10 @@
     const cfg = L.schedCfgOf ? L.schedCfgOf(st) : { on: false };
     const nx = cfg.on ? L.schedNext(st, D.now) : null;
     const mailN = crew.filter((s) => s.email).length;
+    const lineN = crew.filter((s) => s.line).length;
+    const noneN = crew.filter((s) => !s.email && !s.line).length;
+    const ak = L.ackOf ? L.ackOf(st, D.now, dates[0]) : null;
+    const ackLine = ak && ak.pub && ak.list.length ? `<div class="autoline mt"><button class="lnk" ${whyAttr('ack', w)}>已確認 ${ak.done.length}/${ak.list.length} 人${ak.left.length ? `・還沒確認：${ak.left.map((x) => nm(st, x.sid)).join('、')}` : '・大家都確認了'}</button>${ak.left.some((x) => x.next) ? `<button class="btn sm" data-act="ackRemind" data-id="${w}">提醒還沒確認的人</button>` : ''}</div>` : '';
     return `${head(st, D, '排班', '人力需求、班表、勞基法', tabs)}
     <section class="kpis">
       ${kpi('人力成本（預估）', money(X.cost), `${X.shifts} 班・${X.hours} 小時・每單 ${money(X.cost / Math.max(1, OS.sum(D.dates[w], (date) => L.dayForecast(st, date).n)))}`, null, ['wkCost', w])}
@@ -344,9 +401,10 @@
       <div class="steps">
         <div class="step"><b><span class="no" data-nowhy>1</span>一鍵排班</b><p>照預估單量、可上班時段、請假、勞基法，加上每個人常上的時段排出草稿；員工看不到。</p><div class="bt">${canAuto ? `<button class="btn ${list.length ? '' : 'p'}" data-act="auto">${list.length ? '重新產生草稿' : '一鍵排班'}</button>` : '<span class="note">本週已經沒有可以排的日子</span>'}</div></div>
         <div class="step"><b><span class="no" data-nowhy>2</span>一鍵配對</b><p>${!fp ? '' : !fp.has ? '先一鍵排班，再補缺人的時段。' : fp.list.length ? `<button class="lnk" ${whyAttr('fillPre', w)}>排好的班不動，從備選人力補 ${fp.list.length} 個班：缺的人時 ${fp.before} → ${fp.after}</button>` : fp.before ? `<button class="lnk" ${whyAttr('fillPre', w)}>還缺 ${fp.before} 人時，現有人力都排滿了：看下面的備用名單和新增人力試算</button>` : '每個時段人力都夠，不用補。'}</p><div class="bt"><button class="btn ${fp && fp.list.length ? 'p' : ''}" data-act="fill" ${fp && fp.list.length ? '' : 'disabled'}>一鍵配對</button></div></div>
-        <div class="step"><b><span class="no" data-nowhy>3</span>發布並通知</b><p><button class="lnk" ${whyAttr('mailTo', w)}>通知全員；寄信給 ${mailN} 位有填信箱的人${crew.length - mailN ? `（${crew.length - mailN} 位沒填）` : ''}</button></p><div class="bt"><button class="btn ${list.length && !pubW ? 'p' : ''}" data-act="publish" ${list.length && !pubW ? '' : 'disabled'}>${pubW ? '已發布' : '發布並通知員工'}</button>${list.length ? '<button class="btn" data-act="clearWeek">清除</button>' : ''}</div></div>
+        <div class="step"><b><span class="no" data-nowhy>3</span>發布並通知</b><p><button class="lnk" ${whyAttr('mailTo', w)}>通知全員；寄信給 ${mailN} 位、LINE ${lineN} 位${noneN ? `（${noneN} 位兩個都沒有）` : ''}</button></p><div class="bt"><button class="btn ${list.length && !pubW ? 'p' : ''}" data-act="publish" ${list.length && !pubW ? '' : 'disabled'}>${pubW ? '已發布' : '發布並通知員工'}</button>${list.length ? '<button class="btn" data-act="clearWeek">清除</button>' : ''}</div></div>
       </div>
       <p class="mt"><button class="lnk" ${whyAttr('wkSlots', w)}>${insight}</button></p>
+      ${ackLine}
       <div class="autoline mt"><button class="lnk" ${whyAttr('schedAuto', '')}>${cfg.on ? `每週${OS.WEEK[cfg.dow]} ${hm(cfg.t)} 自動發布下週班表・下一次 ${L.dayLabel(nx.date)} ${hm(nx.t)}` : '每週自動發布：還沒設定，要店長手動發布'}</button><button class="btn sm" data-act="schedCfgOpen">${cfg.on ? '修改' : '設定'}</button></div></section>
     <section class="pn mt"><h2>人力需求：排了／需要<span class="r">點格子看怎麼算</span></h2>
       <div class="legend" data-nowhy><span><i style="background:var(--redbg);outline:1px solid var(--red)"></i>缺 1 人</span><span><i style="background:color-mix(in srgb,var(--red) 38%,var(--bg))"></i>缺 2 人以上</span><span><i style="background:var(--sf)"></i>剛好</span><span><i style="background:var(--amberbg)"></i>多 2 人以上</span></div>
@@ -357,6 +415,7 @@
       <section class="pn"><h2>勞基法檢查<span class="r"><button class="lnk" ${whyAttr('wkLaw', w)}>${X.bad} 項違規・${X.warn} 項提醒</button></span></h2>${lawList}
         <p class="note mt" data-nowhy>簡化版規則（每日 ≤ 12 小時、兩班間隔 ≥ 11 小時、每 7 天 1 天例假、週 40 小時以上算加班），正式使用請依最新法規確認。</p></section>
     </div>
+    ${L.openCall ? callSection(st, D) : ''}
     ${L.prefs ? `${prefSection(st, D)}${L.fromDay(D.now, w) <= 6 ? `${matchSection(st, D, w)}${hireSection(st, D, w)}` : ''}${mailSection(st)}` : ''}`;
   };
 
@@ -924,6 +983,7 @@
       <div class="two"><label class="field">上班<select id="sh-s">${times(7 * 60, 22 * 60, s0)}</select></label><label class="field">下班<select id="sh-e">${times(8 * 60, 23 * 60 + 30, e0)}</select></label></div>
       <div class="filters mt">${S.templates.map((t) => `<button data-act="tpl" data-s="${t.s}" data-e="${t.e}" aria-pressed="false">${t.k} ${hm(t.s)}–${hm(t.e)}</button>`).join('')}</div>
       <p class="note">存檔時會做勞基法檢查；${sh && !sh.draft ? '已發布的班修改後會通知當事人。' : '草稿發布前員工看不到。'}</p>
+      ${live && !sh.draft && L.openCall ? `<p class="mt"><button class="btn sm p" data-act="callShift" data-id="${sh.id}">${esc(s.name)}臨時不能來：問備用名單</button><span class="note">　同時問能接的人，先回的人接手</span></p>` : ''}
       ${live ? V.backupList(st, D, sh) : ''}
       <div class="acts">${sh ? `<button class="btn" data-act="shiftDel" data-id="${sh.id}">刪除這個班</button>` : ''}<button class="btn" data-act="close">取消</button><button class="btn p" data-act="shiftSave" data-id="${sh ? sh.id : ''}" data-sid="${sid}" data-date="${date}">存檔</button></div>`;
   };

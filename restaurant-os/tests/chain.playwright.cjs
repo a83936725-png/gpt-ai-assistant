@@ -137,7 +137,8 @@ const HQV = [['hq', '總部總覽'], ['hqStores', '門市'], ['hqBills', '對帳
   await goView('hq');
   ok(!/未分享/.test(await row('板橋店').innerText()), '分享淨利後，總部看得到板橋店淨利');
   const flags2 = await page.locator('main .pn:has(h2:has-text("需要總部處理")) .li b').allInnerTexts();
-  ok(flags2.some((f) => /板橋店 淨利率 -/.test(f)), `分享後才發現板橋店虧損（${flags2.join('／')}）`);
+  // 範例資料跟著今天的日期產生：叫貨日不同，板橋店月初可能小賺或小賠，但都低於總部標準（固定日期的虧損在 chain.test.js 驗）
+  ok(flags2.some((f) => /板橋店 淨利率 -?\d/.test(f)), `分享後才發現板橋店淨利率低於總部標準（${flags2.join('／')}）`);
   await shot(page, 'chain-03-分享淨利之後');
   // 權利金改成 6%：加盟店的數字跟著變
   await goView('hqStd');

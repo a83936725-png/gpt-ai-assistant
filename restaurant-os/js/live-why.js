@@ -1657,31 +1657,37 @@
   def('mailTo', 2, (st, D) => {
     const crew = L.crew(st);
     const has = crew.filter((s) => s.email);
+    const ln = crew.filter((s) => s.line);
+    const none = crew.filter((s) => !s.email && !s.line);
     const b = L.mailBatches(st)[0];
     return clean({
-      title: '發布班表時寄信給誰',
-      value: `${has.length} 位`,
-      calc: [`會排班的人 ${crew.length} 位，有填信箱的 ${has.length} 位：${has.map((s) => s.name).join('、') || '沒有'}`,
-        crew.length - has.length ? `沒填信箱的 ${crew.length - has.length} 位：${crew.filter((s) => !s.email).map((s) => s.name).join('、')}（只有系統內通知）` : '',
+      title: '發布班表時通知誰',
+      value: `信箱 ${has.length} 位・LINE ${ln.length} 位`,
+      calc: [`會排班的人 ${crew.length} 位，全部收到系統內通知`,
+        `有填信箱的 ${has.length} 位：${has.map((s) => s.name).join('、') || '沒有'}`,
+        `有綁定 LINE 的 ${ln.length} 位：${ln.map((s) => s.name).join('、') || '沒有'}`,
+        none.length ? `兩個都沒有的 ${none.length} 位：${none.map((s) => s.name).join('、')}（只有系統內通知）` : '',
         '每個人收到自己那一週的班：日期、時間、幾個班、幾小時',
-        st.demo ? '試用版不會真的寄出' : '正式版由伺服器寄出（要設定 RESEND_API_KEY 和 MAIL_FROM）'],
+        st.demo ? '試用版不會真的寄出或傳 LINE' : '正式版由伺服器送出（信：RESEND_API_KEY、MAIL_FROM；LINE：ROS_LINE_TOKEN、ROS_LINE_SECRET）'],
       from: [],
-      to: b ? [ref('mailLog', b.k, '上次寄信', '')] : [],
-      why: ['員工不一定每天打開系統；寄到信箱比較不會漏看。信箱可以在「人員」幫員工填，也可以員工自己在班表頁填。'],
+      to: b ? [ref('mailLog', b.k, '上次通知', '')] : [],
+      why: ['員工不一定每天打開系統；寄到信箱、傳到 LINE 比較不會漏看。信箱可以在「人員」幫員工填；LINE 要員工自己在排班頁拿綁定碼，傳給店的官方帳號。'],
       todo: [{ text: '去人員', view: 'team', rank: 2 }],
     });
   });
   def('mailLog', 2, (st, D, a) => {
     const b = L.mailBatches(st).find((x) => x.k === a);
     if (!b) return null;
+    const C = b.c || { mail: b.n };
+    const sumOf = (o) => Object.values(o || {}).reduce((x, y) => x + y, 0);
     return clean({
-      title: `寄信紀錄：${L.dayLabel(b.date)} ${hm(b.t)}`,
-      value: `${b.list.length} 封`,
-      calc: [...Object.entries(b.n).map(([k, n]) => `${L.MAIL_ST[k] || k}：${n} 封`),
-        ...b.list.slice(0, 10).map((x) => `${name(st, x.to)}：${x.subj}・${L.MAIL_ST[x.st] || x.st}${x.err ? `（${x.err}）` : ''}`)],
-      from: [ref('mailTo', 1, '寄信給誰', '')],
+      title: `通知紀錄：${L.dayLabel(b.date)} ${hm(b.t)}`,
+      value: `${b.list.length} 則`,
+      calc: [...Object.entries(C).map(([ch, o]) => `${L.CH[ch] || ch} ${sumOf(o)} 則：${Object.entries(o).map(([k, n]) => `${(ch === 'line' ? L.LINE_ST : L.MAIL_ST)[k] || k} ${n}`).join('、')}`),
+        ...b.list.slice(0, 10).map((x) => `${name(st, x.to)}（${L.CH[x.ch || 'mail']}）：${x.subj || String(x.text || '').split('\n')[0]}・${L.stName(x)}${x.err ? `（${x.err}）` : ''}`)],
+      from: [ref('mailTo', 1, '通知誰', '')],
       to: [],
-      why: [b.n.nokey ? '伺服器還沒設定寄信服務，信沒有寄出；員工還是收到系統內通知。' : b.n.fail ? '有信寄失敗：檢查信箱有沒有打錯，或寄信服務的設定。' : b.n.demo ? '試用版只是示範，不會真的寄出。' : ''],
+      why: [b.n.nokey ? '伺服器還沒設定寄信服務或 LINE，沒有送出；員工還是收到系統內通知。' : b.n.fail ? '有送失敗的：檢查信箱有沒有打錯、對方是不是封鎖了官方帳號，或伺服器的設定。' : b.n.demo ? '試用版只是示範，不會真的寄出或傳 LINE。' : ''],
       todo: [],
     });
   });
@@ -1693,11 +1699,11 @@
     return clean({
       title: '每週自動發布班表',
       value: c.on ? `每週${OS.WEEK[c.dow]} ${hm(c.t)}` : '沒有開',
-      calc: c.on ? [`每週${OS.WEEK[c.dow]} ${hm(c.t)} 之後，第一次有人打開系統時執行`,
+      calc: c.on ? [`每週${OS.WEEK[c.dow]} ${hm(c.t)} 之後，第一次有人打開系統時執行；都沒人打開的話，${c.t <= L.CRON_H * 60 ? '當天' : '隔天'}晚上 ${L.CRON_H} 點多的排程會做（正式版）`,
         `下一次：${L.dayLabel(nx.date)} ${hm(nx.t)}`,
         `下週現在：${n1 ? `${X.shifts} 個班，${D.v.pubW[1] ? '已經發布（到時候不用做）' : '還是草稿'}` : c.make ? '還沒排：到時候先一鍵排班' : '還沒排：到時候通知店長'}`,
         n1 ? `勞基法：${X.bad ? `${X.bad} 項違規 → 到時候不會發布，會通知店長` : '沒有違規 → 會發布'}` : '',
-        `發布：通知全員，寄信給有填信箱的 ${L.crew(st).filter((s) => s.email).length} 位`] : ['還沒設定：每週要店長手動按「發布並通知員工」'],
+        `發布：通知全員，寄信給有填信箱的 ${L.crew(st).filter((s) => s.email).length} 位、LINE 給有綁定的 ${L.crew(st).filter((s) => s.line).length} 位`] : ['還沒設定：每週要店長手動按「發布並通知員工」'],
       from: [ref('wkLaw', 1, '下週勞基法檢查', ''), ref('wkSlots', 1, '下週時段人力足夠', '')],
       to: [ref('mailTo', 1, '寄信給誰', '')],
       why: ['每週固定同一個時間公布，員工比較好安排自己的時間。有勞基法違規就不發，避免發出去再改。'],
@@ -1728,6 +1734,67 @@
       to: [],
       why: ['能不能接先看請假、可上班時段和勞基法（單日 12 小時、兩班間隔 11 小時、每週工時、7 天休 1 天）；能接的人再照適合度、同組別、這週還有多少時數排順序。'],
       todo: [],
+    });
+  });
+
+  /* ---------- 確認班表、臨時徵人 ---------- */
+  const tm = (o) => (o ? `${L.dayLabel(o.date)} ${hm(o.t)}` : '');
+  def('ack', 2, (st, D, a) => {
+    const w = Number(a) ? 1 : 0;
+    const k = L.ackOf(st, D.now, D.dates[w][0]);
+    return clean({
+      title: `${w ? '下週' : '本週'}班表：誰確認了`,
+      value: k.pub ? `${k.done.length}/${k.list.length} 人` : '還沒發布',
+      calc: !k.pub ? ['班表發布後，有排班的員工要按「確認收到」'] : [`有排班的員工 ${k.list.length} 位（店長、老闆不用確認）`,
+        ...k.done.map((x) => `${name(st, x.sid)}：${tm(x.ack)} 確認`),
+        ...k.left.map((x) => `${name(st, x.sid)}：還沒確認・${x.n} 個班${x.next ? `，下一個 ${L.dayLabel(x.next.date)} ${hm(x.next.s)}` : '，這週的班都開始了'}${x.rem ? '・已提醒' : ''}`)],
+      from: [ref('mailTo', w, '通知誰', '')],
+      to: [],
+      why: ['確認收到＝員工看過自己的班。還沒確認的人，第一個班的前一天 18:00 之後自動提醒一次（系統內通知，有綁 LINE 傳 LINE，沒有就寄信）；店長也可以馬上按「提醒還沒確認的人」。班被店長改過，那個人要重新確認。'],
+      todo: k.left.some((x) => x.next) ? [{ text: '提醒還沒確認的人', act: 'ackRemind', id: String(w), rank: 2 }] : [],
+    });
+  });
+  def('ackMe', 1, (st, D, a) => {
+    const w = Number(a) ? 1 : 0;
+    const k = L.ackOf(st, D.now, D.dates[w][0]);
+    const me = k.list.find((x) => x.sid === D.me.id);
+    if (!me) return null;
+    return clean({
+      title: `確認${w ? '下週' : '本週'}班表`,
+      value: me.ack ? '已確認' : '還沒確認',
+      calc: [`${L.md(k.mon)}–${L.md(L.addDays(k.mon, 6))} 你有 ${me.n} 個班、${h1(me.h)} 小時`,
+        me.ack ? `${tm(me.ack)} 按了確認收到` : '還沒按「確認收到」',
+        me.ack ? '' : `${me.rem ? '已經提醒過你' : `${me.next ? `${L.dayLabel(L.addDays(me.next.date, -1))} ${hm(L.ACK_AT)} 之後會提醒你` : ''}`}`],
+      from: [],
+      to: [],
+      why: ['按「確認收到」店長就知道你看過班表了。之後店長改了你的班，會通知你，也要再確認一次。'],
+      todo: me.ack ? [] : [{ text: '確認收到', act: 'ackWeek', id: String(w), rank: 1 }],
+    });
+  });
+  def('call', 1, (st, D, a) => {
+    const c = (st.calls || []).find((x) => x.id === a);
+    if (!c) return null;
+    const mine = c.ask.find((x) => x.sid === D.me.id);
+    if (!D.mgr && !mine) return null;
+    const replied = c.no.includes(D.me.id) ? '你回覆了「這次不行」' : c.took === D.me.id ? '你接了這個班' : '';
+    const stTxt = c.st === 'done' ? (D.mgr ? `${name(st, c.took)} 接了（${tm(c.tookAt)}）` : c.took === D.me.id ? '你接了' : '已經有人接了') : L.CALL_ST[c.st];
+    const P = L.BK_PTS;
+    return clean({
+      title: `徵人：${L.slotText(c)}`,
+      value: stTxt,
+      calc: D.mgr ? [`${tm(c.at)} ${name(st, c.by)} 問的：${c.why || '臨時缺人'}`,
+        `問了 ${c.ask.length} 位（能接的人照分數排，最多 ${L.CALL_MAX} 位）：${c.ask.map((x) => `${name(st, x.sid)} ${x.score} 分`).join('、')}`,
+        `說不行：${c.no.length ? c.no.map((x) => name(st, x)).join('、') : '還沒有'}`,
+        c.st === 'open' ? `等 ${c.ask.length - c.no.length} 位回覆；${L.dayLabel(c.date)} ${hm(c.s)} 班開始還沒人接就結束` : '',
+        c.from ? `原本是 ${name(st, c.from)} 的班，有人接就改給他` : '新加的班，有人接就排進去']
+        : [`${c.why || '臨時缺人'}，店長問你能不能來：${L.slotText(c)}`,
+          `你那天這個時段沒排班、在可上班時段裡，勞基法（單日 12 小時、兩班間隔 11 小時、每週工時、7 天休 1 天）也都過了`,
+          mine ? `你的分數 ${mine.score}：適合度 ${r100(mine.fit)} × ${P.fit} ÷ 100 ＋ 同組別 ＋ 這週還有空的時數` : '',
+          replied || (c.st === 'open' ? '先回「我可以」的人排進去；不行也請按一下，店長才知道' : '')],
+      from: c.from ? [ref('shift', c.shift, '原本的班', '')] : [],
+      to: [],
+      why: ['臨時缺人時不用一個一個打電話：系統先挑出排進去也合法的人（請假、可上班時段、勞基法、時間重疊都檢查過），同時問，先回的人接。接之前會再檢查一次。'],
+      todo: D.mgr ? (c.st === 'open' ? [{ text: '取消徵人', act: 'callOff', id: c.id, rank: 2 }] : []) : (c.st === 'open' && !replied ? [{ text: '我可以', act: 'callYes', id: c.id, rank: 1 }] : []),
     });
   });
 
@@ -1800,11 +1867,12 @@
         ref('cmpTime', '', '平均結案', D.cmp.avgH != null ? `${D.cmp.avgH.toFixed(1)} 小時` : '—'),
         ref('cmpComp', '', '本月補償', money(D.cmp.comp)),
       ] },
-      D.mgr && L.fillPreview ? { title: '排班 → 發布', note: '預估 → 需要人數 → 一鍵排班（先排適合的時段）→ 一鍵配對補缺口 → 每週固定時間自動發布、寄信', nodes: [
+      D.mgr && L.fillPreview ? { title: '排班 → 發布', note: '預估 → 需要人數 → 一鍵排班（先排適合的時段）→ 一鍵配對補缺口 → 每週固定時間自動發布、寄信和 LINE → 員工確認收到', nodes: [
         ref('prefRule', '', '員工時段分析', `近 ${L.PREF_DAYS / 7} 週`),
         ref('fillPre', 1, '一鍵配對（下週）', ''),
         ref('schedAuto', '', '每週自動發布', ''),
-        ref('mailTo', 1, '寄信給', ''),
+        ref('mailTo', 1, '通知', ''),
+        ref('ack', 1, '下週確認', ''),
       ].map((x) => fill(st, D, x)) } : null,
       D.rev && D.mgr ? { title: 'Google 評論 → 公關', note: '同步進來 → 交給客服同事 → 算公關風險 → 高風險立刻通知 → 期限內回覆 → 有具體事件的轉成客訴', nodes: [
         ref('revSync', '', '上次同步', D.rev.sync ? `${L.md(D.rev.sync.date)} ${hm(D.rev.sync.t)}` : '還沒同步'),

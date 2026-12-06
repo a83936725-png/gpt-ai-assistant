@@ -301,16 +301,19 @@ describe('寄信佇列與信箱', () => {
     expect(L.act(st, 'setEmail', { email: '' }, 'u5', at(9))).toBe('已刪除信箱');
     expect(L.staffOf(st, 'u5').email).toBe('');
   });
-  test('試用版的信標成「試用版不寄出」；最多留 150 封', () => {
+  test('試用版的信標成「試用版不寄出」；最多留 200 則（信和 LINE 一起算）', () => {
     const st = demo();
     expect(st.outbox.length).toBeGreaterThan(0);
     expect(st.outbox.every((x) => x.st === 'demo')).toBe(true);
-    for (let i = 0; i < 200; i += 1) L.mail(st, DNOW, 'u4', 't', 't');
-    expect(st.outbox.length).toBe(150);
+    for (let i = 0; i < 250; i += 1) L.mail(st, DNOW, 'u4', 't', 't');
+    expect(st.outbox.length).toBe(L.OUTBOX_MAX);
+    expect(L.OUTBOX_MAX).toBe(200);
   });
   test('試用資料：店長設定了每週四 15:00 自動發布，下週班表已經發布並寄信', () => {
     expect(L.schedCfgOf(DEMO)).toMatchObject({ on: true, dow: 3, t: 900 });
     expect(DEMO.pub[L.addDays(L.monday('2026-12-06'), 7)]).toBe(true);
-    expect(L.mailBatches(DEMO)[0].list.length).toBe(6);
+    // 週四 15:00 自動發布那一批：寄信給 6 位有填信箱的人、LINE 給 4 位有綁定的人
+    const b = L.mailBatches(DEMO).find((x) => x.date === '2026-12-03' && x.t === 900);
+    expect(b.c).toEqual({ mail: { demo: 6 }, line: { demo: 4 } });
   });
 });

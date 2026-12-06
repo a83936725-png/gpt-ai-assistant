@@ -9,6 +9,11 @@
  *   POST /upgrade  → 老闆輸入 PIN：單店改成加盟連鎖（這家店變成第一家直營店，老闆同時是總部管理）
  *   POST /reviews/sync → 店長或客服同事：用 Google Places API 抓這家店的評論，交給客服同事、算公關風險（live-reviews.js）
  *   POST /reviews/find → 店長、老闆：用店名找 Google 的 Place ID
+ *   GET  /cron     → 每天一次的排程（Vercel Cron，vercel.json）：每家店把時間到了的事做掉——每週自動發布班表、
+ *                    提醒還沒確認班表的人、結束沒人接的徵人——再送出信和 LINE。要 Authorization: Bearer CRON_SECRET
+ *                    （或 ROS_CRON_SECRET）；兩個都沒設時只接受 Vercel Cron（user-agent vercel-cron）
+ *   POST /line/code    → 員工拿 6 位數綁定碼（10 分鐘內有效），傳給店的 LINE 官方帳號完成綁定
+ *   POST /line/webhook → LINE 官方帳號的 Webhook（驗證 X-Line-Signature）：綁定碼、徵人的「我可以／這次不行」、封鎖時解除綁定
  * 加盟連鎖：總部資料存 ros:chain，第一家店還是 ros:state（升級時一筆都不動），之後開的店存 ros:st:<id>。
  *   登入時先選「總部」或哪一家店（{at, sid, pin}）；總部人員看到的是照角色算好的總部畫面（C.view），
  *   門市的人只看得到自己這家店（跟單店一樣）。權限在 live.js（門市）和 live-chain*.js（總部）判斷。
@@ -17,8 +22,10 @@
  *      RESTAURANT_AUTH_SECRET（≥32 字元；沒有就用 MOM_AUTH_SECRET，再沒有就自動產生一組存在資料庫）；
  *      RESTAURANT_SETUP_KEY（選填：開通時要輸入的開通碼，避免別人搶先開通）；
  *      GOOGLE_PLACES_API_KEY（選填：Google 評論。要在 Google Cloud 開通 Places API (New)；金鑰只放在伺服器，不會送到瀏覽器）；
- *      RESEND_API_KEY + MAIL_FROM（選填：發布班表時寄給員工。MAIL_FROM 例如「日日麵飯館 <schedule@你的網域>」，網域要先在 Resend 驗證）。
- * 每週自動發布班表（live-staffing.js 的 schedTick）沒有排程器：時間到了之後，第一個打開系統或做操作的人觸發（GET /state、POST /action）。 */
+ *      RESEND_API_KEY + MAIL_FROM（選填：發布班表時寄給員工。MAIL_FROM 例如「日日麵飯館 <schedule@你的網域>」，網域要先在 Resend 驗證）；
+ *      ROS_LINE_TOKEN + ROS_LINE_SECRET（選填：店的 LINE 官方帳號 Messaging API 的 Channel access token、Channel secret。
+ *      跟 LINE 客服機器人的 LINE_CHANNEL_* 分開，是另一個官方帳號）；CRON_SECRET 或 ROS_CRON_SECRET（選填：排程的密碼）。
+ * 時間到了要做的事（live-staffing.js 的 L.tick）：每天晚上 8 點多的排程做一次，另外有人打開系統或做操作時也會做（GET /state、POST /action）。 */
 import express from 'express';
 import crypto from 'crypto';
 import fs from 'fs';
@@ -94,6 +101,28 @@ export function createRestaurantRouter({
     await store.setJson(stKey(id), st);
     await store.hsetJson(RKEY, id, st.rev || 0);
   }
+  const persist = (meta, at, st) => (meta ? saveSt(at || 's1', st) : store.setJson(KEY, st));
+  // 一家店的資料（排程、LINE 用，不經過登入）：{ meta, at, st, epoch }；找不到回 null
+  async function loadStore(at) {
+    const meta = await loadMeta();
+    if (!meta) {
+      if (at && at !== 's1') return null;
+      const st = await load();
+      return st ? {
+        meta: null, at: 's1', st, epoch: st.epoch,
+      } : null;
+    }
+    if (!meta.stores.some((x) => x.id === at)) return null;
+    const st = await loadSt(at);
+    return st ? {
+      meta, at, st, epoch: meta.epoch,
+    } : null;
+  }
+  async function storeIds() {
+    const meta = await loadMeta();
+    if (meta) return meta.stores.map((x) => x.id);
+    return (await load()) ? ['s1'] : [];
+  }
   // 同一時間只有一個寫入：拿不到鎖就等一下再試
   async function locked(fn) {
     const claim = async (left) => {
@@ -166,7 +195,7 @@ export function createRestaurantRouter({
   const MAIL_MAX = 100; // Resend 一次批次最多 100 封；多的留到下一次
   // 把 outbox 裡「等待寄出」的信寄掉，改成已寄出／寄送失敗／沒設定。有改到就回 true（要存檔）
   async function sendMails(st) {
-    const q = (st.outbox || []).filter((x) => x.st === 'wait');
+    const q = (st.outbox || []).filter((x) => x.st === 'wait' && x.ch !== 'line');
     if (!q.length) return false;
     if (!mailKey() || !mailFrom()) { q.forEach((x) => { x.st = 'nokey'; }); return true; }
     const list = [];
@@ -195,13 +224,73 @@ export function createRestaurantRouter({
     list.forEach(([x]) => { x.st = err ? 'fail' : 'sent'; if (err) x.err = err; });
     return true;
   }
-  // 時間到了就自動發布下週班表（每週固定），再把等待寄出的信寄掉；有改到就回 true
-  const tickStore = async (st) => {
-    const t = L.schedTick(st, now());
-    const m = await sendMails(st);
+  /* ---------- LINE：店的官方帳號（Messaging API）。Token、Secret 只在伺服器 ---------- */
+  const lineToken = () => String(env.ROS_LINE_TOKEN || '').trim();
+  const lineSecret = () => String(env.ROS_LINE_SECRET || '').trim();
+  const lineOn = () => !!(lineToken() && lineSecret());
+  const LINE_MAX = 30; // 一次最多送幾則，多的留到下一次
+  const cut = (x, n) => { const a = Array.from(String(x || '')); return a.length > n ? `${a.slice(0, n - 1).join('')}…` : a.join(''); };
+  async function lineCall(p, body) {
+    try {
+      return await fetchImpl(`https://api.line.me/v2/bot/${p}`, {
+        method: body ? 'POST' : 'GET',
+        headers: { Authorization: `Bearer ${lineToken()}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        body: body ? JSON.stringify(body) : undefined,
+        signal: AbortSignal.timeout(5000), // 在寫入鎖裡面送，不能等太久
+      });
+    } catch (e) { return null; }
+  }
+  // 徵人的訊息加上「我可以／這次不行」按鈕（按了 LINE 會打 webhook，postback 帶店和徵人的代號）
+  const lineMsg = (x, at) => (x.call ? {
+    type: 'template',
+    altText: cut(x.text, 390),
+    template: {
+      type: 'confirm',
+      text: cut(x.text, 240),
+      actions: [
+        {
+          type: 'postback', label: '我可以', data: `ros|${at || 's1'}|${x.call}|1`, displayText: '我可以',
+        },
+        {
+          type: 'postback', label: '這次不行', data: `ros|${at || 's1'}|${x.call}|0`, displayText: '這次不行',
+        },
+      ],
+    },
+  } : { type: 'text', text: cut(x.text, 4900) });
+  const LINE_WHY = {
+    400: 'LINE 不接受這則訊息（對方可能沒加好友）', 401: 'LINE 金鑰不能用', 403: 'LINE 帳號沒有傳訊息的權限', 429: 'LINE 本月訊息額度用完，或傳太快',
+  };
+  async function sendLines(st, at) {
+    const q = (st.outbox || []).filter((x) => x.ch === 'line' && x.st === 'wait');
+    if (!q.length) return false;
+    if (!lineOn()) { q.forEach((x) => { x.st = 'nokey'; }); return true; }
+    const list = [];
+    q.forEach((x) => {
+      const s = L.staffOf(st, x.to);
+      if (!s || !s.active || !s.line || !s.line.id) x.st = 'noaddr'; else if (list.length < LINE_MAX) list.push([x, s.line.id]);
+    });
+    await Promise.all(list.map(async ([x, to]) => {
+      const r = await lineCall('message/push', { to, messages: [lineMsg(x, at)] });
+      let err = '';
+      if (!r) err = '連不上 LINE';
+      else if (!r.ok) err = LINE_WHY[r.status] || `LINE 回應 ${r.status}`;
+      x.st = err ? 'fail' : 'sent';
+      if (err) x.err = err;
+    }));
+    return true;
+  }
+  const sendOut = async (st, at) => {
+    const a = await sendMails(st);
+    const b = await sendLines(st, at);
+    return a || b;
+  };
+  // 時間到了要做的事（每週自動發布、確認班表提醒、徵人到時間結束），再把等待送出的信和 LINE 送掉；有改到就回 true
+  const tickStore = async (st, at) => {
+    const t = L.tick(st, now());
+    const m = await sendOut(st, at);
     return !!t || m;
   };
-  const pending = (st) => L.schedDue(st, now()) || (st.outbox || []).some((x) => x.st === 'wait');
+  const pending = (st) => L.tickDue(st, now()) || (st.outbox || []).some((x) => x.st === 'wait');
 
   const config = async () => {
     const st = await load();
@@ -215,6 +304,7 @@ export function createRestaurantRouter({
       sample: !!st && st.staff.some((s) => s.active && s.pinTemp && s.role !== 'owner'),
       google: !!gKey(), // 伺服器有沒有設定 Google 評論的金鑰（只回有沒有，不回金鑰）
       mail: !!(mailKey() && mailFrom()), // 有沒有設定寄信
+      line: lineOn(), // 有沒有設定 LINE 官方帳號
     };
     const meta = st && (await loadMeta());
     if (!meta) return base;
@@ -237,7 +327,9 @@ export function createRestaurantRouter({
   router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
   const small = express.json({ limit: '20kb' });
   const big = express.json({ limit: '1mb' }); // 還原備份
-  router.use((req, res, next) => (req.path === '/restore' ? big : small)(req, res, next));
+  const hook = express.json({ limit: '200kb', verify: (req, res, buf) => { req.rawBody = buf; } }); // LINE 簽章要原始內容
+  const parsers = { '/restore': big, '/line/webhook': hook };
+  router.use((req, res, next) => (parsers[req.path] || small)(req, res, next));
   router.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
     res.status(err && err.type === 'entity.too.large' ? 413 : 400).json({ error: '資料格式不對' });
   });
@@ -358,7 +450,7 @@ export function createRestaurantRouter({
     if (pending(a.st)) {
       const out = await locked(async () => {
         const b = await auth(req);
-        if (await tickStore(b.st)) { if (b.meta) await saveSt(b.at, b.st); else await store.setJson(KEY, b.st); }
+        if (await tickStore(b.st, b.at)) await persist(b.meta, b.at, b.st);
         return b;
       });
       res.json(session(out.st, a.s.id, out.meta, out.at));
@@ -403,9 +495,9 @@ export function createRestaurantRouter({
         st, s, meta, at,
       } = await auth(req); // 拿到鎖之後重新讀，避免蓋掉別人剛存的
       const tv = s.tv || 1;
-      L.schedTick(st, now()); // 時間到了先自動發布，再做這次的操作
+      L.tick(st, now()); // 時間到了的事先做（自動發布、提醒、徵人結束），再做這次的操作
       const msg = L.act(st, type, arg, s.id, now());
-      await sendMails(st); // 發布班表、核准代班……產生的信
+      await sendOut(st, at); // 發布班表、徵人、提醒……產生的信和 LINE
       if (meta) await saveSt(at, st); else await store.setJson(KEY, st);
       return {
         st, msg, me: st.staff.find((x) => x.id === s.id), tv, meta, at,
@@ -465,6 +557,125 @@ export function createRestaurantRouter({
         id: String(p.id || ''), name: (p.displayName && p.displayName.text) || '', addr: p.formattedAddress || '', rating: p.rating || null, count: p.userRatingCount || 0,
       })),
     });
+  }));
+
+  /* ---------- 每天一次的排程（Vercel Cron） ---------- */
+  const cronSecret = () => String(env.ROS_CRON_SECRET || env.CRON_SECRET || '');
+  router.get('/cron', h(async (req, res) => {
+    const sec = cronSecret();
+    const ok = sec ? safeEqual(req.get('authorization') || '', `Bearer ${sec}`) : /vercel-cron/i.test(req.get('user-agent') || '');
+    if (!ok) throw new HttpError(401, '這是排程用的網址');
+    await limit('cron', 4, 600);
+    const ids = await storeIds();
+    const did = [];
+    for (const id of ids) { // eslint-disable-line no-restricted-syntax
+      const x = await loadStore(id); // eslint-disable-line no-await-in-loop
+      if (x && pending(x.st)) {
+        const msg = await locked(async () => { // eslint-disable-line no-await-in-loop
+          const y = await loadStore(id);
+          if (!y) return '';
+          const t = L.tick(y.st, now());
+          const m = await sendOut(y.st, id);
+          if (t || m) await persist(y.meta, id, y.st);
+          return t || (m ? '送出通知' : '');
+        });
+        if (msg) did.push({ at: id, msg });
+      }
+    }
+    res.json({ ok: true, stores: ids.length, did });
+  }));
+
+  /* ---------- LINE：綁定碼、Webhook ---------- */
+  let bot = null;
+  async function botInfo() {
+    if (bot) return bot;
+    const r = await lineCall('info');
+    if (r && r.ok) { const j = await r.json().catch(() => ({})); bot = { basicId: String(j.basicId || ''), name: String(j.displayName || '') }; }
+    return bot || { basicId: '', name: '' };
+  }
+  router.post('/line/code', h(async (req, res) => {
+    const a = await auth(req);
+    if (a.m) throw new HttpError(400, '總部人員沒有班表，不用綁定');
+    if (!lineOn()) throw new HttpError(400, '伺服器還沒設定 LINE（ROS_LINE_TOKEN、ROS_LINE_SECRET）');
+    await limit(`lcode:${whoId(a)}`, 10, 600);
+    let code = '';
+    for (let i = 0; i < 6 && !code; i += 1) {
+      const c = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+      if (!(await store.getJson(`ros:lc:${c}`, now()))) code = c; // eslint-disable-line no-await-in-loop
+    }
+    if (!code) throw new HttpError(503, '請再試一次');
+    await store.setJson(`ros:lc:${code}`, { at: a.at || 's1', sid: a.s.id, c: a.meta ? a.meta.epoch : a.st.epoch }, 600, now());
+    const b = await botInfo();
+    res.json({
+      code, exp: now() + 600e3, name: b.name, basicId: b.basicId, add: b.basicId ? `https://line.me/R/ti/p/${encodeURIComponent(b.basicId)}` : '',
+    });
+  }));
+  const HELP = '這裡是班表通知。要綁定：打開營運中樞的「排班」頁，在「LINE 通知」按「綁定 LINE」，把 6 位數綁定碼傳到這裡。';
+  const reply = (token, text) => (token ? lineCall('message/reply', { replyToken: token, messages: [{ type: 'text', text: cut(text, 4900) }] }) : null);
+  const uidKey = (uid) => crypto.createHash('sha256').update(`ros:${uid}`).digest('hex').slice(0, 20);
+  async function bindCode(uid, code) {
+    try { await limit(`lbind:${uidKey(uid)}`, 10, 600); } catch (e) { return '試太多次了，請 10 分鐘後再試'; }
+    const key = `ros:lc:${code}`;
+    const c = await store.getJson(key, now());
+    if (!c) return '綁定碼不對或已經過期（10 分鐘內有效），請在營運中樞重新產生';
+    const r = await locked(async () => {
+      const x = await loadStore(c.at);
+      const s = x && x.epoch === c.c && x.st.staff.find((y) => y.id === c.sid && y.active);
+      if (!s) return null;
+      L.lineBind(x.st, s.id, uid, now());
+      await persist(x.meta, x.at, x.st);
+      return { name: s.name, store: x.st.store.name };
+    });
+    await store.del(key);
+    return r ? `綁定完成：${r.name}（${r.store}）。之後班表、徵人和確認提醒會傳到這裡。` : '這個綁定碼已經不能用了，請重新產生';
+  }
+  async function callFromLine(uid, at, id, ok) {
+    try { await limit(`lpost:${uidKey(uid)}`, 30, 600); } catch (e) { return '按太多次了，請稍後再試'; }
+    return locked(async () => {
+      const x = await loadStore(at);
+      const s = x && x.st.staff.find((y) => y.active && y.line && y.line.id === uid);
+      if (!s) return '這個 LINE 還沒綁定這家店的帳號';
+      L.tick(x.st, now());
+      let msg;
+      try { msg = L.act(x.st, 'callReply', { id, ok }, s.id, now()); } catch (e) { if (e instanceof L.Oops) return e.message; throw e; }
+      await sendOut(x.st, x.at);
+      await persist(x.meta, x.at, x.st);
+      return msg;
+    });
+  }
+  async function unbindAll(uid) {
+    const ids = await storeIds();
+    for (const id of ids) { // eslint-disable-line no-restricted-syntax
+      await locked(async () => { // eslint-disable-line no-await-in-loop
+        const x = await loadStore(id);
+        if (x && L.lineUnbind(x.st, uid, now())) await persist(x.meta, x.at, x.st);
+      });
+    }
+  }
+  async function onLineEvent(ev) {
+    const uid = ev && ev.source && ev.source.type === 'user' ? String(ev.source.userId || '').slice(0, 64) : '';
+    if (!uid) return;
+    if (ev.type === 'unfollow') { await unbindAll(uid); return; }
+    if (ev.type === 'follow') { await reply(ev.replyToken, HELP); return; }
+    if (ev.type === 'message' && ev.message && ev.message.type === 'text') {
+      const t = String(ev.message.text || '').trim();
+      await reply(ev.replyToken, /^\d{6}$/.test(t) ? await bindCode(uid, t) : HELP);
+      return;
+    }
+    if (ev.type === 'postback' && ev.postback) {
+      const m = /^ros\|([a-z0-9]{1,8})\|(c\d{1,8})\|([01])$/.exec(String(ev.postback.data || ''));
+      if (m) await reply(ev.replyToken, await callFromLine(uid, m[1], m[2], m[3] === '1'));
+    }
+  }
+  router.post('/line/webhook', h(async (req, res) => {
+    if (!lineOn()) throw new HttpError(404, '伺服器還沒設定 LINE');
+    const want = crypto.createHmac('sha256', lineSecret()).update(req.rawBody || Buffer.alloc(0)).digest('base64');
+    if (!safeEqual(req.get('x-line-signature') || '', want)) throw new HttpError(401, '簽章不對');
+    const events = Array.isArray(req.body && req.body.events) ? req.body.events.slice(0, 20) : [];
+    for (const ev of events) { // eslint-disable-line no-restricted-syntax
+      try { await onLineEvent(ev); } catch (e) { if (env.NODE_ENV !== 'test') console.error('[restaurant-api] line', e && e.message); } // eslint-disable-line no-await-in-loop
+    }
+    res.json({ ok: true });
   }));
 
   // 單店 → 加盟連鎖：老闆輸入 PIN。這家店變成第一家直營店（資料不動），老闆同時是總部管理（同一組 PIN），回傳總部的登入

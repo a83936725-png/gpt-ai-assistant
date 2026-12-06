@@ -99,6 +99,7 @@
       ${D.mgr ? (D.closed ? kpi('今天日結', money(st.sales[D.now.date].rev), `${st.sales[D.now.date].orders} 單`, null, ['sale', D.now.date]) : kpi('今天日結', '還沒做', '打烊三步的第 2 步')) : ''}
     </section>
     ${V.flow(st, D)}
+    ${OS.hqStore ? OS.hqStore.today(st, D) : ''}
     ${unread.length ? `<section class="pn"><h2>新公告</h2><div class="list">${unread.map((n) => `<div class="li"><div class="m"><b>${esc(n.title)}</b><p>${esc(n.body)}</p><p>${L.md(n.date)}・${nm(st, n.by)}</p></div><button class="btn sm" data-act="readNote" data-id="${n.id}">已讀</button></div>`).join('')}</div></section>` : ''}
     <div class="g g21 mt">
       <section class="pn" id="tasks"><h2>今天的任務<span class="r">${D.mgr ? '全店' : esc(L.AREA[me.area] || '')}</span></h2>
@@ -254,7 +255,7 @@
       ${kpi('上次盤點', lastCount ? L.md(lastCount.date) : '還沒盤', lastCount ? `${hm(lastCount.at)}・${nm(st, lastCount.by)}` : '每天打烊盤高價食材', null, ['lastCount'])}
       ${kpi('用量異常', `${inv.filter((i) => i.odd).length} 項`, '比過去平均多 25% 以上', null, ['oddN'])}
     </section>
-    ${sent.length ? `<section class="pn"><h2>等待驗收<span class="r"><button class="lnk" ${whyAttr('inbound', '')}>${sent.length} 張在途</button></span></h2><div class="list">${sent.map((p) => { const i = st.ing.find((x) => x.id === p.iid); return i ? `<div class="li"><span class="tm">${esc(p.id.slice(3))}</span><div class="m"><b>${esc(i.name)} ${qty(p.qty, i.unit)}</b><p>${esc(p.sup)}・${L.md(p.date)} ${hm(p.at)} 叫貨・${L.dueText(p, D.now)}</p></div><button class="btn sm p" data-act="receive" data-id="${p.id}">驗收</button></div>` : ''; }).join('')}</div></section>` : ''}
+    ${sent.length ? `<section class="pn"><h2>等待驗收<span class="r"><button class="lnk" ${whyAttr('inbound', '')}>${sent.length} 張在途</button></span></h2><div class="list">${sent.map((p) => { const i = st.ing.find((x) => x.id === p.iid); return i ? `<div class="li"><span class="tm">${esc(p.id.slice(3))}</span><div class="m"><b>${esc(i.name)} ${qty(p.qty, i.unit)}</b><p>${esc(p.sup)}・${L.md(p.date)} ${hm(p.at)} 叫貨・${p.ship ? `<span class="chip green">總部 ${L.md(p.ship.date)} ${hm(p.ship.at)} 已出貨</span>・` : st.hq && p.sup === '中央廚房' ? '總部還沒出貨・' : ''}${L.dueText(p, D.now)}</p></div><button class="btn sm p" data-act="receive" data-id="${p.id}">驗收</button></div>` : ''; }).join('')}</div></section>` : ''}
     <section class="pn ${sent.length ? 'mt' : ''}"><h2>原物料庫存<span class="r">黑線＝安全量</span></h2>
       ${inv.length ? `<div class="rows">${inv.map((i) => `<div><div class="row"><span class="t">${esc(i.name)}</span><span class="bar"><i style="width:${Math.min(100, (Math.max(0, i.stock) / Math.max(0.01, i.par)) * 100).toFixed(1)}%;background:${i.status === 'ok' ? 'var(--green)' : i.status === 'watch' ? 'var(--s3)' : 'var(--s1)'}"></i><span class="safety" style="left:${Math.min(100, (i.safety / Math.max(0.01, i.par)) * 100).toFixed(1)}%"></span></span><button class="v lnk" ${whyAttr('ing', i.id)} aria-label="${esc(i.name)} ${qty(Math.max(0, i.stock), i.unit)}，看怎麼算">${qty(Math.max(0, i.stock), i.unit)}</button></div>
         <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:4px 0 8px;font-size:13px"><span class="chip ${stName[i.status][0]}">${stName[i.status][1]}</span>${i.inQty ? `<span class="chip">在途 ${qty(i.inQty, i.unit)}</span>` : ''}${i.last != null ? `<span class="note">上次用 ${qty(i.last, i.unit)}${i.avg != null ? `・平均 ${qty(i.avg, i.unit)}` : ''}</span>` : ''}${i.odd ? '<span class="chip amber">用量偏多</span>' : ''}${mgr ? `<span style="margin-left:auto;display:flex;gap:6px">${i.sug ? `<button class="btn sm ${i.status === 'out' || i.status === 'low' ? 'p' : ''}" data-act="order" data-id="${i.id}">叫貨 ${qty(i.sug, i.unit)}</button>` : ''}<button class="btn sm" data-act="ingEdit" data-id="${i.id}">編輯</button></span>` : ''}</div></div>`).join('')}</div>` : `<p class="empty">還沒有食材。${mgr ? '按右上角「新增食材」。' : ''}</p>`}
@@ -387,10 +388,13 @@
     const items = F.items || [];
     const slots = Array.from({ length: 12 }, (_, i) => items[i] || { name: '', amt: '' });
     const dayCols = own ? '<th class="n">固定</th><th class="n">淨利</th>' : '<th class="n">扣掉後</th>';
+    // 加盟店：總部對帳單（只有加盟主看得到）
+    const hqb = !past && own && OS.hqStore ? OS.hqStore.finance(st, D) : '';
     return `${head(st, D, '財務', `${M.pre.slice(0, 4)} 年 ${+M.pre.slice(5)} 月・${past ? '整個月' : `已日結 ${F.n} 天`}`, seg)}
     <section class="kpis">${kp}</section>
     ${past || !own ? '' : alertList(D, 'finance')}
-    <div class="g g21${past || !own || !D.alerts.some((x) => x.view === 'finance') ? '' : ' mt'}">
+    ${hqb}
+    <div class="g g21${(past || !own || !D.alerts.some((x) => x.view === 'finance')) && !hqb ? '' : ' mt'}">
       <section class="pn"><h2>${mn}損益<span class="r">點任何一列看怎麼算</span></h2>
         ${M.rev ? `<div class="plh"><span>項目</span><span>瀑布圖：一段段扣到${own ? '淨利' : '剩下的'}</span><span class="p">占營收</span><span class="v">金額</span><span class="f">常見範圍</span></div><div class="pl wf${lo < 0 ? ' hasneg' : ''}" style="--z:${x(0).toFixed(1)}%">${rows}</div>
         <p class="note wfk"><span class="k1"></span>營收<span class="k2"></span>每一項成本（從上一列剩下的地方扣）<span class="k3"></span>剩下的${lo < 0 ? '（左邊超過直線的部分是虧損）' : ''}</p>
@@ -636,7 +640,9 @@
       ${a ? (a.doc ? `<div class="ans"><p class="note">出自 ${esc(a.doc.id)}《${esc(a.doc.title)}》${esc(a.doc.ver)}</p><ol>${a.all.map((s) => `<li class="${a.steps.some((x) => x.i === s.i) ? 'hit' : ''}">${esc(s.s)}</li>`).join('')}</ol><p class="mt"><button class="btn sm" data-act="doc" data-id="${esc(a.doc.id)}">打開完整文件</button></p></div>` : '<div class="ans"><b>知識庫還沒有這個答案。</b><p class="note">已轉成店長任務「補充 SOP」。現在先問店長或組長。</p></div>') : ''}
     </section>
     <section class="pn mt"><h2>文件<span class="r">${st.docs.length} 份</span></h2>
-      <div class="docs">${st.docs.map((d) => `<button class="doc" data-act="doc" data-id="${esc(d.id)}"><div class="meta"><span class="code">${esc(d.id)}</span><span>${esc(S.docCats[d.cat] || d.cat)}</span></div><h3>${esc(d.title)}</h3><div class="meta">${esc(d.ver)}・${d.steps.length} 個步驟</div></button>`).join('')}</div></section>
+      <div class="docs">${st.docs.map((d) => `<button class="doc" data-act="doc" data-id="${esc(d.id)}"><div class="meta"><span class="code">${esc(d.id)}</span><span>${esc(S.docCats[d.cat] || d.cat)}</span>${d.hq ? '<span class="chip">總部</span>' : ''}${d.upd && !d.upd.ack.includes(D.me.id) ? '<span class="chip amber">新版・請閱讀</span>' : ''}</div><h3>${esc(d.title)}</h3><div class="meta">${esc(d.ver)}・${d.steps.length} 個步驟</div></button>`).join('')}</div>
+      ${st.docs.some((d) => d.hq) ? '<p class="note mt">標「總部」的是總部統一的 SOP，門市不能改；店長自己寫的 SOP 可以照常新增和修改。</p>' : ''}</section>
+    ${OS.hqStore ? OS.hqStore.menu(st, D) : ''}
     ${st.qa.length ? `<section class="pn mt"><h2>${D.mgr ? '大家最近問了什麼' : '我最近問過'}</h2><div class="list">${st.qa.slice(0, 10).map((q) => `<div class="li"><span class="tm">${L.md(q.date)}</span><div class="m"><b>${esc(q.q)}</b><p>${nm(st, q.who)}・${q.doc ? `找到 ${esc(q.doc)}` : '<span class="dn">查不到 → 補充 SOP</span>'}</p></div></div>`).join('')}</div></section>` : ''}`;
   };
 
@@ -659,7 +665,7 @@
         <div class="mt" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="export">下載備份</button>${owner ? '<label class="btn">還原備份<input type="file" id="restore" accept="application/json" hidden></label>' : ''}<a class="btn" href="?demo=1">開啟試用模式（範例店）</a></div>
         ${owner ? '<p class="mt"><button class="btn" data-act="wipe">清除全部資料、重新開始</button></p>' : ''}`}</section>
     </div>
-    ${OS.hq ? OS.hq.modeCard(st, D, OS.lapp && OS.lapp.chain, !!st.demo || !!(OS.lapp && OS.lapp.chain)) : ''}
+    ${OS.hq ? OS.hq.modeCard(st, D, OS.lapp && OS.lapp.chain, !!st.demo || !!(OS.lapp && OS.lapp.mode === 'demo')) : ''}
     <section class="pn mt"><h2>每日任務<span class="r"><button class="btn sm p" data-act="taskNew">新增任務</button></span></h2>
       <div class="list">${tasks.map((t) => `<div class="li"><span class="tm">${hm(t.due)}</span><div class="m"><b>${esc(t.title)}</b><p>${S.areas[t.area] || '全員'}${t.sop ? `・${esc(t.sop)}` : ''}</p></div><button class="btn sm" data-act="taskEdit" data-id="${t.id}">編輯</button></div>`).join('') || '<p class="empty">還沒有每日任務。</p>'}</div></section>`;
   };
@@ -746,7 +752,8 @@
     if (!d) return '<h2>找不到文件</h2><div class="acts"><button class="btn" data-act="close">關閉</button></div>';
     if (!edit) {
       const ts = D.tasks.filter((t) => t.sop === id);
-      return `<h2>${esc(d.title)}</h2><p class="note">${esc(d.id)}・${esc(S.docCats[d.cat] || d.cat)}・${esc(d.ver)}</p><ol class="mt">${d.steps.map((s) => `<li style="margin:6px 0">${esc(s)}</li>`).join('')}</ol>${ts.length ? `<h3 class="mt" style="font-size:15px">今天用到這份文件的任務</h3><div class="list">${ts.map((t) => `<div class="li"><span class="tm">${hm(t.due)}</span><div class="m"><b>${esc(t.title)}</b><p>${t.done ? `已完成・${nm(st, t.done.by)}` : t.overdue ? '逾時' : '待辦'}</p></div></div>`).join('')}</div>` : ''}<div class="acts">${D.mgr ? `<button class="btn" data-act="docEdit" data-id="${esc(d.id)}">編輯</button>` : ''}<button class="btn p" data-act="close">關閉</button></div>`;
+      const unread = d.upd && !d.upd.ack.includes(D.me.id);
+      return `<h2>${esc(d.title)}</h2><p class="note">${esc(d.id)}・${esc(S.docCats[d.cat] || d.cat)}・${esc(d.ver)}${d.hq ? '・總部統一' : ''}</p>${d.upd ? `<p class="note">總部 ${L.md(d.upd.date)} 更新：${esc(d.upd.chg)}</p>` : ''}<ol class="mt">${d.steps.map((s) => `<li style="margin:6px 0">${esc(s)}</li>`).join('')}</ol>${ts.length ? `<h3 class="mt" style="font-size:15px">今天用到這份文件的任務</h3><div class="list">${ts.map((t) => `<div class="li"><span class="tm">${hm(t.due)}</span><div class="m"><b>${esc(t.title)}</b><p>${t.done ? `已完成・${nm(st, t.done.by)}` : t.overdue ? '逾時' : '待辦'}</p></div></div>`).join('')}</div>` : ''}<div class="acts">${D.mgr && !d.hq ? `<button class="btn" data-act="docEdit" data-id="${esc(d.id)}">編輯</button>` : ''}${unread ? `<button class="btn" data-act="close">關閉</button><button class="btn p" data-act="docAck" data-id="${esc(d.id)}">看完了，已讀</button>` : '<button class="btn p" data-act="close">關閉</button>'}</div>`;
     }
     return `<h2>${id ? `編輯 ${esc(d.id)}` : '新增 SOP'}</h2>
       <div class="two"><label class="field">標題<input id="dc-title" maxlength="30" value="${esc(d.title)}"></label><label class="field">分類<select id="dc-cat">${Object.entries(S.docCats).map(([k, n]) => `<option value="${k}" ${d.cat === k ? 'selected' : ''}>${k} ${n}</option>`).join('')}</select></label></div>
@@ -755,9 +762,9 @@
       <div class="acts"><button class="btn" data-act="close">取消</button><button class="btn p" data-act="docSave" data-id="${id ? esc(id) : ''}">存檔並通知</button></div>`;
   };
   V.noteModal = () => `<h2>發布公告</h2><label class="field">標題<input id="nt-title" maxlength="30" placeholder="例如：週末加推酸辣湯餃"></label><label class="field">內容<textarea id="nt-body" rows="4" maxlength="300"></textarea></label><p class="note">發布後通知全店，並看得到誰已讀。</p><div class="acts"><button class="btn" data-act="close">取消</button><button class="btn p" data-act="noteSend">發布</button></div>`;
-  V.pinModal = (st, D, forced) => `<h2>${forced ? '請設定你自己的 PIN' : '更改我的 PIN'}</h2><p class="note">${forced ? '現在用的是店長給的預設 PIN，改成只有你知道的 4–8 位數字。' : '改了之後，其他裝置需要重新登入。'}</p>
+  V.pinModal = (st, D, forced, act = 'pinSave') => `<h2>${forced ? '請設定你自己的 PIN' : '更改我的 PIN'}</h2><p class="note">${forced ? `現在用的是${act === 'hqPinSave' ? '總部給的臨時' : '別人給的預設'} PIN，改成只有你知道的 4–8 位數字。` : '改了之後，其他裝置需要重新登入。'}</p>
     <div class="two"><label class="field">新 PIN<input id="pn-1" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password"></label><label class="field">再輸入一次<input id="pn-2" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password"></label></div>
-    <div class="acts"><button class="btn" data-act="close">${forced ? '下次再說' : '取消'}</button><button class="btn p" data-act="pinSave">儲存</button></div>`;
+    <div class="acts"><button class="btn" data-act="close">${forced ? '下次再說' : '取消'}</button><button class="btn p" data-act="${act}">儲存</button></div>`;
   V.inbox = (st, D) => `<h2>通知<span class="r">${D.mgr ? '<button class="btn sm" data-act="noteNew">發布公告</button>' : ''}</span></h2>
     ${st.notes.length ? `<h3 class="mt" style="font-size:15px">公告</h3><div class="list">${st.notes.slice(0, 5).map((n) => { const read = n.read.includes(D.me.id); return `<div class="li"><span class="chip ${read ? '' : 'red'}">${read ? '已讀' : '新'}</span><div class="m"><b>${esc(n.title)}</b><p>${esc(n.body)}</p><p>${L.md(n.date)}・${nm(st, n.by)}${D.mgr ? `・${n.read.length}/${L.active(st).length} 人已讀` : ''}</p></div>${read ? '' : `<button class="btn sm" data-act="readNote" data-id="${n.id}">已讀</button>`}</div>`; }).join('')}</div><h3 class="mt" style="font-size:15px">訊息</h3>` : ''}<div class="list">${D.msgs.filter((m) => !(st.notes.length && /^【(總部)?公告】/.test(m.text))).slice(0, 60).map((m) => `<div class="msg"><div class="h"><span class="to">給 ${esc(({ all: '全體', manager: '店長', owner: '老闆', kitchen: '廚房組', floor: '外場組' })[m.to] || (m.to === D.me.id ? '你' : (L.staffOf(st, m.to) || { name: '' }).name))}</span><span class="tm">${L.md(m.date)} ${hm(m.t)}</span></div><p>${esc(m.text)}</p></div>`).join('') || '<p class="empty">目前沒有通知。</p>'}</div>
     ${D.mgr && st.log.length ? `<h3 class="mt" style="font-size:15px">操作紀錄</h3><div>${st.log.slice(0, 40).map((l) => `<div class="lg"><div class="h"><span class="tm">${L.md(l.date)} ${hm(l.t)}</span><b>${esc(l.text)}</b></div>${l.chain.length ? `<ol>${l.chain.map((c) => `<li>${esc(c)}</li>`).join('')}</ol>` : ''}</div>`).join('')}</div>` : ''}

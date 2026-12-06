@@ -33,7 +33,7 @@ function watch(page, who) {
   page.on('console', (m) => { if (m.type() === 'error' && !/ERR_/.test(m.text())) errors.push(`${who}: ${m.text()}`); });
 }
 const shot = async (page, name, full = true) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png`, fullPage: full }); };
-const HQV = [['hq', '總部總覽'], ['hqStores', '門市'], ['hqStd', '總部標準'], ['hqPlan', '加盟策略']];
+const HQV = [['hq', '總部總覽'], ['hqStores', '門市'], ['hqBills', '對帳'], ['hqAudit', '巡店'], ['hqSupply', '中央採購'], ['hqLib', '菜單和 SOP'], ['hqStd', '總部標準'], ['hqTeam', '總部人員'], ['hqPlan', '加盟策略']];
 
 (async () => {
   const server = await startServer();
@@ -68,7 +68,7 @@ const HQV = [['hq', '總部總覽'], ['hqStores', '門市'], ['hqStd', '總部�
   ok(await page.locator('#demo [data-act=demoMode][data-v=single][aria-pressed=false]').count() === 1, '試用列：可以切回單店');
   ok(await page.locator('#demo [data-act=demoStore]').count() === 4, '試用列：總部＋3 家店');
   ok(await page.locator('#demo [data-act=demoMe]').count() === 0, '在總部時沒有門市角色');
-  ok(await page.locator('#nav a').count() === 4, '總部選單 4 項');
+  ok(await page.locator('#nav a').count() === 9, '總部管理的選單 9 項');
   ok(await page.locator('main table.hqt tbody tr').count() === 3, '各店比較 3 家');
   ok(await row('板橋店').locator('td.over').count() >= 1, '板橋店有超標（食材成本率）');
   ok(/未分享/.test(await row('板橋店').innerText()), '加盟店的淨利預設不分享');
@@ -203,6 +203,70 @@ const HQV = [['hq', '總部總覽'], ['hqStores', '門市'], ['hqStd', '總部�
   ok(dialogs === d0 + 1, '時間往前要確認');
   ok((await hqData()).meta.stores.length === 3, '時間往前：重新產生回 3 家');
 
+  /* ---------- 7b. 第二階段：對帳單、巡店、SOP 同步、中央採購、總部角色 ---------- */
+  const toHq = async (mid) => {
+    if (await page.locator('#demo [data-act=demoStore][data-id=hq][aria-pressed=true]').count() === 0) await toStore('hq');
+    await page.locator(`#demo [data-act=demoHq][data-id=${mid}]`).click();
+    await page.waitForSelector(`#demo [data-act=demoHq][data-id=${mid}][aria-pressed=true]`);
+  };
+  const asMe = async (sid) => { await page.locator(`#demo [data-act=demoMe][data-id=${sid}]`).click(); await page.waitForSelector(`#demo [data-act=demoMe][data-id=${sid}][aria-pressed=true]`); };
+  await toHq('h1');
+  await goView('hqBills');
+  ok(await page.locator('main table.bills tbody tr').count() === 2, '對帳：2 家加盟店');
+  ok(/加盟主有疑問/.test(await page.locator('main table.bills tbody tr:has(th:has-text("板橋店"))').innerText()), '板橋店對帳單有疑問');
+  await page.locator('main [data-act=hqReplyOpen]').first().click();
+  await page.fill('#br-note', '可以分兩期：12/10、12/25 各付一半');
+  await page.locator('#modal [data-act=hqReplySend]').click();
+  await toastHas(/已重開 1 家的 11 月對帳單/);
+  await toStore('s2');
+  await asMe('u1');
+  await goView('finance');
+  ok(/分兩期/.test(await page.locator('#hqbills').innerText()), '加盟主在財務頁看到總部的回覆');
+  await page.locator('main [data-act=billOk]').click();
+  await toastHas(/已確認 11 月對帳單/);
+  await toHq('h1');
+  await goView('hqBills');
+  await page.locator('main [data-act=hqPayOpen]').first().click();
+  const amt = Number(await page.inputValue('#bp-amt'));
+  await page.fill('#bp-amt', String(Math.round(amt / 2)));
+  await page.locator('#modal [data-act=hqPaySend]').click();
+  await toastHas(/已登記，板橋店還差 NT\$/);
+  await shot(page, 'chain-05b-對帳');
+  // 巡店：信義店 1 項不合格 → 改善事項通知店長；確認板橋店等確認的那一項
+  await goView('hqAudit');
+  await page.locator('main tr:has(th:has-text("信義店")) [data-act=hqAuditOpen]').click();
+  await page.locator('#modal input[name=au-b1][value=bad]').check();
+  await page.fill('#au-n-b1', '冷藏冰箱 9 度');
+  await page.locator('#modal [data-act=hqAuditSend]').click();
+  await toastHas(/信義店 巡店完成：\d+ 分，1 項改善已通知店長/);
+  await page.locator('main [data-act=hqFixOk]').first().click();
+  await toastHas(/已結案/);
+  // SOP：總部更新一份，3 家同步；板橋店員工按已讀
+  await goView('hqLib');
+  await page.locator('main [data-act=hqDocEdit][data-id="SOP-01"]').click();
+  await page.fill('#hd-steps', `${await page.inputValue('#hd-steps')}\n開店前量冰箱溫度（4 度以下）`);
+  await page.fill('#hd-chg', '開店前要量冰箱溫度');
+  await page.locator('#modal [data-act=hqDocSend]').click();
+  await toastHas(/已同步到 3 家：SOP-01/);
+  await toStore('s2');
+  await asMe('u4');
+  await goView('sop');
+  ok(/新版・請閱讀/.test(await page.locator('main').innerText()), '員工在知識中心看到總部更新');
+  await page.locator('main [data-act=doc][data-id="SOP-01"]').click();
+  await page.locator('#modal [data-act=docAck]').click();
+  await toastHas(/已讀 SOP-01/);
+  // 中央廚房：只有採購和 SOP，全部出貨；督導：4 頁、看不到對帳
+  await toHq('h3');
+  ok(await page.locator('#nav a').count() === 2, '中央廚房的選單 2 項');
+  await goView('hqSupply');
+  const ship = page.locator('main [data-act=hqShipAll]');
+  if (await ship.count()) { await ship.click(); await toastHas(/已出貨 \d+ 家 \d+ 張/); }
+  await toHq('h2');
+  const supNav = await page.locator('#nav a').allInnerTexts();
+  ok(supNav.length === 4 && !supNav.some((x) => /對帳/.test(x)), `督導的選單：${supNav.join(',')}`);
+  ok(await page.locator('main table.hqt tbody tr').count() === 2, '督導只看負責的 2 家');
+  await toHq('h1');
+
   /* ---------- 8. 加盟策略：因素彙整、準備度 ---------- */
   await goView('hqPlan');
   ok(await page.locator('main table.fac tbody tr').count() >= 10, '因素彙整 10 項以上');
@@ -269,5 +333,5 @@ const HQV = [['hq', '總部總覽'], ['hqStores', '門市'], ['hqStd', '總部�
   await browser.close();
   server.close();
   if (errors.length) { console.error(errors.join('\n')); process.exit(1); }
-  console.log(`加盟連鎖試用端到端測試通過：總部 4 頁、${whys} 個數字說明、開加盟店、分享設定、總部公告、單店 ↔ 加盟切換`);
+  console.log(`加盟連鎖試用端到端測試通過：總部 9 頁、${whys} 個數字說明、開加盟店、分享設定、總部公告、對帳收款、巡店改善、SOP 同步、中央廚房出貨、總部角色、單店 ↔ 加盟切換`);
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -7,7 +7,7 @@ import vm from 'vm';
 
 const dir = path.join(process.cwd(), 'restaurant-os', 'js');
 const ctx = vm.createContext({ console });
-['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-demo.js', 'live-why.js', 'live-advice.js', 'live-chain.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f }));
+['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-demo.js', 'live-why.js', 'live-advice.js', 'live-chain.js', 'live-chain-ops.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f }));
 const L = ctx.OS.live;
 const C = L.chain;
 const OS = ctx.OS;
@@ -36,8 +36,14 @@ describe('加盟連鎖：範例資料', () => {
     expect(new Set(meta.stores.map((s) => states[s.id].staff.find((x) => x.id === 'u2').name)).size).toBe(3); // 各店店長不同人
   });
 
-  test('直營的信義店就是原本的單店範例（一模一樣）；同一個時間產生兩次也一樣', () => {
-    expect(JSON.stringify(states.s1)).toBe(JSON.stringify(L.demo.seed(TS)));
+  test('直營的信義店就是原本的單店範例：營運資料一模一樣，只多了總部的紀錄（巡店、SOP 更新、中央廚房出貨）；同一個時間產生兩次也一樣', () => {
+    const one = L.demo.seed(TS);
+    const same = ['store', 'staff', 'shifts', 'att', 'sales', 'tasks', 'done', 'ing', 'counts', 'notes', 'cmp', 'fin', 'leaves', 'swaps'];
+    same.forEach((k) => expect([k, JSON.stringify(states.s1[k])]).toEqual([k, JSON.stringify(one[k])]));
+    const diff = Object.keys({ ...one, ...states.s1 }).filter((k) => JSON.stringify(one[k]) !== JSON.stringify(states.s1[k]));
+    expect(diff.sort()).toEqual(['docs', 'hq', 'log', 'menu', 'msgs', 'pos', 'rev', 'seq']);
+    // 叫貨單一樣，只是中央廚房的多了「出貨」紀錄
+    expect(states.s1.pos.map(({ ship, ...p }) => p)).toEqual(one.pos);
     expect(JSON.stringify(C.seed(TS))).toBe(JSON.stringify(base));
   });
 

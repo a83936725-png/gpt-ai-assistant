@@ -234,20 +234,23 @@
   }
 
   /* ---------- 時間往後撥：照每天的行程做到 toTs ---------- */
-  DEMO.advance = function advance(st, fromTs, toTs) {
+  // hooks（連鎖試用）：總部那邊的事 { date, min, fn(st, ts) }，跟門市的行程一起照時間做
+  DEMO.advance = function advance(st, fromTs, toTs, hooks) {
     const a = L.clock(fromTs);
     const b = L.clock(toTs);
     for (let d = a.date; d <= b.date; d = L.addDays(d, 1)) {
       const lo = d === a.date ? a.min : -1;
       const hi = d === b.date ? b.min : 24 * 60;
-      dayPlan(st, d).forEach((e) => { if (e.min > lo && e.min <= hi) e.fn(); });
+      const hk = (hooks || []).filter((h) => h.date === d).map((h) => ({ min: h.min, fn: () => h.fn(st, at(d, h.min)) }));
+      const plan = dayPlan(st, d);
+      (hk.length ? plan.concat(hk).sort((x, y) => x.min - y.min) : plan).forEach((e) => { if (e.min > lo && e.min <= hi) e.fn(); });
     }
     st.demo.at = toTs;
     return st;
   };
 
   /* ---------- 產生範例店：從 4 週前的週一開始營業，一路做到 targetTs ---------- */
-  // opt（連鎖試用的其他門市）：store 店名、owner 老闆、ownerTitle、names 員工名字、rent 房租、roy 權利金、v 差異
+  // opt（連鎖試用的其他門市）：store 店名、owner 老闆、ownerTitle、names 員工名字、rent 房租、roy 權利金、v 差異、hooks 總部的事
   DEMO.seed = function seed(targetTs, opt) {
     const o = opt || {};
     const now = L.clock(targetTs);
@@ -266,6 +269,6 @@
     if (o.roy) st.fin.roy = { ...o.roy };
     run(st, 'autoSchedule', { w: 0 }, MGR, from, 8 * 60);
     run(st, 'publish', { w: 0 }, MGR, from, 8 * 60 + 5);
-    return DEMO.advance(st, at(from, 8 * 60 + 5), targetTs);
+    return DEMO.advance(st, at(from, 8 * 60 + 5), targetTs, o.hooks);
   };
 })(typeof window !== 'undefined' ? window : globalThis);

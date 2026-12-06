@@ -13,7 +13,6 @@
   const pct = (x, d) => (x == null ? '—' : `${(x * 100).toFixed(d == null ? 1 : d)}%`);
 
   C.BRAND = '日日麵飯館';
-  C.HQ = { id: 'hq', name: '周總監', title: '營運總監' };
   C.TYPE = { direct: '直營', fr: '加盟' };
   // 總部標準（試用預設）：權利金與行銷基金（營收 %）、分享設定、各項門檻
   C.POLICY = { roy: 5, mkt: 2, share: { cost: true, cmp: true, net: false }, th: { food: 35, labor: 25, prime: 60, cmp: 3, net: 8 } };
@@ -34,15 +33,24 @@
   C.royOf = (p) => ({ pct: p.roy / 100, mkt: p.mkt / 100 });
 
   /* ---------- 產生連鎖試用資料：總部＋3 家門市（每家都是完整的 4 週營運紀錄） ---------- */
+  // v2（第二階段）：總部人員與角色、總部版本的菜單和 SOP；每家店照時間跑對帳單、巡店、SOP 更新（live-chain-ops.js）
   C.seed = function seed(ts) {
     const now = L.clock(ts);
-    const meta = { v: 1, brand: C.BRAND, day: now.date, hq: { ...C.HQ }, policy: clone(C.POLICY), seq: C.SAMPLE.length, stores: [], log: [] };
+    const from = L.addDays(L.monday(now.date), -28); // 跟 L.demo.seed 一樣：4 週前的週一開始營業
+    const lib = C.demoLib(now.date);
+    const meta = {
+      v: 2, rev: 0, demo: true, brand: C.BRAND, day: now.date, policy: clone(C.POLICY), seq: C.SAMPLE.length, stores: [], log: [],
+      team: C.TEAM.map((m) => ({ ...clone(m), active: true, tv: 1, pin: 'demo$-$-' })), tseq: C.TEAM.length,
+      lib: lib.after,
+    };
     const states = {};
     C.SAMPLE.forEach((s) => {
       const name = `${C.BRAND} ${s.short}`;
-      states[s.id] = L.demo.seed(ts, { ...s.seed, store: name, owner: s.owner, ownerTitle: s.type === 'fr' ? '加盟主' : '', roy: s.type === 'fr' ? C.royOf(meta.policy) : null });
+      states[s.id] = L.demo.seed(ts, { ...s.seed, store: name, owner: s.owner, ownerTitle: s.type === 'fr' ? '加盟主' : '', roy: s.type === 'fr' ? C.royOf(meta.policy) : null, hooks: C.demoHooks(s, now.date, from, lib) });
+      C.demoShipped(states[s.id]);
       meta.stores.push({ id: s.id, short: s.short, name, type: s.type, owner: s.owner, opened: s.opened, sample: true });
     });
+    meta.log = C.demoLog(meta, states, lib, now);
     return { meta, states };
   };
 
@@ -236,33 +244,42 @@
   };
 
   /* ---------- 總部的動作 ---------- */
-  const logIt = (meta, now, text, more) => { meta.log.unshift({ date: now.date, t: now.min, text, more: more || [] }); if (meta.log.length > 100) meta.log.length = 100; };
+  const logIt = (meta, now, text, more, who) => { meta.log.unshift({ date: now.date, t: now.min, who: who || '', text, more: more || [] }); if (meta.log.length > 100) meta.log.length = 100; };
 
-  function openStore(meta, states, a, now, ts) {
+  function openStore(meta, states, a, now, ts, me) {
     const short = plain(a.short, 12);
     if (!short) no('請填門市名稱（例如：新竹店）');
     if (meta.stores.some((s) => s.short === short)) no('已經有這個名稱的門市');
     const type = a.type === 'direct' ? 'direct' : 'fr';
     const owner = plain(a.owner, 12);
     if (!owner) no(type === 'fr' ? '請填加盟主名字' : '請填這家店的負責人');
-    if (meta.stores.length >= 12) no('試用版最多 12 家門市');
+    if (meta.stores.length >= 12) no(meta.demo ? '試用版最多 12 家門市' : '最多 12 家門市');
+    if (!meta.demo && !a.pinHash) no(`請給${type === 'fr' ? '加盟主' : '負責人'}一組臨時 PIN（4–8 位數字），第一次登入要改`);
     const name = `${meta.brand} ${short}`;
-    const st = L.create({ store: name, ownerName: owner, ownerPin: 'demo$-$-', sample: false }, ts);
+    const st = L.create({ store: name, ownerName: owner, ownerPin: a.pinHash || 'demo$-$-', sample: false }, ts);
     st.staff[0].title = type === 'fr' ? '加盟主' : '老闆';
+    if (!meta.demo) st.staff[0].pinTemp = true;
     // 總部標準：每日任務和 SOP（L.create 已經放好）、標準食材和指定供應商（開幕備貨到標準量）、外送抽成
-    st.ing = OS.SEED.ing.map((i) => ({ ...i, stock: i.par }));
-    st.seq.ing = st.ing.length;
+    // 正式版：照第一家直營店的食材和供應商（總部的標準）；試用照範例
+    const base = meta.demo ? null : meta.stores.find((x) => x.type === 'direct' && states[x.id]);
+    st.ing = (base ? states[base.id].ing : OS.SEED.ing).map((i) => ({ ...clone(i), stock: i.par }));
+    st.seq.ing = base ? Math.max(st.ing.length, states[base.id].seq.ing || 0) : st.ing.length;
+    if (base) {
+      st.tasks = states[base.id].tasks.filter((t) => !t.date).map((t) => clone(t));
+      st.seq.task = Math.max(st.seq.task || 0, states[base.id].seq.task || 0);
+    }
     if (type === 'fr') st.fin.roy = C.royOf(meta.policy);
+    if (meta.lib) C.initStore(st, meta); // 總部版本的 SOP 和菜單
     L.hqNote(st, ts, `歡迎加入${meta.brand}`, '總部標準的每日任務、SOP、食材和指定供應商已經放好了。第一步：到「人員」新增員工和 PIN；第二步：到「財務」設定固定成本；第三步：每天打烊日結，數字就會回到總部。');
     meta.seq += 1;
     const id = `s${meta.seq}`;
     meta.stores.push({ id, short, name, type, owner, opened: now.date, sample: false });
     states[id] = st;
-    logIt(meta, now, `開設${C.TYPE[type]}店：${name}`, [`${type === 'fr' ? '加盟主' : '負責人'} ${owner}`, type === 'fr' ? `權利金 ${meta.policy.roy}%＋行銷基金 ${meta.policy.mkt}%` : '直營，不收權利金', '已套用總部標準：每日任務、SOP、標準食材與供應商']);
+    logIt(meta, now, `開設${C.TYPE[type]}店：${name}`, [`${type === 'fr' ? '加盟主' : '負責人'} ${owner}`, type === 'fr' ? `權利金 ${meta.policy.roy}%＋行銷基金 ${meta.policy.mkt}%` : '直營，不收權利金', '已套用總部標準：每日任務、SOP、菜單、標準食材與供應商'], me.name);
     return { msg: `已開設 ${short}（${C.TYPE[type]}），總部標準已套用`, changed: [id], id };
   }
 
-  function setPolicy(meta, states, a, now) {
+  function setPolicy(meta, states, a, now, ts, me) {
     const n = (x, lo, hi, label) => { const v = Number(x); if (x === '' || x == null || !Number.isFinite(v) || v < lo || v > hi) no(`${label}要在 ${lo}–${hi} 之間`); return Math.round(v * 10) / 10; };
     const sh = a.share || {};
     const t = a.th || {};
@@ -275,23 +292,33 @@
     meta.policy = p;
     const fr = meta.stores.filter((s) => s.type === 'fr');
     fr.forEach((s) => { const st = states[s.id]; st.fin.roy = C.royOf(p); st.rev = (st.rev || 0) + 1; });
-    logIt(meta, now, '修改總部標準', [`權利金 ${p.roy}%、行銷基金 ${p.mkt}%（${fr.length} 家加盟店從這個月起算）`, `分享：${Object.keys(C.SHARE).filter((k) => p.share[k]).map((k) => C.SHARE[k]).join('、') || '只有營收'}`]);
+    logIt(meta, now, '修改總部標準', [`權利金 ${p.roy}%、行銷基金 ${p.mkt}%（${fr.length} 家加盟店從這個月起算）`, `分享：${Object.keys(C.SHARE).filter((k) => p.share[k]).map((k) => C.SHARE[k]).join('、') || '只有營收'}`], me.name);
     return { msg: '總部標準已儲存', changed: fr.map((s) => s.id) };
   }
 
-  function hqNote(meta, states, a, now, ts) {
+  // 督導發的公告只到他負責的門市
+  function hqNote(meta, states, a, now, ts, me) {
     const title = plain(a.title, 30);
     if (!title) no('請填公告標題');
-    meta.stores.forEach((s) => L.hqNote(states[s.id], ts, title, a.body));
-    logIt(meta, now, '發布總部公告', [title, `${meta.stores.length} 家門市全體`]);
-    return { msg: `已發布到 ${meta.stores.length} 家門市`, changed: meta.stores.map((s) => s.id) };
+    const ids = C.scope(meta, me);
+    const list = meta.stores.filter((s) => ids.includes(s.id));
+    list.forEach((s) => L.hqNote(states[s.id], ts, title, a.body));
+    logIt(meta, now, '發布總部公告', [title, list.length === meta.stores.length ? `${list.length} 家門市全體` : list.map((s) => s.short).join('、')], me.name);
+    return { msg: `已發布到 ${list.length} 家門市`, changed: list.map((s) => s.id) };
   }
 
   const ACTS = { hqOpenStore: openStore, hqPolicy: setPolicy, hqNote };
-  C.act = function act(meta, states, type, arg, ts) {
-    const fn = ACTS[type];
+  // mid：哪一位總部人員在做（試用預設總部管理）；權限照角色（C.HPERM）
+  C.act = function act(meta, states, type, arg, ts, mid) {
+    const fn = ACTS[type] || (C.OPS && C.OPS[type]);
     if (!fn) no('總部沒有這個動作');
+    const me = C.member(meta, mid);
+    if (!me) no('請重新登入');
+    const perm = C.HPERM[type];
+    if (perm && !perm.includes(me.role)) no(`${C.HROLE[me.role]}不能做這件事`);
     const now = L.clock(ts);
-    return fn(meta, states, arg || {}, now, ts);
+    const r = fn(meta, states, arg || {}, now, ts, me);
+    meta.rev = (meta.rev || 0) + 1;
+    return r;
   };
 })(typeof window !== 'undefined' ? window : globalThis);

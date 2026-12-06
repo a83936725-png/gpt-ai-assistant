@@ -225,6 +225,8 @@
     D.alerts = alerts(st, D);
     // 建議（live-advice.js，只在網頁和測試載入；伺服器不需要）
     D.advice = L.advice && D.mgr ? L.advice(st, D) : null;
+    // 加盟連鎖的門市：總部對帳單、巡店改善、總部更新的 SOP（live-chain-ops.js）
+    D.hq = st.hq && L.hqOps ? L.hqOps(st, D) : null;
     return D;
   };
 
@@ -484,6 +486,10 @@
   const PERM = {};
   const def = (name, min, fn) => { A[name] = fn; PERM[name] = min; };
   L.PERM = PERM;
+  // 加盟連鎖（live-chain-ops.js）加門市端的動作用：對帳單確認、巡店改善回報、總部 SOP 已讀
+  L.def = def;
+  L.notify = notify;
+  L.logIt = log;
 
   def('clockIn', 'staff', (st, a, c) => {
     if (st.att.some((x) => x.sid === c.me && x.out == null && x.date === c.now.date)) no('你已經在上班中');
@@ -820,6 +826,7 @@
     const steps = String(a.steps || '').split('\n').map((x) => txt(x, 120)).filter(Boolean).slice(0, 30);
     if (!title || !steps.length) no('請填標題和至少一個步驟');
     let d = a.id ? st.docs.find((x) => x.id === a.id) : null;
+    if (d && d.hq) no('這份是總部統一的 SOP，要修改請聯絡總部');
     const cat = S.docCats[a.cat] ? a.cat : 'SOP';
     if (!d) { st.seq.doc += 1; d = { id: `${cat}-${String(50 + st.seq.doc)}`, cat, ver: 'v1.0', pages: 1 }; st.docs.push(d); } else d.ver = `v${(parseFloat(String(d.ver).slice(1)) + 0.1).toFixed(1)}`;
     Object.assign(d, { cat, title, steps, kw: String(a.kw || '').split(/[,，、\s]+/).map((x) => txt(x, 12)).filter(Boolean).slice(0, 20).concat([title]) });
@@ -1110,6 +1117,8 @@
       out.fin = { deliv: 0.3, ...(out.fin || {}), fixed: [], hidden: true };
     }
     out.msgs = L.msgFor(st, me);
+    // 加盟連鎖：總部對帳單只有加盟主（老闆）看得到；巡店紀錄給店長以上
+    if (out.hq) out.hq = { ...out.hq, bills: r >= 3 ? out.hq.bills : [], audits: r >= 2 ? out.hq.audits : [] };
     return out;
   };
   L.loginList = (st) => L.active(st).map((s) => ({ id: s.id, name: s.name, title: s.title, role: s.role }));

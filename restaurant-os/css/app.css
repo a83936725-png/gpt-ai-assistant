@@ -571,3 +571,34 @@ fieldset.field legend{font-size:13px;color:var(--mute);margin-bottom:4px;padding
 .hqt .chip.lnk{min-height:24px}
 .field.chkrow{flex-direction:row;align-items:center;gap:10px;line-height:1.45}
 .field.chkrow input[type=checkbox]{width:24px;height:24px;flex:none;margin:0}
+/* ===== 加盟連鎖第二階段：對帳、巡店、中央採購、菜單和 SOP、總部人員 ===== */
+.hqt td small{display:block;font-size:12px;color:var(--mute);font-weight:400;margin-top:2px}
+.hqt tr.dim td{color:var(--mute)}
+.hqt.bills td:nth-last-child(2),.hqt.bills td:last-child{white-space:nowrap}
+.li .acts2{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
+.li.fix .acts2{align-self:center}
+.acks{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.mb{margin-bottom:10px}
+.grp+.grp{margin-top:12px}
+.grp .phs{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+.grp .phs .btn{margin-left:auto}
+fieldset.ai{border:1px solid var(--line);border-radius:10px;padding:8px 12px 10px;margin:8px 0}
+fieldset.ai legend{font-weight:600;font-size:14px;padding:0 4px;line-height:1.45}
+fieldset.ai .note{margin:2px 0 6px}
+.seg3{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 6px}
+.seg3 label{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:99px;min-height:40px;padding:0 14px;cursor:pointer;font-size:14px}
+.seg3 label:has(input:checked){border-color:var(--ink);background:var(--sf)}
+.seg3 label:has(input[value=bad]:checked){border-color:var(--red);background:var(--redbg);color:var(--red)}
+.seg3 input{width:18px;height:18px;margin:0;min-height:0;accent-color:var(--red)}
+.field.sm{font-size:13px;margin:0}
+.field.sm input{min-height:40px}
+.bill{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
+.bill:first-of-type{border-top:0;margin-top:0;padding-top:0}
+.bill .phs{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.bill .acts2{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:8px}
+.sx{grid-template-columns:repeat(auto-fit,minmax(min(100%,9.5em),1fr))}
+.hqs{margin-top:16px}
+.perm td{min-width:10em}
+@media(max-width:600px){.li:has(.acts2){flex-wrap:wrap}.li .acts2{margin-left:0;width:100%}.li .acts2 .btn{flex:1}.hqt.bills td:last-child .btn{white-space:nowrap}}
+.note.lead{margin:-4px 0 14px}
+.li .m p.items{color:var(--ink);font-size:14px}

@@ -17,6 +17,7 @@
   const LKEY = 'restaurant-os-live-v1';
   const MEKEY = 'restaurant-os-live-me';
   const TOKKEY = 'restaurant-os-live-token';
+  const ATKEY = 'restaurant-os-live-at'; // 加盟連鎖：上次在哪裡登入（總部或哪一家店）
   const SEENKEY = 'restaurant-os-live-seen';
   const DKEY = 'restaurant-os-demo-v1';
   const DMEKEY = 'restaurant-os-demo-me';
@@ -26,6 +27,7 @@
   const CMODE = 'restaurant-os-demo-mode';
   const CKEY = 'restaurant-os-demo-chain';
   const CAT = 'restaurant-os-demo-chain-at';
+  const CHQ = 'restaurant-os-demo-chain-hq'; // 在總部時是哪一位（總監、督導、中央廚房）
   const ckey = (id) => `${CKEY}-${id}`;
   const PINOK = /^\d{4,8}$/;
   let api = null;
@@ -35,6 +37,7 @@
   let D = null;
   let view = 'today';
   let picked = null;
+  let pickedAt = null; // 加盟連鎖登入：總部（hq）或哪一家店
   let busy = false;
   let toastT = 0;
   let lastFocus = null;
@@ -141,8 +144,9 @@
     save(meta, states, ids) { localStorage.setItem(CKEY, JSON.stringify(meta)); (ids || Object.keys(states)).forEach((id) => localStorage.setItem(ckey(id), JSON.stringify(states[id]))); },
     at: () => localStorage.getItem(CAT) || 'hq',
     all(meta) { const o = {}; meta.stores.forEach((s) => { o[s.id] = jget(ckey(s.id)); }); return o; },
-    ok(meta) { return !!meta && meta.day === L.clock().date && meta.stores.every((s) => localStorage.getItem(ckey(s.id))); },
-    clear() { const m = jget(CKEY); if (m) m.stores.forEach((s) => localStorage.removeItem(ckey(s.id))); [CKEY, CAT].forEach((k) => localStorage.removeItem(k)); Object.keys(localStorage).filter((k) => k.startsWith(`${DSEENKEY}-`)).forEach((k) => localStorage.removeItem(k)); },
+    ok(meta) { return !!meta && meta.v === 2 && meta.day === L.clock().date && meta.stores.every((s) => localStorage.getItem(ckey(s.id))); },
+    hqMe: () => localStorage.getItem(CHQ) || 'h1',
+    clear() { const m = jget(CKEY); if (m) m.stores.forEach((s) => localStorage.removeItem(ckey(s.id))); [CKEY, CAT, CHQ].forEach((k) => localStorage.removeItem(k)); Object.keys(localStorage).filter((k) => k.startsWith(`${DSEENKEY}-`)).forEach((k) => localStorage.removeItem(k)); },
   };
   const demo = {
     mode: 'demo',
@@ -175,23 +179,8 @@
       return x;
     },
     async config() { const x = this.load(); return { ready: true, store: x ? x.store.name : '', staff: x ? L.loginList(x) : [], persistent: true, demo: true }; },
-    // 總部畫面要的資料：各店數字（照分享設定）、開放加盟的準備度（第一家直營店）、總部統一的內容
-    hqView(meta) {
-      const states = chain.all(meta);
-      const ts = L.clock().ts;
-      const first = meta.stores.find((s) => s.type === 'direct') || meta.stores[0];
-      const fst = states[first.id];
-      const own = fst.staff.find((p) => p.role === 'owner' && p.active) || fst.staff[0];
-      const sups = Array.from(new Set(OS.SEED.ing.map((i) => i.sup).filter(Boolean)));
-      return {
-        meta,
-        dash: L.chain.dashboard(meta, states, ts),
-        ready: L.chain.ready(fst, L.derive(fst, own.id, ts), meta.policy.th),
-        readyStore: first.short,
-        std: { tasks: OS.SEED.tasks.length, docs: OS.SEED.docs.length, ing: OS.SEED.ing.length, sups },
-        rev: `${meta.stores.map((s) => (states[s.id] || {}).rev).join('.')}|${meta.log.length}|${JSON.stringify(meta.policy)}`,
-      };
-    },
+    // 總部畫面要的資料：照現在這位總部人員的角色算（跟伺服器同一個 C.view）
+    hqView(meta) { return L.chain.view(meta, chain.all(meta), L.clock().ts, chain.hqMe()); },
     info(meta) { return { brand: meta.brand, at: chain.at(), policy: meta.policy, stores: meta.stores.map((s) => ({ id: s.id, short: s.short, type: s.type, owner: s.owner })) }; },
     async session() {
       if (chainOn()) {
@@ -226,7 +215,7 @@
         // 總部的動作：一次改總部資料和受影響的門市
         const meta = chain.meta();
         const states = chain.all(meta);
-        const r = L.chain.act(meta, states, type, arg);
+        const r = L.chain.act(meta, states, type, arg, undefined, chain.hqMe());
         chain.save(meta, states, r.changed);
         return { msg: r.msg, ...(await this.session()) };
       }
@@ -240,6 +229,7 @@
     login(sid) { return this.as(sid); },
     // 加盟連鎖：到總部或某一家店；role 給了就順便換角色（例如從總部「看這家店」＝老闆／加盟主）
     async store(id, role) { localStorage.setItem(CAT, id); if (role) localStorage.setItem(DMEKEY, role); return this.session(); },
+    async hqAs(mid) { localStorage.setItem(CHQ, mid); localStorage.setItem(CAT, 'hq'); return this.session(); },
     async setMode(mode) { if (mode === 'chain') { localStorage.setItem(CMODE, 'chain'); localStorage.setItem(CAT, 'hq'); } else localStorage.removeItem(CMODE); return this.session(); },
     // 換到今天的 min 分：往後＝照每天的行程做到那個時間；往前＝重新產生
     async at(min) {
@@ -284,7 +274,8 @@
     keep(j) { if (j.token) localStorage.setItem(TOKKEY, j.token); if (j.me) localStorage.setItem(MEKEY, j.me); return j; },
     config() { return this.req('config'); },
     async setup(o) { return this.keep(await this.req('setup', o)); },
-    async login(sid, pin) { return this.keep(await this.req('login', { sid, pin })); },
+    async login(sid, pin, at) { return this.keep(await this.req('login', at ? { sid, pin, at } : { sid, pin })); },
+    async upgrade(o) { return this.keep(await this.req('upgrade', o)); },
     async session(rev) { if (!this.tok()) return null; try { return await this.req(rev == null ? 'state' : `state?rev=${encodeURIComponent(rev)}`); } catch (e) { if (e.status === 401) return null; throw e; } },
     async act(type, arg) { return this.keep(await this.req('action', { type, arg })); },
     restore(obj) { return this.req('restore', { state: obj }); },
@@ -335,10 +326,10 @@
   const curStore = () => (chainInfo ? chainInfo.stores.find((x) => x.id === chainInfo.at) : null);
   function renderTop() {
     const cs = curStore();
-    $('#store').innerHTML = hq ? `${esc(hq.meta.brand)} 總部 <small>加盟連鎖・試用模式</small>`
+    $('#store').innerHTML = hq ? `${esc(hq.meta.brand)} 總部 <small>加盟連鎖${api && api.mode === 'demo' ? '・試用模式' : ''}</small>`
       : `${esc(st ? st.store.name : cfg.store || '餐廳營運中樞')} <small>營運中樞${api && api.mode === 'demo' ? `・${cs ? `${L.chain.TYPE[cs.type]}店・` : ''}試用模式` : api && api.mode === 'local' ? '・單機模式' : ''}</small>`;
     renderDemo();
-    if (hq) { $('#who').innerHTML = `<button class="tb solid" data-act="account">${esc(hq.meta.hq.name)}・總部</button>`; return; }
+    if (hq) { $('#who').innerHTML = `<button class="tb solid" data-act="account">${esc(hq.me.name)}・${L.chain.HROLE[hq.role]}</button>`; return; }
     if (!st || !D || !D.me) { $('#who').innerHTML = ''; return; }
     const unseen = D.msgs.filter((m) => m.id > (seen()[me] || 0)).length;
     const rl = D.me.role === 'owner' && D.me.title === '加盟主' ? '加盟主' : L.ROLE[D.me.role];
@@ -356,7 +347,8 @@
       ? `<div class="seg sites" role="group" aria-label="經營方式與門市"><button data-act="demoMode" data-v="single" aria-pressed="false">單店</button><button data-act="demoStore" data-id="hq" aria-pressed="${!!hq}">總部</button>${chainInfo.stores.map((x) => `<button data-act="demoStore" data-id="${esc(x.id)}" aria-pressed="${!hq && chainInfo.at === x.id}">${esc(x.short)}</button>`).join('')}</div>`
       : '<div class="seg sites" role="group" aria-label="經營方式"><button data-act="demoMode" data-v="single" aria-pressed="true">單店</button><button data-act="demoMode" data-v="chain" aria-pressed="false">加盟連鎖</button></div>';
     const people = st ? L.demo.people.map((p) => ({ ...p, s: st.staff.find((x) => x.id === p.sid && x.active) })).filter((p) => p.s) : [];
-    const roles = st ? `<div class="seg roles" role="group" aria-label="切換角色">${people.map((p) => `<button data-act="demoMe" data-id="${p.sid}" aria-pressed="${me === p.sid}">${p.sid === 'u1' && cs && cs.type === 'fr' ? '加盟主' : p.label}<small>${esc(p.s.name)}</small></button>`).join('')}</div>` : '';
+    const hqRoles = hq ? `<div class="seg roles" role="group" aria-label="切換總部角色">${hq.meta.team.filter((x) => x.active).slice(0, 4).map((x) => `<button data-act="demoHq" data-id="${esc(x.id)}" aria-pressed="${hq.me && hq.me.id === x.id}">${esc(L.chain.HROLE[x.role] === '總部管理' ? '總監' : L.chain.HROLE[x.role])}<small>${esc(x.name)}</small></button>`).join('')}</div>` : '';
+    const roles = st ? `<div class="seg roles" role="group" aria-label="切換角色">${people.map((p) => `<button data-act="demoMe" data-id="${p.sid}" aria-pressed="${me === p.sid}">${p.sid === 'u1' && cs && cs.type === 'fr' ? '加盟主' : p.label}<small>${esc(p.s.name)}</small></button>`).join('')}</div>` : hqRoles;
     el.innerHTML = `<span class="tag">試用</span>${where}${roles}`
       + `<div class="seg times" role="group" aria-label="切換時間">${L.demo.times.map((x, i) => `<button data-act="demoTime" data-i="${i}" aria-pressed="${i === cur}"><span>${x.name}</span><small>${hm(x.min)}</small></button>`).join('')}</div>`
       + '<div class="seg tools"><button data-act="demoReset">重設</button><button data-act="demoExit">離開試用</button></div>';
@@ -371,12 +363,14 @@
     if (cur && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = cur.offsetLeft - (nav.clientWidth - cur.offsetWidth) / 2;
   }
   function renderHQ() {
-    if (!H.NAME[view]) view = 'hq';
+    if (!hq.pages.includes(view)) view = hq.pages[0]; // 中央廚房沒有總覽：首頁是中央採購
     renderClock();
     renderTop();
     nav.hidden = false;
-    nav.innerHTML = H.NAV.map((v) => { const n = H.badge(hq, v); return `<a href="#${v}" ${v === view ? 'aria-current="page"' : ''}>${H.NAME[v]}${n ? `<span class="n">${n}</span>` : ''}</a>`; }).join('')
-      + `<div class="who">${esc(hq.meta.hq.name)}<br>總部・${esc(hq.meta.hq.title)}</div>`;
+    nav.innerHTML = hq.pages.map((v) => { const n = H.badge(hq, v); return `<a href="#${v}" ${v === view ? 'aria-current="page"' : ''}>${H.NAME[v]}${n ? `<span class="n">${n}</span>` : ''}</a>`; }).join('')
+      + `<div class="who">${esc(hq.me.name)}<br>${L.chain.HROLE[hq.role]}・${esc(hq.me.title)}</div>`;
+    const cur = nav.querySelector('[aria-current]');
+    if (cur && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = cur.offsetLeft - (nav.clientWidth - cur.offsetWidth) / 2;
     main.innerHTML = `${H[view](hq)}<p class="foot"><span>資料在${esc(api.where())}・${hm(L.clock().min)} 更新</span></p>`;
   }
   function render() {
@@ -411,12 +405,32 @@
         <div class="try mt"><b>還沒準備好？先試用範例店</b><p class="note">4 週的範例資料，可以直接切換老闆／店長／外場／廚房，和一天裡不同的時間，不會動到正式資料。要開加盟店的，可以試用「總部＋3 家範例店」。</p><div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn big" href="?demo=1">試用單店</a><a class="btn big" href="?demo=1&amp;chain=1">試用加盟連鎖</a></div></div></section>`;
       return;
     }
-    const groups = ['owner', 'manager', 'staff'].map((r) => ({ r, list: cfg.staff.filter((s) => s.role === r) })).filter((g) => g.list.length);
-    const p = picked && cfg.staff.find((s) => s.id === picked);
-    main.innerHTML = `<section class="login"><h1>${p ? `嗨，${esc(p.name)}` : '誰要登入？'}</h1><p class="note">${p ? '輸入你的 PIN。' : '點你的名字，再輸入 PIN。'}</p>
+    const ch = cfg.chain;
+    if (ch && pickedAt == null) pickedAt = localStorage.getItem(ATKEY);
+    if (ch && pickedAt !== 'hq' && !ch.stores.some((s) => s.id === pickedAt)) pickedAt = null;
+    if (ch && !pickedAt) {
+      // 加盟連鎖：先選在哪裡登入
+      main.innerHTML = `<section class="login"><h1>${esc(ch.brand)}</h1><p class="note">要登入哪裡？總部人員選「總部」；門市的老闆／加盟主、店長、員工選自己的店。</p>
+        ${storageNote()}
+        <div class="people mt"><button class="person" data-act="pickAt" data-id="hq"><b>總部</b><span>總部人員 ${ch.hq.length} 位</span></button>${ch.stores.map((s) => `<button class="person" data-act="pickAt" data-id="${esc(s.id)}"><b>${esc(s.short)}</b><span>${L.chain.TYPE[s.type] || ''}店・${s.staff.length} 人</span></button>`).join('')}</div></section>`;
+      return;
+    }
+    const placeOf = () => {
+      if (!ch) return { name: '', staff: cfg.staff };
+      if (pickedAt === 'hq') return { name: '總部', staff: ch.hq };
+      const s = ch.stores.find((x) => x.id === pickedAt);
+      return { name: s.short, staff: s.staff, fr: s.type === 'fr' };
+    };
+    const where = placeOf();
+    const roleGroups = pickedAt === 'hq' && ch ? Object.keys(L.chain.HROLE).map((r) => ({ label: L.chain.HROLE[r], list: where.staff.filter((s) => s.role === r) }))
+      : ['owner', 'manager', 'staff'].map((r) => ({ label: r === 'owner' && where.fr ? '加盟主' : L.ROLE[r], list: where.staff.filter((s) => s.role === r) }));
+    const groups = roleGroups.filter((g) => g.list.length);
+    const p = picked && where.staff.find((s) => s.id === picked);
+    const place = ch ? `<p class="note">${esc(ch.brand)}・<b>${esc(where.name)}</b> <button class="btn sm" type="button" data-act="unpickAt">換地方</button></p>` : '';
+    main.innerHTML = `<section class="login"><h1>${p ? `嗨，${esc(p.name)}` : '誰要登入？'}</h1>${place}<p class="note">${p ? '輸入你的 PIN。' : '點你的名字，再輸入 PIN。'}</p>
       ${storageNote()}
       ${p ? `<form data-form="login" class="mt"><input id="pin" class="pin" type="password" inputmode="numeric" maxlength="8" autocomplete="current-password" aria-label="PIN" placeholder="PIN"><div class="mt" style="display:flex;gap:8px"><button class="btn p big" type="submit">登入</button><button class="btn big" type="button" data-act="unpick">換人</button></div></form>`
-    : groups.map((g) => `<h2 class="mt" style="font-size:15px">${L.ROLE[g.r]}</h2><div class="people">${g.list.map((s) => `<button class="person" data-act="pick" data-id="${esc(s.id)}"><b>${esc(s.name)}</b><span>${esc(s.title)}</span></button>`).join('')}</div>`).join('')}
+    : groups.map((g) => `<h2 class="mt" style="font-size:15px">${g.label}</h2><div class="people">${g.list.map((s) => `<button class="person" data-act="pick" data-id="${esc(s.id)}"><b>${esc(s.name)}</b><span>${esc(s.title)}</span></button>`).join('')}</div>`).join('')}
       ${cfg.sample && !p ? '<p class="note mt">範例員工的 PIN 都是 1234，第一次登入會請他改成自己的。</p>' : ''}
       ${p ? '' : '<p class="note mt">想先看看每個角色的畫面？<a href="?demo=1">進入試用模式</a>（範例店，不會動到正式資料）；要開加盟店？<a href="?demo=1&amp;chain=1">試用加盟連鎖</a>（總部＋3 家範例店）</p>'}</section>`;
     const pin = $('#pin');
@@ -426,7 +440,11 @@
   function take(res) {
     chainInfo = res.chain || null;
     if (OS.lapp) OS.lapp.chain = chainInfo;
-    if (res.hq) { hq = res.hq; st = null; D = null; me = 'hq'; OS.lD = null; return; }
+    if (res.hq) {
+      hq = res.hq; st = null; D = null; me = 'hq'; OS.lD = null;
+      if (res.pinTemp && !pinAsked) { pinAsked = true; setTimeout(() => openModal(V.pinModal(null, null, true, 'hqPinSave')), 50); }
+      return;
+    }
     hq = null;
     st = res.state;
     me = res.me && res.me !== 'hq' ? res.me : me === 'hq' ? null : me;
@@ -564,13 +582,13 @@
       }
       case 'hqWhy': {
         const n = hq && L.chain.why(hq.meta, hq.dash, d.k, d.id);
-        if (n) m(H.why(n, d.id));
+        if (n) m(H.why(n, api.mode === 'demo' ? d.id : ''));
         break;
       }
       case 'hqOpen': m(H.openModal(hq)); break;
       case 'hqOpenSend': {
         const t = document.querySelector('#modal input[name="ho-type"]:checked');
-        run('hqOpenStore', { short: val('#ho-name'), owner: val('#ho-owner'), type: t ? t.value : 'fr' });
+        run('hqOpenStore', { short: val('#ho-name'), owner: val('#ho-owner'), type: t ? t.value : 'fr', pin: val('#ho-pin') || undefined });
         break;
       }
       case 'hqPolicySave': {
@@ -582,6 +600,54 @@
       }
       case 'hqNoteSend': if (!val('#hn-title')) { toast('請填公告標題'); $('#hn-title').focus(); return; } run('hqNote', { title: val('#hn-title'), body: val('#hn-body') }); break;
       case 'factors': m(H.factorsModal(api.mode === 'demo')); break;
+      /* ---------- 總部（第二階段） ---------- */
+      case 'demoHq': {
+        if (busy) return;
+        api.hqAs(d.id).then((res) => { take(res); closeModal(); render(); if (location.hash.slice(1) !== view) location.hash = view; toast(`現在是總部・${L.chain.HROLE[hq.role]} ${hq.me.name} 的畫面`); });
+        break;
+      }
+      case 'hqBillIssue': run('hqBill', { mon: d.v }); break;
+      case 'hqPayOpen': m(H.payModal(hq, d.id, d.v)); break;
+      case 'hqPaySend': { const t = document.querySelector('#modal input[name="bp-how"]:checked'); run('hqBillPaid', { store: val('#bp-store'), id: val('#bp-id'), amt: val('#bp-amt'), date: val('#bp-date'), how: t ? t.value : 'transfer', note: val('#bp-note') }); break; }
+      case 'hqReplyOpen': m(H.replyModal(hq, d.id, d.v)); break;
+      case 'hqReplySend': if (!val('#br-note')) { toast('請寫回覆'); $('#br-note').focus(); return; } run('hqBill', { store: val('#br-store'), mon: val('#br-mon'), note: val('#br-note') }); break;
+      case 'hqAuditOpen': if (hq && hq.audits) m(H.auditModal(hq, d.id)); break;
+      case 'hqAuditSend': {
+        const res = {};
+        const notes = {};
+        L.chain.AUDIT_ITEMS.forEach((x) => { const r = document.querySelector(`#modal input[name="au-${x.id}"]:checked`); res[x.id] = r ? r.value : ''; notes[x.id] = val(`#au-n-${x.id}`); });
+        run('hqAudit', { store: val('#au-store'), res, notes, sum: val('#au-sum') });
+        break;
+      }
+      case 'hqFixOk': run('hqAuditOk', { store: d.id, aid: d.a, item: d.v, ok: true }); break;
+      case 'hqFixNo': m(H.fixNoModal(hq, d.id, d.a, d.v)); break;
+      case 'hqFixNoSend': if (!val('#fx-note')) { toast('退回要寫原因'); $('#fx-note').focus(); return; } run('hqAuditOk', { store: val('#fx-store'), aid: val('#fx-aid'), item: val('#fx-item'), ok: false, note: val('#fx-note') }); break;
+      case 'hqShipAll': run('hqShip', {}); break;
+      case 'hqShip': run('hqShip', { store: d.id }); break;
+      case 'hqDocView': m(H.docView(hq, d.id)); break;
+      case 'hqDocEdit': m(H.docEdit(hq, d.id)); break;
+      case 'hqDocSend': { const el = $('#hd-steps'); run('hqDoc', { id: val('#hd-id'), title: val('#hd-title'), cat: val('#hd-cat'), steps: el ? el.value : '', kw: val('#hd-kw'), chg: val('#hd-chg') }); break; }
+      case 'hqMenuEdit': m(H.menuEdit(hq, d.id)); break;
+      case 'hqMenuSend': run('hqMenu', { id: val('#hm-id'), name: val('#hm-name'), cat: val('#hm-cat'), price: val('#hm-price'), from: val('#hm-from'), portion: val('#hm-portion') }); break;
+      case 'hqMenuOff': if (sure('確定這個品項停售？每一家店的菜單都會拿掉。')) run('hqMenu', { id: val('#hm-id'), off: true }); break;
+      case 'hqTeamEdit': m(H.teamEdit(hq, d.id)); break;
+      case 'hqTeamSend': {
+        const t = document.querySelector('#modal input[name="ht-role"]:checked');
+        const stores = Array.from(document.querySelectorAll('#modal [data-ht-store]:checked')).map((el) => el.dataset.htStore);
+        run('hqTeam', { id: val('#ht-id'), name: val('#ht-name'), title: val('#ht-title'), role: t ? t.value : '', stores, pin: val('#ht-pin') || undefined });
+        break;
+      }
+      case 'hqTeamOff': if (sure('確定停用？這個人在所有裝置上的登入都會失效。')) run('hqTeamOff', { id: d.id }); break;
+      case 'hqOwnerPinOpen': m(H.ownerPinModal(hq, d.id)); break;
+      case 'hqOwnerPinSend': run('hqOwnerPin', { store: val('#op-store'), pin: val('#op-pin') }); break;
+      /* ---------- 門市：總部對帳單、巡店改善、總部 SOP ---------- */
+      case 'docAck': run('docAck', { id: d.id }); break;
+      case 'hqDocRead': m(OS.hqStore.docModal(st, D, d.id)); break;
+      case 'billOk': if (sure('確認這張對帳單的金額沒問題？')) run('billOk', { id: d.id }); break;
+      case 'billAskOpen': m(OS.hqStore.askModal(st, D, d.id)); break;
+      case 'billAskSend': if (!val('#ba-note')) { toast('請寫哪裡有疑問'); $('#ba-note').focus(); return; } run('billAsk', { id: val('#ba-id'), note: val('#ba-note') }); break;
+      case 'auditFixOpen': m(OS.hqStore.fixModal(st, D, d.id, d.v)); break;
+      case 'auditFixSend': if (!val('#af-note')) { toast('請寫怎麼改善的'); $('#af-note').focus(); return; } run('auditFix', { aid: val('#af-aid'), item: val('#af-item'), note: val('#af-note') }); break;
       case 'why': {
         const n = L.why(st, D, d.k, d.a);
         if (!n) { toast('這個數字只有店長和老闆看得到'); break; }
@@ -599,8 +665,28 @@
       }
       case 'pick': picked = d.id; loginScreen(); break;
       case 'unpick': picked = null; loginScreen(); break;
+      case 'pickAt': pickedAt = d.id; picked = null; localStorage.setItem(ATKEY, d.id); loginScreen(); break;
+      case 'unpickAt': pickedAt = null; picked = null; loginScreen(); break;
+      case 'upgradeOpen': m(H.upgradeModal(st, D)); break;
+      case 'upgradeSend': {
+        const brand = val('#ug-brand');
+        if (!brand) { toast('請填品牌名稱'); $('#ug-brand').focus(); return; }
+        if (!PINOK.test(val('#ug-pin'))) { toast('請輸入你的 PIN'); $('#ug-pin').focus(); return; }
+        if (busy) return;
+        busy = true;
+        api.upgrade({ brand, short: val('#ug-short'), pin: val('#ug-pin') }).then((res) => { take(res); closeModal(); go(res.hq.pages[0]); toast(res.msg); }).catch((err) => toast(err.message)).finally(() => { busy = false; });
+        break;
+      }
+      case 'hqWipe': {
+        if (!sure('會刪除總部和每一家門市的全部資料（員工、班表、打卡、日結、對帳單、巡店紀錄），而且不能復原。確定嗎？')) return;
+        const pin = window.prompt('請輸入你的 PIN 確認');
+        if (!pin) return;
+        api.wipe(pin).then(async () => { await logout(); toast('資料已清除'); }).catch((err) => toast(err.message));
+        break;
+      }
       case 'logout': logout(); break;
-      case 'account': m(hq ? `<h2>${esc(hq.meta.hq.name)}</h2><p class="note">總部・${esc(hq.meta.hq.title)}・加盟連鎖試用</p><p class="note">試用模式不用登入：用上方的試用列切換總部、門市、角色和時間。</p><div class="acts"><button class="btn" data-act="demoExit">離開試用</button><button class="btn p" data-act="close">關閉</button></div>` : api.mode === 'demo' ? `<h2>${esc(D.me.name)}</h2><p class="note">${L.ROLE[D.me.role]}・${esc(D.me.title)}・試用模式</p><p class="note">試用模式不用登入：用上方的試用列直接切換角色和時間。</p><div class="acts"><button class="btn" data-act="demoExit">離開試用</button><button class="btn p" data-act="close">關閉</button></div>` : `<h2>${esc(D.me.name)}</h2><p class="note">${L.ROLE[D.me.role]}・${esc(D.me.title)}・資料在${esc(api.where())}</p><div class="acts" style="justify-content:flex-start"><button class="btn" data-act="pin">改我的 PIN</button><button class="btn p" data-act="logout">登出／換人</button><button class="btn" data-act="close">關閉</button></div>`); break;
+      case 'account': m(hq ? (api.mode === 'demo' ? `<h2>${esc(hq.me.name)}</h2><p class="note">總部・${L.chain.HROLE[hq.role]}・${esc(hq.me.title)}・加盟連鎖試用</p><p class="note">試用模式不用登入：用上方的試用列切換總部的角色、門市和時間。</p><div class="acts"><button class="btn" data-act="demoExit">離開試用</button><button class="btn p" data-act="close">關閉</button></div>`
+        : `<h2>${esc(hq.me.name)}</h2><p class="note">總部・${L.chain.HROLE[hq.role]}・${esc(hq.me.title)}・資料在${esc(api.where())}</p><div class="acts" style="justify-content:flex-start"><button class="btn" data-act="hqPin">改我的 PIN</button><button class="btn p" data-act="logout">登出／換人</button><button class="btn" data-act="close">關閉</button></div>`) : api.mode === 'demo' ? `<h2>${esc(D.me.name)}</h2><p class="note">${L.ROLE[D.me.role]}・${esc(D.me.title)}・試用模式</p><p class="note">試用模式不用登入：用上方的試用列直接切換角色和時間。</p><div class="acts"><button class="btn" data-act="demoExit">離開試用</button><button class="btn p" data-act="close">關閉</button></div>` : `<h2>${esc(D.me.name)}</h2><p class="note">${L.ROLE[D.me.role]}・${esc(D.me.title)}・資料在${esc(api.where())}</p><div class="acts" style="justify-content:flex-start"><button class="btn" data-act="pin">改我的 PIN</button><button class="btn p" data-act="logout">登出／換人</button><button class="btn" data-act="close">關閉</button></div>`); break;
       case 'inbox': {
         const s = seen();
         s[me] = D.msgs.length ? D.msgs[0].id : 0;
@@ -661,11 +747,12 @@
       case 'staffSave': run('staffSave', { id: d.id || null, name: val('#sf-name'), title: val('#sf-title'), role: val('#sf-role'), area: val('#sf-area'), wage: val('#sf-wage'), ft: val('#sf-ft') === '1', cap: val('#sf-cap'), pin: val('#sf-pin') }); break;
       case 'staffOff': if (sure('停用後他就不能登入，之後的班也會移除（打卡紀錄保留）。確定嗎？')) run('staffRemove', { id: d.id }); break;
       case 'pin': m(V.pinModal(st, D, false)); break;
-      case 'pinSave': {
+      case 'hqPin': m(V.pinModal(null, null, false, 'hqPinSave')); break;
+      case 'pinSave': case 'hqPinSave': {
         const a = val('#pn-1');
         if (!PINOK.test(a)) { toast('PIN 要 4–8 位數字'); return; }
         if (a !== val('#pn-2')) { toast('兩次輸入的 PIN 不一樣'); return; }
-        run('setPin', { pin: a });
+        run(d.act === 'hqPinSave' ? 'hqMyPin' : 'setPin', { pin: a });
         break;
       }
       case 'fixAtt': run('fixAtt', { id: d.id, out: +val(`#fx-${d.id}`) }); break;
@@ -789,7 +876,7 @@
       if (f.dataset.form === 'login') {
         const pin = val('#pin');
         if (!pin) { toast('請輸入 PIN'); return; }
-        res = await api.login(picked, pin);
+        res = await api.login(picked, pin, cfg.chain ? pickedAt : null);
       } else if (f.dataset.form === 'setup') {
         const pin = val('#su-pin');
         if (!PINOK.test(pin)) { toast('PIN 要 4–8 位數字'); return; }
@@ -797,7 +884,7 @@
         res = await api.setup({ store: val('#su-store'), name: val('#su-name'), pin, sample: $('#su-sample').checked, key: val('#su-key') });
         toast('開通完成！先到「人員」把大家的名字和 PIN 設好');
       }
-      if (res) { take(res); picked = null; view = 'today'; if (location.hash !== '#today') location.hash = 'today'; route(); }
+      if (res) { take(res); picked = null; view = res.hq ? res.hq.pages[0] : 'today'; if (location.hash !== `#${view}`) location.hash = view; route(); }
     } catch (err) {
       toast(err.message || '沒有成功');
       const pin = $('#pin');
@@ -815,7 +902,7 @@
   async function sync() {
     if (!(st || hq) || busy || document.hidden || !modal.hidden || typing()) return;
     try {
-      const res = await api.session(st ? st.rev : null);
+      const res = await api.session(st ? st.rev : hq ? hq.rev : null);
       if (!res) { await refreshCfg(); loginScreen(); return; }
       if (res.same) return; // 伺服器說沒有新資料
       const atNow = res.chain ? res.chain.at : null;

@@ -374,7 +374,7 @@
       <div class="two"><label class="field">角色<select id="sf-role">${roles.map((r) => `<option value="${r}" ${s.role === r ? 'selected' : ''}>${L.ROLE[r]}</option>`).join('')}</select></label><label class="field">組別<select id="sf-area">${['floor', 'kitchen', 'manager'].map((k) => `<option value="${k}" ${s.area === k ? 'selected' : ''}>${L.AREA[k]}</option>`).join('')}</select></label></div>
       <div class="two"><label class="field">時薪（元，2026 年基本工資 ${L.MIN_WAGE}）<input id="sf-wage" type="number" min="0" value="${s.wage}"></label><label class="field">類型<select id="sf-ft"><option value="1" ${s.ft ? 'selected' : ''}>全職（每週 40 小時）</option><option value="0" ${s.ft ? '' : 'selected'}>兼職</option></select></label></div>
       <label class="field">兼職每週最多幾小時<input id="sf-cap" type="number" min="0" max="60" value="${s.cap || 24}"></label>
-      <label class="field">${id ? '重設 PIN（不改就留空）' : '登入 PIN（4–8 位數字）'}<input id="sf-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password" placeholder="${id ? '留空＝不改' : '例如 2580'}"></label>
+      <label class="field">${id ? '重設 PIN（6–8 位數字，不改就留空）' : '登入 PIN（6–8 位數字）'}<input id="sf-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password" placeholder="${id ? '留空＝不改' : '例如 482915'}"></label>
       <p class="note">${owner ? '' : '店長只能新增或修改員工。'}PIN 交給本人，第一次登入會請他改成自己的。</p>
       <div class="acts">${id ? `<button class="btn" data-act="staffOff" data-id="${id}">停用</button>` : ''}<button class="btn" data-act="close">取消</button><button class="btn p" data-act="staffSave" data-id="${id || ''}">存檔</button></div>`;
   };
@@ -425,7 +425,7 @@
       <div class="acts"><button class="btn" data-act="close">取消</button><button class="btn p" data-act="docSave" data-id="${id ? esc(id) : ''}">存檔並通知</button></div>`;
   };
   V.noteModal = () => `<h2>發布公告</h2><label class="field">標題<input id="nt-title" maxlength="30" placeholder="例如：週末加推酸辣湯餃"></label><label class="field">內容<textarea id="nt-body" rows="4" maxlength="300"></textarea></label><p class="note">發布後通知全店，並看得到誰已讀。</p><div class="acts"><button class="btn" data-act="close">取消</button><button class="btn p" data-act="noteSend">發布</button></div>`;
-  V.pinModal = () => `<h2>更改我的 PIN</h2><p class="note">改了之後，其他裝置需要重新登入。</p>
+  V.pinModal = () => `<h2>更改我的 PIN</h2><p class="note">新 PIN 要 6–8 位數字。改了之後，其他裝置需要重新登入。</p>
     <div class="two"><label class="field">新 PIN<input id="pn-1" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password"></label><label class="field">再輸入一次<input id="pn-2" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password"></label></div>
     <div class="acts"><button class="btn" data-act="close">取消</button><button class="btn p" data-act="pinSave">儲存</button></div>`;
   // 臨時 PIN 清單：伺服器只存雜湊，這是唯一一次看得到明碼

@@ -73,8 +73,14 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   await shot(owner, '01-setup');
   await owner.fill('#su-store', '日日麵飯館 信義店');
   await owner.fill('#su-name', '林老闆');
+  // 4 位數的 PIN 網頁先擋下來
   await owner.fill('#su-pin', '5678');
   await owner.fill('#su-pin2', '5678');
+  await owner.locator('[data-form=setup] button[type=submit]').click();
+  await owner.waitForTimeout(150);
+  ok(/6–8 位數字/.test(await toast(owner)) && (await owner.locator('[data-form=setup]').count()) === 1, '開通時 4 位數 PIN 被擋下');
+  await owner.fill('#su-pin', '567890');
+  await owner.fill('#su-pin2', '567890');
   await owner.locator('[data-form=setup] button[type=submit]').click();
   await owner.waitForSelector('#nav a');
   ok((await owner.locator('#nav a').count()) === 7, '老闆有 7 個功能（數字地圖在報表裡）');
@@ -87,7 +93,7 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   await owner.locator('#modal [data-act=close]').click();
 
   // 員工（手機）：第一次登入要改 PIN → 打卡 → 勾任務 → 請假
-  await login(mei, url, '王小美', pins['王小美'], '2468');
+  await login(mei, url, '王小美', pins['王小美'], '246813');
   await shot(mei, '02-login-staff-phone');
   ok((await mei.locator('#nav a').count()) === 4, '員工只有 4 個功能');
   ok(await act(mei, '[data-act=clockIn]') === 200, '員工打卡上班');
@@ -109,7 +115,7 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   ok(await act(mei, '[data-act=leaveSend]') === 200, '員工送出請假');
 
   // 店長（平板）：核准請假、AI 排下週並發布、叫貨、驗收、盤點、日結
-  await login(mgr, url, '陳怡君', pins['陳怡君'], '1357');
+  await login(mgr, url, '陳怡君', pins['陳怡君'], '135792');
   ok((await mgr.locator('#nav a').count()) === 7, '店長有 7 個功能');
   ok(/請假/.test(await mgr.locator('main').innerText()), '店長首頁看到請假待處理');
   // 公告併在通知裡：店長從通知發布
@@ -171,7 +177,7 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   await mgr.fill('#sf-name', '新同事');
   await mgr.fill('#sf-title', '外場兼職');
   await mgr.selectOption('#sf-ft', '0');
-  await mgr.fill('#sf-pin', '1470');
+  await mgr.fill('#sf-pin', '147036');
   ok(await act(mgr, '[data-act=staffSave]') === 200, '店長新增員工');
 
   // 員工：重新整理後看到請假核准通知、下週班表
@@ -276,11 +282,18 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   await shot(mei, '12-staff-why-phone');
   await mei.locator('#modal [data-act=close]').last().click();
 
-  // 登出 → 回到選人畫面
+  // 登出 → 伺服器把這個 token 記成已登出 → 回到選人畫面；舊的 token 拿去用也沒用
+  const meiTok = await mei.evaluate(() => localStorage.getItem('restaurant-os-live-token'));
   await mei.locator('[data-act=account]').click();
+  ok(await mei.locator('#modal [data-act=logoutAll]').count() === 1, '帳號視窗有「登出所有裝置」');
+  const out = mei.waitForResponse((r) => /\/api\/logout$/.test(r.url()));
   await mei.locator('#modal [data-act=logout]').click();
+  ok((await out).status() === 200, '登出有通知伺服器');
   await mei.waitForSelector('[data-act=pick]');
   ok((await mei.locator('[data-act=pick]').count()) === 10, '登入名單有 10 人');
+  ok(!(await mei.evaluate(() => localStorage.getItem('restaurant-os-live-token'))), '登出後手機上沒有 token');
+  const reuse = await mei.evaluate(async (t) => (await fetch('api/state', { headers: { Authorization: `Bearer ${t}` } })).status, meiTok);
+  ok(reuse === 401, '登出後舊的 token 不能再用');
 
   // 伺服器沒接資料庫：不改用單機模式（資料只會存在這支手機），紅色提醒寫出要接的專案、環境和目前的部署，可以重試
   const ndCtx = await browser.newContext({ ...devices['iPhone 13'] });

@@ -14,6 +14,9 @@
 
 - 餐廳營運中樞: the server refuses everything but a PIN change while a temporary PIN is in use; sample staff and people new in a restore get random one-time 6-digit PINs instead of 1234; `/config` no longer tells strangers it is a sample store or who has which role; a client-sent `pinHash` is ignored; production setup requires `RESTAURANT_SETUP_KEY`
 - 餐廳營運中樞: a copy of the whole store (`ros:bak:*`, last 10) is saved before every restore or wipe, and malformed backups are refused
+- 餐廳營運中樞：PIN 改成 6–8 位數字（開通、改 PIN、店長幫忙設都一樣，網頁和伺服器都會檢查）。**升級注意**：以前設的 4–5 位數 PIN 還能登入，但每個人下次登入時都要先改成 6 位數以上才能繼續用，已經登入著的裝置也一樣
+- 餐廳營運中樞：猜 PIN 改成分網路逐步停用：同一個人在同一個網路錯 5 次停 1 分鐘，之後每錯一次加倍，最多 60 分鐘，登入成功就歸零；同一個人一天錯到 100 次，24 小時內只能從登入成功過的網路登入。停用較久或到了上限會通知店長和老闆，被擋時畫面會寫還要等多久
+- 餐廳營運中樞：「登出」會讓這支手機的登入在伺服器端立刻失效；新增「登出所有裝置」
 
 ### Improvements
 

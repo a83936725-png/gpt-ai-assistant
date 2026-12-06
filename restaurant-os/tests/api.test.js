@@ -1,4 +1,4 @@
-/* 餐廳營運中樞（正式營運版）的伺服器：開通、登入、各角色權限、PIN、還原、清除、同時寫入，兩種資料庫都跑。 */
+/* 餐廳營運中樞（正式營運版）的伺服器：開通、登入、各角色權限、PIN、猜 PIN 的防護、登出、還原、清除、同時寫入，兩種資料庫都跑。 */
 import {
   afterAll, beforeAll, describe, expect, test,
 } from '@jest/globals';
@@ -8,6 +8,7 @@ import { createRestaurantRouter, loadEngine } from '../../restaurant-api/index.j
 import {
   MemoryStore, RedisRestStore, redisRestEnv, databaseEnvNames, storeFromEnv,
 } from '../../mom-api/store.js';
+import { hashPassword } from '../../mom-api/auth.js';
 import { fakeRedis } from '../../mom-app/tests/fake-redis.js';
 
 const api = axios.create({ validateStatus: () => true, maxRedirects: 0 });
@@ -32,7 +33,7 @@ function flows(label, makeStore) {
     const post = (p, body, t) => api.post(`${base}/${p}`, body, t ? auth(t) : undefined);
     const act = (who, type, arg = {}) => post('action', { type, arg }, tok[who]);
     beforeAll(async () => {
-      db = makeStore();
+      db = makeStore(() => clock);
       ({ server: srv, base } = await serve(createRestaurantRouter({
         store: db, env: { NODE_ENV: 'test', RESTAURANT_AUTH_SECRET: 'r'.repeat(40) }, now: () => clock, OS,
       })));
@@ -47,10 +48,14 @@ function flows(label, makeStore) {
       expect((await post('action', { type: 'clockIn' })).status).toBe(401);
     });
 
-    test('開通：PIN 要 4–8 位數字；開通後不能再開通', async () => {
+    test('開通：PIN 要 6–8 位數字（4、5 位數不收）；開通後不能再開通', async () => {
       expect((await post('setup', { store: '日日麵飯館', name: '林老闆', pin: '12' })).status).toBe(400);
+      const four = await post('setup', { store: '日日麵飯館', name: '林老闆', pin: '1234' });
+      expect(four.status).toBe(400);
+      expect(four.data.error).toMatch(/6–8 位數字/);
+      expect((await post('setup', { store: '日日麵飯館', name: '林老闆', pin: '12345' })).status).toBe(400);
       const r = await post('setup', {
-        store: '日日麵飯館 信義店', name: '林老闆', pin: '5678', sample: true,
+        store: '日日麵飯館 信義店', name: '林老闆', pin: '567890', sample: true,
       });
       expect(r.status).toBe(201);
       expect(r.data.me).toBe('u1');
@@ -60,7 +65,7 @@ function flows(label, makeStore) {
       expect(r.data.tempPins).toHaveLength(8);
       r.data.tempPins.forEach((p) => { expect(p.pin).toMatch(/^\d{6}$/); temp[p.name] = p.pin; });
       expect(new Set(r.data.tempPins.map((p) => p.pin)).size).toBeGreaterThan(1);
-      expect((await post('setup', { store: 'x', name: 'y', pin: '1111' })).status).toBe(409);
+      expect((await post('setup', { store: 'x', name: 'y', pin: '111111' })).status).toBe(409);
       const c = await api.get(`${base}/config`);
       expect(c.data.ready).toBe(true);
       expect(JSON.stringify(c.data)).not.toMatch(/scrypt|pin|wage/);
@@ -73,7 +78,7 @@ function flows(label, makeStore) {
     });
 
     test('登入：PIN 錯 → 401；範例 PIN 不是固定的 1234', async () => {
-      expect((await post('login', { sid: ids['王小美'], pin: '0000' })).status).toBe(401);
+      expect((await post('login', { sid: ids['王小美'], pin: '000000' })).status).toBe(401);
       expect((await post('login', { sid: 'nobody', pin: '1234' })).status).toBe(401);
       if (temp['王小美'] !== '1234') expect((await post('login', { sid: ids['王小美'], pin: '1234' })).status).toBe(401);
     });
@@ -99,9 +104,10 @@ function flows(label, makeStore) {
       const mt = await post('action', { type: 'autoSchedule', arg: { w: 1 } }, m.data.token);
       expect(mt.status).toBe(403);
       expect(mt.data.code).toBe('pin_temp');
-      // 改 PIN：PIN 要 4–8 位數字；改完拿到新 token 和資料，舊的 token、臨時 PIN 都失效
+      // 改 PIN：PIN 要 6–8 位數字；改完拿到新 token 和資料，舊的 token、臨時 PIN 都失效
       expect((await post('action', { type: 'setPin', arg: { pin: '12' } }, t)).status).toBe(400);
-      const ch = await post('action', { type: 'setPin', arg: { pin: '2468' } }, t);
+      expect((await post('action', { type: 'setPin', arg: { pin: '2468' } }, t)).status).toBe(400);
+      const ch = await post('action', { type: 'setPin', arg: { pin: '246813' } }, t);
       expect(ch.status).toBe(200);
       expect(ch.data.token).toBeTruthy();
       expect(ch.data.pinTemp).toBe(false);
@@ -109,9 +115,9 @@ function flows(label, makeStore) {
       expect((await api.get(`${base}/state`, auth(t))).status).toBe(401);
       expect((await post('login', { sid: ids['王小美'], pin: temp['王小美'] })).status).toBe(401);
       tok.mei = ch.data.token;
-      tok.mgr = (await post('action', { type: 'setPin', arg: { pin: '1357' } }, m.data.token)).data.token;
+      tok.mgr = (await post('action', { type: 'setPin', arg: { pin: '135792' } }, m.data.token)).data.token;
       const lee = await post('login', { sid: ids['李佳穎'], pin: temp['李佳穎'] });
-      tok.lee = (await post('action', { type: 'setPin', arg: { pin: '8080' } }, lee.data.token)).data.token;
+      tok.lee = (await post('action', { type: 'setPin', arg: { pin: '808012' } }, lee.data.token)).data.token;
       expect(tok.mgr && tok.lee).toBeTruthy();
     });
 
@@ -156,25 +162,25 @@ function flows(label, makeStore) {
     });
 
     test('改 PIN：拿到新 token，舊的失效，新 PIN 才能登入', async () => {
-      const r = await act('mei', 'setPin', { pin: '3579' });
+      const r = await act('mei', 'setPin', { pin: '357913' });
       expect(r.status).toBe(200);
       expect(r.data.token).toBeTruthy();
       expect(r.data.pinTemp).toBe(false);
       expect((await api.get(`${base}/state`, auth(tok.mei))).status).toBe(401);
       expect((await api.get(`${base}/state`, auth(r.data.token))).status).toBe(200);
-      expect((await post('login', { sid: ids['王小美'], pin: '3579' })).status).toBe(200);
-      const back = await act('mei', 'setPin', { pin: '2468' });
+      expect((await post('login', { sid: ids['王小美'], pin: '357913' })).status).toBe(200);
+      const back = await act('mei', 'setPin', { pin: '246813' });
       expect(back.status).toBe(401); // 舊 token 已失效
-      const again = await post('action', { type: 'setPin', arg: { pin: '2468' } }, r.data.token);
+      const again = await post('action', { type: 'setPin', arg: { pin: '246813' } }, r.data.token);
       expect(again.status).toBe(200);
       tok.mei = again.data.token;
-      expect((await post('login', { sid: ids['王小美'], pin: '2468' })).status).toBe(200);
+      expect((await post('login', { sid: ids['王小美'], pin: '246813' })).status).toBe(200);
     });
 
     test('PIN 雜湊只在伺服器算：送 pinHash 進來不會改到存的 PIN', async () => {
       const fake = await act('mei', 'setPin', { pinHash: 'x' });
       expect(fake.status).toBe(400);
-      expect((await post('login', { sid: ids['王小美'], pin: '2468' })).status).toBe(200);
+      expect((await post('login', { sid: ids['王小美'], pin: '246813' })).status).toBe(200);
       // 店長改員工資料時夾帶 pinHash 也一樣
       const me = (await api.get(`${base}/state`, auth(tok.mgr))).data.state.staff.find((s) => s.id === ids['王小美']);
       const edit = await act('mgr', 'staffSave', {
@@ -183,25 +189,31 @@ function flows(label, makeStore) {
       expect(edit.status).toBe(200);
       expect(edit.data.state.staff.find((s) => s.id === me.id).pinTemp).toBeFalsy();
       expect((await api.get(`${base}/state`, auth(tok.mei))).status).toBe(200); // 沒有被登出
-      expect((await post('login', { sid: ids['王小美'], pin: '2468' })).status).toBe(200);
+      expect((await post('login', { sid: ids['王小美'], pin: '246813' })).status).toBe(200);
     });
 
     test('人員：店長不能新增店長；老闆可以；停用的人立刻登出', async () => {
       expect((await act('mgr', 'staffSave', {
-        name: '新店長', title: '店長', role: 'manager', area: 'manager', wage: 250, ft: true, pin: '1357',
+        name: '新店長', title: '店長', role: 'manager', area: 'manager', wage: 250, ft: true, pin: '135792',
       })).status).toBe(400);
       const add = await act('mgr', 'staffSave', {
-        name: '新同事', title: '外場兼職', role: 'staff', area: 'floor', wage: 196, ft: false, cap: 20, pin: '1357',
+        name: '新同事', title: '外場兼職', role: 'staff', area: 'floor', wage: 196, ft: false, cap: 20, pin: '135792',
       });
       expect(add.status).toBe(200);
       const nu = add.data.state.staff.find((s) => s.name === '新同事');
-      const li = await post('login', { sid: nu.id, pin: '1357' });
+      const li = await post('login', { sid: nu.id, pin: '135792' });
       expect(li.status).toBe(200);
       expect(li.data.pinTemp).toBe(true); // 店長給的 PIN 也是臨時的
       expect((await post('action', { type: 'clockIn' }, li.data.token)).status).toBe(403);
       expect((await act('mgr', 'staffRemove', { id: nu.id })).status).toBe(200);
       expect((await api.get(`${base}/state`, auth(li.data.token))).status).toBe(401);
-      expect((await post('login', { sid: nu.id, pin: '1357' })).status).toBe(401);
+      expect((await post('login', { sid: nu.id, pin: '135792' })).status).toBe(401);
+      // 店長幫忙設的 PIN 也要 6–8 位數
+      const short = await act('mgr', 'staffSave', {
+        name: '短 PIN', title: '外場兼職', role: 'staff', area: 'floor', wage: 196, ft: false, cap: 20, pin: '2580',
+      });
+      expect(short.status).toBe(400);
+      expect(short.data.error).toMatch(/6–8 位數字/);
     });
 
     test('同時好幾個人按，誰的都不會被蓋掉', async () => {
@@ -216,6 +228,54 @@ function flows(label, makeStore) {
       const st = (await api.get(`${base}/state`, auth(tok.owner))).data.state;
       expect(Object.keys(st.done['2026-12-03']).sort()).toEqual(['t1', 't2', 't3', 't4', 't5']);
       expect(st.att.filter((x) => x.date === '2026-12-03').length).toBe(2);
+    });
+
+    test('登出：這個 token 立刻失效，其他裝置不受影響；「登出所有裝置」後每個 token 都失效', async () => {
+      const a = (await post('login', { sid: ids['王小美'], pin: '246813' })).data.token;
+      const b = (await post('login', { sid: ids['王小美'], pin: '246813' })).data.token;
+      expect((await api.get(`${base}/state`, auth(a))).status).toBe(200);
+      expect((await post('logout', {}, a)).data).toEqual({ ok: true });
+      expect((await api.get(`${base}/state`, auth(a))).status).toBe(401);
+      expect((await post('action', { type: 'task', arg: { id: 't8', done: true } }, a)).status).toBe(401);
+      expect((await api.get(`${base}/state`, auth(b))).status).toBe(200); // 另一台還登入著
+      expect((await api.get(`${base}/state`, auth(tok.mei))).status).toBe(200);
+      expect((await post('action', { type: 'logoutAll' }, b)).status).toBe(400); // 只能走 /logout，不會拿到新 token
+      expect((await post('logout', { all: true }, b)).data).toEqual({ ok: true, all: true });
+      expect((await api.get(`${base}/state`, auth(b))).status).toBe(401);
+      expect((await api.get(`${base}/state`, auth(tok.mei))).status).toBe(401);
+      const own = (await api.get(`${base}/state`, auth(tok.owner))).data.state;
+      expect(own.log.some((l) => /王小美 登出所有裝置/.test(l.text))).toBe(true);
+      const again = await post('login', { sid: ids['王小美'], pin: '246813' });
+      expect(again.status).toBe(200);
+      tok.mei = again.data.token;
+      // 沒有 token、壞掉的 token 登出也不會出錯
+      expect((await post('logout', {})).status).toBe(200);
+      expect((await post('logout', {}, 'garbage.token')).status).toBe(200);
+    });
+
+    test('舊門市的 4 位數 PIN：還能登入，但所有裝置都要先改成 6–8 位數才能用', async () => {
+      // 模擬以前還允許 4 位數時設的 PIN：直接把李佳穎存的雜湊換成 4 位數 PIN 的
+      const cur = await db.getJson('ros:state');
+      cur.staff.find((s) => s.id === ids['李佳穎']).pin = await hashPassword('2580');
+      await db.setJson('ros:state', cur);
+      const r = await post('login', { sid: ids['李佳穎'], pin: '2580' });
+      expect(r.status).toBe(200);
+      expect(r.data).toMatchObject({ pinTemp: true, short: true, who: { name: '李佳穎' } });
+      expect(r.data.state).toBeUndefined();
+      const old = await act('lee', 'task', { id: 't9', done: true }); // 這台本來就登入著，也一樣要先改
+      expect(old.status).toBe(403);
+      expect(old.data.code).toBe('pin_temp');
+      expect(old.data.error).toMatch(/至少要 6 位數字/);
+      expect((await api.get(`${base}/state`, auth(r.data.token))).data).toMatchObject({ pinTemp: true, short: true });
+      expect((await post('action', { type: 'setPin', arg: { pin: '2581' } }, r.data.token)).status).toBe(400);
+      const ch = await post('action', { type: 'setPin', arg: { pin: '808012' } }, r.data.token);
+      expect(ch.status).toBe(200);
+      expect(ch.data.pinTemp).toBe(false);
+      expect(ch.data.state.staff.find((s) => s.id === ids['李佳穎']).pinShort).toBeUndefined();
+      tok.lee = ch.data.token;
+      expect((await act('lee', 'task', { id: 't9', done: true })).status).toBe(200);
+      expect((await post('login', { sid: ids['李佳穎'], pin: '2580' })).status).toBe(401);
+      expect((await post('login', { sid: ids['李佳穎'], pin: '808012' })).data.pinTemp).toBe(false);
     });
 
     test('日結只給店長和老闆；老闆看得到月報', async () => {
@@ -294,7 +354,7 @@ function flows(label, makeStore) {
       expect(nu.status).toBe(200);
       expect(nu.data.pinTemp).toBe(true);
       expect((await post('action', { type: 'clockIn' }, nu.data.token)).data.code).toBe('pin_temp');
-      expect((await post('login', { sid: ids['王小美'], pin: '2468' })).status).toBe(200);
+      expect((await post('login', { sid: ids['王小美'], pin: '246813' })).status).toBe(200);
       expect((await api.get(`${base}/state`, auth(tok.owner))).status).toBe(200);
       // 還原之前先把原本的整份資料（含 PIN 雜湊）存一份到 ros:bak:<時間>
       const baks = await db.getJson('ros:baks');
@@ -304,19 +364,71 @@ function flows(label, makeStore) {
       expect((await act('mei', 'task', { id: 't7', done: true })).status).toBe(200);
     });
 
-    test('猜 PIN：同一個人 10 分鐘最多 10 次', async () => {
+    test('猜 PIN：錯 5 次停 1 分鐘，之後每錯一次加倍；停的時候 PIN 對也要等；登入成功就歸零', async () => {
       clock += 3600e3;
-      const tries = [];
-      for (let i = 0; i < 11; i += 1) tries.push((await post('login', { sid: ids['張家豪'], pin: `90${i}0` })).status);
-      expect(tries.slice(0, 10).every((s) => s === 401)).toBe(true);
-      expect(tries[10]).toBe(429);
+      const sid = ids['張家豪'];
+      const wrong = () => post('login', { sid, pin: '9000001' });
+      const msgs = [];
+      for (let i = 0; i < 4; i += 1) {
+        const r = await wrong(); // eslint-disable-line no-await-in-loop
+        expect(r.status).toBe(401);
+        msgs.push(r.data.error);
+      }
+      expect(msgs).toEqual(['PIN 不對', 'PIN 不對', 'PIN 不對（再錯 2 次要等 1 分鐘）', 'PIN 不對（再錯 1 次要等 1 分鐘）']);
+      const fifth = await wrong();
+      expect(fifth.status).toBe(401);
+      expect(fifth.data.error).toBe('PIN 不對。錯太多次，請 1 分鐘後再試');
+      // 停用中：PIN 對也不檢查，回 429 和還要等多久
+      const locked = await post('login', { sid, pin: temp['張家豪'] });
+      expect(locked.status).toBe(429);
+      expect(locked.data).toMatchObject({ code: 'locked', retryAfter: 60, error: 'PIN 錯太多次，請 1 分鐘後再試' });
+      expect(locked.headers['retry-after']).toBe('60');
+      // 別人不受影響
+      expect((await post('login', { sid: ids['陳怡君'], pin: '135792' })).status).toBe(200);
+      clock += 30e3;
+      expect((await post('login', { sid, pin: temp['張家豪'] })).data.error).toBe('PIN 錯太多次，請 30 秒後再試');
+      clock += 31e3;
+      const sixth = await wrong();
+      expect(sixth.data.error).toBe('PIN 不對。錯太多次，請 2 分鐘後再試');
+      clock += 61e3;
+      expect((await post('login', { sid, pin: temp['張家豪'] })).status).toBe(429);
+      clock += 60e3;
+      const ok = await post('login', { sid, pin: temp['張家豪'] });
+      expect(ok.status).toBe(200);
+      // 歸零：再錯一次只是普通的 PIN 不對
+      expect((await wrong()).data.error).toBe('PIN 不對');
+    });
+
+    test('猜 PIN：一直錯下去，停用時間加倍到最多 60 分鐘，並通知店長和老闆', async () => {
+      clock += 3600e3;
+      const sid = ids['張家豪'];
+      const lockOf = async () => {
+        const r = await post('login', { sid, pin: '9000002' });
+        const m = /請 (\d+) 分鐘後/.exec(r.data.error || '');
+        return m ? Number(m[1]) : 0;
+      };
+      const seen = [];
+      for (let i = 0; i < 12; i += 1) {
+        seen.push(await lockOf()); // eslint-disable-line no-await-in-loop
+        clock += 61 * 60e3; // 每次都等到停用結束
+      }
+      // 上一個測試最後錯了 1 次，所以這裡第 4 次就是第 5 次錯
+      expect(seen).toEqual([0, 0, 0, 1, 2, 4, 8, 16, 32, 60, 60, 60]);
+      const st = (await api.get(`${base}/state`, auth(tok.owner))).data.state;
+      const notes = st.msgs.filter((m) => /【安全】.*張家豪/.test(m.text));
+      expect(notes.length).toBe(1); // 一小時最多一則，同一輪只通知一次
+      expect(notes[0].text).toMatch(/16 分鐘/);
+      // 不存在的人也照樣算錯誤次數，回應一樣
+      const ghost = await post('login', { sid: 'nobody', pin: '123456' });
+      expect(ghost.status).toBe(401);
+      expect(ghost.data.error).toBe('PIN 不對');
     });
 
     test('清除：要老闆和正確 PIN；清除後舊 token 全部失效，可以重新開通', async () => {
-      expect((await post('wipe', { pin: '5678' }, tok.mgr)).status).toBe(403);
-      expect((await post('wipe', { pin: '0000' }, tok.owner)).status).toBe(403);
+      expect((await post('wipe', { pin: '567890' }, tok.mgr)).status).toBe(403);
+      expect((await post('wipe', { pin: '000000' }, tok.owner)).status).toBe(403);
       const before = await db.getJson('ros:state');
-      expect((await post('wipe', { pin: '5678' }, tok.owner)).status).toBe(200);
+      expect((await post('wipe', { pin: '567890' }, tok.owner)).status).toBe(200);
       // 清除之前先備份一份
       const baks = await db.getJson('ros:baks');
       expect(baks[0]).toMatchObject({ why: 'wipe', at: clock });
@@ -325,7 +437,7 @@ function flows(label, makeStore) {
       expect((await api.get(`${base}/config`)).data.ready).toBe(false);
       expect((await api.get(`${base}/state`, auth(tok.owner))).status).toBe(401);
       clock += 1000;
-      const r = await post('setup', { store: '新店', name: '新老闆', pin: '8642' });
+      const r = await post('setup', { store: '新店', name: '新老闆', pin: '864213' });
       expect(r.status).toBe(201);
       expect((await api.get(`${base}/state`, auth(tok.owner))).status).toBe(401);
       expect((await api.get(`${base}/state`, auth(r.data.token))).status).toBe(200);
@@ -334,7 +446,73 @@ function flows(label, makeStore) {
 }
 
 flows('Memory', () => new MemoryStore());
-flows('Redis REST', () => new RedisRestStore({ url: 'https://kv.example', token: 't', http: fakeRedis() }));
+flows('Redis REST', (now) => new RedisRestStore({ url: 'https://kv.example', token: 't', http: fakeRedis({ now }) }));
+
+describe('猜 PIN：不同網路分開算，一天的上限只擋新的網路', () => {
+  let srv; let base; let clock = T0;
+  const tok = {};
+  const ids = {};
+  const opt = (ip, t) => ({ headers: { 'x-real-ip': ip, ...(t ? { Authorization: `Bearer ${t}` } : {}) } });
+  const login = (ip, sid, pin) => api.post(`${base}/login`, { sid, pin }, opt(ip));
+  beforeAll(async () => {
+    const db = new RedisRestStore({ url: 'https://kv.example', token: 't', http: fakeRedis({ now: () => clock }) });
+    ({ server: srv, base } = await serve(createRestaurantRouter({
+      store: db,
+      env: {
+        NODE_ENV: 'test', VERCEL: '1', RESTAURANT_SETUP_KEY: 'open-sesame', RESTAURANT_AUTH_SECRET: 's'.repeat(40),
+      },
+      now: () => clock,
+      OS,
+      rules: { dayMax: 12, noteMin: 2 },
+    })));
+    const r = await api.post(`${base}/setup`, {
+      key: 'open-sesame', store: '測試店', name: '林老闆', pin: '567890', sample: true,
+    }, opt('1.1.1.1'));
+    tok.owner = r.data.token;
+    r.data.tempPins.forEach((p) => { ids[p.name] = p.id; });
+    const mei = r.data.tempPins.find((p) => p.name === '王小美');
+    const first = await login('1.1.1.1', mei.id, mei.pin); // 在店裡的網路登入過
+    await api.post(`${base}/action`, { type: 'setPin', arg: { pin: '246813' } }, opt('1.1.1.1', first.data.token));
+  });
+  afterAll(() => close(srv));
+  const wrongFrom = async (ip, times) => {
+    const out = [];
+    for (let i = 0; i < times; i += 1) out.push(await login(ip, ids['王小美'], '9999999')); // eslint-disable-line no-await-in-loop
+    return out;
+  };
+
+  test('在別的網路一直猜，只停那個網路；本人在店裡照樣登入', async () => {
+    const rs = await wrongFrom('2.2.2.2', 5);
+    expect(rs.map((r) => r.status)).toEqual([401, 401, 401, 401, 401]);
+    expect((await login('2.2.2.2', ids['王小美'], '246813')).status).toBe(429);
+    expect((await login('1.1.1.1', ids['王小美'], '246813')).status).toBe(200);
+    clock += 61e3;
+    const sixth = (await wrongFrom('2.2.2.2', 1))[0];
+    expect(sixth.data.error).toMatch(/2 分鐘/);
+    const st = (await api.get(`${base}/state`, opt('1.1.1.1', tok.owner))).data.state;
+    expect(st.msgs.some((m) => /【安全】.*王小美.*6 次.*2 分鐘/.test(m.text))).toBe(true);
+  });
+
+  test('一天錯到上限：接下來 24 小時新的網路不能登入，登入成功過的網路可以；通知店長和老闆', async () => {
+    await wrongFrom('3.3.3.3', 4); // 每個網路都不到 5 次，不會被停，但一天的總數一直加
+    const last = await wrongFrom('4.4.4.4', 2); // 第 12 次
+    expect(last[1].status).toBe(401);
+    const blocked = await login('5.5.5.5', ids['王小美'], '246813');
+    expect(blocked.status).toBe(429);
+    expect(blocked.data.code).toBe('locked');
+    expect(blocked.data.error).toMatch(/今天 PIN 錯太多次.*24 小時內不能從新的網路登入/);
+    expect(blocked.data.retryAfter).toBe(86400);
+    expect((await login('1.1.1.1', ids['王小美'], '246813')).status).toBe(200);
+    // 其他人不受影響
+    expect((await login('5.5.5.5', 'u1', '567890')).status).toBe(200);
+    const st = (await api.get(`${base}/state`, opt('1.1.1.1', tok.owner))).data.state;
+    const day = st.msgs.filter((m) => /【安全】王小美 的 PIN 今天已經輸錯 12 次/.test(m.text));
+    expect(day).toHaveLength(1);
+    expect(st.log.some((l) => /【安全】王小美/.test(l.text))).toBe(true);
+    clock += 86400e3 + 1000;
+    expect((await login('5.5.5.5', ids['王小美'], '246813')).status).toBe(200);
+  });
+});
 
 describe('正式主機沒有接資料庫', () => {
   test('回報 no_database（網頁停在「伺服器還沒接資料庫」畫面並提醒，不改用單機模式）', async () => {
@@ -360,7 +538,7 @@ describe('還原／清除前的自動備份', () => {
       store: db, env: { NODE_ENV: 'test', RESTAURANT_AUTH_SECRET: 'b'.repeat(40) }, now: () => clock, OS,
     }));
     try {
-      const s = await api.post(`${base}/setup`, { store: '備份測試店', name: '林老闆', pin: '5678' });
+      const s = await api.post(`${base}/setup`, { store: '備份測試店', name: '林老闆', pin: '567890' });
       const t = auth(s.data.token);
       const keys = [];
       for (let i = 0; i < 12; i += 1) {
@@ -381,7 +559,7 @@ describe('還原／清除前的自動備份', () => {
       db.setJson = async (key, ...rest) => { if (key.startsWith('ros:bak:')) throw new Error('disk full'); return setJson(key, ...rest); };
       const own = (await api.get(`${base}/state`, t)).data.state;
       expect((await api.post(`${base}/restore`, { state: { ...own, store: { ...own.store, name: '不該出現' } } }, t)).status).toBe(500);
-      expect((await api.post(`${base}/wipe`, { pin: '5678' }, t)).status).toBe(500);
+      expect((await api.post(`${base}/wipe`, { pin: '567890' }, t)).status).toBe(500);
       expect((await api.get(`${base}/state`, t)).data.state.store.name).toBe('第 12 次');
     } finally { await close(server); }
   });
@@ -404,7 +582,7 @@ describe('正式主機開通要開通碼（RESTAURANT_SETUP_KEY）', () => {
     expect(c.data).toMatchObject({
       ready: false, needKey: true, noKey: true, project: 'shop.vercel.app', env: 'production', deployment: '12345678',
     });
-    const r = await api.post(`${base}/setup`, { store: '搶先開通', name: '路人', pin: '1111' });
+    const r = await api.post(`${base}/setup`, { store: '搶先開通', name: '路人', pin: '111111' });
     expect(r.status).toBe(403);
     expect(r.data.code).toBe('no_setup_key');
     expect(r.data.error).toMatch(/RESTAURANT_SETUP_KEY/);
@@ -417,18 +595,18 @@ describe('正式主機開通要開通碼（RESTAURANT_SETUP_KEY）', () => {
     expect(c.data).toMatchObject({ ready: false, needKey: true });
     expect(c.data.noKey).toBeFalsy();
     expect(JSON.stringify(c.data)).not.toMatch(/open-sesame/);
-    expect((await api.post(`${base}/setup`, { store: '店', name: '路人', pin: '1111' })).status).toBe(403);
+    expect((await api.post(`${base}/setup`, { store: '店', name: '路人', pin: '111111' })).status).toBe(403);
     expect((await api.post(`${base}/setup`, {
-      store: '店', name: '路人', pin: '1111', key: 'wrong',
+      store: '店', name: '路人', pin: '111111', key: 'wrong',
     })).status).toBe(403);
     const ok = await api.post(`${base}/setup`, {
-      store: '日日麵飯館', name: '林老闆', pin: '5678', key: 'open-sesame-2026',
+      store: '日日麵飯館', name: '林老闆', pin: '567890', key: 'open-sesame-2026',
     });
     expect(ok.status).toBe(201);
-    expect((await api.post(`${base}/wipe`, { pin: '5678' }, auth(ok.data.token))).status).toBe(200);
-    expect((await api.post(`${base}/setup`, { store: '搶先', name: '路人', pin: '1111' })).status).toBe(403);
+    expect((await api.post(`${base}/wipe`, { pin: '567890' }, auth(ok.data.token))).status).toBe(200);
+    expect((await api.post(`${base}/setup`, { store: '搶先', name: '路人', pin: '111111' })).status).toBe(403);
     expect((await api.post(`${base}/setup`, {
-      store: '日日麵飯館', name: '林老闆', pin: '5678', key: 'open-sesame-2026',
+      store: '日日麵飯館', name: '林老闆', pin: '567890', key: 'open-sesame-2026',
     })).status).toBe(201);
   }));
 });

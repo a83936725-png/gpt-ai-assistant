@@ -88,6 +88,13 @@
     st.msgs.unshift({ id: st.seq.msg, date: now.date, t: now.min, to, text });
     if (st.msgs.length > 200) st.msgs.length = 200;
   }
+  // 系統自己發的通知（例如有人一直猜 PIN）：給店長和老闆，也記在操作紀錄
+  L.systemNote = (st, text, ts, to) => {
+    const now = L.clock(ts);
+    notify(st, now, to || 'manager', text);
+    log(st, now, '', text, []);
+    st.rev += 1;
+  };
   L.msgFor = (st, sid) => {
     const me = staffOf(st, sid);
     if (!me) return [];
@@ -716,9 +723,17 @@
     const s = staffOf(st, c.me);
     s.pin = a.pinHash;
     s.pinTemp = false;
+    delete s.pinShort;
     s.tv = (s.tv || 1) + 1;
     log(st, c.now, s.name, `${s.name} 更改了自己的 PIN`, ['其他裝置需要重新登入']);
     return 'PIN 已更新';
+  });
+  // 登出所有裝置：token 版本加一，每支手機、電腦都要重新登入（伺服器的 /logout {all} 會呼叫）
+  def('logoutAll', 'staff', (st, a, c) => {
+    const s = staffOf(st, c.me);
+    s.tv = (s.tv || 1) + 1;
+    log(st, c.now, s.name, `${s.name} 登出所有裝置`, ['每台裝置都要重新登入']);
+    return '所有裝置都已登出';
   });
   def('settings', 'manager', (st, a, c) => {
     const s = st.store;
@@ -752,11 +767,12 @@
 
   /* ---------- 執行一個動作 ---------- */
   L.can = (st, me, type) => !!PERM[type] && rankOf(st, me) >= L.RANK[PERM[type]];
+  const TEMP_OK = { setPin: 1, logoutAll: 1 };
   L.act = function act(st, type, arg, me, ts) {
     if (!A[type]) no('不支援的動作');
     if (!L.can(st, me, type)) no('你的角色不能做這件事');
-    // 臨時 PIN（範例員工、店長幫忙設的、還原時新出現的人）：先改成自己的 PIN 才能做別的事
-    if (type !== 'setPin' && staffOf(st, me).pinTemp) no('請先把臨時 PIN 改成你自己的 PIN');
+    // 臨時 PIN（範例員工、店長幫忙設的、還原時新出現的人）或舊的 4–5 位 PIN：先改成自己的 6–8 位 PIN 才能做別的事
+    if (!TEMP_OK[type] && staffOf(st, me).pinTemp) no(staffOf(st, me).pinShort ? 'PIN 現在至少要 6 位數字，請先改一組新的 PIN' : '請先把臨時 PIN 改成你自己的 PIN');
     const now = L.clock(ts);
     S.capacity = st.store.capacity || S.capacity;
     const msg = A[type](st, arg || {}, { me, now, who: staffOf(st, me) });
@@ -780,7 +796,8 @@
     const out = clone(st);
     const r = rankOf(st, me);
     delete out.epoch;
-    out.staff.forEach((s) => { s.hasPin = !!s.pin; delete s.pin; delete s.tv; if (r < 2 && s.id !== me) s.wage = 0; });
+    // pinShort（PIN 還是舊的 4–5 位數）只有本人和老闆看得到，不讓別人知道誰的 PIN 比較好猜
+    out.staff.forEach((s) => { s.hasPin = !!s.pin; delete s.pin; delete s.tv; if (r < 2 && s.id !== me) s.wage = 0; if (r < 3 && s.id !== me) delete s.pinShort; });
     if (r < 2) {
       // 員工看不到金額，但單數照給：大家的預估、需要人數才會一樣
       out.sales = Object.fromEntries(Object.entries(out.sales).map(([d, x]) => [d, { rev: 0, orders: x.orders, ch: [0, 0, 0], closed: true }]));

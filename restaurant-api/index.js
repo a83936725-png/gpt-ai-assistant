@@ -1,7 +1,8 @@
 /* 餐廳營運中樞（正式營運版）的伺服器：全店共用一份資料，員工、店長、老闆各自用「名字＋PIN」登入。
  *   GET  /config   → 門市開通了沒、登入名單（只有 id、名字、職稱；沒登入的人看得到，所以不放角色、不說是不是範例店）
  *   POST /setup    → 第一次開通（建立門市與老闆）；之後一律 409
- *   POST /login    → {sid, pin} → token（30 天）
+ *   POST /login    → {sid, pin} → token（30 天）。猜 PIN 的防護見下面 RULES
+ *   POST /logout   → 這個 token 立刻失效；{all: true} → 這個人所有裝置的登入都失效
  *   GET  /state    → 我看得到的資料（員工看不到別人的時薪、營收、PIN）
  *   POST /action   → {type, arg}：打卡、任務、排班、請假換班、叫貨、盤點、日結……權限在 live.js 判斷
  *   POST /restore  → 老闆用備份檔還原（PIN 沿用；新出現的人給隨機臨時 PIN，只在回應裡出現一次）
@@ -9,7 +10,8 @@
  * 還原、清除之前，先把原本的整份資料存到 ros:bak:<時間>-<rev>（保留最近 10 份），清單在 ros:baks；
  * 備份存不了就不還原、不清除。救回來的方法見 docs/LIVE.md。
  * 臨時 PIN（範例員工、還原新出現的人、店長幫忙設的 PIN）：登入後只能改 PIN，其他一律 403 pin_temp，
- * /state 也只回名字；改成自己的 PIN 之後才拿得到資料。
+ * /state 也只回名字；改成自己的 PIN 之後才拿得到資料。新設的 PIN 要 6–8 位數字；舊門市的 4–5 位 PIN 還能登入，
+ * 但登入後也一樣要先改 PIN（pinShort）。
  * 營運規則全部在 restaurant-os/js/live.js，瀏覽器的單機模式和這裡跑的是同一份程式。
  * Env: KV_REST_API_URL + KV_REST_API_TOKEN（或 UPSTASH_REDIS_REST_URL/TOKEN，或 Vercel 自訂前綴的 *_REST_API_URL/TOKEN）存資料；
  *      RESTAURANT_AUTH_SECRET（≥32 字元；沒有就用 MOM_AUTH_SECRET，再沒有就自動產生一組存在資料庫）；
@@ -30,7 +32,13 @@ const LOCK = 'ros:lock';
 const BAKS = 'ros:baks'; // 自動備份清單（新的在前）：[{ key, at, why, rev, store }]
 const BAK_KEEP = 10;
 const TTL = 30 * 86400;
-const PIN = /^\d{4,8}$/;
+const PIN = /^\d{6,8}$/; // 新設的 PIN（開通、改 PIN、店長幫忙設）；登入時舊的 4–5 位數也收，但登入後要先改
+// 猜 PIN 的防護：同一個人＋同一個網路（IP；IPv6 以 /64 算）錯到第 5 次停 1 分鐘，之後每錯一次加倍，最多 60 分鐘，
+// 登入成功就歸零——所以在別的網路故意打錯，鎖不到本人。同一個人一天（不分網路）錯到 100 次：接下來 24 小時
+// 只能從他登入成功過的網路登入，擋住換很多 IP 的猜法。停 16 分鐘以上、或到了一天的上限，通知店長和老闆。
+export const RULES = {
+  lockAt: 5, lockMaxMin: 60, noteMin: 16, dayMax: 100,
+};
 const ENGINE = ['data.js', 'engine.js', 'schedule.js', 'live.js'];
 
 // 跟瀏覽器同一份營運規則，在隔離的 context 裡執行
@@ -41,7 +49,9 @@ export function loadEngine(dir = path.join(process.cwd(), 'restaurant-os', 'js')
 }
 
 class HttpError extends Error {
-  constructor(status, message, code) { super(message); this.status = status; this.code = code; }
+  constructor(status, message, code, extra) {
+    super(message); this.status = status; this.code = code; this.extra = extra;
+  }
 }
 const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
 // 臨時 PIN：每人一組隨機 6 位數。伺服器只存雜湊，明碼只在開通／還原的回應裡給老闆看一次
@@ -49,9 +59,11 @@ const tempPin = () => String(crypto.randomInt(0, 1e6)).padStart(6, '0');
 const tempPins = (n) => Promise.all(Array.from({ length: n }, async () => { const pin = tempPin(); return { pin, hash: await hashPassword(pin) }; }));
 
 export function createRestaurantRouter({
-  store = storeFromEnv(), env = process.env, now = () => Date.now(), OS = loadEngine(),
+  store = storeFromEnv(), env = process.env, now = () => Date.now(), OS = loadEngine(), rules = {},
 } = {}) {
   const L = OS.live;
+  const R = { ...RULES, ...rules };
+  const warn = (...a) => { if (env.NODE_ENV !== 'test') console.warn('[restaurant-api]', ...a); };
   const router = express.Router();
   const prodLike = env.NODE_ENV === 'production' || !!env.VERCEL;
   // 正式主機沒有接資料庫：每個伺服器副本各存各的，資料會不見。這時回報 no_database，網頁停在紅色提醒和重試，不讓人在會遺失的地方輸入
@@ -96,14 +108,22 @@ export function createRestaurantRouter({
     if (!(await claim(25))) throw new HttpError(503, '大家同時在改，請再按一次');
     try { return await fn(); } finally { await store.clearFlag(LOCK); }
   }
-  // epoch：每次開通都不一樣，清除再重新開通後，舊的 token 全部失效
-  const issue = async (st, s) => (await tokens()).issue({ sid: s.id, tv: s.tv || 1, c: st.epoch }, TTL);
+  // epoch：每次開通都不一樣，清除再重新開通後，舊的 token 全部失效。j：每個 token 自己的編號，登出時只讓這一個失效
+  const issue = async (st, s) => (await tokens()).issue({
+    sid: s.id, tv: s.tv || 1, c: st.epoch, j: crypto.randomBytes(9).toString('base64url'),
+  }, TTL);
+  const revoked = (j) => `ros:revoked:${j}`;
   const session = (st, sid) => {
     const s = st.staff.find((x) => x.id === sid);
-    // 還在用臨時 PIN：只給改 PIN 畫面要的名字，資料等改完 PIN 才給
-    if (s && s.pinTemp) return { me: sid, pinTemp: true, who: { name: s.name, title: s.title } };
+    // 還在用臨時 PIN（或舊的 4–5 位 PIN）：只給改 PIN 畫面要的名字，資料等改完 PIN 才給
+    if (s && s.pinTemp) {
+      return {
+        me: sid, pinTemp: true, short: !!s.pinShort, who: { name: s.name, title: s.title },
+      };
+    }
     return { me: sid, state: L.visible(st, sid), pinTemp: false };
   };
+  const SHORT = 'PIN 現在至少要 6 位數字，請先改一組 6–8 位數字的新 PIN';
   const config = (st) => ({
     ok: true,
     ready: !!st,
@@ -123,7 +143,11 @@ export function createRestaurantRouter({
   });
   const h = (fn) => (req, res) => fn(req, res).catch((e) => {
     if (e instanceof L.Oops) { res.status(400).json({ error: e.message }); return; }
-    if (e instanceof HttpError) { res.status(e.status).json(e.code ? { error: e.message, code: e.code } : { error: e.message }); return; }
+    if (e instanceof HttpError) {
+      if (e.extra && e.extra.retryAfter) res.set('Retry-After', String(e.extra.retryAfter));
+      res.status(e.status).json({ error: e.message, ...(e.code ? { code: e.code } : {}), ...(e.extra || {}) });
+      return;
+    }
     if (env.NODE_ENV !== 'test') console.error('[restaurant-api]', e);
     res.status(500).json({ error: '伺服器出了點問題，請再試一次' });
   });
@@ -138,17 +162,22 @@ export function createRestaurantRouter({
     next();
   });
 
+  // 簽章對、沒過期的 token（還沒查有沒有登出、是不是還有效）
+  async function bearer(req) {
+    const m = /^Bearer (.+)$/.exec(req.get('authorization') || '');
+    return m ? (await tokens()).verify(m[1]) : null;
+  }
   // temp：這個請求在臨時 PIN 時也可以用（讀改 PIN 畫面、改 PIN）；其他請求要先改成自己的 PIN
   async function auth(req, temp = false) {
-    const m = /^Bearer (.+)$/.exec(req.get('authorization') || '');
-    const t = m && (await tokens()).verify(m[1]);
-    if (!t) throw new HttpError(401, '請重新登入');
+    const t = await bearer(req);
+    if (!t || (t.j && (await store.getJson(revoked(t.j))))) throw new HttpError(401, '請重新登入');
     const st = await load();
     const s = st && st.staff.find((x) => x.id === t.sid && x.active);
     if (!s || (s.tv || 1) !== t.tv || st.epoch !== t.c) throw new HttpError(401, '請重新登入');
-    if (s.pinTemp && !temp) throw new HttpError(403, '請先把臨時 PIN 改成你自己的 PIN', 'pin_temp');
-    return { st, s };
+    if (s.pinTemp && !temp) throw new HttpError(403, s.pinShort ? SHORT : '請先把臨時 PIN 改成你自己的 PIN', 'pin_temp');
+    return { st, s, t };
   }
+  const save = (st) => store.setJson(KEY, st);
   // 還原、清除之前的安全網：原本的整份資料（含 PIN 雜湊和 epoch）原封不動存一份，只留最近 10 份
   async function backup(cur, why) {
     if (!cur) return;
@@ -164,9 +193,59 @@ export function createRestaurantRouter({
   }
   const pinOf = (v) => {
     const p = String(v == null ? '' : v);
-    if (!PIN.test(p)) throw new HttpError(400, 'PIN 要 4–8 位數字');
+    if (!PIN.test(p)) throw new HttpError(400, 'PIN 要 6–8 位數字');
     return p;
   };
+
+  /* ---------- 猜 PIN 的防護（規則見最上面 RULES） ---------- */
+  const waitText = (ms) => {
+    const sec = Math.max(1, Math.ceil(ms / 1000));
+    if (sec < 60) return `${sec} 秒`;
+    return sec <= 5400 ? `${Math.ceil(sec / 60)} 分鐘` : `${Math.ceil(sec / 3600)} 小時`;
+  };
+  const wait429 = (until, msg) => new HttpError(429, msg(waitText(until - now())), 'locked', { retryAfter: Math.max(1, Math.ceil((until - now()) / 1000)) });
+  const failKey = (sid, net) => `ros:pin-fail:${sid}:${net}`; // { n 連續錯幾次, until 停到幾點, told 通知過了沒 }
+  const dayKey = (sid) => `ros:pin-day:${sid}`; // 一天的上限到了：{ until }
+  const netsKey = (sid) => `ros:pin-ok:${sid}`; // 這個人登入成功過的網路（最近 8 個）
+  const knownNet = async (sid, net) => ((await store.getJson(netsKey(sid), now())) || []).includes(net);
+  async function rememberNet(sid, net) {
+    const list = ((await store.getJson(netsKey(sid), now())) || []).filter((x) => x !== net);
+    list.unshift(net);
+    await store.setJson(netsKey(sid), list.slice(0, 8), 60 * 86400, now());
+  }
+  // 寫通知給店長和老闆（同一種、同一個人一小時／一天最多一則，免得被灌爆）；寫不進去也不影響登入
+  async function securityNote(sid, notes) {
+    try {
+      const keep = (await Promise.all(notes.map(async ([kind, text]) => ((await store.claimOnce(`ros:pin-note:${kind}:${sid}`, kind === 'day' ? 86400 : 3600, now())) ? text : '')))).filter(Boolean);
+      if (!keep.length) return;
+      await locked(async () => {
+        const cur = await load();
+        if (!cur) return;
+        keep.forEach((text) => L.systemNote(cur, text, now()));
+        await save(cur);
+      });
+    } catch (e) { warn('安全通知沒有寫進去：', e.message); }
+  }
+  // 記一次 PIN 錯誤，回傳這次要停幾分鐘（0＝不用停）
+  async function pinFailed(s, sid, net, fail) {
+    fail.n += 1;
+    const lockMin = fail.n >= R.lockAt ? Math.min(R.lockMaxMin, 2 ** (fail.n - R.lockAt)) : 0;
+    fail.until = lockMin ? now() + lockMin * 60e3 : 0;
+    const notes = [];
+    if (s && lockMin >= R.noteMin && !fail.told) {
+      fail.told = true;
+      notes.push(['lock', `【安全】有人在同一個網路連續輸錯 ${s.name} 的 PIN ${fail.n} 次，那個網路先停止登入 ${lockMin} 分鐘。如果不是本人，請他換一組新的 PIN，或到「人員」幫他重設。`]);
+    }
+    await store.setJson(failKey(sid, net), fail, 86400, now());
+    const day = await store.hit(`ros:rl:pin-day:${sid}`, 86400, now());
+    if (day >= R.dayMax && !(await store.getJson(dayKey(sid), now()))) {
+      await store.setJson(dayKey(sid), { until: now() + 86400e3 }, 86400, now());
+      warn(`${sid} 的 PIN 一天錯了 ${day} 次，24 小時內只接受登入成功過的網路`);
+      if (s) notes.push(['day', `【安全】${s.name} 的 PIN 今天已經輸錯 ${day} 次（來自不同網路），接下來 24 小時只能從他登入成功過的網路登入。如果不是本人在試，請他換一組新的 PIN。`]);
+    }
+    if (notes.length) await securityNote(sid, notes);
+    return lockMin;
+  }
 
   router.get('/config', h(async (req, res) => { res.json(config(await load())); }));
 
@@ -188,7 +267,7 @@ export function createRestaurantRouter({
         store: b.store, ownerName: b.name, ownerPin, sample: !!b.sample, samplePins: sample.map((x) => x.hash),
       }, now());
       st.epoch = crypto.randomBytes(9).toString('base64url');
-      await store.setJson(KEY, st);
+      await save(st);
       return st;
     });
     const temp = out.staff.slice(1).map((s, i) => ({
@@ -200,16 +279,66 @@ export function createRestaurantRouter({
   router.post('/login', h(async (req, res) => {
     const b = req.body || {};
     const sid = String(b.sid || '').slice(0, 12);
-    await limit(`login:${bucket(req)}`, 40, 600);
-    await limit(`login-sid:${sid}`, 10, 600); // 一個人 10 分鐘最多試 10 次 PIN
-    const st = await load();
-    const s = st && st.staff.find((x) => x.id === sid && x.active);
-    const ok = await verifyPassword(String(b.pin || '').slice(0, 8), s ? s.pin : DUMMY_HASH);
-    if (!s || !ok) throw new HttpError(401, 'PIN 不對');
-    res.json({ token: await issue(st, s), ...session(st, s.id) });
+    const pin = String(b.pin == null ? '' : b.pin).slice(0, 8);
+    const net = bucket(req);
+    await limit(`login:${net}`, 40, 600);
+    // 同一個人、同一個網路一次只檢查一個 PIN：同時送一堆也是一個一個算，停用時間不會被繞過
+    const busy = `ros:pin-busy:${sid}:${net}`;
+    if (!(await store.claimOnce(busy, 15, now()))) throw new HttpError(429, '上一次登入還在檢查，請等一下再按', 'busy', { retryAfter: 2 });
+    try {
+      const fail = (await store.getJson(failKey(sid, net), now())) || { n: 0, until: 0 };
+      if (fail.until > now()) throw wait429(fail.until, (w) => `PIN 錯太多次，請 ${w}後再試`);
+      const ban = await store.getJson(dayKey(sid), now());
+      if (ban && ban.until > now() && !(await knownNet(sid, net))) {
+        throw wait429(ban.until, (w) => `這個帳號今天 PIN 錯太多次，為了安全，${w}內不能從新的網路登入；在平常登入的地方（例如店裡的網路）還是可以登入`);
+      }
+      const st = await load();
+      const s = st && st.staff.find((x) => x.id === sid && x.active);
+      // 找不到這個人也照樣算一次雜湊，回應時間一樣
+      const ok = await verifyPassword(pin, s ? s.pin : DUMMY_HASH);
+      if (!s || !ok) {
+        const lockMin = await pinFailed(s, sid, net, fail);
+        const left = R.lockAt - fail.n;
+        let msg = 'PIN 不對';
+        if (lockMin) msg = `PIN 不對。錯太多次，請 ${lockMin} 分鐘後再試`;
+        else if (left <= 2) msg = `PIN 不對（再錯 ${left} 次要等 1 分鐘）`;
+        throw new HttpError(401, msg);
+      }
+      await store.del(failKey(sid, net));
+      await rememberNet(sid, net);
+      let cur = st;
+      if (pin.length < 6 && !s.pinShort) {
+        // 舊門市的 4–5 位 PIN：還能登入，但跟臨時 PIN 一樣，先改成 6–8 位數才能用（這個人所有裝置都一樣）
+        cur = await locked(async () => {
+          const x = await load();
+          const p = x && x.staff.find((y) => y.id === sid && y.active);
+          if (p && p.pin === s.pin) { p.pinTemp = true; p.pinShort = true; await save(x); }
+          return x;
+        });
+      }
+      const me = cur && cur.staff.find((x) => x.id === sid && x.active);
+      if (!me) throw new HttpError(401, '請重新登入');
+      res.json({ token: await issue(cur, me), ...session(cur, me.id) });
+    } finally { await store.clearFlag(busy); }
   }));
 
-  router.post('/logout', (req, res) => { res.json({ ok: true }); });
+  // 登出：這個 token 記成已登出（保留到它本來過期的時候）。all：這個人的 token 版本加一，所有裝置都要重新登入
+  router.post('/logout', h(async (req, res) => {
+    const t = await bearer(req);
+    if (!t) { res.json({ ok: true }); return; }
+    if ((req.body || {}).all) {
+      const first = await auth(req, true);
+      await locked(async () => {
+        const { st } = await auth(req, true);
+        L.act(st, 'logoutAll', {}, first.s.id, now());
+        await save(st);
+      });
+      res.json({ ok: true, all: true });
+      return;
+    }
+    if (t.j) await store.setJson(revoked(t.j), 1, Math.max(60, t.exp - Math.floor(Date.now() / 1000)));
+    res.json({ ok: true });
+  }));
 
   router.get('/state', h(async (req, res) => {
     const { st, s } = await auth(req, true);
@@ -219,6 +348,7 @@ export function createRestaurantRouter({
   router.post('/action', h(async (req, res) => {
     const b = req.body || {};
     const type = String(b.type || '');
+    if (type === 'logoutAll') throw new HttpError(400, '請用「登出所有裝置」');
     const first = await auth(req, type === 'setPin');
     await limit(`act:${first.s.id}`, 120, 60);
     const arg = b.arg && typeof b.arg === 'object' && !Array.isArray(b.arg) ? { ...b.arg } : {};
@@ -229,7 +359,7 @@ export function createRestaurantRouter({
       const { st, s } = await auth(req, type === 'setPin'); // 拿到鎖之後重新讀，避免蓋掉別人剛存的
       const tv = s.tv || 1;
       const msg = L.act(st, type, arg, s.id, now());
-      await store.setJson(KEY, st);
+      await save(st);
       return {
         st, msg, me: st.staff.find((x) => x.id === s.id), tv,
       };
@@ -258,10 +388,12 @@ export function createRestaurantRouter({
         delete x.hasPin;
         if (old) {
           Object.assign(x, { pin: old.pin, tv: old.tv || 1, pinTemp: !!old.pinTemp });
+          if (old.pinShort) x.pinShort = true; else delete x.pinShort;
           return;
         }
         const t = pool.shift();
         Object.assign(x, { pin: t.hash, tv: 1, pinTemp: true });
+        delete x.pinShort;
         if (x.active) {
           given.push({
             id: x.id, name: x.name, title: x.title, pin: t.pin,
@@ -275,7 +407,7 @@ export function createRestaurantRouter({
       obj.rev = (cur ? cur.rev : 0) + 1;
       try { L.derive(obj, s.id, now()); } catch (e) { throw new HttpError(400, '備份檔內容有問題，沒有還原'); }
       await backup(cur, 'restore');
-      await store.setJson(KEY, obj);
+      await save(obj);
       return obj;
     });
     res.json({ ...session(out, s.id), tempPins: given });
@@ -284,7 +416,7 @@ export function createRestaurantRouter({
   router.post('/wipe', h(async (req, res) => {
     const { st, s } = await auth(req);
     if (s.role !== 'owner') throw new HttpError(403, '只有老闆可以清除資料');
-    await limit(`login-sid:${s.id}`, 10, 600);
+    await limit(`wipe:${s.id}`, 5, 600);
     if (!(await verifyPassword(String((req.body || {}).pin || '').slice(0, 8), s.pin))) throw new HttpError(403, 'PIN 不對');
     await locked(async () => {
       const cur = await load();

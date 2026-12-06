@@ -78,6 +78,8 @@
   L.crew = (st) => st.staff.filter((s) => s.active && s.area !== 'owner'); // 會排班的人
   const rankOf = (st, id) => { const s = staffOf(st, id); return s && s.active ? L.RANK[s.role] || 0 : 0; };
   L.rankOf = rankOf;
+  // 任務做完了沒（任務編號不重複，所以哪一天勾的都算）
+  const taskDone = (st, id) => Object.keys(st.done).some((d) => st.done[d][id]);
   function log(st, now, who, text, chain) {
     st.seq.log += 1;
     st.log.unshift({ id: st.seq.log, date: now.date, t: now.min, who: who || '', text, chain: chain || [] });
@@ -183,7 +185,7 @@
     D.late = !D.mgr ? [] : D.today.filter((sh) => sh.s + 5 < now.min && sh.e > now.min && !D.attOf(sh) && !D.attToday.some((a) => a.sid === sh.sid && a.out == null));
     D.forgot = st.att.filter((a) => a.out == null && a.date < now.date);
     const dn = st.done[now.date] || {};
-    D.tasks = st.tasks.filter((t) => !t.date || t.date === now.date).map((t) => ({ ...t, done: dn[t.id] || null, overdue: !dn[t.id] && t.due < now.min })).sort((a, b) => a.due - b.due);
+    D.tasks = st.tasks.filter((t) => !t.date || t.date === now.date || (t.kind === 'sopq' && !taskDone(st, t.id))).map((t) => ({ ...t, done: dn[t.id] || null, overdue: !dn[t.id] && t.due < now.min })).sort((a, b) => a.due - b.due);
     D.myTasks = D.mgr ? D.tasks : D.tasks.filter((t) => t.area === (D.me && D.me.area) || t.area === 'all');
     D.inv = st.ing.map((i) => {
       const inbound = st.pos.filter((p) => p.iid === i.id && p.st === 'sent');
@@ -342,6 +344,7 @@
 
   def('clockIn', 'staff', (st, a, c) => {
     if (st.att.some((x) => x.sid === c.me && x.out == null && x.date === c.now.date)) no('你已經在上班中');
+    if (st.att.filter((x) => x.sid === c.me && x.date === c.now.date).length >= 6) no('今天已經打了 6 次上班卡，再有需要請店長補登');
     const sh = st.shifts.filter((x) => x.sid === c.me && x.date === c.now.date && !x.draft && x.e > c.now.min - 30).sort((x, y) => Math.abs(x.s - c.now.min) - Math.abs(y.s - c.now.min))[0];
     st.seq.att += 1;
     const late = sh ? Math.max(0, c.now.min - sh.s) : 0;
@@ -469,7 +472,9 @@
   });
   def('leaveReq', 'staff', (st, a, c) => {
     if (!L.isDate(a.date) || a.date <= c.now.date) no('請選明天以後的日子');
+    if (a.date > L.addDays(c.now.date, 90)) no('只能申請 90 天內的請假');
     if (st.leaves.some((l) => l.sid === c.me && l.date === a.date && l.st !== 'no')) no('這天已經申請過了');
+    if (st.leaves.filter((l) => l.sid === c.me && l.st === 'pending').length >= 10) no('你已經有 10 筆請假在等核准，請先等店長處理');
     st.seq.leave += 1;
     st.leaves.push({ id: `lv${st.seq.leave}`, sid: c.me, date: a.date, why: txt(a.why, 30), st: 'pending', at: c.now.date });
     const sh = st.shifts.filter((x) => x.sid === c.me && x.date === a.date);
@@ -656,19 +661,63 @@
     if (!n.read.includes(c.me)) n.read.push(c.me);
     return '已讀';
   });
+  /* 知識中心：查不到的問題併進同一個「補充 SOP」任務（以前一題一個任務，一直問就一直長） */
+  L.ASK_MAX = 20; // 每人每小時最多問幾題
+  L.SOPQ_MAX = 30; // 「補充 SOP」任務最多記幾題（最新的在前）
+  // 比對用：去掉空白、標點、大小寫，「湯太鹹怎麼辦？」和「湯 太鹹 怎麼辦」算同一題
+  L.qKey = (q) => String(q || '').toLowerCase().replace(/[\s　,.?!:;'"()[\]~\-，。、？！：；「」『』“”‘’（）【】～…．]+/g, '');
+  // 還沒做完的「補充 SOP」任務（不管是哪天建的）
+  L.sopq = (st) => st.tasks.find((t) => t.kind === 'sopq' && !taskDone(st, t.id)) || null;
+  const sopqTitle = (t) => `補充 SOP：「${t.qs[0].q}」${t.qs.length > 1 ? `等 ${t.qs.length} 題` : ''}`;
+  const phaseAt = (due) => (S.phases.find((p) => due >= p.s && due < p.e) || S.phases[S.phases.length - 1]).id;
+  function sopqTask(st, now) {
+    let t = L.sopq(st);
+    const due = Math.min(23 * 60, now.min + 120);
+    if (!t) {
+      st.seq.task += 1;
+      t = { id: `t${st.seq.task}`, kind: 'sopq', date: now.date, phase: phaseAt(due), title: '', due, area: 'manager', sop: '', qs: [] };
+      st.tasks.push(t);
+    } else if (t.date !== now.date) Object.assign(t, { date: now.date, due, phase: phaseAt(due) });
+    // 舊版一題一個、還沒做的「補充 SOP：「…」」任務：併進來
+    const old = st.tasks.filter((x) => !x.kind && /^補充 SOP：「/.test(x.title) && !taskDone(st, x.id));
+    old.forEach((x) => {
+      const q = x.title.replace(/^補充 SOP：「/, '').replace(/」$/, '');
+      const key = L.qKey(q);
+      if (key && !t.qs.some((y) => y.key === key)) t.qs.push({ q, key, n: 1, who: [], date: x.date || now.date });
+    });
+    if (old.length) st.tasks = st.tasks.filter((x) => !old.includes(x));
+    return t;
+  }
   def('ask', 'staff', (st, a, c) => {
     const q = txt(a.q, 60);
-    if (!q) no('請輸入問題');
+    const key = L.qKey(q);
+    if (!key) no('請輸入問題');
     const res = OS.answer(q, st.docs);
+    const found = res.doc ? `找到 ${res.doc.id}` : '';
+    const mine = st.qa.filter((x) => x.who === c.me && x.ts > c.now.ts - 3600e3);
+    // 同一個人 10 分鐘內問一樣的：不再記一次
+    if (mine.some((x) => x.key === key && x.ts > c.now.ts - 600e3)) return found || '這題剛剛問過了，已經轉給店長';
+    if (mine.length >= L.ASK_MAX) no(`這一小時已經問了 ${L.ASK_MAX} 題，先不記錄、也不轉給店長。查不到的請直接問店長或組長，過一會兒再試。`);
     st.seq.qa += 1;
-    st.qa.unshift({ id: `q${st.seq.qa}`, date: c.now.date, at: c.now.min, q, who: c.me, doc: res.doc ? res.doc.id : null });
+    st.qa.unshift({ id: `q${st.seq.qa}`, date: c.now.date, at: c.now.min, ts: c.now.ts, q, key, who: c.me, doc: res.doc ? res.doc.id : null });
     if (st.qa.length > 100) st.qa.length = 100;
-    if (!res.doc) {
-      st.seq.task += 1;
-      st.tasks.push({ id: `t${st.seq.task}`, date: c.now.date, phase: 'mid', title: `補充 SOP：「${q}」`, due: Math.min(23 * 60, c.now.min + 120), area: 'manager', sop: '' });
-      notify(st, c.now, 'manager', `【知識中心】${c.who.name} 問了「${q}」，知識庫查不到，請補充 SOP`);
+    if (res.doc) return found;
+    const t = sopqTask(st, c.now);
+    const hit = t.qs.find((x) => x.key === key);
+    if (hit) {
+      hit.n += 1;
+      if (!hit.who.includes(c.me)) hit.who.push(c.me);
+    } else {
+      t.qs.unshift({ q, key, n: 1, who: [c.me], date: c.now.date });
+      // 通知店長：同一個任務 30 分鐘最多一則，其他的看任務裡的清單
+      if (!t.noted || c.now.ts - t.noted > 30 * 60e3) {
+        t.noted = c.now.ts;
+        notify(st, c.now, 'manager', `【知識中心】${c.who.name} 問了「${q}」，知識庫查不到${t.qs.length > 1 ? `（目前有 ${t.qs.length} 題待補充）` : ''}，請補充 SOP`);
+      }
     }
-    return res.doc ? `找到 ${res.doc.id}` : '查不到，已轉給店長補充';
+    if (t.qs.length > L.SOPQ_MAX) t.qs.length = L.SOPQ_MAX;
+    t.title = sopqTitle(t);
+    return '查不到，已轉給店長補充';
   });
   def('docSave', 'manager', (st, a, c) => {
     const title = txt(a.title, 30);
@@ -678,8 +727,18 @@
     const cat = S.docCats[a.cat] ? a.cat : 'SOP';
     if (!d) { st.seq.doc += 1; d = { id: `${cat}-${String(50 + st.seq.doc)}`, cat, ver: 'v1.0', pages: 1 }; st.docs.push(d); } else d.ver = `v${(parseFloat(String(d.ver).slice(1)) + 0.1).toFixed(1)}`;
     Object.assign(d, { cat, title, steps, kw: String(a.kw || '').split(/[,，、\s]+/).map((x) => txt(x, 12)).filter(Boolean).slice(0, 20).concat([title]) });
+    // 「補充 SOP」裡現在查得到答案的問題拿掉；全部都有答案了，任務就不用了
+    const chain = [title, `${steps.length} 個步驟`];
+    const t = L.sopq(st);
+    if (t) {
+      const left = (t.qs || []).filter((x) => !OS.answer(x.q, st.docs).doc);
+      const solved = (t.qs || []).length - left.length;
+      if (solved) chain.push(`「補充 SOP」裡 ${solved} 題現在查得到了${left.length ? `，還剩 ${left.length} 題` : '，全部補齊'}`);
+      if (!left.length) st.tasks = st.tasks.filter((x) => x !== t);
+      else { t.qs = left; t.title = sopqTitle(t); }
+    }
     notify(st, c.now, 'all', `【SOP】${d.id}《${title}》${a.id ? `更新為 ${d.ver}` : '新增'}，請閱讀`);
-    log(st, c.now, c.who.name, `${c.who.name} ${a.id ? '更新' : '新增'} ${d.id}`, [title, `${steps.length} 個步驟`]);
+    log(st, c.now, c.who.name, `${c.who.name} ${a.id ? '更新' : '新增'} ${d.id}`, chain);
     return `已儲存 ${d.id}`;
   });
 
@@ -789,9 +848,24 @@
     st.att = st.att.filter((x) => x.date >= cut);
     st.leaves = st.leaves.filter((x) => x.date >= cut);
     st.pos = st.pos.filter((x) => x.date >= cut);
-    st.tasks = st.tasks.filter((t) => !t.date || t.date >= L.addDays(now.date, -7));
+    st.tasks = st.tasks.filter((t) => !t.date || t.date >= L.addDays(now.date, -7) || (t.kind === 'sopq' && !taskDone(st, t.id)));
     Object.keys(st.done).forEach((d) => { if (d < L.addDays(now.date, -31)) delete st.done[d]; });
     st.swaps = st.swaps.filter((w) => st.shifts.some((x) => x.id === w.shift) || w.st === 'pending');
+  };
+  // 資料快太大時（伺服器存檔前檢查）：先把比較不重要的舊紀錄砍短。打卡、班表、日結不動（薪資和預估要用）。
+  // 回傳砍了什麼，給伺服器記在 log 裡
+  L.compact = (st, now) => {
+    const cut = (k, n) => { const before = st[k].length; if (before > n) st[k] = st[k].slice(0, n); return before - st[k].length; };
+    const tail = (k, n) => { const before = st[k].length; if (before > n) st[k] = st[k].slice(-n); return before - st[k].length; };
+    const old = L.addDays(now.date, -60);
+    const posBefore = st.pos.length;
+    st.pos = st.pos.filter((p) => p.st === 'sent' || p.date >= old);
+    const out = {
+      log: cut('log', 150), msgs: cut('msgs', 100), qa: cut('qa', 40), notes: cut('notes', 30), counts: tail('counts', 150), pos: posBefore - st.pos.length,
+    };
+    const gone = Object.entries(out).filter(([, n]) => n > 0);
+    if (gone.length) { log(st, now, '', '資料快滿了，系統自動精簡舊紀錄', gone.map(([k, n]) => `${k} 少了 ${n} 筆`)); st.rev += 1; }
+    return out;
   };
 
   // 傳給前端的資料：去掉 PIN；員工看不到薪資、營收與成本。ts：現在（算「今天誰在班」用）
@@ -816,6 +890,7 @@
       out.swaps = out.swaps.filter((w) => w.from === me || w.to === me);
       out.log = [];
       out.qa = out.qa.filter((q) => q.who === me);
+      out.tasks.forEach((t) => { if (t.kind === 'sopq') { t.title = '補充 SOP'; delete t.qs; } }); // 別人問了什麼
       if (out.demo) out.demo.fill = {};
     }
     out.msgs = L.msgFor(st, me);

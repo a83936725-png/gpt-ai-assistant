@@ -587,7 +587,7 @@
       case 'pinSave': savePin(); break;
       case 'fixAtt': run('fixAtt', { id: d.id, out: +val(`#fx-${d.id}`) }); break;
       case 'doc': m(V.docModal(st, D, d.id, false)); break;
-      case 'docNew': m(V.docModal(st, D, null, true)); break;
+      case 'docNew': m(V.docModal(st, D, null, true, d.q)); break;
       case 'docEdit': m(V.docModal(st, D, d.id, true)); break;
       case 'docSave': run('docSave', { id: d.id || null, title: val('#dc-title'), cat: val('#dc-cat'), steps: $('#dc-steps').value, kw: val('#dc-kw') }); break;
       case 'qa': ask(d.q); break;

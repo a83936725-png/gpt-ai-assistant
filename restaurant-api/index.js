@@ -36,8 +36,10 @@ const PIN = /^\d{6,8}$/; // 新設的 PIN（開通、改 PIN、店長幫忙設�
 // 猜 PIN 的防護：同一個人＋同一個網路（IP；IPv6 以 /64 算）錯到第 5 次停 1 分鐘，之後每錯一次加倍，最多 60 分鐘，
 // 登入成功就歸零——所以在別的網路故意打錯，鎖不到本人。同一個人一天（不分網路）錯到 100 次：接下來 24 小時
 // 只能從他登入成功過的網路登入，擋住換很多 IP 的猜法。停 16 分鐘以上、或到了一天的上限，通知店長和老闆。
+// 整家店的資料是一個 key：超過 stateSoft 先自動精簡舊紀錄（L.compact），還是超過 stateMax 就不存（413），
+// 免得資料庫的單筆上限（Upstash 免費版 1 MB）把整家店存壞
 export const RULES = {
-  lockAt: 5, lockMaxMin: 60, noteMin: 16, dayMax: 100,
+  lockAt: 5, lockMaxMin: 60, noteMin: 16, dayMax: 100, stateSoft: 600 * 1024, stateMax: 800 * 1024,
 };
 const ENGINE = ['data.js', 'engine.js', 'schedule.js', 'live.js'];
 
@@ -177,7 +179,21 @@ export function createRestaurantRouter({
     if (s.pinTemp && !temp) throw new HttpError(403, s.pinShort ? SHORT : '請先把臨時 PIN 改成你自己的 PIN', 'pin_temp');
     return { st, s, t };
   }
-  const save = (st) => store.setJson(KEY, st);
+  const kb = (n) => Math.round(n / 1024);
+  async function save(st) {
+    let size = Buffer.byteLength(JSON.stringify(st));
+    if (size > R.stateSoft) {
+      const before = size;
+      L.compact(st, L.clock(now()));
+      size = Buffer.byteLength(JSON.stringify(st));
+      console.warn('[restaurant-api]', `資料 ${kb(before)} KB 超過 ${kb(R.stateSoft)} KB，自動精簡舊紀錄後是 ${kb(size)} KB`);
+    }
+    if (size > R.stateMax) {
+      console.warn('[restaurant-api]', `資料 ${kb(size)} KB 超過上限 ${kb(R.stateMax)} KB，這次沒有存`);
+      throw new HttpError(413, `這家店的資料太大了（${kb(size)} KB，上限 ${kb(R.stateMax)} KB），剛才的變更沒有存。請老闆先在「設定」下載備份，再聯絡負責系統的人處理。`, 'state_too_big');
+    }
+    return store.setJson(KEY, st);
+  }
   // 還原、清除之前的安全網：原本的整份資料（含 PIN 雜湊和 epoch）原封不動存一份，只留最近 10 份
   async function backup(cur, why) {
     if (!cur) return;

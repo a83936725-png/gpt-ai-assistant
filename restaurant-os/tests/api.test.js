@@ -1,6 +1,6 @@
 /* 餐廳營運中樞（正式營運版）的伺服器：開通、登入、各角色權限、PIN、猜 PIN 的防護、登出、還原、清除、同時寫入，兩種資料庫都跑。 */
 import {
-  afterAll, beforeAll, describe, expect, test,
+  afterAll, beforeAll, describe, expect, jest, test,
 } from '@jest/globals';
 import express from 'express';
 import axios from 'axios';
@@ -279,6 +279,20 @@ function flows(label, makeStore) {
       expect(after.staff.map((s) => s.wage)).toEqual(before.staff.map((s) => s.wage));
       expect(Object.values(after.sales).map((x) => x.rev)).toEqual(Object.values(before.sales).map((x) => x.rev));
       expect(typeof after.counts[after.counts.length - 1].lossCost).toBe('number'); // 員工盤點也照樣算損耗金額（只是他看不到）
+    });
+
+    test('知識中心：一直問查不到的問題，只有一個「補充 SOP」任務；每人一小時最多 20 題', async () => {
+      const before = (await db.getJson('ros:state')).tasks.length;
+      const rs = [];
+      for (let i = 0; i < 21; i += 1) rs.push(await act('lee', 'ask', { q: `沒有答案的問題 ${i} qwe` })); // eslint-disable-line no-await-in-loop
+      expect(rs.slice(0, 20).every((r) => r.status === 200)).toBe(true);
+      expect(rs[20].status).toBe(400);
+      expect(rs[20].data.error).toMatch(/這一小時已經問了 20 題/);
+      const st = await db.getJson('ros:state');
+      expect(st.tasks.length).toBe(before + 1);
+      expect(st.tasks.find((t) => t.kind === 'sopq').qs).toHaveLength(20);
+      const m = (await api.get(`${base}/state`, auth(tok.mgr))).data.state;
+      expect(m.tasks.find((t) => t.kind === 'sopq').title).toMatch(/等 20 題/);
     });
 
     test('登出：這個 token 立刻失效，其他裝置不受影響；「登出所有裝置」後每個 token 都失效', async () => {
@@ -578,6 +592,45 @@ describe('正式主機沒有接資料庫', () => {
     });
     expect(JSON.stringify(r.data)).not.toMatch(/secret/);
     await close(server);
+  });
+});
+
+describe('資料太大：先自動精簡，還是太大就不存', () => {
+  test('超過 stateSoft 自動精簡舊紀錄後照存；超過 stateMax 回 413、資料不動，並寫 console.warn', async () => {
+    const db = new MemoryStore();
+    const { server, base } = await serve(createRestaurantRouter({
+      store: db, env: { NODE_ENV: 'test', RESTAURANT_AUTH_SECRET: 'z'.repeat(40) }, now: () => T0, OS, rules: { stateSoft: 200 * 1024, stateMax: 300 * 1024 },
+    }));
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const tok = (await api.post(`${base}/setup`, { store: '測試店', name: '林老闆', pin: '567890' })).data.token;
+      const note = (title) => api.post(`${base}/action`, { type: 'note', arg: { title, body: '內容' } }, auth(tok));
+      // 通知塞到 200 則、每則 1 KB 多（約 270 KB）：可以精簡掉
+      let cur = await db.getJson('ros:state');
+      for (let i = 0; i < 300; i += 1) cur.msgs.push({ id: 5000 + i, date: '2026-12-01', t: 600, to: 'all', text: '舊通知'.repeat(150) });
+      await db.setJson('ros:state', cur);
+      const ok = await note('第一則公告');
+      expect(ok.status).toBe(200);
+      cur = await db.getJson('ros:state');
+      expect(cur.msgs.length).toBeLessThanOrEqual(100);
+      expect(cur.notes[0].title).toBe('第一則公告');
+      expect(cur.log.some((l) => /自動精簡/.test(l.text))).toBe(true);
+      expect(warn.mock.calls.some((c) => /自動精簡/.test(c.join(' ')))).toBe(true);
+      // 精簡不掉的（SOP 文件）塞到 350 KB：不存
+      cur.docs.push({ id: 'SOP-99', cat: 'SOP', title: '很長的文件', ver: 'v1.0', pages: 1, kw: [], steps: Array.from({ length: 3000 }, () => '步驟'.repeat(40)) });
+      await db.setJson('ros:state', cur);
+      const big = await note('第二則公告');
+      expect(big.status).toBe(413);
+      expect(big.data.code).toBe('state_too_big');
+      expect(big.data.error).toMatch(/資料太大了.*上限 300 KB.*沒有存/);
+      expect(warn.mock.calls.some((c) => /超過上限 300 KB，這次沒有存/.test(c.join(' ')))).toBe(true);
+      const after = await db.getJson('ros:state');
+      expect(after.notes.map((n) => n.title)).toEqual(['第一則公告']);
+      expect(after.rev).toBe(cur.rev);
+    } finally {
+      warn.mockRestore();
+      await close(server);
+    }
   });
 });
 

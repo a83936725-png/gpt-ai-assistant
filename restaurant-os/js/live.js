@@ -157,6 +157,7 @@
     };
   };
   // 把 schedule.js 在週視圖上做的改變寫回正式資料
+  L.writeBack = (st, v, now) => writeBack(st, v, now); // eslint-disable-line no-use-before-define
   function writeBack(st, v, now) {
     const inWin = (date) => v.dates[0].includes(date) || v.dates[1].includes(date);
     const strip = (x) => { const { w, d, late, kept, ...r } = x; return { ...r, date: v.dates[w][d] }; };
@@ -570,6 +571,21 @@
     const sh = st.shifts.find((x) => x.id === a.id) || no('這個班已經不在了');
     const s = staffOf(st, sh.sid);
     const old = `${OS.hm(sh.s)}–${OS.hm(sh.e)}`;
+    if (a.to) {
+      // 改給備選的人：照勞基法和可上班時段檢查那個人能不能接
+      const t = staffOf(st, a.to);
+      if (!t || !t.active || t.area === 'owner' || t.id === sh.sid) no('請選要改給誰');
+      if (sh.date < c.now.date || (sh.date === c.now.date && sh.s <= c.now.min)) no('已經開始的班不能改給別人');
+      const why = L.canTake ? L.canTake(st, c.now, c.me, sh, t.id) : '';
+      if (why) no(`${t.name}不能接：${why}`);
+      sh.sid = t.id;
+      if (!sh.draft) {
+        notify(st, c.now, s.id, `【排班】${L.dayLabel(sh.date)} ${old} 的班改由 ${t.name} 上`);
+        notify(st, c.now, t.id, `【排班】${c.who.name}請你上 ${L.dayLabel(sh.date)} ${old}（原本是 ${s.name}）`);
+      }
+      log(st, c.now, c.who.name, `${c.who.name} 把班改給備選人力：${s.name} → ${t.name}`, [`${L.dayLabel(sh.date)} ${old}`, `人力成本 ${OS.money(OS.workH(sh) * (t.wage - s.wage))}`, sh.draft ? '還是草稿' : '通知兩個人']);
+      return `已改給 ${t.name}`;
+    }
     if (a.remove) {
       st.shifts = st.shifts.filter((x) => x !== sh);
       st.swaps.forEach((w) => { if (w.shift === sh.id && w.st === 'pending') w.st = 'no'; });
@@ -592,6 +608,7 @@
     if (from > 6) no('本週已經沒有可以排的日子了，請排下週');
     if (L.crew(st).length < 2) no('先到「員工」新增至少 2 位員工');
     const v = L.view(st, c.now, c.me);
+    if (L.prefMap) v.pref = L.prefMap(st, c.now); // 同樣能補缺口時，先排常上這個時段的人
     const msg = Sch.auto(v, w, from);
     writeBack(st, v, c.now);
     return msg;
@@ -602,7 +619,8 @@
     if (!Sch.shifts(v, w).length) no('這週還沒有班可以發布');
     const msg = Sch.publish(v, w);
     writeBack(st, v, c.now);
-    return msg;
+    const n = L.mailWeek ? L.mailWeek(st, c.now, v.dates[w][0], c.who.name) : 0;
+    return n ? `${msg}，寄信給 ${n} 位` : msg;
   });
   def('clearWeek', 'manager', (st, a, c) => {
     const w = weekOf(a);
@@ -642,11 +660,28 @@
     if (!a.ok) { notify(st, c.now, lv.sid, `【請假】${L.dayLabel(lv.date)} 的請假未核准`); log(st, c.now, c.who.name, `${c.who.name} 退回請假：${s.name}`, [L.dayLabel(lv.date)]); return '已退回'; }
     const gone = st.shifts.filter((x) => x.sid === lv.sid && x.date === lv.date);
     st.shifts = st.shifts.filter((x) => !gone.includes(x));
+    // 核准並找人代班：每個空出來的班，交給備選第一位（勞基法、可上班時段都檢查過）
+    const cover = [];
+    if (a.cover && L.backups) {
+      gone.forEach((g) => {
+        const top = L.backups(st, c.now, c.me, g).ok[0];
+        if (!top) return;
+        st.seq.shift += 1;
+        const sh = { id: `sh${st.seq.shift}`, sid: top.sid, date: g.date, s: g.s, e: g.e };
+        if (g.draft) sh.draft = true;
+        st.shifts.push(sh);
+        cover.push(sh);
+        if (!sh.draft) notify(st, c.now, top.sid, `【排班】${c.who.name}請你代 ${L.dayLabel(g.date)} ${OS.hm(g.s)}–${OS.hm(g.e)}（${s.name}請假）`);
+      });
+    }
     const v = L.view(st, c.now, c.me);
     const p = v.leaves.find((x) => x.id === lv.id);
     const short = p ? Sch.coverage(v, p.w)[p.d].filter((x) => x.short > 0).map((x) => `${x.h}:00`) : [];
     notify(st, c.now, lv.sid, `【請假】${L.dayLabel(lv.date)} 請假已核准`);
-    log(st, c.now, c.who.name, `${c.who.name} 核准請假：${s.name}`, [gone.length ? `${L.dayLabel(lv.date)} 移除 ${gone.length} 個班` : `${L.dayLabel(lv.date)} 原本就沒有排班`, short.length ? `當天缺人時段：${short.join('、')}，請到排班補人` : '當天人力仍足夠']);
+    log(st, c.now, c.who.name, `${c.who.name} 核准請假：${s.name}`, [gone.length ? `${L.dayLabel(lv.date)} 移除 ${gone.length} 個班` : `${L.dayLabel(lv.date)} 原本就沒有排班`,
+      ...cover.map((sh) => `${OS.hm(sh.s)}–${OS.hm(sh.e)} 改由備選 ${staffOf(st, sh.sid).name} 代班`),
+      short.length ? `當天缺人時段：${short.join('、')}，請到排班補人` : '當天人力仍足夠']);
+    if (a.cover && gone.length) return cover.length ? `已核准，${cover.map((sh) => staffOf(st, sh.sid).name).join('、')} 代班` : '已核准，但找不到能代班的人';
     return '已核准請假';
   });
   def('swapReq', 'staff', (st, a, c) => {
@@ -860,8 +895,11 @@
     const area = L.AREA[a.area] ? a.area : 'floor';
     Object.assign(s, { name, title: txt(a.title, 10) || L.ROLE[role], area: role === 'owner' ? 'owner' : area === 'owner' ? 'manager' : area, role, wage: Math.max(0, Math.round(num(a.wage))), ft: !!a.ft, cap: a.ft ? 0 : Math.max(0, Math.round(num(a.cap, 24))) });
     if (a.pinHash) { s.pin = a.pinHash; s.pinTemp = true; s.tv = (s.tv || 1) + 1; }
+    if (a.email !== undefined) s.email = L.emailOk ? L.emailOk(a.email) : '';
     if (isNew) notify(st, c.now, s.id, `【歡迎】${name}，用你的名字和 PIN 登入；第一次登入請改成自己的 PIN`);
     log(st, c.now, c.who.name, `${c.who.name} ${isNew ? '新增' : '修改'}人員：${name}`, [`${L.ROLE[role]}・${L.AREA[s.area]}・${s.ft ? '全職' : `兼職每週 ≤${s.cap}h`}・時薪 ${OS.money(s.wage)}`, a.pinHash && !isNew ? 'PIN 已重設，舊的登入失效' : ''].filter(Boolean));
+    // 新增人力試算 → 「新增並套用」：照試算的可上班時段，直接幫缺人的時段排班
+    if (isNew && a.apply && L.hireApply) return L.hireApply(st, c, s, a);
     return `已儲存 ${name}`;
   });
   def('staffRemove', 'manager', (st, a, c) => {
@@ -1108,7 +1146,9 @@
     const out = clone(st);
     const r = rankOf(st, me);
     delete out.epoch;
-    out.staff.forEach((s) => { s.hasPin = !!s.pin; delete s.pin; delete s.tv; if (r < 2 && s.id !== me) s.wage = 0; });
+    out.staff.forEach((s) => { s.hasPin = !!s.pin; delete s.pin; delete s.tv; if (r < 2 && s.id !== me) { s.wage = 0; delete s.email; } });
+    // 寄信紀錄：員工只看得到寄給自己的
+    if (out.outbox && r < 2) out.outbox = out.outbox.filter((x) => x.to === me);
     if (r < 2) {
       // 員工看不到金額，但單數照給：大家的預估、需要人數才會一樣
       out.sales = Object.fromEntries(Object.entries(out.sales).map(([d, x]) => [d, { rev: 0, orders: x.orders, ch: [0, 0, 0], closed: true }]));

@@ -172,9 +172,18 @@ const TIMES = ['09:35', '12:15', '15:00', '18:30', '21:05'];
   ok(/1 筆請假、1 筆換班待核准/.test(await req.innerText()), '店長流程：1 請假 1 換班待核准');
   await req.locator('.btn').click();
   await page.waitForSelector('main [data-act=leave][data-ok="1"]');
-  await page.locator('main [data-act=leave][data-ok="1"]').click();
-  await page.waitForTimeout(80);
-  ok(/已核准請假/.test(await toast(page)), '核准請假');
+  // 請假那天有班、有人能代：列出備選／備用，「核准並找代班」一次做完（下週還沒排的日子就只有「核准」）
+  const cover = page.locator('main [data-act=leave][data-cover="1"]');
+  if (await cover.count()) {
+    ok(/備選 \S+/.test(await page.locator('main .li:has([data-act=leave][data-cover="1"])').innerText()), '待核准的請假列出備選');
+    await cover.click();
+    await page.waitForTimeout(80);
+    ok(/已核准，\S+ 代班/.test(await toast(page)), '核准請假並找代班');
+  } else {
+    await page.locator('main [data-act=leave][data-ok="1"]:not([data-cover])').click();
+    await page.waitForTimeout(80);
+    ok(/已核准請假/.test(await toast(page)), '核准請假');
+  }
   await page.locator('main [data-act=swap][data-ok="1"]').click();
   await page.waitForTimeout(80);
   ok(/已核准/.test(await toast(page)), '核准換班');

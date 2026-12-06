@@ -1514,6 +1514,223 @@
     });
   });
   /* ================= 對外 ================= */
+  /* ================= 排班升級：時段分析、備選、一鍵配對、新增人力、自動發布、寄信 ================= */
+  const r100 = (x) => Math.round(x * 100);
+  const f2 = (x) => x.toFixed(2);
+  def('prefRule', 2, (st, D) => {
+    const W = L.PREF_W;
+    const P = L.BK_PTS;
+    return clean({
+      title: '員工時段分析：適合度怎麼算',
+      value: `近 ${L.PREF_DAYS / 7} 週`,
+      calc: [`看 ${L.md(L.addDays(D.now.date, -L.PREF_DAYS))}–${L.md(L.addDays(D.now.date, -1))} 已發布、已經上過的班（換班、代班後的結果）`,
+        `時段：${Sch.BANDS.map((b) => `${b.n} ${hm(b.s)}–${hm(b.e)}`).join('、')}`,
+        '每個時段上了幾次：照時段長度換算（下午 3 小時，上滿 3 小時算 1 次、上 1.5 小時算 0.5 次）',
+        `適合度＝次數（最常上的時段算 1，其他照比例）× ${r100(W.hist)}% ＋ 可以上這個時段的天數 ÷ 7 × ${r100(W.avail)}% ＋ 這個時段的準時率 × ${r100(W.ontime)}%`,
+        `一鍵排班、一鍵配對：同樣能補缺口時，適合度 1 的人多 ${Sch.PREF_PTS} 分（補到一個缺人的小時是 10 分）`,
+        `備選人力的分數＝適合度 × ${P.fit} ＋ 同組別 ${P.area} ＋ 這週還有空的時數 × ${P.perH}（最多 ${P.left}）`],
+      from: L.crew(st).slice(0, 9).map((s) => ref('pref', s.id, s.name, '')),
+      to: [ref('fillPre', 1, '一鍵配對（下週）', '')],
+      why: ['常上同一個時段的人比較熟那個時段的流程和客人，班表也比較穩定；可上班時段和準時率一起算，不只看習慣。',
+        '適合只是加分：可上班時段、請假、勞基法不允許的，再適合也不會排進去。'],
+      todo: [],
+    });
+  });
+  def('pref', 1, (st, D, a) => {
+    const sid = D.mgr ? a : D.me.id;
+    const p = L.prefs(st, D.now)[sid];
+    if (!p) return null;
+    return clean({
+      title: `${name(st, sid)}的時段分析`,
+      value: p.n ? `適合${L.BAND[p.best]}` : '還沒有紀錄',
+      calc: [`近 ${L.PREF_DAYS / 7} 週 ${p.n} 個班、${p.h} 小時`,
+        ...Sch.BANDS.map((b) => { const x = p.band[b.k]; return `${b.n}：上了 ${x.n} 次（${pct(x.share)}）・可上班 ${x.avDays}/7 天・準時 ${x.seen ? pct(x.on) : '沒有紀錄'} → 適合度 ${r100(x.fit)}`; }),
+        p.days.length ? `最常上：${p.days.map((d) => `週${OS.WEEK[d]}（${p.dow[d]} 次）`).join('、')}` : '',
+        p.nSeen ? `準時率：${p.nSeen} 次打卡，遲到超過 5 分鐘 ${p.nLate} 次 → ${pct(p.onAll)}` : '還沒有打卡紀錄'],
+      from: Sch.BANDS.map((b) => ref('prefCell', `${sid}|${b.k}`, b.n, pct(p.band[b.k].share))),
+      to: [ref('prefRule', '', '適合度怎麼算', '')],
+      why: [p.n ? `${p.label}。同樣能補缺口時，排班會先把${L.BAND[p.best]}排給${name(st, sid)}。` : '還沒有上班紀錄：先照可上班時段排，上幾週之後就看得出常上的時段。'],
+      todo: D.mgr ? [] : [{ text: '改可上班時段', view: 'schedule', rank: 1 }],
+    });
+  });
+  def('prefCell', 1, (st, D, a) => {
+    const [sid0, k] = String(a).split('|');
+    const sid = D.mgr ? sid0 : D.me.id;
+    const p = L.prefs(st, D.now)[sid];
+    const b = Sch.BANDS.find((x) => x.k === k);
+    if (!p || !b) return null;
+    const x = p.band[k];
+    const W = L.PREF_W;
+    const top = Math.max(...Sch.BANDS.map((y) => p.band[y.k].n));
+    return clean({
+      title: `${name(st, sid)}・${b.n}（${hm(b.s)}–${hm(b.e)}）`,
+      value: `${pct(x.share)}・適合度 ${r100(x.fit)}`,
+      calc: [`近 ${L.PREF_DAYS / 7} 週在${b.n}上了 ${x.h} 小時 ÷ 每次 ${(b.e - b.s) / 60} 小時 ＝ ${x.n} 次`,
+        `四個時段一共 ${h1(sum(Sch.BANDS, (y) => p.band[y.k].n))} 次 → ${b.n}占 ${pct(x.share)}`,
+        `次數：${x.n} ÷ 最常上的時段 ${top} 次 ＝ ${f2(x.rel)}`,
+        `可上班：一週有 ${x.avDays} 天可以上${b.n} → ${x.avDays} ÷ 7 ＝ ${f2(x.avDays / 7)}`,
+        `準時：${x.seen ? `${x.seen} 次打卡、遲到 ${x.late} 次 → ${f2(x.on)}` : `這個時段沒有打卡紀錄，用整體準時率 ${f2(p.onAll)}`}`,
+        `適合度＝${f2(x.rel)} × ${W.hist} ＋ ${f2(x.avDays / 7)} × ${W.avail} ＋ ${f2(x.on)} × ${W.ontime} ＝ ${f2(x.fit)}`],
+      from: [ref('pref', sid, `${name(st, sid)}的時段分析`, '')],
+      to: [ref('prefRule', '', '適合度怎麼算', '')],
+      why: [x.fit >= 0.8 ? `${b.n}是${name(st, sid)}常上、也適合的時段。` : x.fit < 0.4 ? `${name(st, sid)}很少上${b.n}，或可上班時段不包含${b.n}。` : `${name(st, sid)}有時候上${b.n}。`],
+      todo: [],
+    });
+  });
+  def('fillPre', 2, (st, D, a) => {
+    const w = +a ? 1 : 0;
+    const fp = L.fillPreview(st, D.now, D.me.id, w);
+    const H = fp.after && fp.has ? L.hireSim(st, D.now, D.me.id, w) : null;
+    return clean({
+      title: `一鍵配對（${w ? '下週' : '本週'}）`,
+      value: fp.list.length ? `補 ${fp.list.length} 個班` : '沒有可以補的',
+      calc: [fp.from > 6 ? '本週已經沒有還能排的日子（今天已經開店）' : `缺人的時段（${w ? '下週' : `本週${fp.from ? `週${OS.WEEK[fp.from]}起` : ''}`}）：${fp.slotsBefore} 個、共缺 ${fp.before} 人時`,
+        '已經排好的班全部不動，只幫缺人的時段補人：每次挑「補到最多缺口、浪費最少、成本最低、最適合這個時段」的人和班別',
+        '每個人都要過：可上班時段、請假、單日 10 小時、每週工時上限（全職 40、兼職照約定）、兩班間隔 11 小時、每週休息',
+        fp.list.length ? `會補 ${fp.list.length} 個班、${h1(sum(fp.list, (x) => x.h))} 小時、人力成本約 ${money(fp.cost)}` : !fp.before ? '沒有缺人的時段，不用補' : fp.has ? '沒有人還能排：不是時段不合，就是工時已經滿了' : '這週還沒排班：先一鍵排班',
+        `補完還缺 ${fp.after} 人時（${fp.slotsAfter} 個時段）`],
+      from: [ref('wkSlots', w, `${w ? '下週' : '本週'}時段人力足夠`, ''), ref('prefRule', '', '適合度', '')],
+      to: fp.list.slice(0, 6).map((x, i) => ref('fillRow', `${w}|${i}`, `${wd(x.date)} ${hm(x.s)} ${name(st, x.sid)}`, `適合 ${r100(x.fit)}`))
+        .concat(H ? [ref('hire', `${H.best || L.HIRE[0].k}|${w}`, '新增人力試算', '')] : []),
+      why: [fp.list.length ? '請假、刪班或改了可上班時段之後，班表會出現缺口；一鍵配對只補缺口，不會打亂大家已經知道的班。' : fp.before ? '現有的人都排不進去了：長期缺人要招募（看新增人力試算），臨時缺人先找備用名單。' : '每個時段都夠了。'],
+      todo: [],
+    });
+  });
+  def('fillRow', 2, (st, D, a) => {
+    const [ws, is] = String(a).split('|');
+    const w = +ws ? 1 : 0;
+    const x = L.fillPreview(st, D.now, D.me.id, w).list[+is];
+    if (!x) return null;
+    const s = L.staffOf(st, x.sid);
+    const p = L.prefs(st, D.now)[x.sid];
+    const h = OS.HOURS.find((y) => Sch.covers(x, y));
+    return clean({
+      title: `一鍵配對：${L.dayLabel(x.date)} ${hm(x.s)}–${hm(x.e)}`,
+      value: name(st, x.sid),
+      calc: [`班別 ${hm(x.s)}–${hm(x.e)}，大部分在${L.BAND[x.band]}`,
+        `${name(st, x.sid)}排這個班的適合度 ${r100(x.fit)}（照班落在各時段的分鐘數，平均各時段的適合度）`,
+        `有薪工時 ${x.h} 小時 × 時薪 ${money(s.wage)} ＝ ${money(x.h * s.wage)}`,
+        p ? `近 ${L.PREF_DAYS / 7} 週：${p.label}` : ''],
+      from: [ref('pref', x.sid, `${name(st, x.sid)}的時段分析`, ''), h != null ? ref('cov', `${x.date}|${h}`, `${wd(x.date)} ${h}:00`, '') : null],
+      to: [ref('fillPre', w, '一鍵配對', '')],
+      why: ['能補到這個缺口的人裡，這位補到的缺人小時最多、浪費最少、成本最低，也比較常上這個時段。'],
+      todo: [],
+    });
+  });
+  def('standby', 2, (st, D, a) => {
+    const w = D.dates[1].includes(a) ? 1 : 0;
+    const x = L.standby(st, D.now, D.me.id, w).find((y) => y.date === a);
+    if (!x || x.past) return null;
+    return clean({
+      title: `${L.dayLabel(a)} 備用名單`,
+      value: `${sum(x.slots, (sl) => sl.c.length)} 人次`,
+      calc: [...x.slots.map((sl) => `${L.BAND[sl.band]}支援班 ${hm(sl.s)}–${hm(sl.e)}：${sl.c.length ? sl.c.map((c) => `${name(st, c.sid)}（適合 ${r100(c.fit)}）`).join('、') : '沒有人可以'}`),
+        '條件：那天沒排班、在可上班時段、排進去也不違反勞基法（單日工時、兩班間隔、每週工時、每週休息）',
+        '照適合度排前兩位'],
+      from: [ref('prefRule', '', '適合度', '')],
+      to: [ref('wkSlots', w, `${w ? '下週' : '本週'}時段人力足夠`, '')],
+      why: ['臨時有人請假、或來客比預估多，先找備用名單上的人：那天沒班、排進去也合法。'],
+      todo: [],
+    });
+  });
+  def('hire', 2, (st, D, a) => {
+    const [k, ws] = String(a).split('|');
+    const w = +ws ? 1 : 0;
+    const H = L.hireSim(st, D.now, D.me.id, w);
+    const h = H.list.find((x) => x.k === k);
+    if (!h) return null;
+    return clean({
+      title: `新增人力試算：${h.name}`,
+      value: `可補 ${h.gain} 人時`,
+      calc: [`假設多一位${h.name}：時薪 ${money(h.wage)}（店裡最低的兼職時薪）、每週最多 ${h.cap} 小時、每天都是「${OS.SEED.availName[h.av]}」`,
+        `現有人力一鍵配對後還缺 ${H.base.after} 人時`,
+        `多這一位再一鍵配對：還缺 ${h.after} 人時 → 少 ${H.base.after} − ${h.after} ＝ ${h.gain} 人時`,
+        h.n ? `這一位排到 ${h.n} 個班、${h.hrs} 小時：${h.shifts.slice(0, 4).map((x) => `${wd(x.date)} ${hm(x.s)}–${hm(x.e)}`).join('、')}${h.shifts.length > 4 ? '…' : ''}` : '排不到班：可上班時段對不上缺口',
+        `人力成本：${h.hrs} 小時 × ${money(h.wage)} ＝ ${money(h.cost)}`],
+      from: [ref('fillPre', w, '一鍵配對', '')],
+      to: H.list.filter((x) => x.k !== k).map((x) => ref('hire', `${x.k}|${w}`, x.name, `可補 ${x.gain} 人時`)),
+      why: [H.best === k ? '四種裡補到的缺口最多（一樣多就選便宜的）。' : h.gain ? '' : '這種人力補不到缺口：時段對不上，或缺口現有的人已經補得到。',
+        '試算只看這一週；實際招募還要看能不能長期配合。'],
+      todo: [],
+    });
+  });
+  def('mailTo', 2, (st, D) => {
+    const crew = L.crew(st);
+    const has = crew.filter((s) => s.email);
+    const b = L.mailBatches(st)[0];
+    return clean({
+      title: '發布班表時寄信給誰',
+      value: `${has.length} 位`,
+      calc: [`會排班的人 ${crew.length} 位，有填信箱的 ${has.length} 位：${has.map((s) => s.name).join('、') || '沒有'}`,
+        crew.length - has.length ? `沒填信箱的 ${crew.length - has.length} 位：${crew.filter((s) => !s.email).map((s) => s.name).join('、')}（只有系統內通知）` : '',
+        '每個人收到自己那一週的班：日期、時間、幾個班、幾小時',
+        st.demo ? '試用版不會真的寄出' : '正式版由伺服器寄出（要設定 RESEND_API_KEY 和 MAIL_FROM）'],
+      from: [],
+      to: b ? [ref('mailLog', b.k, '上次寄信', '')] : [],
+      why: ['員工不一定每天打開系統；寄到信箱比較不會漏看。信箱可以在「人員」幫員工填，也可以員工自己在班表頁填。'],
+      todo: [{ text: '去人員', view: 'team', rank: 2 }],
+    });
+  });
+  def('mailLog', 2, (st, D, a) => {
+    const b = L.mailBatches(st).find((x) => x.k === a);
+    if (!b) return null;
+    return clean({
+      title: `寄信紀錄：${L.dayLabel(b.date)} ${hm(b.t)}`,
+      value: `${b.list.length} 封`,
+      calc: [...Object.entries(b.n).map(([k, n]) => `${L.MAIL_ST[k] || k}：${n} 封`),
+        ...b.list.slice(0, 10).map((x) => `${name(st, x.to)}：${x.subj}・${L.MAIL_ST[x.st] || x.st}${x.err ? `（${x.err}）` : ''}`)],
+      from: [ref('mailTo', 1, '寄信給誰', '')],
+      to: [],
+      why: [b.n.nokey ? '伺服器還沒設定寄信服務，信沒有寄出；員工還是收到系統內通知。' : b.n.fail ? '有信寄失敗：檢查信箱有沒有打錯，或寄信服務的設定。' : b.n.demo ? '試用版只是示範，不會真的寄出。' : ''],
+      todo: [],
+    });
+  });
+  def('schedAuto', 2, (st, D) => {
+    const c = L.schedCfgOf(st);
+    const nx = L.schedNext(st, D.now);
+    const X = Sch.stats(D.v, 1);
+    const n1 = Sch.shifts(D.v, 1).length;
+    return clean({
+      title: '每週自動發布班表',
+      value: c.on ? `每週${OS.WEEK[c.dow]} ${hm(c.t)}` : '沒有開',
+      calc: c.on ? [`每週${OS.WEEK[c.dow]} ${hm(c.t)} 之後，第一次有人打開系統時執行`,
+        `下一次：${L.dayLabel(nx.date)} ${hm(nx.t)}`,
+        `下週現在：${n1 ? `${X.shifts} 個班，${D.v.pubW[1] ? '已經發布（到時候不用做）' : '還是草稿'}` : c.make ? '還沒排：到時候先一鍵排班' : '還沒排：到時候通知店長'}`,
+        n1 ? `勞基法：${X.bad ? `${X.bad} 項違規 → 到時候不會發布，會通知店長` : '沒有違規 → 會發布'}` : '',
+        `發布：通知全員，寄信給有填信箱的 ${L.crew(st).filter((s) => s.email).length} 位`] : ['還沒設定：每週要店長手動按「發布並通知員工」'],
+      from: [ref('wkLaw', 1, '下週勞基法檢查', ''), ref('wkSlots', 1, '下週時段人力足夠', '')],
+      to: [ref('mailTo', 1, '寄信給誰', '')],
+      why: ['每週固定同一個時間公布，員工比較好安排自己的時間。有勞基法違規就不發，避免發出去再改。'],
+      todo: [],
+    });
+  });
+  def('bk', 2, (st, D, a) => {
+    const [id, sid, date, s0, e0, own] = String(a).split('|');
+    const real = id ? st.shifts.find((x) => x.id === id) : null;
+    const sh = real ? { id: real.id, sid: real.sid, date: real.date, s: real.s, e: real.e } : { sid: own || undefined, date, s: +s0, e: +e0 };
+    if (!L.isDate(sh.date) || !(sh.e > sh.s)) return null;
+    const bk = L.backups(st, D.now, D.me.id, sh);
+    const i = sid ? bk.ok.findIndex((x) => x.sid === sid) : -1;
+    const b = i >= 0 ? bk.ok[i] : null;
+    const P = L.BK_PTS;
+    const what = `${L.dayLabel(sh.date)} ${hm(sh.s)}–${hm(sh.e)}${sh.sid ? `（原本 ${name(st, sh.sid)}）` : ''}`;
+    return clean({
+      title: b ? `備選人力：${name(st, b.sid)}` : `誰能接 ${what}`,
+      value: b ? `${b.score} 分` : `${bk.ok.length} 人能接`,
+      calc: b ? [what,
+        `適合度 ${r100(b.fit)}（這個班落在${L.BAND[bk.band]}為主）× ${P.fit} ÷ 100 → ${b.pts.fit} 分`,
+        `同組別：${b.same ? `是 → ${P.area} 分` : '不是 → 0 分'}`,
+        `這週已排 ${h1(b.weekH)} 小時、上限 ${b.cap} 小時，接了還可以 ${h1(b.left)} 小時 × ${P.perH}（最多 ${P.left}）→ ${b.pts.left} 分`,
+        `合計 ${b.pts.fit} ＋ ${b.pts.area} ＋ ${b.pts.left} ＝ ${b.score} 分，排第 ${i + 1}（第一位備選、第二位備用）`]
+        : [what, ...bk.ok.slice(0, 5).map((x, j) => `${j + 1}. ${name(st, x.sid)}：${x.score} 分（適合 ${r100(x.fit)}・還可以 ${h1(x.left)} 小時）`),
+          ...bk.blocked.map((x) => `${name(st, x.sid)}：不能接（${x.why}）`)],
+      from: b ? [ref('pref', b.sid, `${name(st, b.sid)}的時段分析`, '')] : [ref('prefRule', '', '適合度怎麼算', '')],
+      to: [],
+      why: ['能不能接先看請假、可上班時段和勞基法（單日 12 小時、兩班間隔 11 小時、每週工時、7 天休 1 天）；能接的人再照適合度、同組別、這週還有多少時數排順序。'],
+      todo: [],
+    });
+  });
+
   L.whyRank = (k) => RANK[k] || 3;
   // 連結沒寫數字時，補上那個數字現在的值（只算一層，不會互相無限呼叫）
   function fill(st, D, r) {
@@ -1583,6 +1800,12 @@
         ref('cmpTime', '', '平均結案', D.cmp.avgH != null ? `${D.cmp.avgH.toFixed(1)} 小時` : '—'),
         ref('cmpComp', '', '本月補償', money(D.cmp.comp)),
       ] },
+      D.mgr && L.fillPreview ? { title: '排班 → 發布', note: '預估 → 需要人數 → 一鍵排班（先排適合的時段）→ 一鍵配對補缺口 → 每週固定時間自動發布、寄信', nodes: [
+        ref('prefRule', '', '員工時段分析', `近 ${L.PREF_DAYS / 7} 週`),
+        ref('fillPre', 1, '一鍵配對（下週）', ''),
+        ref('schedAuto', '', '每週自動發布', ''),
+        ref('mailTo', 1, '寄信給', ''),
+      ].map((x) => fill(st, D, x)) } : null,
       D.rev && D.mgr ? { title: 'Google 評論 → 公關', note: '同步進來 → 交給客服同事 → 算公關風險 → 高風險立刻通知 → 期限內回覆 → 有具體事件的轉成客訴', nodes: [
         ref('revSync', '', '上次同步', D.rev.sync ? `${L.md(D.rev.sync.date)} ${hm(D.rev.sync.t)}` : '還沒同步'),
         ref('revRating', '', 'Google 評分', D.rev.rating != null ? `${D.rev.rating.toFixed(1)} ★` : '—'),

@@ -7,7 +7,7 @@ import vm from 'vm';
 
 const dir = path.join(process.cwd(), 'restaurant-os', 'js');
 const ctx = vm.createContext({ console });
-['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-reviews.js', 'live-demo.js', 'live-why.js', 'live-advice.js', 'live-chain.js', 'live-chain-ops.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f }));
+['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-staffing.js', 'live-reviews.js', 'live-demo.js', 'live-why.js', 'live-advice.js', 'live-chain.js', 'live-chain-ops.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f }));
 const L = ctx.OS.live;
 const C = L.chain;
 const OS = ctx.OS;

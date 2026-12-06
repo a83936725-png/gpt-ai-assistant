@@ -109,6 +109,8 @@
       const x = this.load();
       const sid = localStorage.getItem(MEKEY);
       const s = x && x.staff.find((y) => y.id === sid && y.active);
+      // 每週自動發布：時間到了，打開時做一次（單機版不會真的寄信）
+      if (s && L.schedTick && L.schedTick(x)) { L.mailMark(x, 'local'); this.save(x); }
       return s ? { me: sid, state: L.visible(x, sid), pinTemp: !!s.pinTemp } : null;
     },
     async act(type, arg) {
@@ -116,6 +118,7 @@
       const sid = localStorage.getItem(MEKEY);
       if (!x || !sid) { const e = new Error('請重新登入'); e.status = 401; throw e; }
       const msg = L.act(x, type, await prepPin(arg), sid);
+      if (L.mailMark) L.mailMark(x, 'local');
       this.save(x);
       return { msg, ...(await this.session()) };
     },
@@ -762,6 +765,11 @@
       case 'week': ui.week = +d.w; render(); break;
       case 'auto': if (!OS.sched.shifts(D.v, ui.week).length || sure('重新產生會取代目前的草稿與還沒開始的班，確定嗎？')) run('autoSchedule', { w: ui.week }); break;
       case 'publish': run('publish', { w: ui.week }); break;
+      case 'fill': run('fillGaps', { w: ui.week }); break;
+      case 'schedCfgOpen': m(V.schedCfgModal(st, D)); break;
+      case 'schedCfgSave': run('schedCfg', { on: $('#sc-on').checked, dow: Number(val('#sc-dow')), t: Number(val('#sc-t')), make: $('#sc-make').checked }); break;
+      case 'hireOpen': m(V.staffModal(st, D, null, { k: d.k, w: Number(d.w) })); break;
+      case 'myEmail': run('setEmail', { email: val('#me-email') }); break;
       case 'clearWeek': if (sure(`確定清除${ui.week ? '下週' : '本週還沒到'}的班嗎？`)) run('clearWeek', { w: ui.week }); break;
       case 'shift': m(D.mgr ? V.shiftModal(st, D, { id: d.id }) : V.swapModal(st, D, d.id)); break;
       case 'addshift': m(V.shiftModal(st, D, { sid: d.sid, date: d.date })); break;
@@ -775,7 +783,8 @@
       }
       case 'shiftDel': if (sure('確定刪除這個班？')) run('editShift', { id: d.id, remove: true }); break;
       case 'swapSend': run('swapReq', { shift: d.id, to: val('#sw-to'), why: val('#sw-why') }); break;
-      case 'leave': run('leaveDecide', { id: d.id, ok: d.ok === '1' }); break;
+      case 'leave': run('leaveDecide', { id: d.id, ok: d.ok === '1', cover: d.cover === '1' }); break;
+      case 'shiftTo': run('editShift', { id: d.id, to: d.to }); break;
       case 'swap': run('swapDecide', { id: d.id, ok: d.ok === '1' }); break;
       case 'leaveSend': run('leaveReq', { date: val('#lv-day'), why: val('#lv-why') }); break;
       case 'receive': m(V.receiveModal(st, D, d.id)); break;
@@ -803,7 +812,9 @@
       case 'dayClose': if (!val('#dc-rev') || !val('#dc-orders')) { toast('營收和單數要填'); return; } run('dayClose', { date: val('#dc-date'), rev: val('#dc-rev'), orders: val('#dc-orders'), dine: val('#dc-dine'), take: val('#dc-take'), deliv: val('#dc-deliv'), note: val('#dc-note') }); break;
       case 'staffNew': m(V.staffModal(st, D, null)); break;
       case 'staffEdit': m(V.staffModal(st, D, d.id)); break;
-      case 'staffSave': run('staffSave', { id: d.id || null, name: val('#sf-name'), title: val('#sf-title'), role: val('#sf-role'), area: val('#sf-area'), wage: val('#sf-wage'), ft: val('#sf-ft') === '1', cap: val('#sf-cap'), pin: val('#sf-pin') }); break;
+      case 'staffSave': run('staffSave', {
+        id: d.id || null, name: val('#sf-name'), title: val('#sf-title'), role: val('#sf-role'), area: val('#sf-area'), wage: val('#sf-wage'), ft: val('#sf-ft') === '1', cap: val('#sf-cap'), pin: val('#sf-pin'), email: val('#sf-email'), ...(d.apply ? { apply: d.apply, w: Number(d.w) } : {}),
+      }); break;
       case 'staffOff': if (sure('停用後他就不能登入，之後的班也會移除（打卡紀錄保留）。確定嗎？')) run('staffRemove', { id: d.id }); break;
       case 'pin': m(V.pinModal(st, D, false)); break;
       case 'hqPin': m(V.pinModal(null, null, false, 'hqPinSave')); break;

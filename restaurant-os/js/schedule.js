@@ -25,6 +25,22 @@
   const isK = (st, sid) => OS.staffOf(st, sid).area === 'kitchen';
   const covers = (sh, h) => sh.s <= h * 60 + 30 && sh.e > h * 60 + 30;
   Sch.covers = covers; // 這個班有沒有涵蓋 h 點（以 h:30 為準）
+  // 時段：分析每個人常上、適合哪個時段（live-staffing.js），AI 排班也照這個加分
+  Sch.BANDS = [
+    { k: 'am', n: '早上', s: 9 * 60, e: 11 * 60 },
+    { k: 'noon', n: '中午', s: 11 * 60, e: 14 * 60 },
+    { k: 'aft', n: '下午', s: 14 * 60, e: 17 * 60 },
+    { k: 'eve', n: '晚上', s: 17 * 60, e: 22 * 60 },
+  ];
+  Sch.ov = (sh, b) => Math.max(0, Math.min(sh.e, b.e) - Math.max(sh.s, b.s)); // 班和時段重疊幾分鐘
+  Sch.bandOf = (sh) => Sch.BANDS.reduce((best, b) => (Sch.ov(sh, b) > Sch.ov(sh, best) ? b : best), Sch.BANDS[0]).k;
+  // 這個人排這個班有多適合（0–1）：照班落在各時段的分鐘數，加權平均那個人各時段的適合度
+  Sch.fitOf = (fit, sh) => {
+    if (!fit) return 0;
+    const tot = Sch.BANDS.reduce((n, b) => n + Sch.ov(sh, b), 0);
+    return tot ? Sch.BANDS.reduce((n, b) => n + Sch.ov(sh, b) * (fit[b.k] || 0), 0) / tot : 0;
+  };
+  Sch.PREF_PTS = 4; // 適合度 1 加 4 分（補到一個缺人的小時是 10 分）：同樣能補缺口時，先排常上這個時段的人
 
   Sch.coverage = function coverage(st, w) {
     const list = Sch.shifts(st, w);
@@ -120,12 +136,15 @@
     };
   };
 
-  /* ---------- AI 自動排班（下週） ---------- */
-  Sch.auto = function auto(st, wk, fromDay) {
+  /* ---------- AI 自動排班（下週） ----------
+     o.fill：一鍵配對＝已經排好的班全部保留，只幫缺人的時段補人（已發布的週，補上的班直接生效）
+     st.pref（選填）：{ 員工: { 時段: 適合度 0–1 } }，同樣能補缺口時，先排常上這個時段的人 */
+  Sch.auto = function auto(st, wk, fromDay, o) {
     const w = wk == null ? 1 : wk;
     const from = fromDay || 0;
-    const keep = Sch.shifts(st, w).filter((x) => x.d < from);
-    st.shifts = st.shifts.filter((x) => (x.w || 0) !== w || x.d < from);
+    const fill = !!(o && o.fill);
+    const keep = fill ? Sch.shifts(st, w) : Sch.shifts(st, w).filter((x) => x.d < from);
+    if (!fill) st.shifts = st.shifts.filter((x) => (x.w || 0) !== w || x.d < from);
     const prevSun = w ? Sch.shifts(st, w - 1).filter((x) => x.d === 6) : [];
     const need = [];
     const kNeed = [];
@@ -152,12 +171,15 @@
     // 1. 店長：從預估最高的一天排起，上收店班（打烊的日結、叫貨要店長做）；排滿 5 天，登記不行的那天跳過
     const dayLoad = OS.WEEK.map((_, d) => ({ d, f: sum(OS.HOURS, (h) => Sch.fc(st, w, d, h)) })).filter((x) => x.d >= from).sort((a, b) => a.f - b.f);
     const full = T.find((t) => t.k === '收店');
-    st.staff.filter((s) => s.area === 'manager').forEach((s) => {
-      dayLoad.slice().reverse().forEach(({ d }) => { if (ok(s, d, full)) put(s, d, full); });
-    });
-    // 2. 每天 09:30 要有一位廚房全職備料
+    if (!fill) {
+      st.staff.filter((s) => s.area === 'manager').forEach((s) => {
+        dayLoad.slice().reverse().forEach(({ d }) => { if (ok(s, d, full)) put(s, d, full); });
+      });
+    }
+    // 2. 每天 09:30 要有一位廚房全職備料（一鍵配對：那天已經有人備料就不用）
     const early = T.find((t) => t.k === '早班');
     for (let d = from; d < 7; d += 1) {
+      if (fill && plan.some((p) => p.d === d && p.s <= early.s && p.e > early.s && OS.staffOf(st, p.sid).area === 'kitchen')) continue; // eslint-disable-line no-continue
       const k = st.staff.filter((s) => s.area === 'kitchen' && s.ft && ok(s, d, early)).sort((a, b) => hoursOf(a.id) - hoursOf(b.id))[0];
       if (k) put(k, d, early);
     }
@@ -177,7 +199,7 @@
             });
             if (!gain) return;
             const wh = OS.workH(t);
-            const base = gain * 10 - waste * 4 - (wh * s.wage) / 200;
+            const base = gain * 10 - waste * 4 - (wh * s.wage) / 200 + (st.pref ? Sch.PREF_PTS * Sch.fitOf(st.pref[s.id], t) : 0);
             // 先比分數，比目前最好的高才檢查能不能排（勞基法檢查比較花時間；結果和先檢查一樣）
             if (best && base + (s.ft ? wh * 1.5 : 0) <= best.score) return;
             const score = base + (s.ft && hoursOf(s.id) < 32 ? wh * 1.5 : 0);
@@ -190,12 +212,25 @@
       if (!best) break;
       put(best.s, best.d, best.t);
     }
-    plan.filter((p) => !p.kept).forEach(({ kept, ...p }) => { st.seq.shift += 1; st.shifts.push({ id: `sh${st.seq.shift}`, ...p, late: 0, draft: true }); });
-    setPub(st, w, false);
+    const added = [];
+    const pub = fill && isPub(st, w);
+    plan.filter((p) => !p.kept).forEach(({ kept, ...p }) => { st.seq.shift += 1; const sh = { id: `sh${st.seq.shift}`, ...p, late: 0 }; if (!pub) sh.draft = true; st.shifts.push(sh); added.push(sh); });
     const x = Sch.stats(st, w);
     const wn = w ? '下週' : '本週';
+    if (fill) {
+      st.added = added;
+      OS.log(st, 'shift', `${OS.actor(st)}一鍵配對${wn}缺人的時段`, [
+        added.length ? `補了 ${added.length} 個班、${sum(added, OS.workH)} 小時：${added.slice(0, 4).map((sh) => `${OS.staffOf(st, sh.sid).name} 週${OS.WEEK[sh.d]} ${hm(sh.s)}–${hm(sh.e)}`).join('、')}${added.length > 4 ? '…' : ''}` : '沒有可以補的人（可上班時段、工時上限或勞基法不允許）',
+        '已經排好的班都沒動',
+        `${x.okSlots}/${x.slots} 個時段人力足夠${x.short.length ? `，還有 ${x.short.length} 個時段沒人可排` : ''}`,
+        pub ? '這週已經發布：補上的班直接通知當事人' : '還是草稿，發布後員工才看得到',
+      ]);
+      return added.length ? `補了 ${added.length} 個班，${x.okSlots}/${x.slots} 時段足夠` : '沒有可以補的人';
+    }
+    setPub(st, w, false);
     OS.log(st, 'shift', `${OS.actor(st)}用 AI 產生${wn}班表草稿`, [
       `依${wn}${from ? `週${OS.WEEK[from]}起` : ''}預估 ${sum(dayLoad, (y) => y.f)} 單、${st.staff.length} 位員工的可上班時段與請假`,
+      ...(st.pref ? ['同樣能補缺口時，先排常上、適合這個時段的人（看近 8 週的班）'] : []),
       `${x.shifts} 個班、${x.hours} 小時、人力成本約 ${OS.money(x.cost)}`,
       `${x.okSlots}/${x.slots} 個時段人力足夠${x.short.length ? `，${x.short.length} 個時段沒人可排` : ''}`,
       `勞基法：${x.bad ? `${x.bad} 項違規` : '沒有違規'}`,

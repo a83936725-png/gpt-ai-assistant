@@ -6,7 +6,7 @@ import vm from 'vm';
 
 const dir = path.join(process.cwd(), 'restaurant-os', 'js');
 const ctx = vm.createContext({ console });
-['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-reviews.js', 'live-demo.js', 'live-why.js', 'live-advice.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f }));
+['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-staffing.js', 'live-reviews.js', 'live-demo.js', 'live-why.js', 'live-advice.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f }));
 const L = ctx.OS.live;
 const DAY = '2026-12-03';
 const at = (h, m = 0, d = DAY) => Date.parse(`${d}T00:00:00+08:00`) + (h * 60 + m) * 60000;

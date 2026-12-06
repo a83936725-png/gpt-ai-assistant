@@ -689,3 +689,23 @@ button.kpi:hover .l:has(.hint)::after{content:none}
   .kpi .v[data-dlt]::after{content:none}
   .toast,.peek{transition:none}
 }
+
+/* 排班升級：一鍵排班三步、員工時段分析、新增人力試算 */
+#sch1 .steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+#sch1 .step{background:var(--sf);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:6px}
+#sch1 .step b{display:flex;align-items:center;gap:8px;font-size:15px}
+#sch1 .step .no{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:99px;background:var(--ink);color:var(--bg);font-size:12.5px}
+#sch1 .step p{font-size:13.5px;color:var(--mute);flex:1}
+#sch1 .step .bt{display:flex;gap:8px;flex-wrap:wrap}
+@media(max-width:760px){#sch1 .steps{grid-template-columns:1fr}}
+.autoline{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:14px}
+table.pref td{padding:4px 6px;vertical-align:middle}
+table.pref .pc{all:unset;box-sizing:border-box;display:block;min-width:76px;cursor:pointer;border-radius:8px;padding:6px 8px;background:linear-gradient(90deg,color-mix(in srgb,var(--s2) 20%,var(--bg)) var(--p),var(--sf) var(--p))}
+table.pref .pc>span:first-child{font-weight:700;font-variant-numeric:tabular-nums}
+table.pref .pc small{display:block;font-size:12px;color:var(--ink)}
+table.pref td.best .pc{box-shadow:inset 0 0 0 2px var(--s2)}
+table.pref .pc:focus-visible{outline:2px solid var(--red);outline-offset:1px}
+.hires{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.hire{background:var(--sf);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.hire.best{box-shadow:inset 0 0 0 2px var(--green)}
+.hire .big{font-size:18px;font-weight:700}

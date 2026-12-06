@@ -6,7 +6,7 @@ import vm from 'vm';
 
 const dir = path.join(process.cwd(), 'restaurant-os', 'js');
 const ctx = vm.createContext({ console });
-['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-reviews.js', 'live-demo.js', 'live-why.js', 'live-advice.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f }));
+['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-staffing.js', 'live-reviews.js', 'live-demo.js', 'live-why.js', 'live-advice.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f }));
 const L = ctx.OS.live;
 const OS = ctx.OS;
 const DAY = '2026-12-05'; // 週六
@@ -553,7 +553,7 @@ describe('客訴：登記、指派、結案、補償記到支出', () => {
     expect(st.msgs[1].to).toBe('u4'); // 登記的人收到結案通知
     const D1 = L.derive(st, 'u1', CLOSE);
     expect(D1.fin.other).toBe(D0.fin.other + 1200);
-    expect(D1.fin.net).toBe(D0.fin.net - 1200);
+    expect(D1.fin.net).toBeCloseTo(D0.fin.net - 1200, 6); // 浮點數加減：差在小數點後十幾位
     expect(D1.cmp.comp).toBe(D0.cmp.comp + 1200);
     expect(D1.cmp.open).toHaveLength(D0.cmp.open.length - 1);
     expect(() => L.act(st, 'cmpNote', { id: x.id, text: '再補充一下' }, 'u4', CLOSE)).toThrow(/已經結案/);

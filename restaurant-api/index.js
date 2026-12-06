@@ -16,7 +16,9 @@
  * Env: KV_REST_API_URL + KV_REST_API_TOKEN（或 UPSTASH_REDIS_REST_URL/TOKEN，或 Vercel 自訂前綴的 *_REST_API_URL/TOKEN）存資料；
  *      RESTAURANT_AUTH_SECRET（≥32 字元；沒有就用 MOM_AUTH_SECRET，再沒有就自動產生一組存在資料庫）；
  *      RESTAURANT_SETUP_KEY（選填：開通時要輸入的開通碼，避免別人搶先開通）；
- *      GOOGLE_PLACES_API_KEY（選填：Google 評論。要在 Google Cloud 開通 Places API (New)；金鑰只放在伺服器，不會送到瀏覽器）。 */
+ *      GOOGLE_PLACES_API_KEY（選填：Google 評論。要在 Google Cloud 開通 Places API (New)；金鑰只放在伺服器，不會送到瀏覽器）；
+ *      RESEND_API_KEY + MAIL_FROM（選填：發布班表時寄給員工。MAIL_FROM 例如「日日麵飯館 <schedule@你的網域>」，網域要先在 Resend 驗證）。
+ * 每週自動發布班表（live-staffing.js 的 schedTick）沒有排程器：時間到了之後，第一個打開系統或做操作的人觸發（GET /state、POST /action）。 */
 import express from 'express';
 import crypto from 'crypto';
 import fs from 'fs';
@@ -33,7 +35,7 @@ const RKEY = 'ros:revs'; // 各店的資料版本（總部同步時先比這個�
 const LOCK = 'ros:lock';
 const TTL = 30 * 86400;
 const PIN = /^\d{4,8}$/;
-const ENGINE = ['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-reviews.js', 'live-chain.js', 'live-chain-ops.js'];
+const ENGINE = ['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-staffing.js', 'live-reviews.js', 'live-chain.js', 'live-chain-ops.js'];
 
 // 跟瀏覽器同一份營運規則，在隔離的 context 裡執行
 export function loadEngine(dir = path.join(process.cwd(), 'restaurant-os', 'js')) {
@@ -158,6 +160,49 @@ export function createRestaurantRouter({
   }
   const revOk = (a) => !!a.s && ((L.RANK[a.s.role] || 0) >= 2 || L.revIsCs(a.st, a.s.id));
 
+  /* ---------- 寄信：發布班表時把每個人自己的班寄到信箱（Resend）。金鑰只在伺服器 ---------- */
+  const mailKey = () => String(env.RESEND_API_KEY || '').trim();
+  const mailFrom = () => String(env.MAIL_FROM || '').trim();
+  const MAIL_MAX = 100; // Resend 一次批次最多 100 封；多的留到下一次
+  // 把 outbox 裡「等待寄出」的信寄掉，改成已寄出／寄送失敗／沒設定。有改到就回 true（要存檔）
+  async function sendMails(st) {
+    const q = (st.outbox || []).filter((x) => x.st === 'wait');
+    if (!q.length) return false;
+    if (!mailKey() || !mailFrom()) { q.forEach((x) => { x.st = 'nokey'; }); return true; }
+    const list = [];
+    q.forEach((x) => {
+      const s = L.staffOf(st, x.to);
+      if (!s || !s.active || !s.email) x.st = 'noaddr'; else if (list.length < MAIL_MAX) list.push([x, s.email]);
+    });
+    if (!list.length) return true;
+    let err = '';
+    try {
+      const r = await fetchImpl('https://api.resend.com/emails/batch', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${mailKey()}`, 'Content-Type': 'application/json', 'Idempotency-Key': `ros-${st.epoch || ''}-${list.map(([x]) => x.id).join('.')}`.slice(0, 256),
+        },
+        body: JSON.stringify(list.map(([x, to]) => ({
+          from: mailFrom(), to: [to], subject: x.subj, text: x.text,
+        }))),
+        signal: AbortSignal.timeout(6000), // 在寫入鎖裡面寄，不能等太久
+      });
+      const why = {
+        401: '寄信金鑰不能用', 403: '寄信金鑰不能用', 422: '寄件人或信箱格式不被接受', 429: '寄信額度用完',
+      };
+      if (!r.ok) err = why[r.status] || `寄信服務回應 ${r.status}`;
+    } catch (e) { err = '連不上寄信服務'; }
+    list.forEach(([x]) => { x.st = err ? 'fail' : 'sent'; if (err) x.err = err; });
+    return true;
+  }
+  // 時間到了就自動發布下週班表（每週固定），再把等待寄出的信寄掉；有改到就回 true
+  const tickStore = async (st) => {
+    const t = L.schedTick(st, now());
+    const m = await sendMails(st);
+    return !!t || m;
+  };
+  const pending = (st) => L.schedDue(st, now()) || (st.outbox || []).some((x) => x.st === 'wait');
+
   const config = async () => {
     const st = await load();
     const base = {
@@ -169,6 +214,7 @@ export function createRestaurantRouter({
       needKey: !st && !!env.RESTAURANT_SETUP_KEY,
       sample: !!st && st.staff.some((s) => s.active && s.pinTemp && s.role !== 'owner'),
       google: !!gKey(), // 伺服器有沒有設定 Google 評論的金鑰（只回有沒有，不回金鑰）
+      mail: !!(mailKey() && mailFrom()), // 有沒有設定寄信
     };
     const meta = st && (await loadMeta());
     if (!meta) return base;
@@ -308,6 +354,16 @@ export function createRestaurantRouter({
       res.json(hqSession(a.meta, await loadAll(a.meta), a.m));
       return;
     }
+    // 每週自動發布的時間到了（或有信還沒寄）：拿鎖、重新讀、執行、存檔，再回整份資料
+    if (pending(a.st)) {
+      const out = await locked(async () => {
+        const b = await auth(req);
+        if (await tickStore(b.st)) { if (b.meta) await saveSt(b.at, b.st); else await store.setJson(KEY, b.st); }
+        return b;
+      });
+      res.json(session(out.st, a.s.id, out.meta, out.at));
+      return;
+    }
     if (req.query.rev != null && String(a.st.rev) === String(req.query.rev)) { res.json({ same: true, rev: a.st.rev }); return; }
     res.json(session(a.st, a.s.id, a.meta, a.at));
   }));
@@ -347,7 +403,9 @@ export function createRestaurantRouter({
         st, s, meta, at,
       } = await auth(req); // 拿到鎖之後重新讀，避免蓋掉別人剛存的
       const tv = s.tv || 1;
+      L.schedTick(st, now()); // 時間到了先自動發布，再做這次的操作
       const msg = L.act(st, type, arg, s.id, now());
+      await sendMails(st); // 發布班表、核准代班……產生的信
       if (meta) await saveSt(at, st); else await store.setJson(KEY, st);
       return {
         st, msg, me: st.staff.find((x) => x.id === s.id), tv, meta, at,

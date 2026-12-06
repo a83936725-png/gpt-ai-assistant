@@ -112,9 +112,14 @@
     const ev = (min, fn) => E.push({ min, fn });
     const shifts = st.shifts.filter((x) => x.date === date && !x.draft).sort((a, b) => a.s - b.s || a.sid.localeCompare(b.sid));
 
-    // 排班：週一排下週草稿、週四發布（HR-01）
+    // 排班：週一排下週草稿；週四 15:00 系統自動發布並寄信（HR-01）。萬一有勞基法違規沒發布，店長手動發布
     if (dow === 0) ev(10 * 60, () => { const mon = L.addDays(L.monday(date), 7); if (!st.shifts.some((x) => x.date >= mon && x.date < L.addDays(mon, 7))) run(st, 'autoSchedule', { w: 1 }, MGR, date, 10 * 60); });
-    if (dow === 3) ev(15 * 60, () => run(st, 'publish', { w: 1 }, MGR, date, 15 * 60));
+    if (dow === 3) {
+      ev(15 * 60, () => {
+        if (L.schedTick) L.schedTick(st, at(date, 15 * 60));
+        if (!st.pub[L.addDays(L.monday(date), 7)]) run(st, 'publish', { w: 1 }, MGR, date, 15 * 60);
+      });
+    }
 
     // 打卡：大多提早幾分鐘到；少數遲到；三天前有人忘了打下班卡；今天昨晚加排的午間支援遲到
     const crew = (x) => !['u2', 'u3', 'u4'].includes(x.sid);
@@ -189,7 +194,7 @@
           const sid = ['u7', 'u8', 'u6', 'u9', 'u5'].find((x) => !st.shifts.some((y) => y.sid === x && y.date === day && y.s < 15 * 60 && y.e > 12 * 60));
           if (sid) run(st, 'addShift', { sid, date: day, s: 12 * 60, e: 15 * 60 }, MGR, date, 18 * 60);
         }],
-        [15 * 60 + 30, () => run(st, 'leaveReq', { date: L.addDays(L.monday(day), 12), why: '家裡有事' }, 'u8', date, 15 * 60 + 30)],
+        [15 * 60 + 30, () => run(st, 'leaveReq', { date: L.addDays(L.monday(day), 11), why: '家裡有事' }, 'u8', date, 15 * 60 + 30)],
         [20 * 60 + 10, () => { const sh = st.shifts.filter((x) => x.sid === 'u7' && x.date > day && !x.draft).sort((a, b) => a.date.localeCompare(b.date))[0]; if (sh) run(st, 'swapReq', { shift: sh.id, to: 'u6', why: '學校考試' }, 'u7', date, 20 * 60 + 10); }]],
       0: [[10 * 60 + 20, () => run(st, 'ask', { q: '停電怎麼辦' }, 'u3', date, 10 * 60 + 20)]],
     };
@@ -310,6 +315,9 @@
     run(st, 'finSet', { fixed: o.rent ? FIXED.map((f) => (f.name === '房租' ? { ...f, amt: o.rent } : f)) : FIXED, deliv: 30 }, OWNER, from, 7 * 60 + 30);
     if (o.roy) st.fin.roy = { ...o.roy };
     run(st, 'revSet', { cs: ['u4', 'u6'] }, MGR, from, 7 * 60 + 35); // Google 評論交給外場組長和櫃台
+    // 班表：每週四 15:00 自動發布下週、寄信給有填信箱的人（範例信箱都是 example.com，試用版不會真的寄）
+    ['u2', 'u3', 'u4', 'u5', 'u6', 'u8'].forEach((sid) => { const s = L.staffOf(st, sid); if (s) s.email = `${sid}.demo@example.com`; });
+    if (L.A.schedCfg) run(st, 'schedCfg', { on: true, dow: 3, t: 15 * 60, make: true }, MGR, from, 7 * 60 + 40);
     run(st, 'autoSchedule', { w: 0 }, MGR, from, 8 * 60);
     run(st, 'publish', { w: 0 }, MGR, from, 8 * 60 + 5);
     return DEMO.advance(st, at(from, 8 * 60 + 5), targetTs, o.hooks);

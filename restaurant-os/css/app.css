@@ -717,6 +717,8 @@ table.pref .pc:focus-visible{outline:2px solid var(--red);outline-offset:1px}
 .sbgrid .sbw:focus-visible{outline:2px solid var(--red)}
 .sbgrid .sbb{display:flex;gap:6px;flex-wrap:wrap;padding:0 12px 10px}
 h3.sub.lnhd{margin-top:18px}
+/* 徵人：手機上按鈕換到下一行，日期時間不會被擠成一個字一行 */
+@media(max-width:600px){.li.wr{flex-wrap:wrap}.li.wr .m{flex:1 1 calc(100% - 96px)}.li.wr>.btn{margin-left:0}}
 .lnrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .lnrow .btn{margin-left:auto}
 ol.howto{padding-left:1.4em;margin:10px 0;display:grid;gap:8px}

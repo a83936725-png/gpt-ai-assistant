@@ -214,7 +214,7 @@
     if (!list.length) return '';
     return `<section class="pn mt" id="calls"><h2>臨時徵人<span class="r">店長問你能不能來</span></h2><div class="list">${list.map((c) => {
       const can = c.st === 'open' && !c.no.includes(me);
-      return `<div class="li"><span class="chip ${can ? 'red' : c.took === me ? 'green' : ''}">徵人</span><button class="m" ${whyAttr('call', c.id)}><b>${L.slotText(c)}</b><p>${esc(c.why || '臨時缺人')}・${callState(c, me)}</p></button>${can ? `<button class="btn sm p" data-act="callYes" data-id="${c.id}">我可以</button><button class="btn sm" data-act="callNo" data-id="${c.id}">這次不行</button>` : ''}</div>`;
+      return `<div class="li wr"><span class="chip ${can ? 'red' : c.took === me ? 'green' : ''}">徵人</span><button class="m" ${whyAttr('call', c.id)}><b>${L.slotText(c)}</b><p>${esc(c.why || '臨時缺人')}・${callState(c, me)}</p></button>${can ? `<button class="btn sm p" data-act="callYes" data-id="${c.id}">我可以</button><button class="btn sm" data-act="callNo" data-id="${c.id}">這次不行</button>` : ''}</div>`;
     }).join('')}</div><p class="note mt" data-nowhy>只問排進去也合法的人（可上班時段、勞基法都檢查過），先回「我可以」的人排進去。</p></section>`;
   }
   function callSection(st, D) {
@@ -228,7 +228,7 @@
     };
     const rows = list.map((c) => {
       const wait = c.st === 'open' ? c.ask.find((b) => !c.no.includes(b.sid)) : null;
-      return `<div class="li"><span class="chip ${chip[c.st]}">${L.CALL_ST[c.st]}</span><button class="m" ${whyAttr('call', c.id)}><b>${L.slotText(c)}${c.why ? `・${esc(c.why)}` : ''}</b><p>${detail(c)}</p></button>${st.demo && wait ? `<button class="btn sm" data-act="demoMe" data-id="${wait.sid}">試用：換成${nm(st, wait.sid)}回覆</button>` : ''}${c.st === 'open' ? `<button class="btn sm" data-act="callOff" data-id="${c.id}">取消</button>` : ''}</div>`;
+      return `<div class="li wr"><span class="chip ${chip[c.st]}">${L.CALL_ST[c.st]}</span><button class="m" ${whyAttr('call', c.id)}><b>${L.slotText(c)}${c.why ? `・${esc(c.why)}` : ''}</b><p>${detail(c)}</p></button>${st.demo && wait ? `<button class="btn sm" data-act="demoMe" data-id="${wait.sid}">試用：換成${nm(st, wait.sid)}回覆</button>` : ''}${c.st === 'open' ? `<button class="btn sm" data-act="callOff" data-id="${c.id}">取消</button>` : ''}</div>`;
     }).join('');
     return `<section class="pn mt" id="calls"><h2>臨時徵人<span class="r">先回先排</span></h2>${rows ? `<div class="list">${rows}</div>` : '<p class="empty">還沒有徵人。</p>'}
       <p class="note mt" data-nowhy>有人臨時不能來：點班表上的班 →「問備用名單」；請假：按「核准並問備用名單」；某天要多一個人：在備用名單按「問中午／問晚上」。只問排進去也合法的人，一起問，先回「我可以」的人排進去；班開始了還沒人接就結束。有綁定 LINE 的人在 LINE 上就能直接回覆。</p></section>`;

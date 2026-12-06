@@ -1,0 +1,8 @@
+{
+  "template": "facts",
+  "title": "這是一個故意寫錯的範例，用來測試檢查規則",
+  "facts": [
+    { "head": "滴雞精", "body": "保證改善體質" }
+  ],
+  "approved": { "by": "", "date": "" }
+}

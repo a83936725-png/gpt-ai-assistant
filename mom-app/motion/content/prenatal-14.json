@@ -1,0 +1,10 @@
+{
+  "template": "number",
+  "title": "懷孕期間的公費產檢",
+  "number": 14,
+  "unit": "次",
+  "caption": "2023 年起，從 8 週到 40 週",
+  "source": "衛生福利部國民健康署",
+  "note": "實際時程依醫師安排",
+  "approved": { "by": "", "date": "" }
+}

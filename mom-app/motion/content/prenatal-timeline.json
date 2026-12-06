@@ -1,0 +1,15 @@
+{
+  "template": "steps",
+  "title": "三次超音波和重要篩檢",
+  "steps": [
+    { "when": "8 週", "what": "第一次超音波：確認胎心", "highlight": true },
+    { "when": "15–20 週", "what": "可討論母血唐氏症篩檢" },
+    { "when": "20 週前後", "what": "第二次超音波", "highlight": true },
+    { "when": "24–28 週", "what": "妊娠糖尿病和貧血檢驗" },
+    { "when": "32 週", "what": "第三次超音波", "highlight": true },
+    { "when": "35–37 週", "what": "乙型鏈球菌篩檢" }
+  ],
+  "source": "國民健康署 14 次公費產檢",
+  "note": "建議週數為常見安排，依醫師安排",
+  "approved": { "by": "", "date": "" }
+}

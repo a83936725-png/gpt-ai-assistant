@@ -27,7 +27,9 @@ describe('server resilience', () => {
     origin = `http://127.0.0.1:${server.address().port}`;
   });
 
+  // fetch 會留著 keep-alive 連線，直接 close 要等連線逾時（負載高時超過 5 秒）：先把連線關掉
   afterAll(() => new Promise((resolve) => {
+    server.closeAllConnections();
     server.close(resolve);
   }));
 
@@ -71,7 +73,9 @@ describe('private files next to the web apps', () => {
     origin = `http://127.0.0.1:${server.address().port}`;
   });
 
+  // fetch 會留著 keep-alive 連線，直接 close 要等連線逾時（負載高時超過 5 秒）：先把連線關掉
   afterAll(() => new Promise((resolve) => {
+    server.closeAllConnections();
     server.close(resolve);
   }));
 

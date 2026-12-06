@@ -579,6 +579,77 @@ describe('猜 PIN：不同網路分開算，一天的上限只擋新的網路', 
   });
 });
 
+describe('店長重設 PIN 會解除停用；舊門市的公開範例 PIN 不能再用', () => {
+  let srv; let base; let db; let owner; const clock = T0;
+  const temp = {};
+  const opt = (ip, t) => ({ headers: { 'x-real-ip': ip, ...(t ? { Authorization: `Bearer ${t}` } : {}) } });
+  const login = (ip, sid, pin) => api.post(`${base}/login`, { sid, pin }, opt(ip));
+  const reset = (p, pin) => api.post(`${base}/action`, {
+    type: 'staffSave',
+    arg: {
+      id: p.id, name: p.name, title: p.title, role: 'staff', area: 'floor', wage: 210, ft: true, pin,
+    },
+  }, opt('1.1.1.1', owner));
+  beforeAll(async () => {
+    db = new RedisRestStore({ url: 'https://kv.example', token: 't', http: fakeRedis({ now: () => clock }) });
+    ({ server: srv, base } = await serve(createRestaurantRouter({
+      store: db,
+      env: {
+        NODE_ENV: 'test', VERCEL: '1', RESTAURANT_SETUP_KEY: 'open-sesame', RESTAURANT_AUTH_SECRET: 'u'.repeat(40),
+      },
+      now: () => clock,
+      OS,
+    })));
+    const r = await api.post(`${base}/setup`, {
+      key: 'open-sesame', store: '測試店', name: '林老闆', pin: '567890', sample: true,
+    }, opt('1.1.1.1'));
+    owner = r.data.token;
+    r.data.tempPins.forEach((p) => { temp[p.name] = p; });
+  });
+  afterAll(() => close(srv));
+
+  test('有人在店裡共用的 Wi-Fi 一直猜到本人被停用：老闆幫他重設 PIN 後，同一個網路馬上能登入；之後再猜錯照樣從頭算', async () => {
+    const mei = temp['王小美'];
+    const wrong = await [...Array(6)].reduce(async (p) => [...(await p), (await login('9.9.9.9', mei.id, '000000')).status], Promise.resolve([]));
+    expect(wrong.slice(0, 4)).toEqual([401, 401, 401, 401]);
+    expect((await login('9.9.9.9', mei.id, mei.pin)).status).toBe(429);
+    expect((await reset(mei, '135792')).status).toBe(200);
+    const ok = await login('9.9.9.9', mei.id, '135792');
+    expect(ok.status).toBe(200);
+    expect(ok.data.pinTemp).toBe(true); // 店長設的 PIN 也是臨時 PIN，要先改成自己的
+    const again = await [...Array(5)].reduce(async (p) => [...(await p), (await login('9.9.9.9', mei.id, '000000')).status], Promise.resolve([]));
+    expect(again).toEqual([401, 401, 401, 401, 401]);
+    expect((await login('9.9.9.9', mei.id, '135792')).status).toBe(429);
+  });
+
+  test('改版前開通的門市：還沒改過 PIN、還是公開範例 PIN 1234 的帳號，PIN 對也不能登入，要店長重設', async () => {
+    const lee = temp['李佳穎'];
+    const cur = await db.getJson('ros:state');
+    const p = cur.staff.find((x) => x.id === lee.id);
+    p.pin = await hashPassword('1234');
+    p.pinTemp = true;
+    await db.setJson('ros:state', cur);
+    const r = await login('1.1.1.1', lee.id, '1234');
+    expect(r.status).toBe(403);
+    expect(r.data.code).toBe('pin_public');
+    expect(r.data.error).toMatch(/重設 PIN/);
+    expect(r.data.token).toBeUndefined();
+    expect((await reset(lee, '864209')).status).toBe(200);
+    expect((await login('1.1.1.1', lee.id, '864209')).status).toBe(200);
+  });
+
+  test('自己改過 PIN 的人不受影響：1234 只擋還沒改過的臨時 PIN', async () => {
+    const cur = await db.getJson('ros:state');
+    const p = cur.staff.find((x) => x.id === temp['張家豪'].id);
+    p.pin = await hashPassword('1234');
+    p.pinTemp = false;
+    await db.setJson('ros:state', cur);
+    const r = await login('1.1.1.1', temp['張家豪'].id, '1234');
+    expect(r.status).toBe(200);
+    expect(r.data).toMatchObject({ pinTemp: true, short: true }); // 4 位數照樣要先改成 6–8 位數
+  });
+});
+
 describe('正式主機沒有接資料庫', () => {
   test('回報 no_database（網頁停在「伺服器還沒接資料庫」畫面並提醒，不改用單機模式）', async () => {
     const env = {

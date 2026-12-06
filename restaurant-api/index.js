@@ -33,6 +33,9 @@ const BAKS = 'ros:baks'; // 自動備份清單（新的在前）：[{ key, at, w
 const BAK_KEEP = 10;
 const TTL = 30 * 86400;
 const PIN = /^\d{6,8}$/; // 新設的 PIN（開通、改 PIN、店長幫忙設）；登入時舊的 4–5 位數也收，但登入後要先改
+// 改版前開通的門市：範例員工（和還原時新出現的人）拿到的臨時 PIN 是寫在文件裡、大家都知道的 1234。
+// 還沒改過 PIN 的帳號不能再用它登入，不然誰都能搶先登入、改成自己的 PIN，把那個帳號拿走
+const PUBLIC_PINS = ['1234'];
 // 猜 PIN 的防護：同一個人＋同一個網路（IP；IPv6 以 /64 算）錯到第 5 次停 1 分鐘，之後每錯一次加倍，最多 60 分鐘，
 // 登入成功就歸零——所以在別的網路故意打錯，鎖不到本人。同一個人一天（不分網路）錯到 100 次：接下來 24 小時
 // 只能從他登入成功過的網路登入，擋住換很多 IP 的猜法。停 16 分鐘以上、或到了一天的上限，通知店長和老闆。
@@ -223,6 +226,13 @@ export function createRestaurantRouter({
   const failKey = (sid, net) => `ros:pin-fail:${sid}:${net}`; // { n 連續錯幾次, until 停到幾點, told 通知過了沒 }
   const dayKey = (sid) => `ros:pin-day:${sid}`; // 一天的上限到了：{ until }
   const netsKey = (sid) => `ros:pin-ok:${sid}`; // 這個人登入成功過的網路（最近 8 個）
+  const unlockKey = (sid) => `ros:pin-unlock:${sid}`; // 店長幫他重設 PIN 的記號 { id }：記號不同的錯誤次數和停用全部不算
+  // 店長或老闆幫某人重設 PIN：解除他在每個網路的停用和一天的上限（例如有人在店裡共用的 Wi-Fi 故意一直猜）
+  async function unlockPin(sid) {
+    await store.setJson(unlockKey(sid), { id: crypto.randomBytes(6).toString('hex'), at: now() }, 86400, now());
+    await store.del(dayKey(sid));
+    await store.del(`ros:rl:pin-day:${sid}`);
+  }
   const knownNet = async (sid, net) => ((await store.getJson(netsKey(sid), now())) || []).includes(net);
   async function rememberNet(sid, net) {
     const list = ((await store.getJson(netsKey(sid), now())) || []).filter((x) => x !== net);
@@ -302,7 +312,10 @@ export function createRestaurantRouter({
     const busy = `ros:pin-busy:${sid}:${net}`;
     if (!(await store.claimOnce(busy, 15, now()))) throw new HttpError(429, '上一次登入還在檢查，請等一下再按', 'busy', { retryAfter: 2 });
     try {
-      const fail = (await store.getJson(failKey(sid, net), now())) || { n: 0, until: 0 };
+      const unlocked = await store.getJson(unlockKey(sid), now());
+      const mark = unlocked ? unlocked.id : '';
+      let fail = (await store.getJson(failKey(sid, net), now())) || { n: 0, until: 0, u: mark };
+      if ((fail.u || '') !== mark) fail = { n: 0, until: 0, u: mark }; // 店長重設 PIN 之前的錯誤不算
       if (fail.until > now()) throw wait429(fail.until, (w) => `PIN 錯太多次，請 ${w}後再試`);
       const ban = await store.getJson(dayKey(sid), now());
       if (ban && ban.until > now() && !(await knownNet(sid, net))) {
@@ -319,6 +332,9 @@ export function createRestaurantRouter({
         if (lockMin) msg = `PIN 不對。錯太多次，請 ${lockMin} 分鐘後再試`;
         else if (left <= 2) msg = `PIN 不對（再錯 ${left} 次要等 1 分鐘）`;
         throw new HttpError(401, msg);
+      }
+      if (s.pinTemp && PUBLIC_PINS.includes(pin)) {
+        throw new HttpError(403, '這組 PIN 是以前公開的範例 PIN，為了安全不能再用來登入。請店長或老闆到「人員」→ 編輯 → 重設 PIN，給你一組新的。', 'pin_public');
       }
       await store.del(failKey(sid, net));
       await rememberNet(sid, net);
@@ -380,6 +396,7 @@ export function createRestaurantRouter({
         st, msg, me: st.staff.find((x) => x.id === s.id), tv,
       };
     });
+    if (type === 'staffSave' && arg.id && arg.pinHash) await unlockPin(String(arg.id).slice(0, 12));
     const extra = out.me && out.me.active && (out.me.tv || 1) !== out.tv ? { token: await issue(out.st, out.me) } : {};
     res.json({ msg: out.msg, ...extra, ...session(out.st, first.s.id) });
   }));

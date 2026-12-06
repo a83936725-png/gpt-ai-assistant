@@ -92,7 +92,7 @@
       <label class="radio"><input type="radio" name="ho-type" value="direct"><span><b>直營</b><small>總部自己的店；不收權利金，數字全部看得到</small></span></label></div></fieldset>
     <label class="field">加盟主／負責人名字<input id="ho-owner" maxlength="12" placeholder="例如：陳先生" autocomplete="off"></label>
     <h3 class="mt" style="font-size:15px">開店時自動套用</h3>
-    <ul class="reason"><li>每日任務 ${sd.tasks} 項（開店到打烊）</li><li>SOP ${sd.docs} 份</li><li>標準食材 ${sd.ing} 項與指定供應商（${esc(sd.sups.join('、'))}）</li><li>加盟店：分享給總部 ${esc(shareText(h.meta.policy))}</li></ul>
+    <ul class="reason"><li>每日任務 ${sd.tasks} 項（開店到打烊）</li><li>SOP ${sd.docs} 份</li><li>標準食材 ${sd.ing} 項與指定供應商（${esc(sd.sups.join('、'))}）</li><li>加盟店分享給總部：${esc(shareText(h.meta.policy))}</li></ul>
     <div class="acts"><button class="btn" data-act="close">取消</button><button class="btn p" data-act="hqOpenSend">開店</button></div>`;
   };
 

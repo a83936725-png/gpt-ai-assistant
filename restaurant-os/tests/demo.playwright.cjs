@@ -86,11 +86,17 @@ const TIMES = ['09:35', '12:15', '15:00', '18:30', '21:05'];
       ok((await page.locator('main h1').innerText()).includes(name), `${TIMES[i]} ${name}：今天頁是他的`);
       ok(await page.locator('#nav a').count() === navN, `${TIMES[i]} ${name}：選單 ${navN} 項`);
       const steps = await page.locator('#flow li').count();
-      ok(steps >= 2, `${TIMES[i]} ${name}：今天的流程（${steps} 步）`);
+      // 員工今天沒有班（例如週日）時只有「任務」一步；有班或店長、老闆至少 2 步
+      const hasShift = await page.evaluate(() => window.OS.lD.myToday.length > 0);
+      ok(steps >= (hasShift || navN === 7 ? 2 : 1), `${TIMES[i]} ${name}：今天的流程（${steps} 步）`);
       const views = await page.locator('#nav a').evaluateAll((as) => as.map((a) => a.getAttribute('href').slice(1)));
       for (const v of views) {
         await goView(v);
         ok(await page.locator(`#nav a[href="#${v}"][aria-current=page]`).count() === 1, `${TIMES[i]} ${name}：打開 ${v}`);
+        const text = await page.locator('main').innerText();
+        ok(!/NaN|undefined|Infinity/.test(text), `${TIMES[i]} ${name} ${v}：畫面沒有 NaN／undefined`);
+        // 員工：除了排班頁「我本週／下週」自己的預估薪資，畫面上沒有任何金額
+        if (navN === 4) ok(!/NT\$/.test(v === 'schedule' ? text.replace(/預估 NT\$[\d,]+/g, '') : text), `${TIMES[i]} ${name} ${v}：員工畫面沒有金額`);
         pages += 1;
         const k = page.locator('main .kpi.lnk, main .node, main button.ring').first();
         if (await k.count()) {
@@ -105,6 +111,37 @@ const TIMES = ['09:35', '12:15', '15:00', '18:30', '21:05'];
   }
   ok(pages >= 5 * (7 + 7 + 4 + 4), `每個角色每一頁都打開（${pages} 頁）`);
   ok(whys >= 60, `數字說明都打得開（${whys} 次）`);
+
+  /* ---------- 2b. 員工點得到的每個數字說明（含裡面再點一層）：沒有金額（自己的薪資除外）、沒有 NaN ---------- */
+  await atTime(1);
+  let staffWhys = 0;
+  const whyKeys = (scope) => page.locator(`${scope} [data-act=why]`).evaluateAll((els) => [...new Set(els.map((e) => JSON.stringify([e.dataset.k, e.dataset.a])))].map((x) => JSON.parse(x)));
+  const openWhy = async (scope, k, a) => {
+    await page.locator(`${scope} [data-act=why][data-k="${k}"][data-a="${a}"]`).first().click();
+    await page.waitForSelector('#modal .why');
+    return page.locator('#modal').innerText();
+  };
+  const cleanWhy = (who, k, text) => {
+    ok(!/NaN|undefined|Infinity/.test(text), `${who} 數字說明 ${k}：沒有 NaN／undefined`);
+    if (k !== 'myWeek') ok(!/NT\$/.test(text), `${who} 數字說明 ${k}：沒有金額`);
+    staffWhys += 1;
+  };
+  for (const [sid, name] of ROLES.filter((r) => r[2] === 4)) {
+    await asRole(sid);
+    const views = await page.locator('#nav a').evaluateAll((as) => as.map((a) => a.getAttribute('href').slice(1)));
+    for (const v of views) {
+      await goView(v);
+      for (const [k, a] of await whyKeys('main')) {
+        cleanWhy(name, k, await openWhy('main', k, a));
+        for (const [k2, a2] of (await whyKeys('#modal')).slice(0, 4)) {
+          cleanWhy(name, k2, await openWhy('#modal', k2, a2));
+          await page.locator('#modal [data-act=whyBack]').click();
+        }
+        await page.locator('#modal [data-act=close]').last().click();
+      }
+    }
+  }
+  ok(staffWhys >= 20, `員工的數字說明都檢查過（${staffWhys} 個）`);
 
   /* ---------- 3. 時間有意義：同一天不同時間，狀況不一樣 ---------- */
   await atTime(0);

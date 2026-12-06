@@ -210,6 +210,14 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   await owner.goto(`${url}#team`);
   ok(/新同事/.test(await owner.locator('main').innerText()), '老闆看到店長新增的員工');
   ok(!(await mei.evaluate(() => Object.values(window.OS.lD.v.staff || []).some((s) => s.pin))), '員工端沒有任何 PIN');
+  ok(await mei.evaluate(() => window.OS.lD.inv.length > 0 && window.OS.lD.inv.every((i) => i.cost === 0)), '員工端食材單價都是 0');
+  for (const v of ['today', 'schedule', 'stock', 'sop']) {
+    await mei.goto(`${url}#${v}`);
+    await mei.waitForSelector('#nav a');
+    const text = await mei.locator('main').innerText();
+    ok(!/NaN|undefined|Infinity/.test(text), `員工 ${v} 頁沒有 NaN／undefined`);
+    ok(!/NT\$/.test(v === 'schedule' ? text.replace(/預估 NT\$[\d,]+/g, '') : text), `員工 ${v} 頁沒有金額`);
+  }
   ok(await mei.evaluate(() => !(window.OS.lD.month && window.OS.lD.month.rev)), '員工端看不到營收');
   await owner.goto(`${url}#today`);
   await shot(owner, '08-owner-today');

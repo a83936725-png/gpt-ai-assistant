@@ -230,6 +230,57 @@ function flows(label, makeStore) {
       expect(st.att.filter((x) => x.date === '2026-12-03').length).toBe(2);
     });
 
+    test('員工看不到成本：食材單價、盤點損耗金額、營收目標都是 0；別人的打卡只看得到「今天誰在班」', async () => {
+      // 先放一筆有損耗金額的盤點、一個在途的叫貨單、李佳穎請假的原因
+      const cur = await db.getJson('ros:state');
+      cur.counts.push({
+        id: 'cX', date: '2026-12-02', at: 1290, by: ids['張家豪'], vals: {}, usage: {}, lossCost: 1234,
+      });
+      await db.setJson('ros:state', cur);
+      const ing = cur.ing[0];
+      expect(ing.cost).toBeGreaterThan(0);
+      expect((await act('mgr', 'order', { iid: ing.id, qty: 3 })).status).toBe(200);
+      expect((await act('lee', 'leaveReq', { date: '2026-12-11', why: '家裡有事' })).status).toBe(200);
+      const v = (await api.get(`${base}/state`, auth(tok.mei))).data.state;
+      expect(v.ing.every((i) => i.cost === 0)).toBe(true);
+      expect(v.counts.every((c) => c.lossCost === undefined)).toBe(true);
+      expect(v.store.target).toBe(0);
+      expect(v.pos.every((p) => p.cost === 0)).toBe(true);
+      // 打卡：只有自己的；李佳穎在班只看得到名字（沒有幾點上班、有沒有遲到）
+      expect(v.att.length).toBeGreaterThan(0);
+      expect(v.att.every((a) => a.sid === ids['王小美'])).toBe(true);
+      expect(v.duty).toEqual([ids['李佳穎']]);
+      const lv = v.leaves.find((l) => l.sid === ids['李佳穎']);
+      expect(lv.date).toBe('2026-12-11'); // 班表上看得到誰請假
+      expect(lv.why).toBeUndefined(); // 看不到原因
+      expect(v.leaves.find((l) => l.sid === ids['王小美']).why).toBe('期末考');
+      expect(JSON.stringify(v)).not.toMatch(/1234|家裡有事/);
+      // 店長和老闆照樣看得到
+      const m = (await api.get(`${base}/state`, auth(tok.mgr))).data.state;
+      expect(m.ing[0].cost).toBe(ing.cost);
+      expect(m.store.target).toBeGreaterThan(0);
+      expect(m.duty).toBeUndefined();
+      expect(m.att.some((a) => a.sid === ids['李佳穎'])).toBe(true);
+      expect(m.leaves.find((l) => l.sid === ids['李佳穎']).why).toBe('家裡有事');
+    });
+
+    test('員工盤點、驗收後，他看不到的金額在伺服器上還在（不會被 0 蓋掉）', async () => {
+      const before = await db.getJson('ros:state');
+      const po = before.pos.find((p) => p.st === 'sent');
+      const ing = before.ing.find((i) => i.id === po.iid);
+      expect((await act('mei', 'receive', { id: po.id })).status).toBe(200);
+      expect((await act('mei', 'count', { vals: { [ing.id]: ing.stock } })).status).toBe(200);
+      const after = await db.getJson('ros:state');
+      expect(after.ing.find((i) => i.id === ing.id).cost).toBe(ing.cost);
+      expect(after.ing.map((i) => i.cost)).toEqual(before.ing.map((i) => i.cost));
+      expect(after.pos.find((p) => p.id === po.id)).toMatchObject({ st: 'arrived', cost: po.cost });
+      expect(after.counts.find((c) => c.id === 'cX').lossCost).toBe(1234);
+      expect(after.store.target).toBe(before.store.target);
+      expect(after.staff.map((s) => s.wage)).toEqual(before.staff.map((s) => s.wage));
+      expect(Object.values(after.sales).map((x) => x.rev)).toEqual(Object.values(before.sales).map((x) => x.rev));
+      expect(typeof after.counts[after.counts.length - 1].lossCost).toBe('number'); // 員工盤點也照樣算損耗金額（只是他看不到）
+    });
+
     test('登出：這個 token 立刻失效，其他裝置不受影響；「登出所有裝置」後每個 token 都失效', async () => {
       const a = (await post('login', { sid: ids['王小美'], pin: '246813' })).data.token;
       const b = (await post('login', { sid: ids['王小美'], pin: '246813' })).data.token;

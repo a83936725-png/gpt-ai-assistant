@@ -174,10 +174,13 @@
     D.attToday = st.att.filter((a) => a.date === now.date);
     D.onDuty = D.attToday.filter((a) => a.out == null);
     D.myOpen = D.onDuty.find((a) => a.sid === me) || null;
+    // 員工拿到的資料只有自己的打卡，別人只有「今天誰在班」（st.duty）：只有名字，沒有時間
+    if (st.duty) st.duty.forEach((sid) => { if (!D.onDuty.some((a) => a.sid === sid)) D.onDuty.push({ sid, duty: true }); });
     D.myToday = D.today.filter((x) => x.sid === me);
     // 這個班的打卡：打卡時對到的班；沒對到班的，看同一個人還在上班的那筆（一天兩個班也分得開）
     D.attOf = (sh) => D.attToday.find((a) => a.shift === sh.id) || D.attToday.find((a) => a.sid === sh.sid && !a.shift && a.in < sh.e);
-    D.late = D.today.filter((sh) => sh.s + 5 < now.min && sh.e > now.min && !D.attOf(sh) && !D.attToday.some((a) => a.sid === sh.sid && a.out == null));
+    // 誰還沒打卡：只有店長和老闆算（員工看不到別人的打卡，算了也不準）
+    D.late = !D.mgr ? [] : D.today.filter((sh) => sh.s + 5 < now.min && sh.e > now.min && !D.attOf(sh) && !D.attToday.some((a) => a.sid === sh.sid && a.out == null));
     D.forgot = st.att.filter((a) => a.out == null && a.date < now.date);
     const dn = st.done[now.date] || {};
     D.tasks = st.tasks.filter((t) => !t.date || t.date === now.date).map((t) => ({ ...t, done: dn[t.id] || null, overdue: !dn[t.id] && t.due < now.min })).sort((a, b) => a.due - b.due);
@@ -791,8 +794,8 @@
     st.swaps = st.swaps.filter((w) => st.shifts.some((x) => x.id === w.shift) || w.st === 'pending');
   };
 
-  // 傳給前端的資料：去掉 PIN；員工看不到薪資、營收與成本
-  L.visible = function visible(st, me) {
+  // 傳給前端的資料：去掉 PIN；員工看不到薪資、營收與成本。ts：現在（算「今天誰在班」用）
+  L.visible = function visible(st, me, ts) {
     const out = clone(st);
     const r = rankOf(st, me);
     delete out.epoch;
@@ -802,8 +805,16 @@
       // 員工看不到金額，但單數照給：大家的預估、需要人數才會一樣
       out.sales = Object.fromEntries(Object.entries(out.sales).map(([d, x]) => [d, { rev: 0, orders: x.orders, ch: [0, 0, 0], closed: true }]));
       out.pos.forEach((p) => { p.cost = 0; });
+      out.ing.forEach((i) => { i.cost = 0; }); // 食材單價
+      out.counts.forEach((c) => { delete c.lossCost; }); // 盤點異常用量的金額
+      out.store.target = 0; // 每日營收目標
+      // 打卡：只給自己的紀錄；別人只給「今天誰在班」的名字（不給幾點上班、有沒有遲到）
+      const today = L.clock(ts).date;
+      out.duty = [...new Set(st.att.filter((a) => a.date === today && a.out == null && a.sid !== me).map((a) => a.sid))];
+      out.att = out.att.filter((a) => a.sid === me);
+      out.leaves.forEach((l) => { if (l.sid !== me) delete l.why; }); // 班表上看得到誰請假，看不到原因
+      out.swaps = out.swaps.filter((w) => w.from === me || w.to === me);
       out.log = [];
-      out.msgs = L.msgFor(st, me);
       out.qa = out.qa.filter((q) => q.who === me);
       if (out.demo) out.demo.fill = {};
     }

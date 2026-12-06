@@ -121,7 +121,7 @@ export function createRestaurantRouter({
         me: sid, pinTemp: true, short: !!s.pinShort, who: { name: s.name, title: s.title },
       };
     }
-    return { me: sid, state: L.visible(st, sid), pinTemp: false };
+    return { me: sid, state: L.visible(st, sid, now()), pinTemp: false };
   };
   const SHORT = 'PIN 現在至少要 6 位數字，請先改一組 6–8 位數字的新 PIN';
   const config = (st) => ({

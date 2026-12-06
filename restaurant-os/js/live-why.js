@@ -108,7 +108,7 @@
     const names = on.map((sh) => `${name(st, sh.sid)}（${hm(sh.s)}–${hm(sh.e)}${sh.draft ? '，草稿' : ''}）`);
     const why = [];
     if (c.short) why.push(`預估 ${c.f} 單需要 ${c.need} 人，目前只排 ${c.sched} 人，缺 ${c.short} 人：出餐會變慢，客人等候時間拉長。`);
-    else if (c.extra >= 2) why.push(`比需要多 ${c.extra} 人：可以縮短班別或改到更忙的時段，省下約 ${money(c.extra * 200)} 的人力成本（以時薪 200 估）。`);
+    else if (c.extra >= 2) why.push(D.mgr ? `比需要多 ${c.extra} 人：可以縮短班別或改到更忙的時段，省下約 ${money(c.extra * 200)} 的人力成本（以時薪 200 估）。` : `比需要多 ${c.extra} 人：店長可能會縮短班別或改到更忙的時段。`);
     else why.push('人數剛好。');
     if (c.kShort) why.push(`廚房只有 ${c.k} 人，需要 ${c.kNeed} 人：外場再多也幫不了出餐。`);
     return {
@@ -213,7 +213,7 @@
     return {
       title: '現在在班',
       value: `${D.onDuty.length} 人`,
-      calc: [D.onDuty.length ? `已打上班卡、還沒下班：${D.onDuty.map((x) => `${name(st, x.sid)}（${hm(x.in)} 上班${x.late > 5 ? `，遲到 ${x.late} 分` : ''}）`).join('、')}` : '現在沒有人打卡上班',
+      calc: [D.onDuty.length ? `已打上班卡、還沒下班：${D.onDuty.map((x) => (x.duty ? name(st, x.sid) : `${name(st, x.sid)}（${hm(x.in)} 上班${x.late > 5 ? `，遲到 ${x.late} 分` : ''}）`)).join('、')}` : '現在沒有人打卡上班',
         `今天排班 ${sched.length} 人：${sched.map((id) => name(st, id)).join('、') || '沒有'}`,
         D.late.length ? `班已開始超過 5 分鐘還沒打卡：${D.late.map((x) => `${name(st, x.sid)}（${hm(x.s)} 的班）`).join('、')}` : ''].filter(Boolean),
       from: c ? [ref('cov', `${D.now.date}|${h}`, `${h}:00 排了／需要`, `${c.c.sched}／${c.c.need} 人`)] : [],

@@ -162,6 +162,22 @@
   };
   L.attCost = (st, a, now) => { const s = staffOf(st, a.sid); const m = L.workMin(a, now); return OS.workH({ s: 0, e: m }) * (s ? s.wage : 0); };
 
+  // 庫存：每項的在途、狀態、建議叫貨量、最近用量和預估剩量（只看資料，不看時間；盤點和照建議叫貨也直接用，不用整份 derive）
+  L.invOf = (st) => st.ing.map((i) => {
+    const inbound = st.pos.filter((p) => p.iid === i.id && p.st === 'sent');
+    const inQty = sum(inbound, (p) => p.qty);
+    const status = i.stock <= 0 ? 'out' : i.stock < i.safety ? 'low' : i.stock < i.safety * 1.5 ? 'watch' : 'ok';
+    const sug = Math.max(0, Math.ceil((i.par - i.stock - inQty) / (i.step || 1)) * (i.step || 1));
+    const lastC = st.counts.filter((c) => c.vals[i.id] != null).slice(-8);
+    const uses = lastC.map((c) => c.usage[i.id]).filter((x) => x != null && x >= 0);
+    const last = uses[uses.length - 1];
+    const avg = uses.length > 1 ? sum(uses.slice(0, -1)) / (uses.length - 1) : null;
+    // 預估剩量：帳上 − 平常一天的用量（盤點時可以一鍵帶入，再改實際不同的）
+    const typical = uses.length ? sum(uses) / uses.length : null;
+    const est = typical == null ? null : Math.max(0, (i.step || 1) >= 5 && Number.isInteger(i.par) ? Math.round(i.stock - typical) : Math.round((i.stock - typical) * 10) / 10);
+    return { ...i, inbound, inQty, status, sug, last, avg, est, odd: avg != null && last != null && avg > 0 && last > avg * 1.25 };
+  });
+
   L.derive = function derive(st, me, ts) {
     const now = L.clock(ts);
     S.capacity = st.store.capacity || S.capacity;
@@ -186,20 +202,7 @@
     const dn = st.done[now.date] || {};
     D.tasks = st.tasks.filter((t) => !t.date || t.date === now.date).map((t) => ({ ...t, done: dn[t.id] || null, overdue: !dn[t.id] && t.due < now.min })).sort((a, b) => a.due - b.due);
     D.myTasks = D.mgr ? D.tasks : D.tasks.filter((t) => t.area === (D.me && D.me.area) || t.area === 'all');
-    D.inv = st.ing.map((i) => {
-      const inbound = st.pos.filter((p) => p.iid === i.id && p.st === 'sent');
-      const inQty = sum(inbound, (p) => p.qty);
-      const status = i.stock <= 0 ? 'out' : i.stock < i.safety ? 'low' : i.stock < i.safety * 1.5 ? 'watch' : 'ok';
-      const sug = Math.max(0, Math.ceil((i.par - i.stock - inQty) / (i.step || 1)) * (i.step || 1));
-      const lastC = st.counts.filter((c) => c.vals[i.id] != null).slice(-8);
-      const uses = lastC.map((c) => c.usage[i.id]).filter((x) => x != null && x >= 0);
-      const last = uses[uses.length - 1];
-      const avg = uses.length > 1 ? sum(uses.slice(0, -1)) / (uses.length - 1) : null;
-      // 預估剩量：帳上 − 平常一天的用量（盤點時可以一鍵帶入，再改實際不同的）
-      const typical = uses.length ? sum(uses) / uses.length : null;
-      const est = typical == null ? null : Math.max(0, (i.step || 1) >= 5 && Number.isInteger(i.par) ? Math.round(i.stock - typical) : Math.round((i.stock - typical) * 10) / 10);
-      return { ...i, inbound, inQty, status, sug, last, avg, est, odd: avg != null && last != null && avg > 0 && last > avg * 1.25 };
-    });
+    D.inv = L.invOf(st);
     D.pendingLeaves = st.leaves.filter((l) => l.st === 'pending');
     D.pendingSwaps = st.swaps.filter((s) => s.st === 'pending');
     D.closed = !!st.sales[now.date];
@@ -673,7 +676,7 @@
   // 照建議叫貨：每項補到標準量（扣掉在途），一次送出；ids 可以只挑幾項
   def('orderAll', 'manager', (st, a, c) => {
     const pick = Array.isArray(a.ids) ? a.ids.map(String) : null;
-    const list = L.derive(st, c.me, c.now.ts).inv.filter((i) => i.sug > 0 && (!pick || pick.includes(i.id)));
+    const list = L.invOf(st).filter((i) => i.sug > 0 && (!pick || pick.includes(i.id)));
     if (!list.length) no('目前沒有建議叫貨的食材');
     const made = list.map((x) => ({ i: ingOf(st, x.id), po: newPO(st, ingOf(st, x.id), x.sug, c) }));
     const total = sum(made, (m) => m.po.cost);
@@ -715,7 +718,7 @@
     const entry = { id: `c${st.seq.count}`, date: c.now.date, at: c.now.min, by: c.me, vals, usage };
     st.counts.push(entry);
     if (st.counts.length > 400) st.counts.splice(0, st.counts.length - 400);
-    const D = L.derive(st, c.me, c.now.ts);
+    const D = { inv: L.invOf(st) };
     D.inv.filter((i) => vals[i.id] != null && i.odd).forEach((i) => {
       const extra = i.last - i.avg;
       lossCost += extra * i.cost;
@@ -1042,6 +1045,7 @@
     st.rev += 1;
     return msg;
   };
+  // 清掉太舊的資料。依日期清的部分，同一份資料同一天只做一次（產生試用資料時一天有上百個動作，每次都掃全部很慢）
   L.prune = (st, now) => {
     const cut = L.addDays(now.date, -L.KEEP_DAYS);
     st.shifts = st.shifts.filter((x) => x.date >= cut);

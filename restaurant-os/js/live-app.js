@@ -122,6 +122,8 @@
   };
 
   /* ---------- 試用模式：範例店和 4 週資料，只在這台裝置；角色和時間可以直接切換 ---------- */
+  // 等瀏覽器先畫一次畫面（分頁在背景時 requestAnimationFrame 不會跑，所以最多等 100 毫秒）
+  const paint = () => new Promise((r) => { requestAnimationFrame(() => setTimeout(r, 0)); setTimeout(r, 100); });
   const preset = (min) => { let k = 0; L.demo.times.forEach((x, i) => { if (min >= x.min) k = i; }); return k; };
   const demo = {
     mode: 'demo',
@@ -145,7 +147,13 @@
     async config() { const x = this.load(); return { ready: true, store: x ? x.store.name : '', staff: x ? L.loginList(x) : [], persistent: true, demo: true }; },
     async session() {
       let x = this.load();
-      if (!x || !x.demo || x.demo.day !== L.clock().date) x = this.fresh(L.demo.times[L.demo.start].min);
+      if (!x || !x.demo || x.demo.day !== L.clock().date) {
+        // 產生一整週的範例店要算一下：先讓畫面顯示「準備中」再算，不會一直白畫面
+        const m = $('#main');
+        if (m && !m.querySelector('.card')) m.innerHTML = '<p class="boot">正在準備範例店…</p>';
+        await paint();
+        x = this.fresh(L.demo.times[L.demo.start].min);
+      }
       const sid = this.sid();
       return { me: sid, state: L.visible(x, sid) };
     },
@@ -663,13 +671,17 @@
   new ResizeObserver(() => document.documentElement.style.setProperty('--toph', `${top.offsetHeight}px`)).observe(top);
 
   (async function boot() {
-    renderClock();
-    api = await detect();
-    OS.lapp = { mode: api.mode, where: api.where };
-    if (api === demo) { L.offset = Number(localStorage.getItem(DOFFKEY)) || 0; renderClock(); }
-    if (api === local || api === demo) cfg = await api.config();
-    const res = await api.session().catch(() => null);
-    if (res && res.state) { take(res); route(); } else loginScreen();
+    try {
+      renderClock();
+      api = await detect();
+      OS.lapp = { mode: api.mode, where: api.where };
+      if (api === demo) { L.offset = Number(localStorage.getItem(DOFFKEY)) || 0; renderClock(); }
+      if (api === local || api === demo) cfg = await api.config();
+      const res = await api.session().catch(() => null);
+      if (res && res.state) { take(res); route(); } else loginScreen();
+    } finally {
+      document.body.classList.remove('booting'); // 就算出錯也要讓畫面顯示出來
+    }
     setInterval(tick, 15000);
     setInterval(sync, api.mode === 'server' ? 20000 : 60000);
   }());

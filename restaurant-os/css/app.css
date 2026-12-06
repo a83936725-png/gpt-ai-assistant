@@ -2,21 +2,25 @@
    IDEA    the kitchen pass: every action is a ticket on the rail, brand red only where someone must act
    PICTURE today's operating line: forecast vs actual orders per hour, staffing row beneath, gaps marked red
    COLOUR  white ground, warm ink, chili red for actions and alerts, amber for watch, green for done
-   TYPE    Barlow Semi Condensed for figures and clocks, Noto Sans TC for everything else
+   TYPE    Barlow Semi Condensed (self-hosted, ASCII only) for figures and clocks; the device's own Chinese font for everything else
    LAYOUT  laptop: red top bar + left rail + main; tablet/phone: top bar + scrolling tab row, cards stack */
 
+@font-face{font-family:'Barlow Semi Condensed';font-style:normal;font-weight:500;font-display:swap;src:url(../fonts/barlow-sc-500.woff2) format('woff2');unicode-range:U+0020-007E,U+00A0,U+00B7,U+00D7,U+2013-2014,U+2026,U+2212}
+@font-face{font-family:'Barlow Semi Condensed';font-style:normal;font-weight:600;font-display:swap;src:url(../fonts/barlow-sc-600.woff2) format('woff2');unicode-range:U+0020-007E,U+00A0,U+00B7,U+00D7,U+2013-2014,U+2026,U+2212}
+@font-face{font-family:'Barlow Semi Condensed';font-style:normal;font-weight:700;font-display:swap;src:url(../fonts/barlow-sc-700.woff2) format('woff2');unicode-range:U+0020-007E,U+00A0,U+00B7,U+00D7,U+2013-2014,U+2026,U+2212}
 :root{color-scheme:light dark;
 --bg:light-dark(#ffffff,#141110);--sf:light-dark(#f7f3f1,#1e1917);--sf2:light-dark(#efe9e6,#2a2321);--line:light-dark(#e6dfdb,#352d2a);
 --ink:light-dark(#1d1716,#f4efec);--mute:light-dark(#6c605b,#ab9f99);
 --red:light-dark(#b3261e,#ff6b5e);--onred:light-dark(#fff,#1f0d0b);--redbg:light-dark(#fbebe9,#3b1c19);--bar:light-dark(#9e1d16,#4a1411);
 --amber:light-dark(#8f5a00,#f0b44c);--amberbg:light-dark(#fdf1dc,#36290f);--green:light-dark(#2c7a4b,#6cc58f);--greenbg:light-dark(#e5f3ea,#16301f);
 --s1:light-dark(#c0281f,#f0544a);--s2:light-dark(#257de0,#338ced);--s3:light-dark(#d28e05,#d28e05);--fc:light-dark(#e4dcd8,#3a312e);--fc2:color-mix(in oklab,var(--mute) 42%,var(--bg));
---num:"Barlow Semi Condensed","Noto Sans TC",system-ui,sans-serif}
+--sans:"PingFang TC","Noto Sans TC","Noto Sans CJK TC","Microsoft JhengHei","Heiti TC",system-ui,sans-serif;
+--num:"Barlow Semi Condensed",var(--sans)}
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;overflow-x:clip}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 var(--sans);overflow-x:clip}
 button,input,select,textarea{font:inherit;color:inherit}
 h1,h2,h3,p{margin:0}
 a{color:inherit}
@@ -43,6 +47,9 @@ a{color:inherit}
 .nav .n{font:600 12px/18px var(--num);background:var(--red);color:var(--onred);border-radius:99px;padding:0 6px}
 .nav .who{display:none}
 main{padding:20px max(16px,2.4vw) 48px;max-width:1320px;width:100%}
+/* 載入中的字固定在畫面中間：上方工具列長高時不會把它往下推（不算版面位移） */
+.boot{position:fixed;inset:auto 0 45% 0;text-align:center;color:var(--mute);font-size:15px}
+.booting #shell{visibility:hidden}.booting .boot{visibility:visible} /* 第一次畫好內容前先不顯示，避免工具列長高時內容被往下推 */
 @media(min-width:1080px){.shell{grid-template-columns:216px minmax(0,1fr)}.nav{flex-direction:column;position:sticky;top:var(--toph,58px);height:calc(100vh - var(--toph,58px));border-bottom:0;border-right:1px solid var(--line);padding:16px 10px}.nav a{padding:10px 12px}.nav .n{margin-left:auto}.nav .who{display:block;margin-top:auto;padding:12px;font-size:13px;color:var(--mute);border-top:1px solid var(--line)}}
 /* page head */
 .head{display:flex;flex-wrap:wrap;align-items:flex-end;gap:6px 16px;margin-bottom:14px}
@@ -85,7 +92,7 @@ main{padding:20px max(16px,2.4vw) 48px;max-width:1320px;width:100%}
 .meter i{display:block;height:100%;border-radius:99px;background:var(--red)}
 .meter.g i{background:var(--green)}
 .meter.a i{background:var(--s3)}
-svg text{font:13px "Noto Sans TC",system-ui,sans-serif;fill:var(--mute)}
+svg text{font:13px var(--sans);fill:var(--mute)}
 svg .num{font-family:var(--num);font-size:14px}
 .legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--mute);margin-bottom:6px}
 .legend i{display:inline-block;width:14px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
@@ -147,7 +154,7 @@ tr.cur td{background:var(--sf)}
 .add{border:1px dashed var(--line);background:transparent;border-radius:6px;width:100%;min-height:28px;color:var(--mute);cursor:pointer}
 .cov{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:3px;text-align:center}
 .cov>*{border-radius:6px;padding:6px 0;background:var(--sf);font:600 14px/1.25 var(--num)}
-.cov>* small{display:block;font:400 12px "Noto Sans TC",sans-serif;color:var(--mute)}
+.cov>* small{display:block;font:400 12px var(--sans);color:var(--mute)}
 .cov>.short{background:var(--redbg);color:var(--red)}
 .cov>.cur{outline:2px solid var(--ink)}
 .shift.draft{border:1.5px dashed var(--mute);box-shadow:none}
@@ -387,7 +394,7 @@ button.row.lnk:hover{background:var(--sf)}
 .adv .imp{all:unset;cursor:pointer;margin-left:auto;font:700 17px var(--num);display:flex;gap:6px;align-items:baseline;white-space:nowrap}
 .adv .imp.gain{color:var(--green)}
 .adv .imp.cost{color:var(--amber)}
-.adv .imp small{font:500 12px "Noto Sans TC",sans-serif;color:var(--red)}
+.adv .imp small{font:500 12px var(--sans);color:var(--red)}
 .adv .imp:focus-visible{outline:2px solid var(--red);outline-offset:2px;border-radius:4px}
 .adv .imp:hover small{text-decoration:underline}
 @media(max-width:600px){.adv .imp{margin-left:0;width:100%}}
@@ -416,7 +423,7 @@ button.row.lnk:hover{background:var(--sf)}
 .filters .sep{width:1px;background:var(--line);margin:4px 4px}
 @media(max-width:600px){.filters .sep{flex-basis:100%;height:0;width:auto;margin:0;background:none}}
 h3.sub{font-size:14px;color:var(--mute);font-weight:500;margin:0 0 8px}
-.row .v small{font:500 12px "Noto Sans TC",sans-serif;color:var(--mute);margin-left:6px}
+.row .v small{font:500 12px var(--sans);color:var(--mute);margin-left:6px}
 .hb{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:4px;height:120px;align-items:end}
 .hb div{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:2px}
 .hb i{display:block;width:70%;min-height:2px;border-radius:4px 4px 0 0;background:var(--s2)}

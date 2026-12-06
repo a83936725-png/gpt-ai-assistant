@@ -8,7 +8,9 @@
   const pad = (n) => String(n).padStart(2, '0');
 
   OS.hm = (m) => { const v = Math.floor(m); return `${pad(Math.floor(v / 60) % 24)}:${pad(v % 60)}`; };
-  OS.money = (n) => `NT$${Math.round(n).toLocaleString('en-US')}`;
+  // 千分位：toLocaleString 每次都要建一個格式器，很慢（產生試用資料時會呼叫上萬次）；結果一樣
+  OS.group = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  OS.money = (n) => { const v = Math.round(n); return `NT$${OS.group(v === 0 ? 0 : v)}`; };
   OS.pct = (x, d) => `${(x * 100).toFixed(d || 0)}%`;
   OS.qty = (x, unit) => `${Number(x.toFixed(x >= 100 || Number.isInteger(x) ? 0 : 1))} ${unit}`;
   OS.sum = sum;

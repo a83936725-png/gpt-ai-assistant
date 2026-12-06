@@ -6,12 +6,13 @@
 <title>餐廳營運中樞</title>
 <meta name="description" content="員工、店長、老闆共用的餐廳營運系統：打卡、班表、任務、請假換班、庫存叫貨、盤點、日結與報表。">
 <meta name="theme-color" content="#9e1d16">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%239e1d16'/%3E%3Cpath d='M4 13h24c0 7-5 12-12 12S4 20 4 13z' fill='%23fff'/%3E%3Cpath d='M10 28h12' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
+<!-- 字型：數字用自己主機上的 Barlow（只留英數，約 10 KB），中文用手機和電腦內建的字（不用再下載約 1.2 MB 的網路字型） -->
+<link rel="preload" href="fonts/barlow-sc-700.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/barlow-sc-600.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/app.css">
 </head>
-<body>
+<body class="booting">
 <header class="top" id="top">
   <div class="brand">
     <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M11 4c-1.5 2 1.5 3 0 6M16 3c-1.5 2 1.5 3 0 6M21 4c-1.5 2 1.5 3 0 6" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" opacity=".8"/><path d="M3 14h26c0 7-5.5 12-13 12S3 21 3 14z" fill="#fff"/><path d="M10 28h12" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><path d="M6 17.5h20" stroke="#9e1d16" stroke-width="1.6" opacity=".5"/></svg>
@@ -25,19 +26,19 @@
 </header>
 <div class="shell" id="shell">
   <nav class="nav" id="nav" aria-label="功能" hidden></nav>
-  <main id="main" tabindex="-1"><p style="padding:24px 0">載入中…</p></main>
+  <main id="main" tabindex="-1"><p class="boot">載入中…</p></main>
 </div>
 <div class="scrim" id="scrim" hidden></div>
 <div class="modal" id="modal" hidden></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="js/data.js"></script>
-<script src="js/engine.js"></script>
-<script src="js/schedule.js"></script>
-<script src="js/live.js"></script>
-<script src="js/live-demo.js"></script>
-<script src="js/live-why.js"></script>
-<script src="js/live-advice.js"></script>
-<script src="js/live-views.js"></script>
-<script src="js/live-app.js"></script>
+<script src="js/data.js" defer></script>
+<script src="js/engine.js" defer></script>
+<script src="js/schedule.js" defer></script>
+<script src="js/live.js" defer></script>
+<script src="js/live-demo.js" defer></script>
+<script src="js/live-why.js" defer></script>
+<script src="js/live-advice.js" defer></script>
+<script src="js/live-views.js" defer></script>
+<script src="js/live-app.js" defer></script>
 </body>
 </html>

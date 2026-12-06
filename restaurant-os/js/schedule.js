@@ -141,12 +141,14 @@
     const T = S.templates;
     const opt = (s) => ({ maxDay: 10, ftCap: 40, maxDays: s.ft ? 5 : 6, gap: 60 });
     const ok = (s, d, t) => d >= from && !Sch.canWork(st, plan, prevSun, s.id, w, d, t.s, t.e, opt(s));
+    const hrs = {}; // 每個人目前排了幾小時（邊排邊加，不用每次重算）
     const put = (s, d, t, kept) => {
       plan.push({ sid: s.id, w, d, s: t.s, e: t.e, kept });
+      hrs[s.id] = (hrs[s.id] || 0) + OS.workH(t);
       OS.HOURS.forEach((h, i) => { if (covers(t, h)) { have[d][i] += 1; if (s.area === 'kitchen') kHave[d][i] += 1; } });
     };
     keep.forEach((x) => { const s = OS.staffOf(st, x.sid); if (s) put(s, x.d, x, true); });
-    const hoursOf = (sid) => sum(plan.filter((p) => p.sid === sid), OS.workH);
+    const hoursOf = (sid) => hrs[sid] || 0;
     // 1. 店長：從預估最高的一天排起，上收店班（打烊的日結、叫貨要店長做）；排滿 5 天，登記不行的那天跳過
     const dayLoad = OS.WEEK.map((_, d) => ({ d, f: sum(OS.HOURS, (h) => Sch.fc(st, w, d, h)) })).filter((x) => x.d >= from).sort((a, b) => a.f - b.f);
     const full = T.find((t) => t.k === '收店');

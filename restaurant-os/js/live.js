@@ -222,6 +222,8 @@
     D.fin = D.mgr ? L.fin(st, now, D.month) : null;
     D.cmp = L.cmpStats(st, now, D);
     D.msgs = L.msgFor(st, me);
+    // Google 評論（live-reviews.js）：評分、待回覆、公關風險
+    D.rev = L.revStats ? L.revStats(st, now, D) : null;
     D.alerts = alerts(st, D);
     // 建議（live-advice.js，只在網頁和測試載入；伺服器不需要）
     D.advice = L.advice && D.mgr ? L.advice(st, D) : null;
@@ -376,6 +378,7 @@
       const rest = fresh.filter((c) => c.lvl !== 'high');
       if (rest.length) add('mid', 'cmp', `${rest.length} 件客訴待處理`, `${L.CMP_CAT[rest[0].cat]}：${cut(rest[0].text, 14)}・${L.leftText(rest[0].left)}`, 2, ['cmpOpen']);
     } else C.toMe.forEach((c) => add('mid', 'cmp', `指派給你的客訴：${L.CMP_CAT[c.cat]}`, `${cut(c.text, 18)}・${L.leftText(c.left)}`, 1, ['cmpItem', c.id]));
+    if (L.revAlerts) L.revAlerts(st, D, add);
     const od = D.myTasks.filter((t) => t.overdue);
     if (od.length) add('mid', 'today', `${od.length} 項任務逾時`, od.slice(0, 2).map((t) => t.title).join('、'), 1, ['tasks']);
     if (!D.closed && D.now.min >= (st.store.close || OS.END) - 30) add('mid', 'sales', '今天還沒日結', '打烊後輸入營收與單數，報表與預估才會準', 2, ['closeDue']);
@@ -487,6 +490,7 @@
   const PERM = {};
   const def = (name, min, fn) => { A[name] = fn; PERM[name] = min; };
   L.PERM = PERM;
+  L.A = A; // 評論轉客訴（live-reviews.js）直接用登記客訴的動作
   // 加盟連鎖（live-chain-ops.js）加門市端的動作用：對帳單確認、巡店改善回報、總部 SOP 已讀
   L.def = def;
   L.notify = notify;
@@ -1087,6 +1091,11 @@
       // 顧客的姓名電話：結案 90 天後刪掉，只留內容和處理紀錄
       st.cmp.forEach((x) => { if (x.cust && x.fix && x.fix.date < d90) x.cust = null; });
     }
+    // Google 評論：留 13 個月、最多 500 則（最新的）
+    if (st.revs && st.revs.list) {
+      st.revs.list = st.revs.list.filter((x) => x.date >= d400);
+      if (st.revs.list.length > 500) st.revs.list = st.revs.list.slice(-500);
+    }
     const d7 = L.addDays(now.date, -7);
     const d31 = L.addDays(now.date, -31);
     st.tasks = st.tasks.filter((t) => !t.date || t.date >= d7);
@@ -1113,6 +1122,8 @@
       out.adv = {};
       // 客訴：只給自己登記的、指派給自己的；看不到顧客聯絡方式、相關同事和補償金額
       out.cmp = (out.cmp || []).filter((x) => x.by === me || x.to === me).map((x) => ({ ...x, cust: null, sid: '', fix: x.fix ? { ...x.fix, amt: 0 } : null }));
+      // Google 評論：只給交給自己的（客服同事）
+      if (out.revs) out.revs = { ...out.revs, list: (out.revs.list || []).filter((x) => x.to === me) };
     } else if (r < 3) {
       // 店長：看得到支出和成本，看不到房租這類固定成本與淨利（老闆設定）
       out.fin = { deliv: 0.3, ...(out.fin || {}), fixed: [], hidden: true };

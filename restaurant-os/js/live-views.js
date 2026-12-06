@@ -24,10 +24,16 @@
 
   V.NAV = {
     staff: ['today', 'schedule', 'stock', 'cmp', 'sop'],
-    manager: ['today', 'schedule', 'stock', 'sales', 'finance', 'advice', 'cmp', 'team', 'sop', 'settings'],
-    owner: ['today', 'sales', 'finance', 'advice', 'cmp', 'schedule', 'stock', 'team', 'sop', 'settings'],
+    manager: ['today', 'schedule', 'stock', 'sales', 'finance', 'advice', 'cmp', 'rev', 'team', 'sop', 'settings'],
+    owner: ['today', 'sales', 'finance', 'advice', 'cmp', 'rev', 'schedule', 'stock', 'team', 'sop', 'settings'],
   };
-  V.NAME = { today: '今天', schedule: '排班', stock: '庫存叫貨', sales: '報表', finance: '財務', advice: '建議', cmp: '客訴', team: '人員', sop: '知識中心', settings: '設定' };
+  V.NAME = { today: '今天', schedule: '排班', stock: '庫存叫貨', sales: '報表', finance: '財務', advice: '建議', cmp: '客訴', rev: '評論', team: '人員', sop: '知識中心', settings: '設定' };
+  // 員工被設成客服同事，才多一頁「評論」（在客訴後面）
+  V.navFor = (st, D) => {
+    const v = V.NAV[D.me.role].slice();
+    if (D.me.role === 'staff' && D.rev && D.rev.isCs) v.splice(v.indexOf('cmp') + 1, 0, 'rev');
+    return v;
+  };
 
   function head(st, D, title, sub, right) {
     return `<div class="head"><div><h1>${title}</h1><p>${L.dayLabel(D.now.date)}・${esc(st.store.name)}・${esc(phaseOf(D.now.min).name)}${sub ? `・${sub}` : ''}</p></div>${right ? `<div class="r">${right}</div>` : ''}</div>`;
@@ -519,7 +525,7 @@
     ${c.notes.length ? `<ol class="tl" ${whyAttr('cmpItem', c.id)}>${c.notes.map((n) => `<li><span class="tm">${L.md(n.date)} ${hm(n.t)}</span>${nm(st, n.by)}：${esc(n.text)}</li>`).join('')}</ol>` : ''}
     ${f ? `<div class="fix" ${whyAttr('cmpItem', c.id)}><b>${L.CMP_FIX[f.how]}${f.amt ? ` ${money(f.amt)}` : ''}</b>・原因：${L.CMP_CAUSE[f.cause]}${f.note ? `（${esc(f.note)}）` : ''}${f.prevent ? `<br>預防：${esc(f.prevent)}` : ''}${sopBtn(st, f.doc)}<span class="note">${nm(st, f.by)}・${L.md(f.date)} ${hm(f.t)}${f.eid && D.mgr ? '・記到支出' : ''}</span></div>` : ''}
     ${canNote ? `<div class="nt"><input id="cn-${esc(c.id)}" maxlength="100" placeholder="進度：例如已打電話道歉" aria-label="備註"><button class="btn sm" data-act="cmpNote" data-id="${esc(c.id)}">加備註</button></div>` : ''}
-    ${D.mgr && c.st !== 'done' ? `<div class="acts2"><select id="ct-${esc(c.id)}" class="mini" aria-label="交給誰">${L.active(st).map((s) => `<option value="${s.id}" ${s.id === c.to ? 'selected' : ''}>${esc(s.name)}（${L.ROLE[s.role]}）</option>`).join('')}</select><button class="btn sm" data-act="cmpAssign" data-id="${esc(c.id)}">交給他</button><span class="mk"><button class="btn sm p" data-act="cmpCloseOpen" data-id="${esc(c.id)}">結案</button></span></div>` : ''}
+    ${D.mgr && c.st !== 'done' ? `<div class="acts2"><select id="ct-${esc(c.id)}" class="mini" aria-label="交給誰">${L.active(st).map((s) => `<option value="${s.id}" ${s.id === c.to ? 'selected' : ''}>${esc(s.name)}（${L.ROLE[s.role]}）</option>`).join('')}</select><button class="btn sm" data-act="cmpAssign" data-id="${esc(c.id)}">交給這位</button><span class="mk"><button class="btn sm p" data-act="cmpCloseOpen" data-id="${esc(c.id)}">結案</button></span></div>` : ''}
     ${D.mgr && c.st === 'done' ? `<div class="acts2"><span class="mk"><button class="btn sm" data-act="cmpReopen" data-id="${esc(c.id)}">重新打開</button></span></div>` : ''}
   </article>`;
   };
@@ -610,6 +616,108 @@
       <label class="field">之後怎麼預防（選填）<input id="cc-prev" maxlength="100" placeholder="例如：尖峰前先把湯和配料備好"></label>
       <label class="field">相關 SOP（選填）<select id="cc-doc"><option value="">不指定</option>${st.docs.map((d) => `<option value="${esc(d.id)}" ${d.id === defDoc ? 'selected' : ''}>${esc(d.id)} ${esc(d.title)}</option>`).join('')}</select></label>
       <div class="acts"><button class="btn" data-act="close">取消</button><button class="btn p" data-act="cmpClose" data-id="${esc(c.id)}">結案</button></div>`;
+  };
+
+  /* ================= Google 評論 ================= */
+  const stars = (n) => `<span class="stars" aria-hidden="true">${'★'.repeat(n)}<i>${'★'.repeat(5 - n)}</i></span><span class="vh">${n} 星</span>`;
+  const revDue = (x) => (x.st === 'replied' ? '<span class="chip green">已回覆</span>' : x.st === 'skip' ? '<span class="chip">不需回覆</span>' : x.st === 'old' ? '<span class="chip">舊評論</span>'
+    : `<span class="chip ${x.over ? 'red' : x.left < 120 ? 'amber' : ''}">${x.st === 'check' ? '待店長確認・' : ''}${x.over ? '逾時・' : ''}${L.leftText(x.left)}</span>`);
+  const revCard = (st, D, x) => {
+    const R = D.rev;
+    const open = L.revOpen(x);
+    const mine = D.mgr || x.to === D.me.id;
+    const top = x.rk.reasons.filter((r) => r.pts > 0).sort((a, b) => b.pts - a.pts).slice(0, 3);
+    const rp = x.reply;
+    return `<article class="cmp rv ${x.rk.lvl} ${open ? '' : 'done'}" id="rv-${esc(x.id)}">
+    <div class="ah">${stars(x.stars)}<button class="chip rk ${lvlChip[x.rk.lvl]}" ${whyAttr('revRisk', x.id)}>${L.REV_LVL[x.rk.lvl]}風險・${x.rk.score} 分</button><span class="chip">${L.REV_ST[x.st]}</span><button class="due" ${whyAttr('revItem', x.id)}>${revDue(x)}<span class="vh">：看期限怎麼算</span></button></div>
+    <h3 ${whyAttr('revItem', x.id)}>${x.text ? esc(x.text) : '<span class="mute">（只給星等，沒有留文字）</span>'}</h3>
+    <p class="meta" ${whyAttr('revItem', x.id)}>${esc(x.author)}・${L.dayLabel(x.date)} ${hm(x.t)} 發表${x.at ? `・${L.md(x.at.date)} ${hm(x.at.t)} 同步進來` : ''}${x.to ? `・交給 <b>${nm(st, x.to)}</b>` : ''}${x.edits ? '・客人改過' : ''}</p>
+    ${top.length && x.stars <= 3 ? `<ul class="rsn" ${whyAttr('revRisk', x.id)}>${top.map((r) => `<li><b>+${r.pts}</b>${esc(r.text.split('：')[0])}</li>`).join('')}</ul>` : ''}
+    ${x.cmp ? `<p class="meta"><button class="lnk" ${whyAttr('cmpItem', x.cmp)}>已轉成客訴 ›</button></p>` : ''}
+    ${x.st === 'check' && x.draft ? `<div class="fix drf" ${whyAttr('revItem', x.id)}><b>${nm(st, x.draft.by)}寫的回覆，等店長確認</b><br>${esc(x.draft.text)}</div>` : ''}
+    ${rp ? `<div class="fix" ${whyAttr('revItem', x.id)}><b>回覆</b>・${nm(st, rp.by)}${rp.ok ? '（店長確認）' : ''}・${L.md(rp.date)} ${hm(rp.t)}<br>${esc(rp.text)}</div>` : ''}
+    ${x.skip ? `<div class="fix" ${whyAttr('revItem', x.id)}><b>不需回覆</b>・${esc(x.skip.why)}・${nm(st, x.skip.by)}</div>` : ''}
+    <div class="acts2">
+      ${open && mine ? `<button class="btn sm p" data-act="revReplyOpen" data-id="${esc(x.id)}">${x.st === 'check' && D.mgr ? '確認回覆' : '回覆'}</button>` : ''}
+      ${open && mine && !x.cmp ? `<button class="btn sm" data-act="revCmpOpen" data-id="${esc(x.id)}">轉成客訴</button>` : ''}
+      ${open && mine && (D.mgr || x.rk.lvl === 'low') ? `<button class="btn sm" data-act="revSkip" data-id="${esc(x.id)}">不需回覆</button>` : ''}
+      ${x.url ? `<a class="btn sm" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">在 Google 看</a>` : ''}
+      ${D.mgr && open ? `<span class="mk"><select id="rt-${esc(x.id)}" class="mini" aria-label="交給誰">${L.active(st).filter((s) => s.role !== 'owner').map((s) => `<option value="${s.id}" ${s.id === x.to ? 'selected' : ''}>${esc(s.name)}${R.cfg.cs.includes(s.id) ? '（客服）' : ''}</option>`).join('')}</select><button class="btn sm" data-act="revAssign" data-id="${esc(x.id)}">交給這位</button></span>` : ''}
+      ${D.mgr && !open && x.st !== 'old' ? `<span class="mk"><button class="btn sm" data-act="revReopen" data-id="${esc(x.id)}">重新打開</button></span>` : ''}
+    </div>
+  </article>`;
+  };
+  // 連線狀況：試用（虛構）、還沒連結、已連結（上次同步幾點、抓到幾則）
+  const revSrc = (st, D) => {
+    const R = D.rev;
+    const y = R.sync;
+    const last = y ? `上次同步 ${L.md(y.date)} ${hm(y.t)}（新的 ${y.n} 則）` : '還沒同步過';
+    if (st.demo) return `<p class="banner" ${whyAttr('revSync', '')}>試用版：評論是虛構的，照時間大約每 30 分鐘「同步」一次・${last}</p>`;
+    if (!R.cfg.place) return `<p class="banner bad" ${whyAttr('revSync', '')}>還沒連結 Google 店家${D.mgr ? '：到下面的「評論設定」找你的店' : '：請店長到「評論」頁設定'}</p>`;
+    return `<p class="banner" ${whyAttr('revSync', '')}>已連結 Google：${esc(R.meta && R.meta.name ? R.meta.name : R.cfg.name || '你的店')}・${last}</p>`;
+  };
+  V.rev = function rev(st, D) {
+    const R = D.rev;
+    const f = ['open', 'done', 'all'].includes(ui.revF) ? ui.revF : 'open';
+    const done = R.all.filter((x) => !L.revOpen(x));
+    const base = f === 'open' ? R.open : f === 'done' ? done : R.all;
+    const lf = ['high', 'mid', 'low'].includes(ui.revL) ? ui.revL : '';
+    const list = base.filter((x) => !lf || x.rk.lvl === lf);
+    const lvN = (k) => base.filter((x) => x.rk.lvl === k).length;
+    const kpis = D.mgr ? `
+      ${kpi('Google 評分', R.rating != null ? `${R.rating.toFixed(1)} ★` : '—', R.count != null ? `${OS.group(R.count)} 則・近 30 天平均 ${R.avg30 != null ? R.avg30.toFixed(1) : '—'}` : '還沒同步', null, ['revRating', ''])}
+      ${kpi('待回覆', `${R.open.length} 則`, R.over.length ? `${R.over.length} 則超過期限` : R.open.length ? `最近的期限：${L.leftText(R.open[0].left)}` : '都回覆了', null, ['revOpen', ''])}
+      ${kpi('公關風險高', `${R.high.length} 則`, R.high.length ? `最急的：${L.leftText(R.high[0].left)}` : '目前沒有', null, ['revHigh', ''])}
+      ${kpi('平均回覆', R.avgH != null ? `${R.avgH.toFixed(1)} 小時` : '—', `本月回覆 ${R.rep.length} 則・準時 ${R.onTime} 則`, null, ['revTime', ''])}` : `
+      ${kpi('交給我的', `${R.mine.length} 則`, R.mine.length ? `最近的期限：${L.leftText(R.mine[0].left)}` : '沒有要回覆的', null, ['revOpen', ''])}
+      ${kpi('我回覆的', `${R.myDone.length} 則`, R.myDone.length ? `最近一則 ${L.md(R.myDone[0].reply.date)}` : '還沒有', null, ['revMine', ''])}`;
+    const grp = L.REV_KW.filter((g) => R.grp[g.k]).sort((a, b) => R.grp[b.k] - R.grp[a.k]);
+    const dMax = Math.max(1, ...R.dist);
+    const gMax = Math.max(1, ...grp.map((g) => R.grp[g.k]));
+    const ana = D.mgr && R.r30.length ? `<section class="pn mt"><h2>公關風險分析<span class="r"><button class="lnk" ${whyAttr('revRating', '')}>近 30 天 ${R.r30.length} 則</button></span></h2>
+      <div class="g g2 cmpa"><div><h3 class="sub">星等分布</h3><div class="rows">${[5, 4, 3, 2, 1].map((s) => `<button class="row lnk" ${whyAttr('revStars', s)}><span class="t">${s} 星</span><span class="bar"><i style="width:${((R.dist[s - 1] / dMax) * 100).toFixed(1)}%;background:${s <= 2 ? 'var(--red)' : s === 3 ? 'var(--s3)' : 'var(--s2)'}"></i></span><span class="v">${R.dist[s - 1]} 則</span></button>`).join('')}</div></div>
+      <div><h3 class="sub"><button class="lnk" ${whyAttr('revNeg', '')}>負評在抱怨什麼（3 星以下 ${R.neg30.length} 則）</button></h3>${grp.length ? `<div class="rows">${grp.map((g) => `<button class="row lnk" ${whyAttr('revGrp', g.k)}><span class="t">${g.name}</span><span class="bar"><i style="width:${((R.grp[g.k] / gMax) * 100).toFixed(1)}%;background:${g.sev ? 'var(--red)' : 'var(--s2)'}"></i></span><span class="v">${R.grp[g.k]} 則</span></button>`).join('')}</div>` : '<p class="empty">負評沒有提到特定的問題。</p>'}</div></div>
+      <p class="note mt" ${whyAttr('revRule', '')}>風險分數＝星等＋內容提到的事（吃了不舒服、衛生、受傷最重，提到要爆料、檢舉也加分）＋同一類近 30 天重複＋拖太久沒回；60 分以上，或 3 星以下又提到健康、衛生、受傷，就是高風險。看完整規則 ›</p></section>` : '';
+    const csIds = R.cfg.cs;
+    // 已經是客服同事的照順位排前面，存的時候順位不變
+    const people = [...csIds.map((id) => L.staffOf(st, id)).filter((s) => s && s.active), ...L.active(st).filter((s) => s.role !== 'owner' && !csIds.includes(s.id))];
+    const setCard = D.mgr ? `<section class="pn mt" id="revset"><h2>評論設定<span class="r">${st.demo ? '試用版不會連到 Google' : OS.lcfg && OS.lcfg.google ? '伺服器已設定 Google 金鑰' : '伺服器還沒設定 Google 金鑰'}</span></h2>
+      <div class="two"><label class="field">Google 店家（Place ID，或含 place_id 的 Google 地圖網址）<input id="rv-place" maxlength="400" value="${esc(R.cfg.place)}" placeholder="ChIJ 開頭的一串字"></label>
+      <div class="field"><span>用店名找</span><div class="nt"><input id="rv-q" maxlength="60" placeholder="例如：日日麵飯館 信義" aria-label="用店名找 Google 店家"><button class="btn sm" data-act="revFind">找我的店</button></div><div id="rv-found"></div></div></div>
+      <fieldset class="field"><legend>客服同事（評論會自動交給勾選的人；勾選的人裡排最前面的是第一順位，高風險的優先交給這位）</legend><div class="filters">${people.map((s) => `<label class="radio"><input type="checkbox" name="rv-cs" value="${s.id}" ${csIds.includes(s.id) ? 'checked' : ''}><span><b>${esc(s.name)}</b><small>${esc(s.title || L.ROLE[s.role])}${csIds[0] === s.id ? '・第一順位' : ''}</small></span></label>`).join('')}</div></fieldset>
+      <p class="note" data-nowhy>怎麼分：高風險給第一順位（在班的優先）；其他的給手上待回覆最少、這 30 天分到最少的人。沒有勾任何人就交給店長。<br>限制：Google 每次最多給 5 則「最相關」的評論，看不到店家已經回覆了哪些；要從系統直接回覆到 Google，需要再申請 Google 商家檔案（Business Profile）授權，現在是複製回覆、到 Google 貼上。</p>
+      <div class="acts"><button class="btn p" data-act="revSet">儲存設定</button></div></section>` : '';
+    return `${head(st, D, '評論', D.mgr ? 'Google 評論自動交給客服同事；公關風險高的立刻通知' : '交給你的 Google 評論：照草稿改一改，貼到 Google', D.mgr || R.isCs ? '<button class="btn sm p" data-act="revSync">立即同步</button>' : '')}
+    ${revSrc(st, D)}
+    <section class="kpis">${kpis}</section>
+    ${alertList(D, 'rev')}
+    <div class="filters mt" role="group" aria-label="評論狀態">${[['open', '待回覆', R.open.length], ['done', '已處理', done.length], ['all', '全部', R.all.length]].map(([k, n, c]) => `<button data-act="revF" data-v="${k}" aria-pressed="${f === k}">${n} ${c}</button>`).join('')}<span class="sep"></span>${['high', 'mid', 'low'].filter((k) => lvN(k)).map((k) => `<button data-act="revL" data-v="${lf === k ? '' : k}" aria-pressed="${lf === k}">${L.REV_LVL[k]}風險 ${lvN(k)}</button>`).join('')}</div>
+    ${list.length ? `<div class="cmps">${list.slice(0, 30).map((x) => revCard(st, D, x)).join('')}</div>${list.length > 30 ? `<p class="note mt" data-nowhy>只列最近 30 則，共 ${list.length} 則。</p>` : ''}` : `<section class="pn mt"><p class="empty">${f === 'open' ? '沒有要回覆的評論。' : '沒有符合的評論。'}</p></section>`}
+    ${ana}
+    ${setCard}`;
+  };
+  V.revReplyModal = function revReplyModal(st, D, id) {
+    const x = D.rev.all.find((y) => y.id === id);
+    if (!x) return '<h2>找不到這則評論</h2><div class="acts"><button class="btn" data-act="close">關閉</button></div>';
+    const text = x.draft ? x.draft.text : L.revDraft(x, st, x.rk);
+    const hi = x.rk.lvl === 'high';
+    const send = hi && !D.mgr ? '送店長確認' : x.st === 'check' ? '確認，記為已回覆' : '記為已回覆';
+    return `<h2>回覆 Google 評論</h2>
+      <div class="cmp rv ${x.rk.lvl}"><div class="ah">${stars(x.stars)}<span class="chip ${lvlChip[x.rk.lvl]}">${L.REV_LVL[x.rk.lvl]}風險・${x.rk.score} 分</span></div><h3>${x.text ? esc(x.text) : '（只給星等，沒有留文字）'}</h3><p class="meta">${esc(x.author)}・${L.dayLabel(x.date)} ${hm(x.t)}</p></div>
+      ${x.rk.acts.length ? `<h3 class="sub mt">建議做法</h3><ul class="acts-l">${x.rk.acts.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}
+      <label class="field">回覆內容（草稿是系統照評論內容組的，請改成自己的話）<textarea id="rv-text" rows="7" maxlength="600">${esc(text)}</textarea></label>
+      <p class="note">${hi && !D.mgr ? '高風險的回覆要店長確認：按「送店長確認」，店長確認後再貼到 Google。' : '系統還不能直接回到 Google：按「複製」，到 Google 地圖或商家檔案貼上，再按「記為已回覆」。'}不要在回覆裡寫客人的電話、訂單內容，也不要和客人爭論。</p>
+      <div class="acts"><button class="btn" data-act="close">取消</button><button class="btn" data-act="revCopy">複製</button><button class="btn" data-act="revDraft" data-id="${esc(x.id)}">存草稿</button>${x.url ? `<a class="btn" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">打開 Google</a>` : ''}<button class="btn p" data-act="revReply" data-id="${esc(x.id)}">${send}</button></div>`;
+  };
+  V.revCmpModal = function revCmpModal(st, D, id) {
+    const x = D.rev.all.find((y) => y.id === id);
+    if (!x) return '<h2>找不到這則評論</h2><div class="acts"><button class="btn" data-act="close">關閉</button></div>';
+    const cat = x.rk.cat || 'other';
+    return `<h2>轉成客訴</h2><p class="note">用評論的內容和發表時間登記一筆「網路評論」客訴，交給店長追蹤到結案；兩邊會互相連結。</p>
+      <p class="note">${stars(x.stars)}「${esc(L.cmpCut(x.text || '（沒有留文字）', 40))}」</p>
+      <div class="two"><label class="field">類別<select id="rc-cat">${Object.entries(L.CMP_CAT).map(([k, n]) => `<option value="${k}" ${k === cat ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <label class="field">嚴重程度<select id="rc-lvl">${Object.entries(L.CMP_LVL).map(([k, n]) => `<option value="${k}" ${k === x.rk.lvl ? 'selected' : ''}>${n}・${L.CMP_DUE[k] / 60} 小時內結案</option>`).join('')}</select></label></div>
+      <div class="acts"><button class="btn" data-act="close">取消</button><button class="btn p" data-act="revToCmp" data-id="${esc(x.id)}">登記客訴</button></div>`;
   };
 
   /* ================= 人員 ================= */

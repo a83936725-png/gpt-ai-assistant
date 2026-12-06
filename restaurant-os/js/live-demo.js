@@ -5,6 +5,7 @@
   const OS = root.OS;
   const L = OS.live;
   const Sch = OS.sched;
+  const sum = OS.sum;
   const DEMO = (L.demo = {});
 
   // 試用列上的角色與時間
@@ -80,6 +81,26 @@
     return st.shifts.some((x) => x.date === date && x.sid === MGR && !x.draft) ? MGR : OWNER;
   }
   const boss = (st, date) => (st.shifts.some((x) => x.date === date && x.sid === MGR && !x.draft) ? MGR : OWNER);
+
+  /* ---------- Google 評論（試用）：[發文時間, 星等, 名字, 內容, [回覆是第幾天, 幾點, 店長回?], { 轉客訴的類別, 幾點 }] ---------- */
+  const RV = {
+    '-27': [[12 * 60 + 50, 5, '張先生', '紅燒牛肉麵湯頭很濃，牛肉燉得很軟，會再來', [-26, 10 * 60 + 30]]],
+    '-25': [[19 * 60 + 20, 4, 'Amy Lin', '番茄牛肉麵酸甜剛好，晚上人多要等一下位子', [-24, 15 * 60 + 10]]],
+    '-23': [[13 * 60 + 5, 5, '陳小安', '服務很親切，小菜也好吃，午餐 CP 值高', [-22, 16 * 60 + 20]]],
+    '-20': [[18 * 60 + 40, 4, 'Kevin', '水餃皮薄餡多，冬瓜紅茶也不錯', [-19, 15 * 60]]],
+    '-17': [[20 * 60, 2, '黃先生', '中午等很久，店員很忙沒人理', [-16, 14 * 60 + 55, 'mgr'], { cat: 'slow', at: 21 * 60 + 25 }]],
+    '-14': [[12 * 60 + 30, 5, '林小姐', '環境乾淨，出餐很快，上班族午餐的好選擇', [-13, 11 * 60]]],
+    '-12': [[19 * 60 + 10, 5, 'Jason Wu', '牛肉麵份量很夠，滷蛋入味', [-11, 15 * 60 + 30]]],
+    '-9': [[13 * 60, 4, '小琪', '湯頭好喝，麵條很Q，假日人比較多', [-8, 16 * 60]]],
+    '-7': [[12 * 60 + 15, 5, '王大哥', '老闆和店員都很熱情，下次帶家人來', [-6, 15 * 60 + 40]]],
+    '-5': [[19 * 60, 3, '吳小姐', '結帳時店員口氣不好', [-4, 10 * 60 + 50, 'mgr'], { cat: 'service', at: 21 * 60 + 30 }]],
+    '-3': [[18 * 60 + 30, 5, 'Mia', '酸辣湯餃很好吃，推', [-2, 15 * 60 + 20]]],
+    '-2': [[13 * 60, 2, '李先生', '湯太鹹，而且等很久', [-1, 14 * 60 + 55, 'mgr'], { cat: 'food', at: 21 * 60 + 30 }]],
+    '-1': [[21 * 60 + 10, 3, '外送客人', '外送的麵有點糊掉，湯倒是還熱的']],
+    0: [[10 * 60 + 30, 5, '周同學', '早上來吃很安靜，牛肉很嫩'],
+      [11 * 60 + 40, 1, '黃小姐', '昨天晚餐吃完回家就拉肚子，全家三個人都不舒服！！大家小心！已經發到社團了']],
+  };
+  const RV_MORE = { '-5': [[19 * 60 + 30, 1, '路過的客人', '店員一直滑手機，叫了好幾次', null, { cat: 'service', at: 21 * 60 + 40 }]] };
 
   /* ---------- 一天的行程：時間到了才做（closure 在做的那一刻才看資料） ---------- */
   function dayPlan(st, date) {
@@ -188,7 +209,6 @@
       '-22': [[12 * 60 + 35, 'add', { ch: 'floor', cat: 'slow', text: SLOW1, ref: 'A5' }], [14 * 60 + 30, 'close', SLOW1, { how: 'treat', amt: 40, cause: 'staff', note: '午餐只有 2 人出餐' }]],
       '-19': [[19 * 60 + 10, 'add', { ch: 'deliv', cat: 'deliv', lvl: 'low', text: '外送少附餐具，湯匙筷子都沒有', ref: '外送單' }]],
       '-18': [[11 * 60, 'close', '外送少附餐具，湯匙筷子都沒有', { how: 'coupon', amt: 50, cause: 'flow', prevent: '外送出餐前檢查餐具、飲料、附餐' }]],
-      '-17': [[21 * 60 + 25, 'add', { ch: 'review', cat: 'slow', text: G1, t: 20 * 60 }, 'mgr']],
       '-16': [[15 * 60, 'note', G1, '已在 Google 回覆道歉，說明午餐正在加人'], [15 * 60 + 5, 'close', G1, { how: 'sorry', cause: 'staff', prevent: '午餐尖峰多排 1 人', doc: 'MKT-01' }]],
       '-15': [[13 * 60 + 10, 'add', { ch: 'floor', cat: 'order', lvl: 'low', text: '點紅燒牛肉麵，送來番茄牛肉麵', ref: 'C1' }], [13 * 60 + 20, 'close', '點紅燒牛肉麵，送來番茄牛肉麵', { how: 'remake', amt: 150, cause: 'care', prevent: '出餐前對單' }]],
       '-13': [[18 * 60 + 50, 'add', { ch: 'floor', cat: 'food', lvl: 'low', text: '麵煮太軟，沒有彈性', ref: 'A2' }], [20 * 60, 'close', '麵煮太軟，沒有彈性', { how: 'sorry', cause: 'flow', prevent: '煮麵用計時器（3 分 30 秒）', doc: 'SOP-05' }]],
@@ -199,12 +219,10 @@
       '-8': [[19 * 60 + 40, 'add', { ch: 'deliv', cat: 'deliv', text: '外送的湯灑出來一半，袋子都濕了', ref: '外送單' }]],
       '-7': [[11 * 60 + 30, 'close', '外送的湯灑出來一半，袋子都濕了', { how: 'refund', amt: 180, cause: 'flow', prevent: '湯品加封膜、分裝' }]],
       '-6': [[12 * 60 + 45, 'add', { ch: 'floor', cat: 'slow', text: '午餐等了 25 分鐘，趕著回公司', ref: 'A3' }], [14 * 60 + 30, 'close', '午餐等了 25 分鐘，趕著回公司', { how: 'treat', amt: 40, cause: 'staff' }]],
-      '-5': [[21 * 60 + 30, 'add', { ch: 'review', cat: 'service', text: G2, t: 19 * 60 }, 'mgr']],
       '-4': [[11 * 60, 'close', G2, { how: 'sorry', cause: 'care', prevent: '晨會說明結帳的說法', doc: 'MKT-01' }],
         [12 * 60 + 30, 'add', { ch: 'deliv', cat: 'slow', text: '外送超過 50 分鐘才到，麵都糊了', ref: '外送單' }], [15 * 60, 'close', '外送超過 50 分鐘才到，麵都糊了', { how: 'coupon', amt: 60, cause: 'staff' }]],
       '-3': [[20 * 60 + 10, 'add', { ch: 'floor', cat: 'bill', lvl: 'low', text: '多收一份小菜的錢', ref: 'B1' }], [20 * 60 + 15, 'close', '多收一份小菜的錢', { how: 'refund', amt: 40, cause: 'care' }]],
-      '-2': [[12 * 60 + 50, 'add', { ch: 'floor', cat: 'slow', text: '等了快 30 分鐘，問了兩次都說快好了', ref: 'C3' }], [14 * 60 + 20, 'close', '等了快 30 分鐘，問了兩次都說快好了', { how: 'treat', amt: 40, cause: 'staff' }],
-        [21 * 60 + 30, 'add', { ch: 'review', cat: 'food', text: G3, t: 13 * 60 }, 'mgr']],
+      '-2': [[12 * 60 + 50, 'add', { ch: 'floor', cat: 'slow', text: '等了快 30 分鐘，問了兩次都說快好了', ref: 'C3' }], [14 * 60 + 20, 'close', '等了快 30 分鐘，問了兩次都說快好了', { how: 'treat', amt: 40, cause: 'staff' }]],
       '-1': [[15 * 60, 'note', G3, '已在 Google 回覆道歉，等客人回應']],
       0: [[12 * 60 + 5, 'add', { ch: 'deliv', cat: 'order', text: '外送少了一杯紅茶，客人在平台反映', ref: '外送單 #2041' }], [14 * 60 + 50, 'close', '外送少了一杯紅茶，客人在平台反映', { how: 'coupon', amt: 45, cause: 'flow', prevent: '外送出餐前對單' }],
         [18 * 60 + 20, 'add', { ch: 'floor', cat: 'slow', text: '晚餐等了 25 分鐘還沒上，客人有點生氣', ref: 'A4' }]],
@@ -216,7 +234,6 @@
       '-14': [[19 * 60 + 5, 'add', { ch: 'floor', cat: 'slow', text: '晚餐等了 35 分鐘，隔壁桌先上', ref: 'B6' }], [20 * 60 + 40, 'close', '晚餐等了 35 分鐘，隔壁桌先上', { how: 'treat', amt: 40, cause: 'staff' }]],
       '-12': [[15 * 60 + 40, 'add', { ch: 'floor', cat: 'clean', lvl: 'low', text: '廁所沒有衛生紙', ref: '廁所' }], [16 * 60, 'close', '廁所沒有衛生紙', { how: 'sorry', cause: 'staff', prevent: '每 2 小時巡一次廁所' }]],
       '-8': [[12 * 60 + 30, 'add', { ch: 'phone', cat: 'slow', text: '外帶說 10 分鐘，等了 25 分鐘' }, 'mgr'], [16 * 60, 'close', '外帶說 10 分鐘，等了 25 分鐘', { how: 'coupon', amt: 50, cause: 'flow', prevent: '外帶單另外排序' }]],
-      '-5': [[21 * 60 + 40, 'add', { ch: 'review', cat: 'service', text: 'Google 評論 1 星：店員一直滑手機，叫了好幾次', t: 19 * 60 + 30 }, 'mgr']],
       '-3': [[12 * 60 + 40, 'add', { ch: 'floor', cat: 'slow', text: '午餐等 30 分鐘，問誰都說不知道', ref: 'A6' }]],
       '-1': [[18 * 60 + 40, 'add', { ch: 'floor', cat: 'food', lvl: 'low', text: '湯是溫的，不夠熱', ref: 'C2' }], [19 * 60, 'close', '湯是溫的，不夠熱', { how: 'remake', amt: 120, cause: 'care', prevent: '出餐前確認湯溫' }]],
       0: [[12 * 60 + 25, 'add', { ch: 'floor', cat: 'slow', text: '中午等很久，外場只有一個人', ref: 'B3' }]],
@@ -229,6 +246,31 @@
       if (!c) return;
       if (type === 'note') run(st, 'cmpNote', { id: c.id, text: y }, boss(st, date), date, m);
       else run(st, 'cmpClose', { id: c.id, ...y }, boss(st, date), date, m);
+    }));
+
+    // Google 評論：客人發文約 25 分鐘後同步進來，自動交給客服同事（王小美、李佳穎）；
+    // 有具體事件的負評由店長一鍵轉成客訴（上面 G1～G3 的客訴就是這樣來的）；今天中午有一則高風險的還沒處理
+    const RVS = Object.entries(RV).concat(CV === 'many' ? Object.entries(RV_MORE) : [])
+      .map(([d, rows]) => [+d, rows.filter((r) => CV !== 'few' || r[1] >= 4)]);
+    const rvBy = (gid) => ((st.revs && st.revs.list) || []).find((x) => x.gid === gid);
+    RVS.forEach(([d, rows]) => rows.forEach(([t, stars, author, text, rep, cmp]) => {
+      const gid = `demo-${L.addDays(date, d - k)}-${t}`;
+      if (d === k) {
+        // 店家評分：開店前 212 則平均 4.3，加上這段時間進來的評論
+        ev(t + 25, () => {
+          const list = (st.revs && st.revs.list) || [];
+          const n = 212 + list.length + 1;
+          const rating = (4.3 * 212 + sum(list, (x) => x.stars) + stars) / n;
+          run(st, 'revImport', { items: [{ gid, stars, text, author, ts: at(date, t) }], meta: { rating, count: n }, src: 'demo' }, boss(st, date), date, t + 25);
+        });
+        if (cmp) ev(cmp.at, () => { const x = rvBy(gid); if (x) run(st, 'revToCmp', { id: x.id, cat: cmp.cat, lvl: 'mid' }, boss(st, date), date, cmp.at); });
+      }
+      if (rep && rep[0] === k) {
+        ev(rep[1], () => {
+          const x = rvBy(gid);
+          if (x && L.revOpen(x)) run(st, 'revReply', { id: x.id, text: L.revDraft(x, st) }, rep[2] ? boss(st, date) : x.to, date, rep[1]);
+        });
+      }
     }));
     return E.sort((a, b) => a.min - b.min);
   }
@@ -267,6 +309,7 @@
     });
     run(st, 'finSet', { fixed: o.rent ? FIXED.map((f) => (f.name === '房租' ? { ...f, amt: o.rent } : f)) : FIXED, deliv: 30 }, OWNER, from, 7 * 60 + 30);
     if (o.roy) st.fin.roy = { ...o.roy };
+    run(st, 'revSet', { cs: ['u4', 'u6'] }, MGR, from, 7 * 60 + 35); // Google 評論交給外場組長和櫃台
     run(st, 'autoSchedule', { w: 0 }, MGR, from, 8 * 60);
     run(st, 'publish', { w: 0 }, MGR, from, 8 * 60 + 5);
     return DEMO.advance(st, at(from, 8 * 60 + 5), targetTs, o.hooks);

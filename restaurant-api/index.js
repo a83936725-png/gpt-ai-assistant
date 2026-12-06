@@ -7,13 +7,16 @@
  *   POST /restore  → 老闆用備份檔還原（PIN 沿用；新出現的人給臨時 PIN 1234，第一次登入要改）
  *   POST /wipe     → 老闆輸入 PIN 後清除全部資料
  *   POST /upgrade  → 老闆輸入 PIN：單店改成加盟連鎖（這家店變成第一家直營店，老闆同時是總部管理）
+ *   POST /reviews/sync → 店長或客服同事：用 Google Places API 抓這家店的評論，交給客服同事、算公關風險（live-reviews.js）
+ *   POST /reviews/find → 店長、老闆：用店名找 Google 的 Place ID
  * 加盟連鎖：總部資料存 ros:chain，第一家店還是 ros:state（升級時一筆都不動），之後開的店存 ros:st:<id>。
  *   登入時先選「總部」或哪一家店（{at, sid, pin}）；總部人員看到的是照角色算好的總部畫面（C.view），
  *   門市的人只看得到自己這家店（跟單店一樣）。權限在 live.js（門市）和 live-chain*.js（總部）判斷。
  * 營運規則全部在 restaurant-os/js/live*.js，瀏覽器的單機／試用模式和這裡跑的是同一份程式。
  * Env: KV_REST_API_URL + KV_REST_API_TOKEN（或 UPSTASH_REDIS_REST_URL/TOKEN，或 Vercel 自訂前綴的 *_REST_API_URL/TOKEN）存資料；
  *      RESTAURANT_AUTH_SECRET（≥32 字元；沒有就用 MOM_AUTH_SECRET，再沒有就自動產生一組存在資料庫）；
- *      RESTAURANT_SETUP_KEY（選填：開通時要輸入的開通碼，避免別人搶先開通）。 */
+ *      RESTAURANT_SETUP_KEY（選填：開通時要輸入的開通碼，避免別人搶先開通）；
+ *      GOOGLE_PLACES_API_KEY（選填：Google 評論。要在 Google Cloud 開通 Places API (New)；金鑰只放在伺服器，不會送到瀏覽器）。 */
 import express from 'express';
 import crypto from 'crypto';
 import fs from 'fs';
@@ -30,7 +33,7 @@ const RKEY = 'ros:revs'; // 各店的資料版本（總部同步時先比這個�
 const LOCK = 'ros:lock';
 const TTL = 30 * 86400;
 const PIN = /^\d{4,8}$/;
-const ENGINE = ['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-chain.js', 'live-chain-ops.js'];
+const ENGINE = ['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-reviews.js', 'live-chain.js', 'live-chain-ops.js'];
 
 // 跟瀏覽器同一份營運規則，在隔離的 context 裡執行
 export function loadEngine(dir = path.join(process.cwd(), 'restaurant-os', 'js')) {
@@ -45,7 +48,7 @@ class HttpError extends Error {
 const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
 
 export function createRestaurantRouter({
-  store = storeFromEnv(), env = process.env, now = () => Date.now(), OS = loadEngine(),
+  store = storeFromEnv(), env = process.env, now = () => Date.now(), OS = loadEngine(), fetchImpl = (...a) => fetch(...a),
 } = {}) {
   const L = OS.live;
   const C = L.chain;
@@ -137,6 +140,24 @@ export function createRestaurantRouter({
   const hqSession = (meta, states, m) => ({
     me: 'hq', hq: C.view(meta, states, now(), m.id), chain: hqInfo(meta, m), pinTemp: !!m.pinTemp,
   });
+  /* ---------- Google 評論：伺服器用 Places API (New) 抓，金鑰只在這裡 ---------- */
+  const gKey = () => String(env.GOOGLE_PLACES_API_KEY || '').trim();
+  async function places(p, init) {
+    let r;
+    try {
+      r = await fetchImpl(`https://places.googleapis.com/v1/${p}`, {
+        ...init, headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': gKey(), ...init.headers }, signal: AbortSignal.timeout(8000),
+      });
+    } catch (e) { throw new HttpError(502, '連不上 Google，請稍後再試'); }
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 400 || r.status === 404) throw new HttpError(400, 'Google 找不到這家店：請確認 Place ID，或用「找我的店」重新選');
+    if (r.status === 403) throw new HttpError(502, 'Google 金鑰不能用：請確認已開通 Places API (New)，而且金鑰沒有限制成別的服務');
+    if (r.status === 429) throw new HttpError(429, 'Google 的查詢額度用完了，請稍後再試');
+    if (!r.ok) throw new HttpError(502, `Google 沒有回應（${r.status}），請稍後再試`);
+    return j;
+  }
+  const revOk = (a) => !!a.s && ((L.RANK[a.s.role] || 0) >= 2 || L.revIsCs(a.st, a.s.id));
+
   const config = async () => {
     const st = await load();
     const base = {
@@ -147,6 +168,7 @@ export function createRestaurantRouter({
       persistent: store.kind !== 'memory',
       needKey: !st && !!env.RESTAURANT_SETUP_KEY,
       sample: !!st && st.staff.some((s) => s.active && s.pinTemp && s.role !== 'owner'),
+      google: !!gKey(), // 伺服器有沒有設定 Google 評論的金鑰（只回有沒有，不回金鑰）
     };
     const meta = st && (await loadMeta());
     if (!meta) return base;
@@ -319,6 +341,7 @@ export function createRestaurantRouter({
       return;
     }
     if (/^hq[A-Z]/.test(type)) throw new HttpError(403, '這是總部的操作，請用總部人員登入');
+    if (type === 'revImport') throw new HttpError(403, '評論要從 Google 同步（評論頁的「立即同步」），不能自己送');
     const out = await locked(async () => {
       const {
         st, s, meta, at,
@@ -332,6 +355,58 @@ export function createRestaurantRouter({
     });
     const extra = out.me && out.me.active && (out.me.tv || 1) !== out.tv ? { token: await issue(out.st, out.me, out.meta, out.at) } : {};
     res.json({ msg: out.msg, ...extra, ...session(out.st, first.s.id, out.meta, out.at) });
+  }));
+
+  // Google 評論：抓這家店最新的評論（Places API 每次最多 5 則「最相關」的），交給客服同事
+  router.post('/reviews/sync', h(async (req, res) => {
+    const first = await auth(req);
+    if (first.m) throw new HttpError(400, '總部不能同步門市的評論：先切換到一家店');
+    if (!revOk(first)) throw new HttpError(403, '只有店長和客服同事可以同步評論');
+    if (!gKey()) throw new HttpError(400, '伺服器還沒設定 Google 金鑰（GOOGLE_PLACES_API_KEY）');
+    const place = first.st.revs && first.st.revs.cfg && first.st.revs.cfg.place;
+    if (!place) throw new HttpError(400, '還沒連結 Google 店家：到「評論」頁的設定貼上 Place ID');
+    await limit(`rev:${first.at || 's1'}`, 6, 600); // 一家店 10 分鐘最多抓 6 次
+    const j = await places(`places/${encodeURIComponent(place)}?languageCode=zh-TW`, { method: 'GET', headers: { 'X-Goog-FieldMask': 'displayName,rating,userRatingCount,googleMapsUri,reviews' } });
+    const txt = (o) => (o && typeof o.text === 'string' ? o.text : '');
+    const items = (Array.isArray(j.reviews) ? j.reviews : []).slice(0, 10).map((r) => ({
+      gid: String(r.name || ''), stars: r.rating, text: txt(r.text) || txt(r.originalText), author: (r.authorAttribution && r.authorAttribution.displayName) || '', ts: Date.parse(r.publishTime), url: r.googleMapsUri || '',
+    }));
+    const out = await locked(async () => {
+      const {
+        st, s, meta, at,
+      } = await auth(req);
+      const msg = L.act(st, 'revImport', {
+        items,
+        meta: {
+          rating: j.rating, count: j.userRatingCount, url: j.googleMapsUri, name: txt(j.displayName),
+        },
+        src: 'google',
+      }, s.id, now());
+      if (meta) await saveSt(at, st); else await store.setJson(KEY, st);
+      return {
+        st, msg, meta, at,
+      };
+    });
+    res.json({ msg: out.msg, ...session(out.st, first.s.id, out.meta, out.at) });
+  }));
+  // 用店名找 Place ID（店長、老闆設定時用）
+  router.post('/reviews/find', h(async (req, res) => {
+    const first = await auth(req);
+    if (!first.s || (L.RANK[first.s.role] || 0) < 2) throw new HttpError(403, '只有店長和老闆可以設定');
+    if (!gKey()) throw new HttpError(400, '伺服器還沒設定 Google 金鑰（GOOGLE_PLACES_API_KEY）');
+    const q = String((req.body || {}).q || '').trim().slice(0, 60);
+    if (Array.from(q).length < 2) throw new HttpError(400, '請輸入店名和地區，例如「日日麵飯館 信義」');
+    await limit(`revfind:${whoId(first)}`, 10, 600);
+    const j = await places('places:searchText', {
+      method: 'POST',
+      headers: { 'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.rating,places.userRatingCount' },
+      body: JSON.stringify({ textQuery: q, languageCode: 'zh-TW', pageSize: 5 }),
+    });
+    res.json({
+      places: (Array.isArray(j.places) ? j.places : []).slice(0, 5).map((p) => ({
+        id: String(p.id || ''), name: (p.displayName && p.displayName.text) || '', addr: p.formattedAddress || '', rating: p.rating || null, count: p.userRatingCount || 0,
+      })),
+    });
   }));
 
   // 單店 → 加盟連鎖：老闆輸入 PIN。這家店變成第一家直營店（資料不動），老闆同時是總部管理（同一組 PIN），回傳總部的登入

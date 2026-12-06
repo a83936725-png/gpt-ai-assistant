@@ -386,13 +386,43 @@
     OS.lD = D;
     OS.lS = st; // 測試用：檢查每個點得開的數字都有說明
     if (!D.me) { logout(); return; }
-    const views = V.NAV[D.me.role];
+    const views = V.navFor(st, D);
     if (!views.includes(view)) view = 'today';
+    OS.lcfg = cfg;
     OS.lapp.chain = chainInfo;
     renderClock();
     renderTop();
     renderNav(views);
     main.innerHTML = `${storageNote()}${V[view](st, D)}<p class="foot"><span>資料在${esc(api.where())}・${hm(D.now.min)} 更新</span></p>`;
+    // 正式版：打開評論頁時，上次同步超過 30 分鐘就自動抓一次（同一台裝置 30 分鐘最多試一次）
+    const R = D.rev;
+    if (view === 'rev' && api.mode === 'server' && cfg.google && R && R.show && R.cfg.place && (!ui.revAuto || Date.now() - ui.revAuto > 30 * 60e3)) {
+      const age = R.sync ? L.absMin(D.now.date, D.now.min) - L.absMin(R.sync.date, R.sync.t) : Infinity;
+      if (age > 30) { ui.revAuto = Date.now(); revSync(true); }
+    }
+  }
+  // Google 評論：同步、用店名找 Place ID（只有伺服器模式連得到 Google；金鑰在伺服器）
+  async function revSync(auto) {
+    if (api.mode === 'demo') { if (!auto) toast('試用版的評論是虛構的，會照時間自動同步：按上方的時間往後撥，就會看到新的評論'); return; }
+    if (api.mode !== 'server') { if (!auto) toast('單機模式連不到 Google：要部署到伺服器，並在伺服器設定 Google 金鑰'); return; }
+    if (busy) return;
+    busy = true;
+    try {
+      const res = await api.req('reviews/sync', {});
+      take(res);
+      render();
+      if (!auto || /新的/.test(res.msg)) toast(res.msg);
+    } catch (e) { if (!auto) toast(e.message || '沒有成功，請再試一次'); } finally { busy = false; }
+  }
+  async function revFind() {
+    if (api.mode !== 'server') { toast('試用版和單機模式不能搜尋 Google；正式版接好伺服器和 Google 金鑰後就能用'); return; }
+    const q = val('#rv-q');
+    if (Array.from(q).length < 2) { toast('請輸入店名和地區'); $('#rv-q').focus(); return; }
+    try {
+      const j = await api.req('reviews/find', { q });
+      const box = $('#rv-found');
+      if (box) box.innerHTML = j.places.length ? `<div class="people mt">${j.places.map((p) => `<button class="person" data-act="revPick" data-id="${esc(p.id)}" data-n="${esc(p.name)}"><b>${esc(p.name)}</b><span>${esc(p.addr)}${p.rating ? `・${p.rating} ★（${OS.group(p.count)} 則）` : ''}</span></button>`).join('')}</div>` : '<p class="note">找不到，換個關鍵字試試（店名＋地區）</p>';
+    } catch (e) { toast(e.message || '沒有成功，請再試一次'); }
   }
   function loginScreen() {
     st = null; D = null; me = null; hq = null;
@@ -820,6 +850,29 @@
       case 'cmpCloseOpen': m(V.cmpCloseModal(st, D, d.id)); break;
       case 'cmpClose': if (!val('#cc-cause')) { toast('請選原因'); $('#cc-cause').focus(); return; } run('cmpClose', { id: d.id, how: val('#cc-how'), amt: val('#cc-amt'), cause: val('#cc-cause'), note: val('#cc-note'), prevent: val('#cc-prev'), doc: val('#cc-doc') }); break;
       case 'cmpReopen': if (sure('重新打開這筆客訴？上次的補償還是算在支出裡。')) run('cmpReopen', { id: d.id }); break;
+      case 'revF': ui.revF = d.v; render(); break;
+      case 'revL': ui.revL = d.v; render(); break;
+      case 'revSync': revSync(false); break;
+      case 'revReplyOpen': m(V.revReplyModal(st, D, d.id)); break;
+      case 'revCmpOpen': m(V.revCmpModal(st, D, d.id)); break;
+      case 'revCopy': {
+        const tx = val('#rv-text');
+        const pick = () => { const el = $('#rv-text'); if (el) { el.focus(); el.select(); } toast('已選取回覆，請按複製（Ctrl＋C）'); };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(tx).then(() => toast('已複製，到 Google 貼上'), pick); else pick();
+        break;
+      }
+      case 'revDraft': case 'revReply': {
+        if (Array.from(val('#rv-text')).length < 4) { toast('回覆至少要 4 個字'); $('#rv-text').focus(); return; }
+        run(d.act, { id: d.id, text: val('#rv-text') });
+        break;
+      }
+      case 'revToCmp': run('revToCmp', { id: d.id, cat: val('#rc-cat'), lvl: val('#rc-lvl') }); break;
+      case 'revSkip': if (sure('這則評論標為不需回覆？（例如只有星等、沒有內容）')) run('revSkip', { id: d.id, why: '只有星等或不需回覆' }); break;
+      case 'revAssign': run('revAssign', { id: d.id, to: val(`#rt-${d.id}`) }); break;
+      case 'revReopen': if (sure('重新打開這則評論？會重新算回覆期限。')) run('revReopen', { id: d.id }); break;
+      case 'revSet': run('revSet', { place: val('#rv-place'), ...(ui.revName ? { name: ui.revName } : {}), cs: Array.from(document.querySelectorAll('input[name=rv-cs]:checked')).map((e) => e.value) }); break;
+      case 'revFind': revFind(); break;
+      case 'revPick': { $('#rv-place').value = d.id; ui.revName = d.n; $('#rv-found').innerHTML = `<p class="note">已選：<b>${esc(d.n)}</b>，按「儲存設定」</p>`; break; }
       case 'advMark': run('adviceMark', { id: d.id, st: d.st, title: d.t }); break;
       case 'finMonth': ui.finPrev = d.v === 'prev'; render(); break;
       case 'expAdd': {

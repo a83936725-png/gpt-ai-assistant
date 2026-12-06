@@ -420,6 +420,15 @@ button.row.lnk:hover{background:var(--sf)}
 .cmp .acts2{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .cmp .acts2 .mk{display:flex;gap:6px;margin-left:auto}
 .cmp .acts2 select{max-width:12em}
+.stars{color:#e8a317;letter-spacing:1px;font-size:15px;line-height:1}
+.stars i{font-style:normal;color:var(--line)}
+.rv .chip.rk{cursor:pointer;font-weight:600}
+.rv .rsn{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;color:var(--mute);cursor:pointer}
+.rv .rsn b{font:600 12px var(--num);color:var(--red);margin-right:3px}
+.rv .fix.drf{background:var(--amberbg,var(--sf))}
+.rv h3 .mute{color:var(--mute);font-weight:400}
+.acts-l{margin:4px 0 8px;padding-left:20px;font-size:14px;line-height:1.6}
+#modal .cmp.rv{margin:6px 0 4px}
 .filters .sep{width:1px;background:var(--line);margin:4px 4px}
 @media(max-width:600px){.filters .sep{flex-basis:100%;height:0;width:auto;margin:0;background:none}}
 h3.sub{font-size:14px;color:var(--mute);font-weight:500;margin:0 0 8px}
@@ -612,7 +621,7 @@ fieldset.ai .note{margin:2px 0 6px}
 :where(button.mw,button.gb,button.tm,button.due){all:unset;cursor:pointer;border-radius:6px}
 :where(button.mw,button.gb){display:block;width:100%}
 .chk button.tm,.cmp button.due{padding-block:4px} /* 手機點擊目標至少 24px 高 */
-button.chip{min-height:24px}
+button.chip{min-height:24px;border:0;font-family:inherit;cursor:pointer}
 @media(max-width:600px){.scroll td:first-child{white-space:nowrap}} /* 手機：名字和日期不要一個字一行，表格改成可以橫向捲 */
 :where(button.mw,button.gb,button.tm,button.due):focus-visible{outline:2px solid var(--red);outline-offset:2px}
 button.mw:hover b,button.gb:hover b,.cmp button.due:hover,.chk button.tm:hover{color:var(--red)}

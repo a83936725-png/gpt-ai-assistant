@@ -196,7 +196,7 @@
     }
     if (!k) return null;
     const days = k.days ? `已日結 ${k.days} 天` : '還沒日結';
-    if (key === 'rev') return { title: `${k.short} ${mn}營收`, value: money(k.rev), calc: [`每天打烊日結的營收加總（${days}）`, k.days ? `平均每天 ${money(k.rev / k.days)}；${k.orders} 單、客單價 ${money(k.avg || 0)}` : '', k.days ? `照目前速度，月底約 ${money(k.proj)}` : ''].filter(Boolean), why: ['營收每家都看得到：權利金照營收算。'] };
+    if (key === 'rev') return { title: `${k.short} ${mn}營收`, value: money(k.rev), calc: [`每天打烊日結的營收加總（${days}）`, k.days ? `平均每天 ${money(k.rev / k.days)}；${OS.group(k.orders)} 單、客單價 ${money(k.avg || 0)}` : '', k.days ? `照目前速度，月底約 ${money(k.proj)}` : ''].filter(Boolean), why: ['營收每家都看得到：權利金照營收算。'] };
     if (key === 'food' || key === 'labor' || key === 'prime') {
       if (k.food == null) return hidden('cost');
       const amt = key === 'food' ? k.foodAmt : key === 'labor' ? k.laborAmt : k.foodAmt + k.laborAmt;

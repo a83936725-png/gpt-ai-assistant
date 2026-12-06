@@ -1009,6 +1009,191 @@
     });
   });
 
+  /* ================= Google 評論：同步 → 交給客服同事 → 公關風險 → 回覆／轉客訴 ================= */
+  const revLine = (x) => `${L.md(x.date)} ${hm(x.t)}・${x.stars} 星：${L.cmpCut(x.text || '（沒有文字）', 18)}`;
+  const REV_DUE_WHY = '回覆期限從同步進來的時間開始算：高風險 2 小時、中 24 小時、低 72 小時；超過會出現在「需要處理」。';
+  const revOf = (D, a) => D.rev && D.rev.all.find((x) => x.id === a);
+  def('revSync', 1, (st, D) => {
+    const R = D.rev;
+    const y = R.sync;
+    const cs = R.cfg.cs.map((id) => name(st, id));
+    return clean({
+      title: 'Google 評論怎麼進來',
+      value: y ? `${L.md(y.date)} ${hm(y.t)}` : '還沒同步',
+      calc: [st.demo ? '試用版：評論是虛構的，客人發文後大約 25 分鐘「同步」進來' : R.cfg.place ? `連結的店家：${R.meta && R.meta.name ? R.meta.name : R.cfg.name || R.cfg.place}` : '還沒連結 Google 店家（評論頁的設定）',
+        y ? `上次同步：${L.dayLabel(y.date)} ${hm(y.t)}，新的 ${y.n} 則${y.upd ? `、客人改過的 ${y.upd} 則` : ''}` : '還沒同步過',
+        `客服同事：${cs.length ? cs.join('、') : '沒有設定（交給店長）'}`,
+        `目前 ${R.all.length} 則${D.mgr ? '' : '交給你的'}評論，待回覆 ${R.open.length} 則`],
+      from: [],
+      to: [ref('revOpen', '', D.mgr ? '待回覆' : '交給我的', ''), D.mgr ? ref('revRating', '', 'Google 評分', '') : null],
+      why: ['正式版由伺服器用 Google Places API 抓評論，金鑰只放在伺服器；打開評論頁、上次同步超過 30 分鐘就會自動再抓一次，也可以按「立即同步」。',
+        'Google 每次最多給 5 則「最相關」的評論，看不到店家已經回覆了哪些，所以回覆後要在這裡按「記為已回覆」；要從系統直接回覆到 Google，需要再申請 Google 商家檔案授權。',
+        '超過 30 天的舊評論（第一次同步會抓到）只留紀錄，不指派、不算期限。'],
+      todo: [{ text: '看評論', view: 'rev', rank: 1 }],
+    });
+  });
+  def('revOpen', 1, (st, D) => {
+    const R = D.rev;
+    const list = D.mgr ? R.open : R.mine;
+    return clean({
+      title: D.mgr ? '待回覆的評論' : '交給我的評論',
+      value: `${list.length} 則`,
+      calc: list.length ? [...list.slice(0, 6).map((x) => `${revLine(x)}・${L.REV_LVL[x.rk.lvl]}風險・${x.st === 'check' ? '等店長確認・' : ''}${L.leftText(x.left)}・${name(st, x.to)}`), list.length > 6 ? `還有 ${list.length - 6} 則` : '',
+        D.mgr && R.over.length ? `其中 ${R.over.length} 則超過期限` : '', D.mgr && R.check.length ? `其中 ${R.check.length} 則高風險的回覆等店長確認` : ''] : ['目前沒有要回覆的評論'],
+      from: [ref('revSync', '', '評論怎麼進來', '')],
+      to: [ref('alerts', '', '需要處理', ''), D.mgr ? ref('revTime', '', '平均回覆時間', '') : null, D.mgr ? ref('revHigh', '', '公關風險高', '') : null],
+      why: [REV_DUE_WHY, '排序：高風險的排最前面，再照期限。', D.mgr ? '中、高風險的一定要回；低風險（通常是好評）可以標「不需回覆」。' : '高風險的回覆要店長確認；低風險的（通常是好評）可以標「不需回覆」。'],
+      todo: [{ text: '看評論', view: 'rev', rank: 1 }],
+    });
+  });
+  def('revHigh', 2, (st, D) => {
+    const R = D.rev;
+    return clean({
+      title: '公關風險高的評論',
+      value: `${R.high.length} 則`,
+      calc: R.high.length ? R.high.map((x) => `${revLine(x)}・${x.rk.score} 分・${L.leftText(x.left)}・${name(st, x.to)}`) : ['目前沒有'],
+      from: R.high.slice(0, 4).map((x) => ref('revRisk', x.id, `${x.stars} 星・${L.md(x.date)}`, `${x.rk.score} 分`)),
+      to: [ref('revOpen', '', '待回覆', ''), ref('alerts', '', '需要處理', '')],
+      why: ['高風險＝分數 60 以上，或 3 星以下又提到吃了不舒服、衛生、受傷：這種評論最容易被轉傳、上新聞或被檢舉。', '一進來就通知店長和老闆；2 小時內要回，客服同事寫的回覆要店長確認。'],
+      todo: [{ text: '看評論', view: 'rev', rank: 1 }],
+    });
+  });
+  def('revRule', 2, (st, D) => ({
+    title: '公關風險怎麼算',
+    value: '0–100 分',
+    calc: ['星等：1 星 +30、2 星 +18、3 星 +6、4 星 0、5 星 −10',
+      ...L.REV_KW.map((g) => `提到${g.name}（例如「${g.w.filter((w) => typeof w === 'string').slice(0, 3).join('、')}」）+${g.pts}${g.sev ? '・嚴重' : ''}`),
+      '寫了 120 字以上 +5、3 個以上驚嘆號 +4、點名同事 +6',
+      '同一類近 30 天已經有 2 件以上客訴或負評 +10、3 星以下抓進來超過 24 小時還沒回 +10',
+      '60 分以上，或 3 星以下又提到嚴重的事 → 高；30 分以上、2 星以下、或 3 星有抱怨 → 中；其他 → 低'],
+    from: [],
+    to: [ref('revHigh', '', '公關風險高', ''), ref('revOpen', '', '待回覆', '')],
+    why: ['分數是幫忙排先後，不是判斷客人說的對不對：每一則都要看內容。', '前面有「沒有、不會、無」的字不算（例如「沒有蟑螂」）。', '健康、衛生、受傷的事最容易被轉傳或檢舉，所以就算分數不到 60 也算高風險。'],
+    todo: [],
+  }));
+  def('revRisk', 1, (st, D, a) => {
+    const x = revOf(D, a);
+    if (!x) return null;
+    const pos = x.rk.reasons.filter((r) => r.pts !== 0);
+    return clean({
+      title: `公關風險：${x.stars} 星評論（${L.md(x.date)}）`,
+      value: `${L.REV_LVL[x.rk.lvl]}・${x.rk.score} 分`,
+      calc: [...pos.map((r) => `${r.pts > 0 ? '+' : ''}${r.pts}　${r.text}`), pos.length ? `合計 ${pos.reduce((n, r) => n + r.pts, 0)} 分${x.rk.score !== pos.reduce((n, r) => n + r.pts, 0) ? `，限制在 0–100 → ${x.rk.score} 分` : ''}` : '沒有加分的項目：0 分',
+        x.rk.lvl === 'high' ? (x.rk.score >= 60 ? '60 分以上 → 高風險' : '3 星以下又提到嚴重的事 → 高風險') : x.rk.lvl === 'mid' ? '30 分以上、2 星以下或 3 星有抱怨 → 中風險' : '→ 低風險'],
+      from: [ref('revRule', '', '風險怎麼算', '')],
+      to: [ref('revItem', x.id, '這則評論', ''), D.mgr && x.rk.lvl === 'high' ? ref('revHigh', '', '公關風險高', '') : null, x.cmp ? ref('cmpItem', x.cmp, '轉成的客訴', '') : null,
+        ...(D.mgr ? x.rk.groups.filter((g) => D.rev.grp[g]).slice(0, 2).map((g) => ref('revGrp', g, `${(L.REV_KW.find((k) => k.k === g) || {}).name}（近 30 天）`, '')) : [])],
+      why: [...x.rk.acts, x.stars <= 3 ? '回覆時先道歉、說明改善的做法；不要在留言裡爭論，也不要請客人刪評論。' : '好評也回：謝謝客人，其他人看到店家有在回，會比較放心。'],
+      todo: [],
+    });
+  });
+  def('revItem', 1, (st, D, a) => {
+    const x = revOf(D, a);
+    if (!x) return null;
+    const nowA = L.absMin(D.now.date, D.now.min);
+    const due = x.dueAt != null ? L.fromAbs(x.dueAt) : null;
+    const rp = x.reply;
+    const end = rp ? L.absMin(rp.date, rp.t) : null;
+    return clean({
+      title: `Google ${x.stars} 星評論（${L.md(x.date)}）`,
+      value: L.REV_ST[x.st],
+      calc: [`發表：${L.dayLabel(x.date)} ${hm(x.t)}・${x.author}`, x.at ? `同步進來：${L.dayLabel(x.at.date)} ${hm(x.at.t)}${x.to ? `，交給 ${name(st, x.to)}${D.rev.cfg.cs.includes(x.to) ? (D.rev.cfg.cs[0] === x.to ? '（客服第一順位）' : '（客服同事）') : ''}` : ''}` : '',
+        due ? `${L.REV_LVL[x.lvl]}風險：${L.REV_DUE[x.lvl] / 60} 小時內回覆 → 期限 ${L.dayLabel(due.date)} ${hm(due.t)}` : x.st === 'old' ? '超過 30 天的舊評論：只留紀錄，不算期限' : '',
+        rp ? `${L.dayLabel(rp.date)} ${hm(rp.t)} ${name(st, rp.by)}回覆${rp.ok ? '（店長確認）' : ''}，${x.at ? `花了 ${h1((end - L.absMin(x.at.date, x.at.t)) / 60)} 小時，` : ''}${x.dueAt == null || end <= x.dueAt ? '準時' : '超過期限'}`
+          : x.skip ? `${name(st, x.skip.by)}標為不需回覆：${x.skip.why}` : due ? `現在 ${hm(D.now.min)}：${x.dueAt < nowA ? '已經' : ''}${L.leftText(x.dueAt - nowA)}` : '',
+        x.st === 'check' && x.draft ? `${name(st, x.draft.by)} ${L.md(x.draft.date)} ${hm(x.draft.t)} 寫好回覆，等店長確認` : '',
+        x.cmp ? '已經轉成客訴（網路評論），由店長追蹤到結案' : '', x.edits ? `客人改過 ${x.edits} 次評論，風險重新算過` : ''],
+      from: [ref('revSync', '', '評論怎麼進來', ''), ref('revRisk', x.id, '公關風險', `${x.rk.score} 分`)],
+      to: [L.revOpen(x) ? ref('revOpen', '', D.mgr ? '待回覆' : '交給我的', '') : null, x.cmp ? ref('cmpItem', x.cmp, '轉成的客訴', '') : null, D.mgr && rp ? ref('revTime', '', '平均回覆時間', '') : null, D.mgr ? ref('revStars', x.stars, `${x.stars} 星（近 30 天）`, '') : null],
+      why: [REV_DUE_WHY, x.lvl === 'high' ? '高風險：一進來就通知店長和老闆，客服同事寫的回覆要店長確認。' : '',
+        L.revOpen(x) && x.dueAt < nowA ? '已經超過期限：負評掛著沒人回，看到的人會覺得店家不在乎，先回一則簡短的道歉。' : ''],
+      todo: L.revOpen(x) ? [{ text: '去回覆', view: 'rev', rank: 1 }] : [],
+    });
+  });
+  def('revMine', 1, (st, D) => {
+    const xs = D.rev.myDone;
+    return clean({
+      title: '我回覆的評論',
+      value: `${xs.length} 則`,
+      calc: xs.length ? xs.slice(0, 6).map((x) => `${revLine(x)}・${L.md(x.reply.date)} 回覆`) : ['還沒有回覆過'],
+      from: [],
+      to: [ref('revOpen', '', '交給我的', '')],
+      why: ['回覆記錄在系統裡，店長看得到誰在什麼時候回了什麼。', '回覆的內容要貼到 Google 才算真的回覆了。'],
+      todo: [],
+    });
+  });
+  def('revRating', 2, (st, D) => {
+    const R = D.rev;
+    const n30 = R.r30.length;
+    return clean({
+      title: 'Google 評分',
+      value: R.rating != null ? `${R.rating.toFixed(1)} ★` : '—',
+      calc: [R.rating != null ? `Google 上的評分 ${R.rating.toFixed(1)}，共 ${OS.group(R.count)} 則（Google 給的數字，上次同步時）` : '還沒同步，沒有 Google 的評分',
+        n30 ? `近 30 天抓到 ${n30} 則：${[5, 4, 3, 2, 1].map((s) => `${s} 星 ${R.dist[s - 1]}`).join('、')}，平均 ${R.avg30.toFixed(1)}` : '近 30 天沒有新的評論',
+        R.count ? `再多一則 1 星，評分大約變成 ${((R.rating * R.count + 1) / (R.count + 1)).toFixed(2)}；多一則 5 星，大約變成 ${((R.rating * R.count + 5) / (R.count + 1)).toFixed(2)}` : ''],
+      from: [ref('revSync', '', '評論怎麼進來', '')],
+      to: [5, 4, 3, 2, 1].filter((s) => R.dist[s - 1]).map((s) => ref('revStars', s, `${s} 星（近 30 天）`, `${R.dist[s - 1]} 則`)),
+      why: ['評分是所有評論的平均，評論越多越難拉動；新開的店或評論少的店，幾則低分就會掉很多。', '近 30 天的平均比總評分低，代表最近有狀況，要看負評在抱怨什麼。'],
+      todo: [],
+    });
+  });
+  def('revStars', 2, (st, D, a) => {
+    const s = Math.round(+a);
+    const R = D.rev;
+    const list = R.r30.filter((x) => x.stars === s);
+    return clean({
+      title: `${s} 星評論（近 30 天）`,
+      value: `${list.length} 則`,
+      calc: [...list.slice(0, 6).map((x) => `${revLine(x)}・${L.REV_ST[x.st]}`), list.length > 6 ? `還有 ${list.length - 6} 則` : '', `近 30 天共 ${R.r30.length} 則，${s} 星占 ${pct(list.length / Math.max(1, R.r30.length))}`],
+      from: [],
+      to: [ref('revRating', '', 'Google 評分', '')],
+      why: [s <= 2 ? '1、2 星最拉低評分，也最常被轉傳：每一則都要回，有具體事件的轉成客訴追蹤。' : s === 3 ? '3 星通常是「還可以，但有地方不滿意」：回覆時謝謝客人，說明會改善的地方。' : '好評也回：謝謝客人，提到客人喜歡的餐點或服務。'],
+      todo: [],
+    });
+  });
+  def('revGrp', 2, (st, D, a) => {
+    const g = L.REV_KW.find((k) => k.k === a);
+    if (!g) return null;
+    const R = D.rev;
+    const list = R.neg30.filter((x) => x.rk.groups.includes(g.k));
+    return clean({
+      title: `負評提到「${g.name}」（近 30 天）`,
+      value: `${list.length} 則`,
+      calc: [...list.slice(0, 6).map((x) => `${revLine(x)}・提到「${(x.rk.hits.find((h) => h.k === g.k) || { found: [] }).found.join('、')}」`), `每一則 +${g.pts} 分${g.sev ? '；3 星以下提到這類就算高風險' : ''}`],
+      from: [ref('revRule', '', '風險怎麼算', '')],
+      to: [g.cat ? ref('cmpCat', g.cat, `${L.CMP_CAT[g.cat]}客訴（近 30 天）`, '') : null, ref('revRating', '', 'Google 評分', '')],
+      why: [list.length >= 2 ? '同一件事一直被寫進負評，代表不是偶發：看客訴的魚骨圖找原因，從根本改。' : '先看這一則的內容，有具體事件就轉成客訴追蹤。', g.sev ? '健康、衛生、受傷的事最容易被轉傳或檢舉，回覆時不承認也不否認，先請客人私下聯絡。' : ''],
+      todo: [],
+    });
+  });
+  def('revNeg', 2, (st, D) => {
+    const R = D.rev;
+    const grp = L.REV_KW.filter((g) => R.grp[g.k]).sort((a, b) => R.grp[b.k] - R.grp[a.k]);
+    return clean({
+      title: '負評在抱怨什麼（近 30 天）',
+      value: `${R.neg30.length} 則`,
+      calc: R.neg30.length ? [...R.neg30.slice(0, 6).map((x) => `${revLine(x)}・${x.rk.groups.map((g) => (L.REV_KW.find((k) => k.k === g) || {}).name).join('、') || '沒有提到特定的事'}`), R.neg30.length > 6 ? `還有 ${R.neg30.length - 6} 則` : '',
+        grp.length ? `一則可能提到好幾件事：${grp.map((g) => `${g.name} ${R.grp[g.k]}`).join('、')}` : ''] : ['近 30 天沒有 3 星以下的評論'],
+      from: [],
+      to: grp.slice(0, 4).map((g) => ref('revGrp', g.k, g.name, `${R.grp[g.k]} 則`)),
+      why: ['3 星以下算負評；每一則照內容找出提到的事（同一組關鍵字），前面有「沒有、不會」的不算。', '最多的那一類先改：通常也會出現在客訴的魚骨圖裡。'],
+      todo: [],
+    });
+  });
+  def('revTime', 2, (st, D) => {
+    const R = D.rev;
+    return clean({
+      title: '評論平均回覆時間（本月）',
+      value: R.avgH != null ? `${R.avgH.toFixed(1)} 小時` : '—',
+      calc: R.rep.length ? [...R.rep.slice(0, 6).map((x) => `${revLine(x)}・${h1((L.absMin(x.reply.date, x.reply.t) - L.absMin(x.at.date, x.at.t)) / 60)} 小時・${name(st, x.reply.by)}`), R.rep.length > 6 ? `還有 ${R.rep.length - 6} 則` : '',
+        `平均＝從同步進來到記為回覆的時間加起來 ÷ ${R.rep.length} 則`, `準時 ${R.onTime}／${R.rep.length} 則`] : ['本月還沒有回覆過評論'],
+      from: [ref('revOpen', '', '待回覆', '')],
+      to: [],
+      why: ['回得越快，客人和其他看評論的人越覺得店家有在處理；負評最好 24 小時內回。', '時間從同步進來開始算，所以同步越勤，數字越準。'],
+      todo: [],
+    });
+  });
+
   def('staffM', 2, (st, D, a) => {
     const s = L.staffOf(st, a);
     if (!s) return null;
@@ -1398,6 +1583,13 @@
         ref('cmpTime', '', '平均結案', D.cmp.avgH != null ? `${D.cmp.avgH.toFixed(1)} 小時` : '—'),
         ref('cmpComp', '', '本月補償', money(D.cmp.comp)),
       ] },
+      D.rev && D.mgr ? { title: 'Google 評論 → 公關', note: '同步進來 → 交給客服同事 → 算公關風險 → 高風險立刻通知 → 期限內回覆 → 有具體事件的轉成客訴', nodes: [
+        ref('revSync', '', '上次同步', D.rev.sync ? `${L.md(D.rev.sync.date)} ${hm(D.rev.sync.t)}` : '還沒同步'),
+        ref('revRating', '', 'Google 評分', D.rev.rating != null ? `${D.rev.rating.toFixed(1)} ★` : '—'),
+        bad(ref('revOpen', '', '待回覆', `${D.rev.open.length} 則`), D.rev.over.length > 0),
+        bad(ref('revHigh', '', '公關風險高', `${D.rev.high.length} 則`), D.rev.high.length > 0),
+        ref('revTime', '', '平均回覆', D.rev.avgH != null ? `${D.rev.avgH.toFixed(1)} 小時` : '—'),
+      ] } : null,
       { title: '成本 → 淨利', note: '食材（叫貨＋臨時採購）＋人力（打卡）＋外送抽成＋其他支出 → 扣掉之後剩多少 → 再扣固定成本 → 淨利 → 每天要做到多少才不虧', nodes: [
         ref('mFood', '', '食材成本', money(M.food)),
         ref('mLabor', '', '人力成本', money(M.labor)),
@@ -1411,6 +1603,6 @@
         F && F.be != null ? bad(ref('breakEven', '', '損益兩平', `${money(F.beDay)}／天`), F.n && M.rev / F.n < F.beDay) : null,
       ] },
     ];
-    return rows.map((r) => ({ ...r, nodes: r.nodes.filter((x) => x && N[x.k] && D.rank >= L.whyRank(x.k)).map((x) => fill(st, D, x)) })).filter((r) => r.nodes.length);
+    return rows.filter(Boolean).map((r) => ({ ...r, nodes: r.nodes.filter((x) => x && N[x.k] && D.rank >= L.whyRank(x.k)).map((x) => fill(st, D, x)) })).filter((r) => r.nodes.length);
   };
 }(typeof window !== 'undefined' ? window : globalThis));

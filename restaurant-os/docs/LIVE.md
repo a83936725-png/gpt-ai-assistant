@@ -33,6 +33,16 @@ https://你的網域/restaurant-os/
 | --- | --- |
 | `RESTAURANT_AUTH_SECRET` | 登入 token 的簽章金鑰，32 字元以上。沒設定會用 `MOM_AUTH_SECRET`，再沒有就自動產生一組存在資料庫裡。 |
 | `RESTAURANT_SETUP_KEY` | 選填。開通門市時要輸入的開通碼，避免網址被別人先打開搶先開通。 |
+| `GOOGLE_PLACES_API_KEY` | 選填。Google 評論同步用（「評論」頁）。只放在伺服器，不會送到瀏覽器。 |
+
+### Google 評論怎麼接
+
+1. 到 Google Cloud Console 建一個專案、開啟帳單，啟用 **Places API (New)**。
+2. 「API 和服務 → 憑證」建立 API 金鑰，**API 限制**只勾 Places API (New)（伺服器呼叫，不要設網站來源限制）。
+3. 在 Vercel 專案的環境變數加 `GOOGLE_PLACES_API_KEY`，重新部署。
+4. 店長登入 → 「評論」頁的「評論設定」：用店名找到自己的店（或貼上 Place ID），勾選客服同事，儲存。之後打開評論頁、上次同步超過 30 分鐘就自動抓一次，也可以按「立即同步」（一家店 10 分鐘最多 6 次）。
+
+限制：Places API 每次最多給 5 則「最相關」的評論，沒有店家回覆的狀態；第一次同步抓到 30 天前的評論只留紀錄。要抓全部評論、或從系統直接回覆到 Google，需要 Google 商家檔案（Business Profile）API 的 OAuth 授權（要向 Google 申請），現在是複製回覆、到 Google 貼上，再按「記為已回覆」。
 
 ## 4. 開通與使用
 

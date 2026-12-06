@@ -28,7 +28,7 @@ function watch(page, who) {
 }
 const shot = async (page, name, full = true) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png`, fullPage: full }); };
 const toast = (page) => page.locator('#toast').innerText();
-const ROLES = [['u1', '林老闆', 10], ['u2', '陳怡君', 10], ['u4', '王小美', 5], ['u3', '林志豪', 5]];
+const ROLES = [['u1', '林老闆', 11], ['u2', '陳怡君', 11], ['u4', '王小美', 6], ['u3', '林志豪', 5]]; // 王小美是客服同事，多了「評論」
 const TIMES = ['09:35', '12:15', '15:00', '18:30', '21:05'];
 
 (async () => {
@@ -83,7 +83,7 @@ const TIMES = ['09:35', '12:15', '15:00', '18:30', '21:05'];
     for (const [sid, name, navN] of ROLES) {
       await asRole(sid);
       await goView('today');
-      ok((await page.locator('main h1').innerText()).includes(name), `${TIMES[i]} ${name}：今天頁是他的`);
+      ok((await page.locator('main h1').innerText()).includes(name), `${TIMES[i]} ${name}：今天頁是本人的`);
       ok(await page.locator('#nav a').count() === navN, `${TIMES[i]} ${name}：選單 ${navN} 項`);
       const steps = await page.locator('#flow li').count();
       ok(steps >= 2, `${TIMES[i]} ${name}：今天的流程（${steps} 步）`);

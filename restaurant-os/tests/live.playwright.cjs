@@ -194,13 +194,19 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   await shot(mei, '06-staff-schedule-phone');
 
   // 老闆：看到日結營收、叫貨成本、新員工；員工看不到營收
-  const synced = owner.waitForResponse((r) => /\/api\/state$/.test(r.url()));
+  const synced = owner.waitForResponse((r) => /\/api\/state(\?|$)/.test(r.url()));
   await owner.goto(`${url}#sales`); // 換頁就會同步
   await synced;
   await owner.waitForTimeout(100);
   await owner.waitForSelector('.chain .node');
   ok(/48,200/.test(await owner.locator('main').innerText()), '老闆看到日結營收');
   await shot(owner, '07-owner-sales');
+  // 沒有人改資料：換頁同步時只回「沒變」，不用重新下載整份資料
+  const again = owner.waitForResponse((r) => /\/api\/state\?rev=\d+$/.test(r.url()));
+  await owner.goto(`${url}#today`);
+  const quiet = await (await again).text();
+  ok(JSON.parse(quiet).same === true && quiet.length < 60, `資料沒變時同步只回 ${quiet.length} 個字元`);
+  await owner.goto(`${url}#sales`);
   await owner.goto(`${url}#team`);
   ok(/新同事/.test(await owner.locator('main').innerText()), '老闆看到店長新增的員工');
   ok(!(await mei.evaluate(() => Object.values(window.OS.lD.v.staff || []).some((s) => s.pin))), '員工端沒有任何 PIN');
@@ -326,7 +332,7 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   ok(/午餐等了 30 分鐘/.test(await mei.locator('main .cmps').innerText()), '員工看到自己登記的客訴');
   ok(!/王先生/.test(await mei.locator('main').innerText()), '員工看不到顧客姓名');
   await shot(mei, '12b-staff-complaint-phone');
-  const mgrSync = mgr.waitForResponse((r) => /\/api\/state$/.test(r.url()));
+  const mgrSync = mgr.waitForResponse((r) => /\/api\/state(\?|$)/.test(r.url()));
   await mgr.goto(`${url}#cmp`);
   await mgrSync;
   await mgr.waitForSelector('main .cmps .cmp');

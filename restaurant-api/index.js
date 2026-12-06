@@ -175,6 +175,8 @@ export function createRestaurantRouter({
 
   router.get('/state', h(async (req, res) => {
     const { st, s } = await auth(req);
+    // 每 20 秒自動同步：手上的版本（rev）沒變就只回一行，不用每次下載整份資料
+    if (req.query.rev != null && String(st.rev) === String(req.query.rev)) { res.json({ same: true, rev: st.rev }); return; }
     res.json(session(st, s.id));
   }));
 

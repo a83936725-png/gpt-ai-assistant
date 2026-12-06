@@ -228,6 +228,34 @@ const TIMES = ['09:35', '12:15', '15:00', '18:30', '21:05'];
   ok(/【叫貨】一次送出/.test(await page.locator('#modal').innerText()), '廚房收到一次送出的叫貨通知');
   await page.locator('#modal [data-act=close]').last().click();
 
+  /* ---------- 4c. 五種版型圖表：瀑布圖、甘特圖、四象限、魚骨圖、組織圖 ---------- */
+  await asRole('u1');
+  await goView('finance');
+  ok(await page.locator('.pl.wf .plr').count() === 8, '財務：損益是瀑布圖，8 段從營收扣到淨利');
+  const wl = await page.locator('.pl.wf .plr .bar i').evaluateAll((is) => is.map((i) => [parseFloat(i.style.left), parseFloat(i.style.width)]));
+  ok(Math.abs(wl[1][0] + wl[1][1] - (wl[0][0] + wl[0][1])) < 0.3 && Math.abs(wl[2][0] + wl[2][1] - wl[1][0]) < 0.3, '瀑布圖：食材從營收的尾巴扣、人力從食材剩下的地方扣');
+  await asRole('u2');
+  await goView('today');
+  ok(await page.locator('#floor .gt .gr[role=row]').count() >= 5, '今天：現場出勤是甘特圖，每人一列');
+  ok(await page.locator('#floor .gt .gw').count() >= 3, '甘特圖畫出實際打卡');
+  await goView('advice');
+  const qi = page.locator('#advq .qi').first();
+  const qt = await qi.locator('.tt').innerText();
+  await qi.click();
+  await page.waitForTimeout(500);
+  ok((await page.locator('.adv.flash h3').innerText().catch(() => '')) === qt, `四象限：點「${qt}」跳到那張建議卡`);
+  await goView('cmp');
+  ok(await page.locator('.fish .bn').count() >= 4, '客訴：魚骨圖至少 4 根骨頭（人、流程、食材、外部）');
+  const fc = page.locator('[data-act=fishCat]');
+  if (await fc.count() > 1) {
+    const name = (await fc.nth(1).innerText()).replace(/\s*\d+$/, '');
+    await fc.nth(1).click();
+    ok((await page.locator('.fh b').innerText()) === name && await fc.nth(1).getAttribute('aria-pressed') === 'true', `魚骨圖切換到「${name}」`);
+  }
+  await goView('team');
+  ok(await page.locator('#org .on').count() >= 5 && await page.locator('#org .on.me').count() === 1, '人員：組織圖列出每個人，自己有標記');
+  await shot(page, 'demo-06b-組織圖');
+
   /* ---------- 5. 往前＝重新產生；重設 ---------- */
   await asRole('u2');
   const d0 = dialogs;

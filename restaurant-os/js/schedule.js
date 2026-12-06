@@ -173,10 +173,15 @@
               if (need[d][i] - have[d][i] > 0) gain += 1; else waste += 1;
               if (s.area === 'kitchen' && kNeed[d][i] - kHave[d][i] > 0) gain += 0.8;
             });
-            if (!gain || !ok(s, d, t)) return;
+            if (!gain) return;
             const wh = OS.workH(t);
-            const score = gain * 10 - waste * 4 - (wh * s.wage) / 200 + (s.ft && hoursOf(s.id) < 32 ? wh * 1.5 : 0);
-            if (!best || score > best.score) best = { s, d, t, score };
+            const base = gain * 10 - waste * 4 - (wh * s.wage) / 200;
+            // 先比分數，比目前最好的高才檢查能不能排（勞基法檢查比較花時間；結果和先檢查一樣）
+            if (best && base + (s.ft ? wh * 1.5 : 0) <= best.score) return;
+            const score = base + (s.ft && hoursOf(s.id) < 32 ? wh * 1.5 : 0);
+            if (best && score <= best.score) return;
+            if (!ok(s, d, t)) return;
+            best = { s, d, t, score };
           });
         }
       });

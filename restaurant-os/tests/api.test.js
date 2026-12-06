@@ -238,6 +238,19 @@ function flows(label, makeStore) {
       expect(own.cmp.find((x) => x.id === c.id).notes.map((n) => n.text)).toEqual(['已先送上小菜']);
     });
 
+    test('自動同步：版本沒變只回一行；有人改了就給整份新資料', async () => {
+      const full = (await api.get(`${base}/state`, auth(tok.mei))).data;
+      const rev = full.state.rev;
+      const same = (await api.get(`${base}/state?rev=${rev}`, auth(tok.mei))).data;
+      expect(same).toEqual({ same: true, rev });
+      expect(JSON.stringify(same).length).toBeLessThan(40);
+      expect((await api.get(`${base}/state?rev=${rev}`)).status).toBe(401); // 沒登入還是不行
+      await act('mgr', 'cmpAdd', { ch: 'floor', cat: 'clean', text: '桌面沒擦乾淨' });
+      const next = (await api.get(`${base}/state?rev=${rev}`, auth(tok.mei))).data;
+      expect(next.same).toBeUndefined();
+      expect(next.state.rev).toBe(rev + 1);
+    });
+
     test('還原：只有老闆；PIN 沿用', async () => {
       const own = (await api.get(`${base}/state`, auth(tok.owner))).data.state;
       expect((await post('restore', { state: own }, tok.mgr)).status).toBe(403);

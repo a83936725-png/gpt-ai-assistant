@@ -40,8 +40,10 @@
     return { ts: t, date: `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`, min: d.getUTCHours() * 60 + d.getUTCMinutes(), dow: (d.getUTCDay() + 6) % 7 };
   };
   const parts = (date) => date.split('-').map(Number);
-  L.addDays = (date, n) => { const [y, m, d] = parts(date); const x = new Date(Date.UTC(y, m - 1, d + n)); return `${x.getUTCFullYear()}-${pad(x.getUTCMonth() + 1)}-${pad(x.getUTCDate())}`; };
-  L.dowOf = (date) => { const [y, m, d] = parts(date); return (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7; };
+  // 日期計算很常用（每個動作、每次畫面都會算幾千次）：算過的記起來，最多留 4,000 筆
+  const memo = (fn) => { const m = new Map(); return (a, b) => { const k = b === undefined ? a : `${a}|${b}`; let v = m.get(k); if (v === undefined) { v = fn(a, b); if (m.size >= 4000) m.clear(); m.set(k, v); } return v; }; };
+  L.addDays = memo((date, n) => { const [y, m, d] = parts(date); const x = new Date(Date.UTC(y, m - 1, d + n)); return `${x.getUTCFullYear()}-${pad(x.getUTCMonth() + 1)}-${pad(x.getUTCDate())}`; });
+  L.dowOf = memo((date) => { const [y, m, d] = parts(date); return (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7; });
   L.monday = (date) => L.addDays(date, -L.dowOf(date));
   L.md = (date) => `${+date.slice(5, 7)}/${+date.slice(8, 10)}`;
   L.dayLabel = (date) => `${L.md(date)}（${OS.WEEK[L.dowOf(date)]}）`;
@@ -1046,15 +1048,19 @@
     st.att = st.att.filter((x) => x.date >= cut);
     st.leaves = st.leaves.filter((x) => x.date >= cut);
     st.pos = st.pos.filter((x) => x.date >= cut);
-    if (st.exp) st.exp = st.exp.filter((x) => x.date >= L.addDays(now.date, -400)); // 支出留 13 個月，可以和去年同月比
-    if (st.adv) Object.keys(st.adv).forEach((k) => { if (st.adv[k].date < L.addDays(now.date, -90)) delete st.adv[k]; });
+    const d400 = L.addDays(now.date, -400);
+    const d90 = L.addDays(now.date, -90);
+    if (st.exp) st.exp = st.exp.filter((x) => x.date >= d400); // 支出留 13 個月，可以和去年同月比
+    if (st.adv) Object.keys(st.adv).forEach((k) => { if (st.adv[k].date < d90) delete st.adv[k]; });
     if (st.cmp) {
-      st.cmp = st.cmp.filter((x) => x.date >= L.addDays(now.date, -400));
+      st.cmp = st.cmp.filter((x) => x.date >= d400);
       // 顧客的姓名電話：結案 90 天後刪掉，只留內容和處理紀錄
-      st.cmp.forEach((x) => { if (x.cust && x.fix && x.fix.date < L.addDays(now.date, -90)) x.cust = null; });
+      st.cmp.forEach((x) => { if (x.cust && x.fix && x.fix.date < d90) x.cust = null; });
     }
-    st.tasks = st.tasks.filter((t) => !t.date || t.date >= L.addDays(now.date, -7));
-    Object.keys(st.done).forEach((d) => { if (d < L.addDays(now.date, -31)) delete st.done[d]; });
+    const d7 = L.addDays(now.date, -7);
+    const d31 = L.addDays(now.date, -31);
+    st.tasks = st.tasks.filter((t) => !t.date || t.date >= d7);
+    Object.keys(st.done).forEach((d) => { if (d < d31) delete st.done[d]; });
     st.swaps = st.swaps.filter((w) => st.shifts.some((x) => x.id === w.shift) || w.st === 'pending');
   };
 

@@ -190,7 +190,7 @@
     config() { return this.req('config'); },
     async setup(o) { return this.keep(await this.req('setup', o)); },
     async login(sid, pin) { return this.keep(await this.req('login', { sid, pin })); },
-    async session() { if (!this.tok()) return null; try { return await this.req('state'); } catch (e) { if (e.status === 401) return null; throw e; } },
+    async session(rev) { if (!this.tok()) return null; try { return await this.req(rev == null ? 'state' : `state?rev=${encodeURIComponent(rev)}`); } catch (e) { if (e.status === 401) return null; throw e; } },
     async act(type, arg) { return this.keep(await this.req('action', { type, arg })); },
     restore(obj) { return this.req('restore', { state: obj }); },
     wipe(pin) { return this.req('wipe', { pin }); },
@@ -238,7 +238,7 @@
     renderDemo();
     if (!st || !D || !D.me) { $('#who').innerHTML = ''; return; }
     const unseen = D.msgs.filter((m) => m.id > (seen()[me] || 0)).length;
-    $('#who').innerHTML = `<button class="tb bell" data-act="inbox" aria-label="通知">通知${unseen ? `<b>${unseen > 99 ? '99+' : unseen}</b>` : ''}</button><button class="tb solid" data-act="account">${esc(D.me.name)}・${L.ROLE[D.me.role]}</button>`;
+    $('#who').innerHTML = `<button class="tb bell" data-act="inbox">通知${unseen ? `<b>${unseen > 99 ? '99+' : unseen}</b><span class="vh"> 則未讀</span>` : ''}</button><button class="tb solid" data-act="account">${esc(D.me.name)}・${L.ROLE[D.me.role]}</button>`;
   }
   // 試用列：直接切換角色和時間，不用登入
   function renderDemo() {
@@ -506,8 +506,17 @@
       case 'docSave': run('docSave', { id: d.id || null, title: val('#dc-title'), cat: val('#dc-cat'), steps: $('#dc-steps').value, kw: val('#dc-kw') }); break;
       case 'qa': ask(d.q); break;
       case 'advArea': ui.advArea = d.v; render(); break;
+      case 'advGo': {
+        // 四象限點一項：如果分類篩掉了就切回「全部」，再捲到那張卡
+        const sel = `[data-adv="${CSS.escape(d.id)}"]`;
+        if (!document.querySelector(sel)) { ui.advArea = 'all'; render(); }
+        const el = document.querySelector(sel);
+        if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600); const b = el.querySelector('button'); if (b) b.focus({ preventScroll: true }); }
+        break;
+      }
       case 'cmpF': ui.cmpF = d.v; render(); break;
       case 'cmpCat': ui.cmpCat = d.v; render(); break;
+      case 'fishCat': ui.fishCat = d.v; render(); break;
       case 'cmpNew': m(V.cmpModal(st, D)); break;
       case 'cmpAdd': {
         if (Array.from(val('#cp-text')).length < 4) { toast('請寫下客人反映什麼（至少 4 個字）'); $('#cp-text').focus(); return; }
@@ -637,8 +646,9 @@
   async function sync() {
     if (!st || busy || document.hidden || !modal.hidden || typing()) return;
     try {
-      const res = await api.session();
+      const res = await api.session(st.rev);
       if (!res) { await refreshCfg(); loginScreen(); return; }
+      if (res.same) return; // 伺服器說沒有新資料
       if (res.state.rev !== st.rev) { take(res); render(); }
     } catch (e) { /* 離線時下次再試 */ }
   }

@@ -782,7 +782,7 @@
   V.cmpCloseModal = function cmpCloseModal(st, D, id) {
     const c = (st.cmp || []).find((x) => x.id === id);
     if (!c) return '<h2>找不到這筆客訴</h2><div class="acts"><button class="btn" data-act="close">關閉</button></div>';
-    const defDoc = c.ch === 'review' ? 'MKT-01' : c.cat === 'slow' ? 'SOP-02' : c.cat === 'food' ? 'SOP-05' : 'SOP-04';
+    const defDoc = c.ch === 'review' ? 'MKT-01' : c.cat === 'slow' ? 'SOP-02' : c.cat === 'food' ? 'SOP-05' : c.cat === 'service' || c.cat === 'order' ? 'SOP-06' : 'SOP-04';
     return `<h2>結案：${L.CMP_CAT[c.cat]}</h2><p class="note">${L.dayLabel(c.date)} ${hm(c.t)}・${esc(L.cmpCut(c.text, 30))}</p>
       <div class="two"><label class="field">怎麼處理<select id="cc-how">${Object.entries(L.CMP_FIX).map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select></label><label class="field">補償金額（元）<input id="cc-amt" type="number" inputmode="numeric" min="0" max="50000" placeholder="沒有就留空"></label></div>
       <p class="note">退款請在 POS 做（日結營收會扣掉，不另記支出）；重做、招待、折價券的成本會記到財務的「客訴補償」。</p>

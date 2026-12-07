@@ -993,3 +993,44 @@ button.warnbox{display:block;width:100%;box-sizing:border-box;text-align:left}
 .rk .rv{font-family:var(--num);font-weight:700;font-size:15px}
 .rk .rv.up{color:var(--green)}
 .rk small{color:var(--mute);font-size:12px}
+
+/* 行事曆：月曆（週一開始）、那天的事、固定事項一覽。顏色：排班藍、營運黃、行銷綠、固定事項紫，逾期紅 */
+.g-sched{--c:var(--s2)}.g-ops{--c:var(--s3)}.g-mkt{--c:var(--green)}.g-rt{--c:light-dark(#6b4fbb,#a995f0)}
+.calnav{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.calnav b{font:600 17px var(--num);min-width:7em;text-align:center}
+.calg{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.calg .cw{font-size:12.5px;color:var(--mute);text-align:center;padding:2px 0}
+.calg .cw.we{color:var(--red)}
+.cd{all:unset;box-sizing:border-box;display:flex;flex-direction:column;gap:3px;min-height:96px;padding:6px;border:1px solid var(--line);border-radius:8px;cursor:pointer;background:var(--bg);min-width:0;overflow:hidden}
+.cd:hover{border-color:var(--mute)}
+.cd:focus-visible{outline:2px solid var(--red);outline-offset:1px}
+.cd.out{background:var(--sf)}
+.cd.out .dn2{color:var(--mute)}
+.cd[aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.cd .dn2{font:600 14px/1.6 var(--num);align-self:flex-start;padding:0 2px}
+.cd.td .dn2{background:var(--red);color:var(--onred);border-radius:99px;padding:0 7px}
+.cd .evs{display:flex;flex-direction:column;gap:2px;min-width:0}
+.cd .e{font-style:normal;font-size:11.5px;line-height:1.35;padding:1px 5px;border-radius:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-left:3px solid var(--c);background:color-mix(in srgb,var(--c) 13%,var(--bg));color:var(--ink)}
+.cd .e.high{--c:var(--red)}
+.cd .e.ok{background:transparent;color:var(--mute);text-decoration:line-through}
+.cd .more{font-style:normal;font-size:11.5px;color:var(--mute);padding-left:4px}
+.cg{display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--c);margin-right:5px;flex:none}
+.cg.high{--c:var(--red)}
+.calk{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;margin-top:10px}
+.calk .cg{margin-right:-9px}
+.dot.cgd{background:var(--c)}
+#calday .li{flex-wrap:wrap}
+#calday .acts2{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
+.rtg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:4px 22px}
+.rtg h3{font-size:15px;margin:10px 0 0}
+@media(min-width:1180px){.calwrap{grid-template-columns:minmax(0,1.75fr) minmax(300px,1fr);align-items:start}}
+@media(max-width:600px){
+  .calg{gap:2px}
+  .cd{min-height:54px;padding:4px 1px;align-items:center;gap:4px}
+  .cd .dn2{align-self:center;font-size:13.5px}
+  .cd .evs{flex-direction:row;flex-wrap:wrap;justify-content:center;gap:3px}
+  .cd .e{width:7px;height:7px;padding:0;border:0;border-radius:50%;background:var(--c);font-size:0}
+  .cd .e.ok{background:transparent;box-shadow:inset 0 0 0 1.5px var(--c)}
+  .cd .more{font-size:10.5px;width:100%;text-align:center;line-height:1;padding:0}
+  #calday .acts2{margin-left:20px;width:100%}
+}

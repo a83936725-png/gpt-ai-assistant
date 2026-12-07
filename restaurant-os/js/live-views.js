@@ -23,11 +23,11 @@
   const dot = { high: 'high', mid: 'mid', info: 'info' };
 
   V.NAV = {
-    staff: ['today', 'schedule', 'stock', 'cmp', 'sop', 'guide'],
-    manager: ['today', 'schedule', 'stock', 'sales', 'finance', 'advice', 'mkt', 'cmp', 'rev', 'team', 'sop', 'settings', 'guide'],
-    owner: ['today', 'sales', 'finance', 'advice', 'mkt', 'cmp', 'rev', 'schedule', 'stock', 'team', 'sop', 'settings', 'guide'],
+    staff: ['today', 'schedule', 'cal', 'stock', 'cmp', 'sop', 'guide'],
+    manager: ['today', 'schedule', 'cal', 'stock', 'sales', 'finance', 'advice', 'mkt', 'cmp', 'rev', 'team', 'sop', 'settings', 'guide'],
+    owner: ['today', 'cal', 'sales', 'finance', 'advice', 'mkt', 'cmp', 'rev', 'schedule', 'stock', 'team', 'sop', 'settings', 'guide'],
   };
-  V.NAME = { today: '今天', schedule: '排班', stock: '庫存叫貨', sales: '報表', finance: '財務', advice: '建議', mkt: '行銷', cmp: '客訴', rev: '評論', team: '人員', sop: '知識中心', settings: '設定', guide: '教學' };
+  V.NAME = { today: '今天', schedule: '排班', cal: '行事曆', stock: '庫存叫貨', sales: '報表', finance: '財務', advice: '建議', mkt: '行銷', cmp: '客訴', rev: '評論', team: '人員', sop: '知識中心', settings: '設定', guide: '教學' };
   // 員工被設成客服同事，才多一頁「評論」（在客訴後面）
   V.navFor = (st, D) => {
     const v = V.NAV[D.me.role].slice();

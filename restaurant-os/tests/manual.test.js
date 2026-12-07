@@ -9,7 +9,7 @@ const root = path.join(process.cwd(), 'restaurant-os');
 const dir = path.join(root, 'js');
 const ctx = vm.createContext({ console, TextDecoder });
 ctx.window = ctx;
-['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-staffing.js', 'live-reviews.js', 'live-plus.js', 'live-demo.js', 'live-why.js', 'live-plus-why.js', 'live-advice.js', 'live-chain.js', 'live-chain-ops.js', 'live-views.js']
+['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-staffing.js', 'live-reviews.js', 'live-plus.js', 'live-demo.js', 'live-why.js', 'live-plus-why.js', 'live-cal.js', 'live-advice.js', 'live-chain.js', 'live-chain-ops.js', 'live-views.js']
   .forEach((f) => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f }));
 const { OS } = ctx;
 const L = OS.live;
@@ -67,7 +67,7 @@ describe('操作手冊跟程式一致', () => {
     expect(M.ME[3][0]).toBe(g.find((x) => x.ph === 'mine').k);
   });
 
-  test('權限：頁面和每個角色的選單一樣（員工 6 頁、店長和老闆 13 頁）', () => {
+  test('權限：頁面和每個角色的選單一樣（員工 7 頁、店長和老闆 14 頁）', () => {
     const keys = M.PERM.map((r) => r[0]);
     expect(keys).toEqual(V.NAV.manager);
     expect([...keys].sort()).toEqual([...V.NAV.owner].sort());
@@ -76,6 +76,20 @@ describe('操作手冊跟程式一致', () => {
     expect(staff).toEqual(V.NAV.staff);
     expect(M.PERM.find((r) => r[3] === '客服同事')[0]).toBe('rev'); // 客服同事才多一頁評論
     expect(text).toMatch(`員工 ${V.NAV.staff.length} 頁，店長和老闆 ${V.NAV.manager.length} 頁`);
+  });
+
+  test('行事曆：固定事項跟程式一樣（日子、要做的事、誰），角色篩選對得上', () => {
+    expect(M.CAL.map((r) => r[0])).toEqual(L.CAL_RT.map((x) => x.id));
+    M.CAL.forEach(([id, when, what, who]) => {
+      const x = L.calRtOf(id);
+      expect(when).toBe(L.calRule(x.r));
+      expect(what).toBe(x.t);
+      expect(who).toBe(L.CAL_WHO[x.who]);
+    });
+    expect(out['cal-rows'].innerHTML.match(/<tr /g).length).toBe(L.CAL_RT.length);
+    expect(out['cal-rows'].innerHTML).toMatch('<tr data-r="o m">');
+    expect(text).toMatch('行事曆：班、期限、每月每年固定要做的事');
+    expect(text).toMatch('甲類場所');
   });
 
   test('行銷：20 個活動都在，成本和分級跟「行銷」頁一樣', () => {

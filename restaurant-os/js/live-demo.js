@@ -123,6 +123,8 @@
       ev(17 * 60, () => ['u3', 'u4', 'u6', 'u8'].forEach((sid) => run(st, 'ackWeek', { w: 1 }, sid, date, 17 * 60)));
     }
     if (dow === 4) ev(12 * 60, () => run(st, 'ackWeek', { w: 1 }, 'u9', date, 12 * 60));
+    // 行事曆的固定事項：老闆、店長當天下午做完打勾（廠商對帳故意沒勾：試用時看得到「過了還沒打勾」）
+    if (L.CAL_RT && L.A.calDone) L.CAL_RT.filter((x) => x.id !== 'mo-sup' && L.calRtOn(x.r, date)).forEach((x, i) => ev(16 * 60 + 30 + i, () => run(st, 'calDone', { id: x.id, date }, x.who === 'o' ? OWNER : MGR, date, 16 * 60 + 30 + i)));
     // 每天晚上 8 點的排程：提醒還沒確認班表的人（第一個班的前一天）、徵人到時間沒人接就結束
     if (L.ackTick) ev(20 * 60, () => { L.ackTick(st, at(date, 20 * 60)); L.callTick(st, at(date, 20 * 60)); });
     if (dow === 6) ev(21 * 60, () => run(st, 'ackWeek', { w: 1 }, 'u5', date, 21 * 60)); // 被提醒後才確認

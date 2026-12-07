@@ -373,6 +373,51 @@ const serial = (date) => Math.round((Date.parse(`${date}T00:00:00Z`) - Date.pars
   if (shots) await mp.screenshot({ path: `${shots}/plus-07-手機問卷.png` });
   await mctx.close();
 
+  // 行事曆：店長看全店的月曆、點日子、篩選、固定事項打勾、下載手機行事曆檔；員工只看自己的班；老闆多了報稅、勞健保
+  await asRole('u2');
+  await goView('cal');
+  await page.waitForSelector('main #calgrid');
+  const DAY0 = await E(() => window.OS.lD.now.date);
+  const md0 = (d) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
+  ok(await page.locator('#nav a[href="#cal"]').innerText() === '行事曆', '選單有「行事曆」');
+  ok(await page.locator('main .calg .cd').count() % 7 === 0 && await page.locator('main .calg .cd.td').count() === 1, '月曆一週 7 格，今天有標出來');
+  ok((await page.locator('main #calday h2').innerText()).includes(md0(DAY0)), '預設看今天');
+  ok(await page.locator('main #calday .li').count() >= 1, '今天有事（班、到貨…）');
+  const svDay = await E(() => { const L = window.OS.live; const e = L.calRange(window.OS.lS, window.OS.lD, window.OS.lD.now.date, L.addDays(window.OS.lD.now.date, 14)).find((x) => x.kind === 'sv'); return e ? e.date : null; });
+  if (svDay && await page.locator(`main .calg [data-act=calDay][data-v="${svDay}"]`).count()) {
+    await page.locator(`main .calg [data-act=calDay][data-v="${svDay}"]`).click();
+    ok((await page.locator('main #calday h2').innerText()).includes(md0(svDay)) && /問卷截止/.test(await page.locator('main #calday').innerText()), `點 ${md0(svDay)}：問卷截止`);
+    ok(await page.locator(`main .calg [data-v="${svDay}"]`).evaluate((e) => e === document.activeElement), '點完焦點還在那一格');
+  }
+  await page.locator('main [data-act=calF][data-v=rt]').click();
+  ok(await page.locator('main .calg .e:not(.g-rt)').count() === 0 && await page.locator('main .calg .e.g-rt').count() > 0, '只看固定事項');
+  const mEnd = await E(() => { const L = window.OS.live; const ym = window.OS.lD.now.date.slice(0, 7); return `${ym}-${String(L.calLast(ym)).padStart(2, '0')}`; });
+  await page.locator(`main .calg [data-act=calDay][data-v="${mEnd}"]`).click();
+  const done0 = page.locator('main #calday [data-act=calDone][data-id=mo-count]');
+  ok(await done0.count() === 1 && !(await done0.getAttribute('data-undo')), `${md0(mEnd)} 月底盤點有「完成」按鈕`);
+  await done0.click();
+  await page.waitForSelector('main #calday [data-act=calDone][data-id=mo-count][data-undo]');
+  ok(/完成/.test(await toast()) && /已完成/.test(await page.locator('main #calday').innerText()), '打勾：提示、標成已完成');
+  await page.locator('main [data-act=calF][data-v=all]').click();
+  await page.locator('main [data-act=calMon][data-v="1"]').click();
+  const nextYm = await E(() => window.OS.live.calMonAdd(window.OS.lD.now.date.slice(0, 7), 1));
+  ok((await page.locator('main .calnav b').innerText()) === `${+nextYm.slice(0, 4)} 年 ${+nextYm.slice(5)} 月` && await page.locator('main [data-act=calMon][data-v="0"]').count() === 1, '下個月，有「回到這個月」');
+  await page.locator('main [data-act=calMon][data-v="0"]').click();
+  ok(!/繳勞保/.test(await page.locator('main #calrt').innerText()) && /月底盤點庫存/.test(await page.locator('main #calrt').innerText()), '店長的固定事項有盤點、沒有老闆的勞健保');
+  const [calDl] = await Promise.all([page.waitForEvent('download'), page.locator('main [data-act=calIcs]').click()]);
+  const icsText = require('fs').readFileSync(await calDl.path(), 'utf8');
+  ok(calDl.suggestedFilename() === `calendar-${DAY0.replace(/-/g, '')}.ics` && icsText.startsWith('BEGIN:VCALENDAR') && /RRULE:FREQ=MONTHLY;BYMONTHDAY=-1/.test(icsText), `下載行事曆檔（${calDl.suggestedFilename()}）`);
+  await shot(page, 'plus-09-行事曆-店長', true);
+  await asRole('u3');
+  await goView('cal');
+  await page.waitForSelector('main #calgrid');
+  ok(await page.locator('main #calrt').count() === 0 && await page.locator('main [data-act=calF]').count() === 0, '員工沒有固定事項和篩選');
+  ok(await page.locator('main .calg .e').evaluateAll((es) => es.every((e) => e.classList.contains('g-sched'))), '員工的月曆只有班表相關的事');
+  await asRole('u1');
+  await goView('cal');
+  await page.waitForSelector('main #calrt');
+  ok(/繳勞保、健保、勞退/.test(await page.locator('main #calrt').innerText()) && /營業稅申報/.test(await page.locator('main #calrt').innerText()), '老闆的固定事項有勞健保、營業稅');
+
   // 操作手冊（manual.html）：教學頁右上角另開分頁；跟網站放在一起，字型用自己主機上的
   await asRole('u1');
   await goView('guide');
@@ -383,7 +428,7 @@ const serial = (date) => Math.round((Date.parse(`${date}T00:00:00Z`) - Date.pars
   await mpage.waitForLoadState('load');
   await mpage.waitForSelector('#rail .tk');
   ok(await mpage.title() === '餐廳營運中樞操作手冊', '手冊的標題');
-  ok(await mpage.locator('#rail .tk').count() === 5 && await mpage.locator('section.band').count() === 11, '手冊：一天 5 張單子、11 段');
+  ok(await mpage.locator('#rail .tk').count() === 5 && await mpage.locator('section.band').count() === 12, '手冊：一天 5 張單子、12 段（含行事曆）');
   const mWide = () => mpage.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   ok(await mWide() <= 0, '手冊在電腦上不用橫向捲動');
   ok(await mpage.evaluate(async () => { await document.fonts.ready; return document.fonts.check('700 34px "Barlow Semi Condensed"', '09:35'); }), '手冊的數字字型從自己的主機載入');

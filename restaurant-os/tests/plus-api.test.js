@@ -38,6 +38,20 @@ describe('匯入、問卷、行銷：伺服器', () => {
   });
   afterAll(() => close(S.server));
 
+  test('行事曆：店長在伺服器把固定事項打勾，老闆看得到誰勾的；員工不能勾', async () => {
+    const r = await S.act('mgr', 'calDone', { id: 'mo-count', date: '2026-12-31' });
+    expect(r.status).toBe(200);
+    expect(r.data.msg).toMatch('完成');
+    const st = (await S.get('state', S.tok.owner)).data.state;
+    expect(st.calDone['mo-count|2026-12-31']).toMatchObject({ by: S.ids['陳怡君'], date: '2026-12-07' });
+    const no = await S.act('mei', 'calDone', { id: 'mo-count', date: '2026-12-31' });
+    expect(no.status).toBe(400);
+    expect(no.data.error).toMatch('角色');
+    const mine = await S.act('mgr', 'calDone', { id: 'mo-ins', date: '2026-12-31' });
+    expect(mine.status).toBe(400);
+    expect(mine.data.error).toMatch('老闆的');
+  });
+
   test('一次 2,000 列的每道菜銷售：伺服器收得下、照樣檢查每一列', async () => {
     const st = (await S.get('state', S.tok.mgr)).data.state;
     const names = st.menu.map((m) => m.name);

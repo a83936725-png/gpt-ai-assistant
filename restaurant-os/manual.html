@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>餐廳營運中樞操作手冊</title>
-<meta name="description" content="餐廳營運中樞的操作手冊：一天的流程、第一次怎麼設定、服務流程、打烊三步、每週排班、每月報表、遇到狀況怎麼做、行銷、匯入、加盟、權限。">
+<meta name="description" content="餐廳營運中樞的操作手冊：一天的流程、第一次怎麼設定、服務流程、打烊三步、每週排班、每月報表、行事曆和固定事項、遇到狀況怎麼做、行銷、匯入、加盟、權限。">
 <meta name="theme-color" content="#9e1d16">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%239e1d16'/%3E%3Cpath d='M4 13h24c0 7-5 12-12 12S4 20 4 13z' fill='%23fff'/%3E%3Cpath d='M10 28h12' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
 <!-- 字型：數字用自己主機上的 Barlow（跟營運中樞一樣），中文用手機和電腦內建的字 -->
@@ -97,6 +97,7 @@ ol.steps b{font-size:16px}
 .week .hot{background:var(--amberbg)}
 .grid4{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px}
 .grid4 .panel p{margin:0;font-size:15px}
+.cal-h{margin:28px 0 10px;font-size:19px}
 table{border-collapse:collapse;width:100%;font-size:15px;background:var(--paper)}
 .alt table{background:var(--bg)}
 th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
@@ -164,7 +165,7 @@ footer a{color:#fff}
 </div>
 
 <nav class="toc" aria-label="段落">
-  <a href="#first">第一次</a><a href="#service">服務流程</a><a href="#close">打烊三步</a><a href="#week" data-r="o m f k">每週</a><a href="#month" data-r="o m">每月</a><a href="#cases">遇到狀況</a><a href="#mkt" data-r="o m">行銷</a><a href="#import" data-r="o m">匯入資料</a><a href="#chain" data-r="o">加盟連鎖</a><a href="#perm">誰看得到什麼</a><a href="#todo" data-r="o">還要設定</a>
+  <a href="#first">第一次</a><a href="#service">服務流程</a><a href="#close">打烊三步</a><a href="#week" data-r="o m f k">每週</a><a href="#month" data-r="o m">每月</a><a href="#cal">行事曆</a><a href="#cases">遇到狀況</a><a href="#mkt" data-r="o m">行銷</a><a href="#import" data-r="o m">匯入資料</a><a href="#chain" data-r="o">加盟連鎖</a><a href="#perm">誰看得到什麼</a><a href="#todo" data-r="o">還要設定</a>
 </nav>
 
 <section class="band" id="first">
@@ -268,6 +269,26 @@ footer a{color:#fff}
   </div>
 </section>
 
+<section class="band" id="cal">
+  <div class="wrap">
+    <h2>行事曆：班、期限、每月每年固定要做的事</h2>
+    <p class="sub">「行事曆」頁把系統裡有日期的事排成月曆：班、請假、問卷截止、班表發布、到貨、客訴期限、行銷活動；加盟店還有總部對帳單和巡店改善。老闆和店長另外有每週、每月、每年固定要做的事。</p>
+    <div class="grid4">
+      <div class="panel" data-r="f k"><h3>員工：班放進手機</h3><p>行事曆頁看自己的班、請假、問卷截止和交給你的客訴。按「下載行事曆檔」：iPhone 點開按「加入全部」，Android 或電腦用 Google 日曆「匯入」。班表改了再下載一次，同一個班會更新，不會多一筆。</p></div>
+      <div class="panel" data-r="o m"><h3>店長、老闆：一個月一眼看完</h3><p>每天一格：幾個人上班、哪天到貨、哪筆客訴快到期、活動哪天開始。上方可以只看排班、營運、行銷或固定事項；點日子看那天的事，點每一件看日期怎麼來的、到哪一頁做。</p></div>
+      <div class="panel" data-r="o m"><h3>固定事項：做完打勾</h3><p>到了那天按「完成」，記下誰、哪天做的。日子過了還沒打勾的（30 天內）算在上方「過了還沒打勾」；那個月不用做的（例如沒有扣繳）也按完成。下載的行事曆檔裡，固定事項會每月、每年自動重複。</p></div>
+    </div>
+    <div data-r="o m">
+      <h3 class="cal-h">固定事項：老闆和店長各看自己的</h3>
+      <div class="scroll"><table class="stack">
+        <thead><tr><th>什麼時候</th><th>要做的事</th><th>誰</th></tr></thead>
+        <tbody id="cal-rows"></tbody>
+      </table></div>
+      <p class="note">遇到假日，期限照主管機關公告順延；規定以主管機關最新公告為準。消防檢修申報的期限是餐廳這一類（甲類場所）的；食品業者登錄的確認月份照衛生局通知。</p>
+    </div>
+  </div>
+</section>
+
 <section class="band" id="cases">
   <div class="wrap">
     <h2>遇到狀況：到哪裡、怎麼做</h2>
@@ -337,7 +358,7 @@ footer a{color:#fff}
 
 <section class="band" id="perm">
   <div class="wrap">
-    <h2>誰看得到什麼：員工 6 頁，店長和老闆 13 頁</h2>
+    <h2>誰看得到什麼：員工 7 頁，店長和老闆 14 頁</h2>
     <p class="sub">看不到的資料伺服器根本不會送出去。員工看不到營收、成本和別人的薪水；店長看不到固定成本和淨利。</p>
     <div class="scroll"><table>
       <thead><tr><th>頁面</th><th>做什麼</th><th class="c">員工</th><th class="c">店長</th><th class="c">老闆</th></tr></thead>
@@ -455,10 +476,45 @@ footer a{color:#fff}
   document.getElementById('ladder').innerHTML = LAD.map(([n, s, c, i, list]) => `<div class="rung" style="--c:${c}"><h3>${n}</h3><div class="amt">${s}</div><ul>${list.map(([a, b, id]) => `<li data-mk="${id}">${a} <em>${b}</em></li>`).join('')}</ul></div>`).join('');
 
   const Y = '<span class="yes">✓</span>';
+  // 行事曆的固定事項：[程式裡的代號, 什麼時候, 要做的事, 誰]（跟 live-cal.js 的 L.CAL_RT 一樣，測試會對照）
+  const CAL = [
+    ['wk-num', '每週一', '看上週營收、單數、客單價', '老闆或店長'],
+    ['wk-cmp', '每週五', '這週的客訴和評論都回了', '店長'],
+    ['mo-pay', '每月 1 日', '結上個月工時、算薪資', '老闆或店長'],
+    ['mo-pl', '每月 5 日', '看上個月損益', '老闆'],
+    ['mo-wht', '每月 10 日', '繳扣繳稅款（上個月有扣繳才要）', '老闆'],
+    ['mo-sup', '每月 25 日', '和廠商對帳', '店長'],
+    ['mo-count', '每月 月底', '月底盤點庫存', '店長'],
+    ['mo-ins', '每月 月底', '繳勞保、健保、勞退（上個月的）', '老闆'],
+    ['bi-blank', '單月（1、3、5、7、9、11 月）10 日', '上傳空白未使用的發票字軌（用電子發票的店）', '老闆或店長'],
+    ['bi-vat', '單月（1、3、5、7、9、11 月）15 日', '營業稅申報（用統一發票的店）', '老闆'],
+    ['q-equip', '每季（3、6、9、12 月）15 日', '設備保養：冰箱、冷凍庫、製冰機、排油煙機', '店長'],
+    ['q-due', '每季（1、4、7、10 月）20 日', '檢查合約、保險、證照到期日', '老闆'],
+    ['q-price', '每季（3、6、9、12 月）28 日', '價格與成本檢查（菜單分析）', '老闆'],
+    ['h-fire', '每半年（5、11 月）月底', '消防安全設備檢修申報', '老闆'],
+    ['y-wage', '每年 1/1', '新年度基本工資生效：檢查時薪和投保薪資', '老闆'],
+    ['y-bonus', '每年 1/10', '決定年終獎金和尾牙', '老闆'],
+    ['y-wh', '每年 1/31', '扣繳憑單申報', '老闆'],
+    ['y-whs', '每年 2/10', '寄扣繳憑單給員工', '老闆'],
+    ['y-labor', '每年 3/31', '勞動條件自我檢查', '老闆'],
+    ['y-health', '每年 4/30', '安排員工年度健康檢查', '店長'],
+    ['y-cit', '每年 5/31', '營利事業所得稅結算申報', '老闆'],
+    ['y-food', '每年 7/31', '確認食品業者登錄資料（非登不可）', '老闆'],
+    ['y-prepay', '每年 9/30', '營所稅暫繳', '老闆'],
+    ['y-train', '每年 10/31', '持證廚師衛生講習（每年 8 小時）', '店長'],
+    ['y-cover', '每年 10/31', '年度保險續保：火險、公共意外責任險', '老闆'],
+    ['y-plan', '每年 11/30', '排明年檔期、連假、尾牙', '老闆'],
+    ['y-budget', '每年 12/20', '明年營收目標和預算', '老闆'],
+    ['y-stock', '每年 12/31', '年度盤點', '店長'],
+  ];
+  const WHO_R = { 老闆: 'o', 店長: 'm', 老闆或店長: 'o m' };
+  document.getElementById('cal-rows').innerHTML = CAL.map((r) => `<tr data-r="${WHO_R[r[3]]}"><td data-l="什麼時候"><b>${r[1]}</b></td><td data-l="要做的事">${r[2]}</td><td data-l="誰">${r[3]}</td></tr>`).join('');
+
   // 權限：第一欄是頁面代號（V.NAV），測試會對照每個角色的選單
   const PERM = [
     ['today', '今天', '今天的流程、打卡、任務、公告、需要處理的事', Y, Y, Y],
     ['schedule', '排班', '員工：看班、問卷、請假換班。店長：AI 排班、一鍵配對、發布、核准', Y, Y, Y],
+    ['cal', '行事曆', '班、請假、問卷、到貨、客訴期限、活動排成月曆；固定事項打勾；下載到手機行事曆', '自己的', Y, Y],
     ['stock', '庫存叫貨', '庫存、驗收、盤點；店長多了叫貨建議、食材、菜單與配方', Y, Y, Y],
     ['sales', '報表', '日結、預估、每道菜銷售、菜單分析、匯入檔案', '', Y, Y],
     ['finance', '財務', '損益、月底預估、損益兩平、支出；固定成本和淨利只有老闆', '', '不含淨利', '全部'],
@@ -474,7 +530,7 @@ footer a{color:#fff}
   document.getElementById('perm-rows').innerHTML = PERM.map((r) => `<tr><td><b>${r[1]}</b></td><td>${r[2]}</td><td class="c">${r[3]}</td><td class="c">${r[4]}</td><td class="c">${r[5]}</td></tr>`).join('');
 
   // 給自動測試對照程式用
-  window.ROS_MANUAL = { RAIL, SET, ME, CASES, LAD, PERM };
+  window.ROS_MANUAL = { RAIL, SET, ME, CASES, LAD, PERM, CAL };
 
   const pick = (role) => {
     document.querySelectorAll('.roles button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.role === role)));

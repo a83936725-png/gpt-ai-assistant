@@ -28,7 +28,7 @@ function watch(page, who) {
 }
 const shot = async (page, name, full = true) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png`, fullPage: full }); };
 const toast = (page) => page.locator('#toast').innerText();
-const ROLES = [['u1', '林老闆', 13], ['u2', '陳怡君', 13], ['u4', '王小美', 7], ['u3', '林志豪', 6]]; // 王小美是客服同事，多了「評論」；每個人都有「教學」，老闆店長多了「行銷」
+const ROLES = [['u1', '林老闆', 14], ['u2', '陳怡君', 14], ['u4', '王小美', 8], ['u3', '林志豪', 7]]; // 王小美是客服同事，多了「評論」；每個人都有「行事曆」和「教學」，老闆店長多了「行銷」
 const TIMES = ['09:35', '12:15', '15:00', '18:30', '21:05'];
 
 (async () => {
@@ -147,6 +147,13 @@ const TIMES = ['09:35', '12:15', '15:00', '18:30', '21:05'];
   await atTime(1);
   await asRole('u4');
   await goView('today');
+  // 有些日子外場的班 12:30 才開始（例如週二）：12:15 到店時下一步是上班打卡，先打卡
+  const punch = page.locator('#flow li.next:has(b:has-text("上班打卡")) [data-act=clockIn]');
+  if (await punch.count()) {
+    await punch.click();
+    await page.waitForTimeout(80);
+    ok(/上班打卡完成/.test(await toast(page)), '外場：班還沒開始先打卡');
+  }
   const tasks = flowStep('外場任務');
   ok(await page.locator('#flow li.next:has(b:has-text("外場任務"))').count() === 1, '外場：下一步是外場任務');
   await tasks.locator('[data-act=scrollTo]').click();

@@ -49,7 +49,7 @@
       const more = ev.length - 3;
       // 名稱由格子內容組成（日期數字＋只給螢幕閱讀器的字），不用 aria-label：畫面上的字一定在名稱裡
       const sr = `${ev.length ? `${ev.length} 件事，${ev.slice(0, 4).map((x) => x.short).join('、')}` : '沒有事'}`;
-      return `<button class="cd${d.out ? ' out' : ''}${d.today ? ' td' : ''}" data-act="calDay" data-v="${d.date}" aria-pressed="${d.date === sel}"><span class="dn2"><span class="vh">${+d.date.slice(5, 7)} 月 </span>${+d.date.slice(8)}<span class="vh"> 日（${OS.WEEK[L.dowOf(d.date)]}）${d.today ? '，今天' : ''}：</span></span><span class="evs" aria-hidden="true">${ev.slice(0, 3).map((x) => `<i class="e g-${x.grp}${x.lvl ? ` ${x.lvl}` : ''}${x.done ? ' ok' : ''}">${esc(x.short)}</i>`).join('')}${more > 0 ? `<i class="more">+${more}</i>` : ''}</span><span class="vh">${esc(sr)}</span></button>`;
+      return `<button class="cd${d.out ? ' out' : ''}${d.today ? ' td' : ''}" data-act="calDay" data-v="${d.date}" aria-pressed="${d.date === sel}"><span class="dn2"><span class="vh">${+d.date.slice(5, 7)} 月 </span>${+d.date.slice(8)}<span class="vh"> 日（${OS.WEEK[L.dowOf(d.date)]}）${d.today ? '，今天' : ''}：</span></span><span class="evs" aria-hidden="true">${ev.slice(0, 3).map((x) => `<i class="e g-${x.grp}${x.lvl ? ` ${x.lvl}` : ''}${x.done ? ' ok' : ''}"><span>${esc(x.short)}</span></i>`).join('')}${more > 0 ? `<i class="more">+${more}</i>` : ''}</span><span class="vh">${esc(sr)}</span></button>`;
     }).join('');
     const grid = `<section class="pn mt" id="calgrid"><h2>月曆<span class="r">點日子看那天的事</span></h2>
       ${filters}
@@ -112,7 +112,8 @@
     a.download = r.name;
     document.body.appendChild(a);
     a.click();
-    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    a.remove(); // 按完就拿掉，不留沒有文字的連結
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     X.toast(`已下載 ${r.name}：${r.n} 件事${r.rt ? `＋${r.rt} 項固定事項` : ''}`);
   };
 }());

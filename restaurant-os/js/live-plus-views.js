@@ -603,7 +603,7 @@
     const doneN = setup.filter((x) => x.done).length;
     const phs = [...new Set(all.map((x) => x.ph))];
     let n = 0;
-    return `<div class="head"><div><h1>使用教學</h1><p>${L.dayLabel(D.now.date)}・${esc(st.store.name)}・先填哪裡、再填哪裡，做好的會自動打勾</p></div></div>
+    return `<div class="head"><div><h1>使用教學</h1><p>${L.dayLabel(D.now.date)}・${esc(st.store.name)}・先填哪裡、再填哪裡，做好的會自動打勾</p></div><div class="r"><a class="btn sm" href="manual.html" target="_blank" rel="noopener" id="manualLink">完整操作手冊 ›</a></div></div>
       <div class="kpis"><button class="kpi lnk" ${whyAttr('guide', '')}><span class="l">${D.mgr ? '開店設定' : '第一次登入'}</span><span class="v">${doneN}/${setup.length} 步</span><span class="d">${doneN === setup.length ? '都完成了' : `還差 ${setup.length - doneN} 步`}</span></button>
         ${next ? `<div class="kpi gnext"><span class="l">下一步</span><span class="v" data-nowhy>${esc(next.title)}</span><span class="d">${esc(next.where)}</span><span class="mt">${gBtn(next)}</span></div>` : '<div class="kpi"><span class="l">下一步</span><span class="v">沒有了</span><span class="d">照「今天」頁的流程每天做就好</span></div>'}</div>
       <p class="banner" data-nowhy>${D.mgr ? '照 1、2、3 的順序填：前面的資料後面會用到（例如配方要先有食材、排班要先有員工）。每一步都可以先跳過，之後再回來補；系統會照店裡實際的資料判斷做好了沒有。' : '先把自己的帳號弄好，之後每天照「今天」頁的流程按就好。'}</p>

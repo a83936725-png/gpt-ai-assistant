@@ -444,7 +444,7 @@
           <label class="field row"><input type="checkbox" id="su-sample" checked> 先放範例員工、食材與 SOP（之後可以修改或停用；範例員工的 PIN 都是 1234）</label>
           <div class="mt"><button class="btn p big" type="submit">開通</button></div>
         </form>
-        <div class="try mt"><b>還沒準備好？先試用範例店</b><p class="note">4 週的範例資料，可以直接切換老闆／店長／外場／廚房，和一天裡不同的時間，不會動到正式資料。要開加盟店的，可以試用「總部＋3 家範例店」。</p><div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn big" href="?demo=1">試用單店</a><a class="btn big" href="?demo=1&amp;chain=1">試用加盟連鎖</a></div></div></section>`;
+        <div class="try mt"><b>還沒準備好？先試用範例店，或看<a href="manual.html" target="_blank" rel="noopener">操作手冊</a></b><p class="note">4 週的範例資料，可以直接切換老闆／店長／外場／廚房，和一天裡不同的時間，不會動到正式資料。要開加盟店的，可以試用「總部＋3 家範例店」。</p><div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn big" href="?demo=1">試用單店</a><a class="btn big" href="?demo=1&amp;chain=1">試用加盟連鎖</a></div></div></section>`;
       return;
     }
     const ch = cfg.chain;
@@ -474,7 +474,7 @@
       ${p ? `<form data-form="login" class="mt"><input id="pin" class="pin" type="password" inputmode="numeric" maxlength="8" autocomplete="current-password" aria-label="PIN" placeholder="PIN"><div class="mt" style="display:flex;gap:8px"><button class="btn p big" type="submit">登入</button><button class="btn big" type="button" data-act="unpick">換人</button></div></form>`
     : groups.map((g) => `<h2 class="mt" style="font-size:15px">${g.label}</h2><div class="people">${g.list.map((s) => `<button class="person" data-act="pick" data-id="${esc(s.id)}"><b>${esc(s.name)}</b><span>${esc(s.title)}</span></button>`).join('')}</div>`).join('')}
       ${cfg.sample && !p ? '<p class="note mt">範例員工的 PIN 都是 1234，第一次登入會請他改成自己的。</p>' : ''}
-      ${p ? '' : '<p class="note mt">想先看看每個角色的畫面？<a href="?demo=1">進入試用模式</a>（範例店，不會動到正式資料）；要開加盟店？<a href="?demo=1&amp;chain=1">試用加盟連鎖</a>（總部＋3 家範例店）</p>'}</section>`;
+      ${p ? '' : '<p class="note mt">想先看看每個角色的畫面？<a href="?demo=1">進入試用模式</a>（範例店，不會動到正式資料）；要開加盟店？<a href="?demo=1&amp;chain=1">試用加盟連鎖</a>（總部＋3 家範例店）。第一次用？看<a href="manual.html" target="_blank" rel="noopener">操作手冊</a>：每個角色每天做什麼、遇到狀況怎麼辦。</p>'}</section>`;
     const pin = $('#pin');
     if (pin) pin.focus();
   }

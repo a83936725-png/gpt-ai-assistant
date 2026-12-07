@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>餐廳營運中樞操作手冊</title>
+<meta name="description" content="餐廳營運中樞的操作手冊：一天的流程、第一次怎麼設定、服務流程、打烊三步、每週排班、每月報表、遇到狀況怎麼做、行銷、匯入、加盟、權限。">
+<meta name="theme-color" content="#9e1d16">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%239e1d16'/%3E%3Cpath d='M4 13h24c0 7-5 12-12 12S4 20 4 13z' fill='%23fff'/%3E%3Cpath d='M10 28h12' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
+<!-- 字型：數字用自己主機上的 Barlow（跟營運中樞一樣），中文用手機和電腦內建的字 -->
+<link rel="preload" href="fonts/barlow-sc-700.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+/* VOICE everyday work reference for a noodle shop's crew: calm, scannable, every rule taken from the app
+   IDEA the order rail in the back of house: the day's tickets clipped to one steel bar
+   PICTURE five tickets (09:35 to 21:05) on a rail, each saying who does what; the role chips filter them
+   COLOUR the app's shop red band, white paper tickets, warm greys; amber for deadlines, green for done
+   TYPE Noto Sans TC for text, Barlow Semi Condensed for times and money
+   LAYOUT red band with title and role chips; full-width rail (5 tickets on a laptop, swipe on a phone); sections in two columns, one column under 760px */
+@font-face{font-family:'Barlow Semi Condensed';font-style:normal;font-weight:500;font-display:swap;src:url(fonts/barlow-sc-500.woff2) format('woff2');unicode-range:U+0020-007E,U+00A0,U+00B7,U+00D7,U+2013-2014,U+2026,U+2212}
+@font-face{font-family:'Barlow Semi Condensed';font-style:normal;font-weight:600;font-display:swap;src:url(fonts/barlow-sc-600.woff2) format('woff2');unicode-range:U+0020-007E,U+00A0,U+00B7,U+00D7,U+2013-2014,U+2026,U+2212}
+@font-face{font-family:'Barlow Semi Condensed';font-style:normal;font-weight:700;font-display:swap;src:url(fonts/barlow-sc-700.woff2) format('woff2');unicode-range:U+0020-007E,U+00A0,U+00B7,U+00D7,U+2013-2014,U+2026,U+2212}
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#141110);--sf:light-dark(#f7f3f1,#1e1917);--sf2:light-dark(#efe9e6,#2a2321);--line:light-dark(#e3dbd7,#3a312e);
+--ink:light-dark(#1d1716,#f4efec);--mute:light-dark(#62574f,#b3a7a0);
+--red:light-dark(#b3261e,#ff7a6e);--bar:light-dark(#9e1d16,#4a1411);--redbg:light-dark(#fbebe9,#3b1c19);
+--amber:light-dark(#8a5600,#f0b44c);--amberbg:light-dark(#fdf1dc,#36290f);--green:light-dark(#2c7a4b,#6cc58f);--greenbg:light-dark(#e5f3ea,#16301f);
+--paper:light-dark(#ffffff,#211b19);--blue:light-dark(#1f6fc7,#6aa8f0);--steel:light-dark(#5b524e,#8a7f7a);
+--sans:"PingFang TC","Noto Sans TC","Noto Sans CJK TC","Microsoft JhengHei","Heiti TC",system-ui,sans-serif;--num:"Barlow Semi Condensed",var(--sans)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 var(--sans);overflow-x:clip}
+a{color:var(--red)}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.top{background:var(--bar);color:#fff;padding-bottom:28px}
+.top h1{font-size:clamp(32px,4.6vw,48px);line-height:1.08;letter-spacing:-.01em;margin:0 0 10px;text-wrap:balance}
+.top p{margin:0;max-width:62em;font-size:17px;color:#fff}
+.top a{color:#fff}
+.back{display:inline-flex;align-items:center;min-height:44px;margin:-8px 0 6px;font-size:15px;text-decoration:none}
+.back:hover{text-decoration:underline}
+.roles{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px;align-items:center}
+.roles span{font-size:15px;margin-right:4px}
+.roles button{font:500 16px/1 var(--sans);min-height:44px;padding:0 18px;border-radius:99px;border:1px solid rgba(255,255,255,.55);background:transparent;color:#fff;cursor:pointer}
+.roles button[aria-pressed=true]{background:#fff;color:#9e1d16;border-color:#fff;font-weight:700}
+.rail:focus-visible{outline:3px solid var(--red);outline-offset:4px}
+.roles button:focus-visible,.toc a:focus-visible{outline:3px solid #ffd28a;outline-offset:2px}
+.railband{background:var(--sf);padding-top:30px}
+.rail{position:relative;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;padding-top:22px}
+.rail::before{content:"";position:absolute;left:-8px;right:-8px;top:6px;height:10px;border-radius:5px;background:linear-gradient(var(--steel),color-mix(in oklab,var(--steel) 60%,#000));box-shadow:0 2px 0 color-mix(in oklab,var(--steel) 40%,transparent)}
+.tk{position:relative;background:var(--paper);border:1px solid var(--line);border-radius:4px 4px 10px 10px;padding:22px 16px 16px;box-shadow:4px 5px 0 color-mix(in oklab,var(--line) 85%,transparent)}
+.tk::before{content:"";position:absolute;top:-20px;left:50%;width:30px;height:26px;margin-left:-15px;border-radius:4px;background:linear-gradient(color-mix(in oklab,var(--steel) 70%,#fff),var(--steel))}
+.tk .t{font:700 34px/1 var(--num);letter-spacing:.01em}
+.tk .n{font-weight:700;color:var(--red);margin:4px 0 10px}
+.tk ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.tk li{font-size:15px;line-height:1.55;padding-top:10px;border-top:1px dashed var(--line)}
+.tag{display:inline-block;font:700 13px/1 var(--sans);padding:4px 8px;border-radius:99px;margin-right:6px;vertical-align:1px;white-space:nowrap}
+.r-o{background:var(--redbg);color:var(--red)}
+.r-m{background:var(--amberbg);color:var(--amber)}
+.r-f{background:var(--greenbg);color:var(--green)}
+.r-k{background:var(--sf2);color:var(--ink)}
+.r-s{background:var(--sf2);color:var(--mute)}
+.note{color:var(--mute);font-size:15px}
+.toc{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);display:flex;gap:4px;overflow-x:auto;padding:8px max(5vw,16px)}
+.toc a{flex:none;text-decoration:none;color:var(--ink);font-size:15px;padding:10px 12px;border-radius:8px;white-space:nowrap}
+.toc a:hover{background:var(--sf2)}
+@media(max-width:900px){.toc{position:static}}
+section h2,.top h1{word-break:keep-all;overflow-wrap:anywhere}
+section h2{font-size:clamp(26px,3vw,34px);line-height:1.15;margin:0 0 6px;text-wrap:balance}
+section>.wrap>p.sub{margin:0 0 22px;max-width:62em;color:var(--mute)}
+.alt{background:var(--sf)}
+.two{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:clamp(20px,3vw,40px);align-items:start}
+.panel{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:18px 20px}
+.alt .panel{background:var(--bg)}
+.panel h3{margin:0 0 10px;font-size:19px}
+ol.steps{list-style:none;counter-reset:s;margin:0;padding:0;display:grid;gap:12px}
+ol.steps li{counter-increment:s;display:grid;grid-template-columns:36px minmax(0,1fr);gap:4px 12px}
+ol.steps li::before{content:counter(s);grid-row:span 3;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--sf2);font:700 17px/1 var(--num)}
+ol.steps li.opt{counter-increment:none}
+ol.steps li.opt::before{content:"選";font:700 13px/1 var(--sans);color:var(--mute)}
+ol.steps b{font-size:16px}
+.where{font-size:15px}
+.where i{font-style:normal;background:var(--sf2);border-radius:6px;padding:1px 7px;white-space:nowrap}
+.why{font-size:15px;color:var(--mute)}
+.route{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px;margin:6px 0 14px}
+.route div{flex:1 1 120px;background:var(--paper);border:2px solid var(--red);border-radius:12px;padding:12px 14px;position:relative}
+.alt .route div{background:var(--bg)}
+.route div b{display:block;font-size:17px}
+.route div span{font-size:14px;color:var(--mute)}
+.route .sys{border-style:dashed;border-color:var(--steel)}
+.week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--paper)}
+.week>div{padding:12px;border-left:1px solid var(--line);font-size:14px;line-height:1.55;min-height:150px}
+.week>div:first-child{border-left:0}
+.week h4{margin:0 0 8px;font-size:16px}
+.week p{margin:0 0 8px}
+.week .hot{background:var(--amberbg)}
+.grid4{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px}
+.grid4 .panel p{margin:0;font-size:15px}
+table{border-collapse:collapse;width:100%;font-size:15px;background:var(--paper)}
+.alt table{background:var(--bg)}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:14px;color:var(--mute);font-weight:500}
+td.c,th.c{text-align:center;white-space:nowrap}
+.yes{color:var(--green);font-weight:700}
+.scroll{overflow-x:auto}
+.ladder{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:stretch}
+.rung{border-radius:12px 12px 4px 4px;padding:14px 16px;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-top:6px solid var(--c)}
+.rung h3{margin:0;font-size:20px}
+.rung .amt{font:600 16px/1.3 var(--num);color:var(--mute);margin:2px 0 8px}
+.rung ul{margin:0;padding-left:1.1em;font-size:14px;line-height:1.55}
+.rung li{margin-bottom:4px}
+.rung li em{font-style:normal;color:var(--mute);white-space:nowrap}
+.rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px;margin-top:18px;padding:0;list-style:none;counter-reset:r}
+.rules li{counter-increment:r;background:var(--greenbg);border-radius:12px;padding:14px 16px;font-size:15px}
+.rules li::before{content:counter(r);display:block;font:700 26px/1 var(--num);color:var(--green);margin-bottom:6px}
+.todo li{margin-bottom:12px}
+.chip{display:inline-block;font-size:13px;font-weight:700;padding:3px 8px;border-radius:99px;background:var(--amberbg);color:var(--amber);white-space:nowrap}
+code{font:14px/1.4 ui-monospace,Consolas,monospace;background:var(--sf2);padding:1px 5px;border-radius:5px;overflow-wrap:anywhere}
+footer{background:var(--bar);color:#fff;font-size:15px}
+footer a{color:#fff}
+.path{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;counter-reset:p}
+.path li{counter-increment:p;position:relative;background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:14px 16px 16px;display:grid;gap:6px;align-content:start}
+.alt .path li{background:var(--bg)}
+.path li::before{content:counter(p);position:absolute;top:12px;right:14px;font:700 15px/1 var(--num);color:var(--mute)}
+.path h3{margin:0;font-size:19px}
+.path .std{font:700 24px/1.1 var(--num);color:var(--red)}
+.path .std small{font:500 13px/1.3 var(--sans);color:var(--mute);display:block}
+.path p{margin:0;font-size:15px}
+.path q{quotes:"「" "」";font-weight:500}
+.tracks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:18px}
+.tracks .panel p{margin:0 0 6px;font-size:15px}
+.tracks .panel p:last-child{margin:0}
+[data-r].off{display:none!important}
+@media(max-width:1000px){.path{grid-template-columns:repeat(2,minmax(0,1fr))}.tracks{grid-template-columns:minmax(0,1fr)}.rail{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:14px;padding:22px 4px 10px}.rail>.tk{flex:0 0 min(78vw,300px);scroll-snap-align:start}.rail::before{left:0;right:0}.week{grid-template-columns:repeat(4,minmax(0,1fr))}.week>div:nth-child(5){border-left:0}.week>div:nth-child(n+5){border-top:1px solid var(--line)}.ladder{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.path{grid-template-columns:minmax(0,1fr)}.two{grid-template-columns:minmax(0,1fr)}.week{grid-template-columns:minmax(0,1fr)}.week>div{border-left:0;border-top:1px solid var(--line);min-height:0}.week>div:first-child{border-top:0}}
+@media(max-width:600px){table{font-size:14px}th,td{padding:8px 6px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:5.5em}.stack td::before{content:attr(data-l);float:inline-start;width:5em;margin-inline-start:-5.5em;color:var(--mute);font-size:13px}.ladder{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:no-preference){.tk{transition:opacity .2s}}
+</style>
+</head>
+<body>
+<header class="band top">
+  <div class="wrap">
+    <a class="back" href="./">‹ 回到營運中樞</a>
+    <h1>餐廳營運中樞操作手冊</h1>
+    <p>先照「教學」頁把開店設定做完；之後每天照「今天」頁的流程按，每週一發問卷、週四前發布班表，每月看財務、菜單分析和活動成效；行銷先從免費的做起。下面每一條都照系統實際的規則寫，數字和頁面名稱跟 App 一樣。</p>
+    <div class="roles" role="group" aria-label="只看這個角色">
+      <span>只看：</span>
+      <button type="button" data-role="all" aria-pressed="true">全部</button>
+      <button type="button" data-role="o" aria-pressed="false">老闆</button>
+      <button type="button" data-role="m" aria-pressed="false">店長</button>
+      <button type="button" data-role="f" aria-pressed="false">外場</button>
+      <button type="button" data-role="k" aria-pressed="false">廚房</button>
+    </div>
+  </div>
+</header>
+
+<div class="band railband">
+  <div class="wrap">
+    <h2 style="font-size:22px;margin:0 0 2px">一天的單子：每個時段誰做什麼</h2>
+    <p class="note" style="margin:0">「今天」頁最上面的「今天的流程」就是這幾張單子，做完一步自動打勾、到時間的那步會亮起來。手機可以左右滑。</p>
+    <div class="rail" id="rail" tabindex="0" role="region" aria-label="一天的單子（可以左右捲動）"></div>
+  </div>
+</div>
+
+<nav class="toc" aria-label="段落">
+  <a href="#first">第一次</a><a href="#service">服務流程</a><a href="#close">打烊三步</a><a href="#week" data-r="o m f k">每週</a><a href="#month" data-r="o m">每月</a><a href="#cases">遇到狀況</a><a href="#mkt" data-r="o m">行銷</a><a href="#import" data-r="o m">匯入資料</a><a href="#chain" data-r="o">加盟連鎖</a><a href="#perm">誰看得到什麼</a><a href="#todo" data-r="o">還要設定</a>
+</nav>
+
+<section class="band" id="first">
+  <div class="wrap">
+    <h2>第一次：照教學頁的順序填</h2>
+    <p class="sub">選單最後一個是「教學」。系統照店裡的資料判斷每一步做好了沒，按「去填」直接跳到那個欄位。前面的資料後面會用到（配方要先有食材、排班要先有員工），所以照順序填最快；可以先跳過，之後再回來補。</p>
+    <div class="two">
+      <div class="panel" data-r="o m">
+        <h3>老闆、店長：開店設定（老闆 8 步，店長 7 步）</h3>
+        <ol class="steps" id="setSteps"></ol>
+      </div>
+      <div style="display:grid;gap:16px">
+        <div class="panel" data-r="f k">
+          <h3>員工第一次登入</h3>
+          <ol class="steps" id="meSteps"></ol>
+        </div>
+        <div class="panel">
+          <h3>每個人怎麼登入</h3>
+          <p style="margin:0 0 8px;font-size:15px">打開店的網址 → 點自己的名字 → 輸入 PIN。把網址加到手機主畫面，之後一點就開。第一次用店長給的臨時 PIN 登入，系統會要你改成自己的。</p>
+          <p class="note" style="margin:0">忘記 PIN：請店長到「人員」幫你重設一組臨時 PIN，舊的登入會立刻失效。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="service">
+  <div class="wrap">
+    <h2>服務流程：客人從進門到離開</h2>
+    <p class="sub">照知識中心的「SOP-06 外場服務流程」：內用 8 步，外帶、自取和外送另外寫。員工在知識中心問「帶位要注意什麼」「結帳要問載具嗎」，會直接挑出那一步。這是範本，各店可以在知識中心改成自己的說法和時間。</p>
+    <ol class="path">
+      <li><h3>迎賓</h3><div class="std">3 秒內<small>客人進門就招呼</small></div><p><q>歡迎光臨，請問幾位？</q>內用帶位；外帶、自取引導到櫃台點餐。</p></li>
+      <li><h3>帶位</h3><div class="std">入座<small>送上菜單和茶水</small></div><p>先帶靠內的桌；尖峰時 2 人以下不帶 4 人桌，留給多人的客人。</p></li>
+      <li><h3>點餐</h3><div class="std">2 分鐘內<small>入座後到桌</small></div><p>推薦本週主推和加點小菜（朝會說的那道）；問清楚忌口：香菜、辣度；最後複誦一次。</p></li>
+      <li><h3>下單</h3><div class="std">馬上<small>點完就輸入 POS</small></div><p>忌口寫在備註，加點和原本的單一起下。廚房照單號出餐（SOP-02）、照標準份量（SOP-05）。</p></li>
+      <li><h3>上菜</h3><div class="std">3 分鐘內<small>出餐口叫號後送到桌</small></div><p>報菜名；湯麵從客人右手邊放，提醒<q>小心燙</q>。</p></li>
+      <li><h3>巡桌</h3><div class="std">2 分鐘後<small>上齊後回桌</small></div><p>問口味；主動加湯、補餐具、收空盤。客人反映問題，照下面的客訴五步驟。</p></li>
+      <li><h3>結帳</h3><div class="std">核對<small>桌號和品項</small></div><p>問統編或載具再開發票；可以請客人掃桌上的 QR 卡留 Google 評論。</p></li>
+      <li><h3>送客、收桌</h3><div class="std">5 分鐘內<small>收好下一組入座</small></div><p>送到門口<q>謝謝光臨，路上小心</q>；收桌、擦桌、補醬料，再帶下一組。</p></li>
+    </ol>
+    <div class="tracks">
+      <div class="panel"><h3>外帶、自取</h3><p>點餐時說大約幾分鐘好。取餐時核對單號和品項；湯和麵分開打包，附餐具和醬料。</p><p class="note">電話、LINE 點餐自取 9 折是「行銷」頁的活動之一：省下外送抽成。</p></div>
+      <div class="panel" data-r="o m f k"><h3>外送</h3><p>照單號備餐；對過品項、餐具、附餐後封口，交給外送員時再確認是哪個平台的單。</p><p class="note">晚間尖峰前把外送平台備餐時間設為 15 分鐘（每日任務）。</p></div>
+      <div class="panel"><h3>新人怎麼學</h3><p>新人第一週（HR-02）：第二、三天跟著外場組長，照這份學點餐和帶位；第四天完成 SOP-01、SOP-04、SOP-06 的小測驗。</p></div>
+    </div>
+    <h3 style="margin:26px 0 8px;font-size:21px">服務出狀況時</h3>
+    <div class="scroll"><table class="stack">
+      <thead><tr><th>狀況</th><th>現場怎麼做</th><th>系統裡</th></tr></thead>
+      <tbody>
+        <tr><td data-l="狀況"><b>客人等太久</b></td><td data-l="現場">等超過 15 分鐘的桌，主動告知進度並道歉；人手不夠時店長進廚房支援出餐口，外送平台暫停接單 15 分鐘（SOP-02）。</td><td data-l="系統裡">看「排班」各時段人力；常常出餐慢，建議頁會叫你先補尖峰人力。</td></tr>
+        <tr><td data-l="狀況"><b>客人抱怨</b></td><td data-l="現場">傾聽 → 道歉 → 確認 → 處理 → 回報（SOP-04）。口味問題可以重做或換；異物一律重做並招待小菜。</td><td data-l="系統裡">到「客訴」登記類別和嚴重度。服務態度、送錯漏餐的客訴，結案時預設連到 SOP-06；重做、招待記到支出。</td></tr>
+        <tr><td data-l="狀況"><b>同一類一直發生</b></td><td data-l="現場">晨會照 SOP-06 練一次迎賓、點餐、結帳的說法；點餐一定複誦。</td><td data-l="系統裡">同一類客訴近 30 天 3 件以上，「建議」頁會列出來和做法。</td></tr>
+        <tr data-r="o m f"><td data-l="狀況"><b>網路負評</b></td><td data-l="現場">不在網路上爭辯；先感謝，再說明已經做的改善（MKT-01）。</td><td data-l="系統裡">「評論」自動交給客服同事，24 小時內回覆；可以轉成客訴。</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+</section>
+
+<section class="band alt" id="close" data-r="o m k">
+  <div class="wrap">
+    <h2>打烊三步：做完一步，自動打開下一步</h2>
+    <p class="sub">打烊前 1 小時，「今天」頁會提示。店長收店；那天店長沒排到打烊，就由老闆做。廚房負責打烊盤點。</p>
+    <div class="route">
+      <div><b>① 盤點</b><span>剩下的食材一項一項填，或用說的：「牛腱三點五公斤、拉麵條二十、青菜一斤半」按帶入（斤會換成公斤）。盤點算出實際用了多少。</span></div>
+      <div><b>② 日結</b><span>照 POS 的日結表填營收和單數（內用、外帶、外送）。預估、建議、財務都從日結學。</span></div>
+      <div><b>③ 照建議叫貨</b><span>建議量＝接下來 2 天（隔天才到的食材算 3 天）的預估單數 × 每單用量 ＋ 安全量 − 庫存 − 在途，照叫貨單位進位。可以改數量、寫備註。</span></div>
+    </div>
+    <p class="note">叫貨老是不夠或太多：在「庫存叫貨 › 叫貨建議」對那項食材記「固定多叫／少叫幾 %」和原因（例如週五、週六前多叫 1 成）。沒記的話，系統會記下每次實際叫的量，3 次以上就照這個習慣調整。</p>
+  </div>
+</section>
+
+<section class="band" id="week" data-r="o m f k">
+  <div class="wrap">
+    <h2>每週：問卷 → 排班 → 發布，週四前做完</h2>
+    <p class="sub">問卷預設週三截止：週三晚上系統照問卷排好下週草稿，店長週四檢查、補缺人、發布。黃色的日子有截止時間。</p>
+    <div class="week">
+      <div><h4>週一</h4><p data-r="o m"><span class="tag r-m">店長</span>排班 › 下週可上班時間問卷 › 發問卷，按「複製問卷連結」貼到員工的 LINE 群組。</p><p data-r="f k"><span class="tag r-f">員工</span>點連結填下週每天：全天、只能早、只能晚、不行，或自訂幾點到幾點；最多幾小時；想多排或少排一點。</p></div>
+      <div><h4>週二</h4><p data-r="o m"><span class="tag r-m">店長</span>看誰還沒填，按「提醒沒填的」；交紙本的人可以幫他填。</p><p data-r="f k"><span class="tag r-f">員工</span>填錯可以自己改。</p></div>
+      <div class="hot"><h4>週三 截止</h4><p><span class="tag r-s">系統</span>10:00 提醒還沒填的人。晚上照問卷排好下週草稿，還缺人的時段（例如週五 12:00–14:00）通知店長。</p></div>
+      <div class="hot"><h4>週四 發布</h4><p data-r="o m"><span class="tag r-m">店長</span>排班 › 下週：補缺人（一鍵配對、新增人力試算），勞基法沒問題就發布。也可以設定每週固定時間自動發布。</p><p data-r="f k"><span class="tag r-f">員工</span>收到通知，看自己的班，按「確認收到」。</p></div>
+      <div><h4>週五、週六</h4><p data-r="o m"><span class="tag r-m">店長</span>班表要改就改，被改到的人要重新確認；按「提醒還沒確認班表的人」馬上提醒。</p><p data-r="f k"><span class="tag r-f">員工</span>還沒按「確認收到」的現在按。</p></div>
+      <div><h4>週日</h4><p><span class="tag r-s">系統</span>還沒確認班表的人，在下週第一個班的前一天 18:00 後提醒一次（週一上班的就是週日晚上）。</p></div>
+      <div><h4>隨時</h4><p><span class="tag r-s">隨時</span>臨時缺人：排班 › 問備用名單，一次最多 6 位、先回先排。請假換班隨時申請。</p></div>
+    </div>
+    <p class="note">想多排一點的人，同樣補得到缺口時先排；選少排一點又沒填最多幾小時的人，這週最多排到平常上限的 7 成。問卷只改那一週，平常登記的時段不動；員工看不到別人的備註。</p>
+  </div>
+</section>
+
+<section class="band alt" id="month" data-r="o m">
+  <div class="wrap">
+    <h2>每月：看錢、看菜、看活動</h2>
+    <p class="sub">每一個數字都點得開，會寫怎麼算、為什麼、從哪來。看不懂就點。</p>
+    <div class="grid4">
+      <div class="panel" data-r="o m"><h3>財務</h3><p>本月損益、月底預估、損益兩平、支出紀錄。房租、水電、設備有變，到「財務 › 固定成本」改（只有老闆看得到固定成本和淨利）。</p></div>
+      <div class="panel" data-r="o m"><h3>建議</h3><p>每一項都算好每月影響多少錢、怎麼做；按「去做」或「略過」，全店共用。</p></div>
+      <div class="panel" data-r="o m"><h3>菜單分析</h3><p>報表 › 菜單分析：招牌、人氣但薄利、好賺但少人點、考慮調整。進價變了先改食材進價，毛利會跟著重算。</p></div>
+      <div class="panel" data-r="o m"><h3>活動成效</h3><p>行銷 › 活動成效：跟開始前 4 週同一個星期幾比單數和營收，寫出每花 1 元多賺幾元。不到 1 元就結束，換別的。</p></div>
+      <div class="panel" data-r="o m"><h3>人員</h3><p>本月每個人的工時和薪資、打卡紀錄與補登；點名字看排班習慣（常上的班、星期幾幾點在班）。</p></div>
+      <div class="panel" data-r="o"><h3>加盟店：對帳單</h3><p>每月 1 日 10:00 總部開立上個月的權利金＋行銷基金＋中央廚房物料；在「財務」確認或提出疑問，10 號前付款。</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="cases">
+  <div class="wrap">
+    <h2>遇到狀況：到哪裡、怎麼做</h2>
+    <p class="sub">這些都有系統幫你檢查；被擋下來會寫原因。</p>
+    <div class="scroll"><table class="stack">
+      <thead><tr><th>狀況</th><th>到哪裡</th><th>怎麼做</th></tr></thead>
+      <tbody id="cases-rows"></tbody>
+    </table></div>
+  </div>
+</section>
+
+<section class="band alt" id="mkt" data-r="o m">
+  <div class="wrap">
+    <h2>行銷：先做便宜的，有效再加錢</h2>
+    <p class="sub">「行銷」頁有線上 10 個、線下 10 個活動，每個寫了花的是哪一種成本（時間、印刷、食材、折扣＝少收的錢、現金＝廣告費）和大約多少。下面是起始的估法，系統會照你的店的單數重算（例如集點卡照每月單數和賣最多的那道主餐算）。</p>
+    <div class="ladder" id="ladder"></div>
+    <ol class="rules">
+      <li>免費的先做 2 週，看單數有沒有變多。</li>
+      <li>要花錢的活動，多出來的毛利要大於花費才划算（活動成效寫「每花 1 元多賺幾元」）。</li>
+      <li>一次只開一個，才看得出是哪個有效。</li>
+      <li>近 30 天出餐慢的客訴多，先把尖峰人力補上，再做吸客的活動。</li>
+    </ol>
+  </div>
+</section>
+
+<section class="band" id="import" data-r="o m">
+  <div class="wrap">
+    <h2>匯入以前的資料：食材先，班表最後</h2>
+    <p class="sub">報表或庫存頁按「匯入」，或把檔案直接拖進任何一頁。可以一次放好幾個檔，Excel 每張工作表都會讀，系統自動照這個順序排好，先看預覽再匯入。</p>
+    <div class="route">
+      <div><b>食材清單</b><span>品名、單位、進價、安全量、供應商</span></div>
+      <div><b>配方</b><span>每道菜用哪些食材、多少（要對得到食材）</span></div>
+      <div><b>日結</b><span>日期、營業額、單數，民國年也認得</span></div>
+      <div><b>每道菜銷售</b><span>POS 的商品銷售報表，合計列自動略過</span></div>
+      <div><b>班表</b><span>日期、員工、上班、下班</span></div>
+    </div>
+    <p class="note">檔案：Excel（.xlsx、舊版 .xls）、CSV（UTF-8 或 Big5）、TSV、文字檔，或從 Excel 複製表格貼上。盤點也能匯。一張表最多 2,000 列。已經有日結的日子不會被蓋掉；每次匯入都記在「報表 › 匯入紀錄」，匯錯按「復原」。範本可以在匯入視窗下載。</p>
+  </div>
+</section>
+
+<section class="band alt" id="chain" data-r="o">
+  <div class="wrap">
+    <h2>開分店、加盟連鎖</h2>
+    <p class="sub">正式版的老闆在「設定 › 經營方式」按「改成加盟連鎖」：原本的店變成第一家直營店，資料和大家的 PIN 都不動；之後登入先選「總部」或哪一家店。</p>
+    <div class="two">
+      <div class="scroll"><table class="stack">
+        <thead><tr><th>角色</th><th>看得到、做得到</th></tr></thead>
+        <tbody>
+          <tr><td data-l="角色"><b>總部管理</b></td><td data-l="範圍">全部：各店數字（照分享設定）、對帳、巡店、SOP、中央採購、開加盟店</td></tr>
+          <tr><td data-l="角色"><b>督導</b></td><td data-l="範圍">只看負責的門市；巡店、改善事項；看不到對帳和權利金</td></tr>
+          <tr><td data-l="角色"><b>中央廚房</b></td><td data-l="範圍">中央採購（揀貨、出貨）和 SOP</td></tr>
+          <tr><td data-l="角色"><b>加盟主</b></td><td data-l="範圍">自己的店，跟單店老闆一樣；第一次登入要改總部給的臨時 PIN</td></tr>
+        </tbody>
+      </table></div>
+      <div class="panel">
+        <h3>固定的節奏</h3>
+        <ol class="steps" style="margin-top:4px">
+          <li><b>每天</b><span class="why">各店叫「中央廚房」的貨 → 總部彙總成揀貨單 → 出貨 → 門市照原本的流程驗收。</span></li>
+          <li><b>巡店</b><span class="why">14 項評分；不合格的變成改善事項，店長 3 天內回報，督導結案或退回（再給 2 天）。</span></li>
+          <li><b>SOP、菜單</b><span class="why">總部改一次各店同步、全員通知，員工看完按「已讀」；售價可以設幾月幾日起換。</span></li>
+          <li><b>每月 1 日</b><span class="why">開立上個月對帳單 → 加盟主確認或提疑問 → 10 號前付款 → 總部登記收款（可以分次）。</span></li>
+        </ol>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="perm">
+  <div class="wrap">
+    <h2>誰看得到什麼：員工 6 頁，店長和老闆 13 頁</h2>
+    <p class="sub">看不到的資料伺服器根本不會送出去。員工看不到營收、成本和別人的薪水；店長看不到固定成本和淨利。</p>
+    <div class="scroll"><table>
+      <thead><tr><th>頁面</th><th>做什麼</th><th class="c">員工</th><th class="c">店長</th><th class="c">老闆</th></tr></thead>
+      <tbody id="perm-rows"></tbody>
+    </table></div>
+  </div>
+</section>
+
+<section class="band alt" id="todo" data-r="o">
+  <div class="wrap two">
+    <div>
+      <h2>還要你設定的</h2>
+      <ol class="todo">
+        <li><span class="chip">必要</span> <b>接資料庫</b>：Vercel → 這個專案 → Storage → Upstash for Redis → Connect Project，勾 <b>Production</b>，再到 Deployments 按 Redeploy。沒接之前，開通頁會寫「還沒接資料庫」，只能用試用和單機模式。</li>
+        <li><span class="chip">建議</span> <b>排程密鑰</b>：環境變數 <code>CRON_SECRET</code>（16 字元以上亂數），每天的排程（問卷提醒、照問卷排草稿、確認班表提醒）才不會被別人觸發。</li>
+        <li><b>寄信</b>（選填）：<code>RESEND_API_KEY</code> 和 <code>MAIL_FROM</code>，發布班表時寄給有填信箱的員工。</li>
+        <li><b>LINE</b>（選填）：<code>ROS_LINE_TOKEN</code> 和 <code>ROS_LINE_SECRET</code>，班表、徵人、提醒傳到員工的 LINE。</li>
+        <li><b>Google 評論</b>（選填）：<code>GOOGLE_PLACES_API_KEY</code>，新評論自動進「評論」頁。</li>
+      </ol>
+      <p class="note">金鑰只放在 Vercel 的環境變數，不要貼在聊天或群組裡。每個設定的完整步驟在專案的 restaurant-os/docs/LIVE.md。</p>
+    </div>
+    <div class="panel">
+      <h3>先試用看看</h3>
+      <p style="margin:0 0 10px;font-size:15px">試用單店：<a href="./?demo=1">進入試用單店</a>，可以切換老闆、店長、外場、廚房和一天的 5 個時間。</p>
+      <p style="margin:0 0 10px;font-size:15px">試用加盟連鎖：<a href="./?demo=1&amp;chain=1">進入試用加盟連鎖</a>（總部＋3 家範例店）</p>
+      <p style="margin:0;font-size:15px">從空白新店照教學走一遍：<a href="./?local=1">開一家空白的店</a>（資料只存在這台裝置）。</p>
+    </div>
+  </div>
+</section>
+
+<footer class="band"><div class="wrap">範例店「日日麵飯館」和其中的人名都是虛構的試用資料。手冊跟系統放在一起上線：裡面的時間、期限、成本和頁面，都有自動測試對照程式，改了程式手冊沒跟著改，測試就不會過。</div></footer>
+
+<script>
+{
+  const T = { o: ['r-o', '老闆'], m: ['r-m', '店長'], f: ['r-f', '外場'], k: ['r-k', '廚房'] };
+  const tag = (r) => `<span class="tag ${T[r][0]}">${T[r][1]}</span>`;
+  const RAIL = [
+    ['09:35', '開店前', [
+      ['o', '打開「今天」：今天預估幾單、人力夠不夠、昨天的日結、本月進度、需要處理的事。'],
+      ['m', '上班打卡 → 開店出勤（誰還沒打卡）→ 驗收與庫存（低於安全量的）→ 待核准的請假、換班。'],
+      ['f', '上班打卡（班前 30 分鐘開始提示），照「今天的任務」一項一項打勾，任務連到 SOP。'],
+      ['k', '上班打卡 → 驗收到貨：應該到了的叫貨單按「驗收入庫」，庫存才會加上去。'],
+    ]],
+    ['12:15', '午間尖峰', [
+      ['o', '高風險的 Google 評論會立刻通知你；客服同事的回覆要店長確認。'],
+      ['m', '看各時段人力；臨時缺人到「排班」問備用名單，一次最多 6 位、先回先排。'],
+      ['f', '照服務流程接待：3 秒內招呼、點餐複誦、上菜 3 分鐘內（SOP-06）；客人抱怨到「客訴」登記。'],
+      ['k', '照 SOP 出餐；不會的到「知識中心」問，查不到會告訴店長補。'],
+    ]],
+    ['15:00', '下午', [
+      ['o', '有空看報表、建議、菜單分析和行銷。'],
+      ['m', '核准請假和換班：系統先查時間重疊、請假、單日 12 小時、每週上限、七休一、間隔 11 小時。週四前發布下週班表。'],
+      ['f', '下班打卡。要請假、換班到「排班」申請，店長核准了才算。'],
+      ['k', '下班打卡；交班前把還沒打勾的任務做完。'],
+    ]],
+    ['18:30', '晚間尖峰', [
+      ['o', '看「需要處理的事」，店長在處理的會寫出來。'],
+      ['m', '跟中午一樣看人力、處理客訴；嚴重的 12 小時、一般 24 小時、輕微 72 小時內要結案。'],
+      ['f', '班表發布後還沒按「確認收到」的人，第一個班的前一天 18:00 後會收到提醒。'],
+      ['k', '打烊前 1 小時，「今天」會提示打烊盤點。'],
+    ]],
+    ['21:05', '打烊', [
+      ['o', '店長沒排到打烊時，打烊三步由你做；做完看今天的日結。'],
+      ['m', '打烊三步：盤點 → 日結 → 照建議叫貨，做完一步自動打開下一步。'],
+      ['f', '下班打卡；一天兩個班就分兩段打。'],
+      ['k', '打烊盤點：剩下的食材一項一項填，或直接用說的。'],
+    ]],
+  ];
+  document.getElementById('rail').innerHTML = RAIL.map(([t, n, list]) => `<article class="tk"><div class="t">${t}</div><div class="n">${n}</div><ul>${list.map(([r, x]) => `<li data-r="${r}">${tag(r)}${x}</li>`).join('')}</ul></article>`).join('');
+
+  // 第一次：k 是教學頁（L.guide）每一步的代號，測試會對照順序和頁面
+  const SET = [
+    ['store', '門市資料', '設定 › 門市', '每日目標、平常一天幾單、每人每小時幾單：預估、人力、叫貨都從這裡開始算。'],
+    ['staff', '員工帳號和 PIN', '人員 › 新增員工', '有人才能排班、打卡；給每人一組臨時 PIN，第一次登入自己改。'],
+    ['avail', '每個人可以上班的時段', '人員 › 可上班時段', 'AI 排班只會排在大家可以的時間；之後每週改用問卷。'],
+    ['ing', '食材、單位、進價', '庫存叫貨 › 新增食材，或匯入食材清單', '配方成本、叫貨建議、庫存都要用到；進價要填才算得出每道菜賺多少。'],
+    ['menu', '菜單和配方', '庫存叫貨 › 菜單與配方', '一份用多少食材；有配方才算得出成本、毛利和該叫多少貨。'],
+    ['hist', '以前的日結、每道菜銷售（有的話）', '報表 › 匯入檔案', '有 4 週的資料，預估、建議、菜單分析才準；沒有的話每天日結也會慢慢累積。'],
+    ['fixed', '固定成本：房租、水電、設備（只有老闆）', '財務 › 固定成本', '淨利、損益兩平、活動划不划算都要用到。'],
+    ['tasks', '每日任務和 SOP', '設定 › 每日任務、知識中心', '系統先放了範本，改成你店裡的做法；員工照任務打勾。'],
+    ['notify', '班表通知：信箱或 LINE', '排班 › 班表寄到信箱、LINE', '發布班表、臨時缺人會自動通知。', 1],
+    ['rev', 'Google 評論', '評論 › 評論設定', '新評論自動進來，差評變成客訴處理。', 1],
+  ];
+  const ME = [
+    ['pin', '改成自己的 PIN', '右上角你的名字 › 改我的 PIN', '預設的 PIN 大家都知道，改掉才不會被代打卡。'],
+    ['notify', '填信箱或綁 LINE', '排班 › 班表寄到信箱、LINE', '班表發布、臨時缺人、上班前提醒都會通知你。', 1],
+    ['avail', '填下週可以上班的時間', '排班 › 下週可上班時間問卷', '排班只會排在你可以的時間。'],
+    ['clock', '之後每天', '今天 › 今天的流程', '上班打卡 → 任務打勾 → 下班打卡。請假換班到「排班」，不會的到「知識中心」問。'],
+  ];
+  const stepLi = ([, t, w, y, opt]) => `<li${opt ? ' class="opt"' : ''}><b>${t}${opt ? '（選填）' : ''}</b><span class="where">在哪裡：<i>${w}</i></span><span class="why">${y}</span></li>`;
+  document.getElementById('setSteps').innerHTML = SET.map(stepLi).join('');
+  document.getElementById('meSteps').innerHTML = ME.map(stepLi).join('');
+
+  const CASES = [
+    ['臨時有人請假', '排班 › 請假', '按「核准並找代班」，系統列出接得了的備選（都通過勞基法）；或問備用名單，一次最多 6 位，先回先排。', 'o m'],
+    ['員工想換班', '排班 › 換班', '申請時就擋時間重疊、請假、單日 12 小時、每週上限、七休一、間隔 11 小時；店長核准時再查一次。', 'o m f k'],
+    ['某個時段缺人', '排班 › 一鍵配對', '原本的班不動，只補缺口；還補不滿就用「新增人力試算」看要多請幾個人、多花多少。', 'o m'],
+    ['客人客訴', '客訴 › 登記', '選類別和嚴重度、交給處理的人。嚴重 12 小時、一般 24 小時、輕微 72 小時內結案；補償自動記到支出；同一類重複會列進建議。', 'o m f k'],
+    ['Google 負評', '評論', '自動交給客服同事；風險 0–100 分寫出原因。高風險通知店長和老闆，回覆要店長確認；可以轉成客訴。', 'o m f'],
+    ['庫存不夠或叫太多', '庫存叫貨 › 叫貨建議', '照建議叫；對那項食材記「固定多叫／少叫幾 %」和原因。盤點實際用的比照銷售算的多 15% 以上會提醒，看份量、報廢或配方。', 'o m k'],
+    ['匯入匯錯了', '報表 › 匯入紀錄', '按那一筆的「復原」，改回匯入前的樣子。', 'o m'],
+    ['看不懂某個數字', '任何一頁', '點那個數字：怎麼算、為什麼、從哪來、影響什麼。', 'o m f k'],
+    ['員工忘記 PIN', '人員 › 那個人', '店長重設一組臨時 PIN，舊的登入立刻失效，員工登入後自己改。', 'o m f k'],
+    ['不會做某件事', '知識中心', '照店裡的 SOP 回答，例如「帶位要注意什麼」會挑出服務流程的那一步；查不到會告訴店長補。', 'o m f k'],
+  ];
+  document.getElementById('cases-rows').innerHTML = CASES.map(([a, b, c, r]) => `<tr data-r="${r}"><td data-l="狀況"><b>${a}</b></td><td data-l="到哪裡">${b}</td><td data-l="怎麼做">${c}</td></tr>`).join('');
+
+  // 行銷：每個活動後面是「行銷」頁的活動代號（L.MKT），測試會對照成本和分級
+  const LAD = [
+    ['免費', '只花時間', 'var(--green)', 0, [['Google 商家每週貼文＋招牌菜照片', '每週約 1 小時', 'gbp'], ['IG／Threads 招牌菜短影音', '每週約 1 小時', 'hero'], ['Facebook 粉專＋在地社團', '每週約 30 分鐘', 'fb'], ['店員推薦「好賺但少人點」的菜', '不用錢', 'staffpush'], ['賣得少的菜搭進套餐或下架', '不用錢', 'combo']]],
+    ['千元內', '每月或一次 NT$1,000 以下', 'var(--blue)', 1, [['LINE 官方帳號加好友送小菜', '每月 300–800', 'lineoa'], ['LINE 生日禮', '每月 200–500', 'bday'], ['雨天外帶／自取送飲料', '每月 300–1,000', 'rain'], ['桌上放評論 QR 卡', '一次 300–500', 'review'], ['門口立牌、海報', '一次 300–800', 'sign'], ['門口試吃新菜', '每月 300–800', 'taste'], ['附近公司團購、店家互換優惠卡', '每月 0–300', 'group neighbor']]],
+    ['五千內', '每月 NT$5,000 以下', 'var(--amber)', 2, [['在地美食社團／小編邀約', '每月 500–2,000', 'kol'], ['自取 9 折（省下外送抽成）', '每月 1,000–3,000', 'pickup'], ['節日限定菜', '每月 1,000–3,000', 'festival'], ['平日午餐套餐', '每月 2,000–5,000', 'weekday'], ['集點卡：集 8 點送一碗', '照單數算', 'stamp']]],
+    ['要預算', 'NT$5,000 以上', 'var(--red)', 3, [['Google 商家廣告', '每月 3,000–9,000', 'ads'], ['外送平台店家活動', '每月 3,000–10,000', 'delivpromo']]],
+  ];
+  document.getElementById('ladder').innerHTML = LAD.map(([n, s, c, i, list]) => `<div class="rung" style="--c:${c}"><h3>${n}</h3><div class="amt">${s}</div><ul>${list.map(([a, b, id]) => `<li data-mk="${id}">${a} <em>${b}</em></li>`).join('')}</ul></div>`).join('');
+
+  const Y = '<span class="yes">✓</span>';
+  // 權限：第一欄是頁面代號（V.NAV），測試會對照每個角色的選單
+  const PERM = [
+    ['today', '今天', '今天的流程、打卡、任務、公告、需要處理的事', Y, Y, Y],
+    ['schedule', '排班', '員工：看班、問卷、請假換班。店長：AI 排班、一鍵配對、發布、核准', Y, Y, Y],
+    ['stock', '庫存叫貨', '庫存、驗收、盤點；店長多了叫貨建議、食材、菜單與配方', Y, Y, Y],
+    ['sales', '報表', '日結、預估、每道菜銷售、菜單分析、匯入檔案', '', Y, Y],
+    ['finance', '財務', '損益、月底預估、損益兩平、支出；固定成本和淨利只有老闆', '', '不含淨利', '全部'],
+    ['advice', '建議', '每一項每月影響多少錢、怎麼做', '', Y, Y],
+    ['mkt', '行銷', '照資料推薦、線上線下 20 個活動和成本、活動成效', '', Y, Y],
+    ['cmp', '客訴', '登記、指派、期限內結案、補償；員工只看得到自己登記和交給自己的', '自己的', Y, Y],
+    ['rev', '評論', 'Google 評論、風險分數、回覆草稿', '客服同事', Y, Y],
+    ['team', '人員', '帳號與 PIN、工時薪資、可上班時段、排班習慣', '', Y, Y],
+    ['sop', '知識中心', 'SOP 問答與文件', Y, Y, Y],
+    ['settings', '設定', '門市、每日任務、備份與還原（還原只限老闆）', '', Y, Y],
+    ['guide', '教學', '先填哪裡、再填哪裡，照實際資料打勾', Y, Y, Y],
+  ];
+  document.getElementById('perm-rows').innerHTML = PERM.map((r) => `<tr><td><b>${r[1]}</b></td><td>${r[2]}</td><td class="c">${r[3]}</td><td class="c">${r[4]}</td><td class="c">${r[5]}</td></tr>`).join('');
+
+  // 給自動測試對照程式用
+  window.ROS_MANUAL = { RAIL, SET, ME, CASES, LAD, PERM };
+
+  const pick = (role) => {
+    document.querySelectorAll('.roles button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.role === role)));
+    document.querySelectorAll('[data-r]').forEach((el) => el.classList.toggle('off', role !== 'all' && !el.dataset.r.split(' ').includes(role)));
+    // 隱藏某些段落後，底色還是一白一灰交錯
+    [...document.querySelectorAll('section.band')].filter((el) => !el.classList.contains('off')).forEach((el, i) => el.classList.toggle('alt', i % 2 === 1));
+    try { localStorage.setItem('ros-manual-role', role); } catch (e) { /* 沒有 localStorage 也照常顯示 */ }
+  };
+  document.querySelector('.roles').addEventListener('click', (e) => { const b = e.target.closest('button[data-role]'); if (b) pick(b.dataset.role); });
+  let saved = 'all';
+  try { saved = localStorage.getItem('ros-manual-role') || 'all'; } catch (e) { saved = 'all'; }
+  pick(['all', 'o', 'm', 'f', 'k'].includes(saved) ? saved : 'all');
+}
+</script>
+</body>
+</html>

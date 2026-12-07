@@ -373,6 +373,32 @@ const serial = (date) => Math.round((Date.parse(`${date}T00:00:00Z`) - Date.pars
   if (shots) await mp.screenshot({ path: `${shots}/plus-07-手機問卷.png` });
   await mctx.close();
 
+  // 操作手冊（manual.html）：教學頁右上角另開分頁；跟網站放在一起，字型用自己主機上的
+  await asRole('u1');
+  await goView('guide');
+  const mlink = page.locator('main #manualLink');
+  ok(await mlink.count() === 1 && await mlink.getAttribute('href') === 'manual.html' && await mlink.getAttribute('target') === '_blank', '教學頁有「完整操作手冊」，另開分頁');
+  const [mpage] = await Promise.all([ctx.waitForEvent('page'), mlink.click()]);
+  watch(mpage, '操作手冊');
+  await mpage.waitForLoadState('load');
+  await mpage.waitForSelector('#rail .tk');
+  ok(await mpage.title() === '餐廳營運中樞操作手冊', '手冊的標題');
+  ok(await mpage.locator('#rail .tk').count() === 5 && await mpage.locator('section.band').count() === 11, '手冊：一天 5 張單子、11 段');
+  const mWide = () => mpage.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  ok(await mWide() <= 0, '手冊在電腦上不用橫向捲動');
+  ok(await mpage.evaluate(async () => { await document.fonts.ready; return document.fonts.check('700 34px "Barlow Semi Condensed"', '09:35'); }), '手冊的數字字型從自己的主機載入');
+  await mpage.locator('.roles button[data-role=f]').click();
+  ok(await mpage.locator('#mkt').isHidden() && await mpage.locator('#service').isVisible() && await mpage.locator('#rail li:visible').count() === 5, '只看外場：行銷那段收起來，服務流程和每張單子外場那一條還在');
+  ok(await mpage.evaluate(() => [...document.querySelectorAll('section.band:not(.off)')].every((el, i) => el.classList.contains('alt') === (i % 2 === 1))), '收起來之後底色還是一白一灰交錯');
+  await mpage.locator('.roles button[data-role=all]').click();
+  await mpage.setViewportSize({ width: 390, height: 844 });
+  ok(await mWide() <= 0, '手冊在手機寬度不用橫向捲動');
+  if (shots) await mpage.screenshot({ path: `${shots}/plus-08-操作手冊.png` });
+  // 「回到營運中樞」指到網站首頁（這裡的測試伺服器沒有 API，所以只確認網址和頁面存在，不點進去）
+  const backHref = await mpage.locator('a.back').evaluate((a) => a.href);
+  ok(/\/restaurant-os\/$/.test(backHref) && (await mpage.request.get(backHref)).status() === 200, '手冊上方「回到營運中樞」連到營運中樞');
+  await mpage.close();
+
   await browser.close();
   server.close();
   if (errors.length) {

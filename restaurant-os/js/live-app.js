@@ -47,6 +47,7 @@
   let dbWhere = null; // 伺服器回報自己是哪個 Vercel 專案、哪種環境、哪一次部署（沒接資料庫時用來指路）
   let whyStack = []; // 數字說明裡一路點下去的路徑，給「上一個」用
   let whyCur = null;
+  let whyHome = null; // 從員工習慣、排班過程點進數字說明：{ label, open }，第一層的「‹ 回…」回到那裡
   // 說明路徑：一路點過來的每一個數字的標題
   const whyPath = () => whyStack.map(([k, a]) => { const n = hq ? L.chain.why(hq.meta, hq.dash, k, a, hq) : L.why(st, D, k, a); return n ? n.title : '…'; });
   let swapDir = ''; // 對話框換內容的方向：fwd 往下一個、back 回上一個（淡入的方向）
@@ -504,13 +505,14 @@
     scrim.hidden = false;
     const box = modal.firstElementChild;
     // 數字說明比較長：焦點放在框本身，從標題和數字開始看（手機上不會一打開就捲到底下的按鈕）
-    const f = box.querySelector('.why') ? null : box.querySelector('input,select,textarea,.btn.p,.btn');
+    const f = box.querySelector('.why') ? null : box.querySelector('[data-focus]') || box.querySelector('input,select,textarea,.btn.p,.btn');
     if (f) f.focus(); else box.focus({ preventScroll: true });
     box.scrollTop = 0;
   }
   function closeModal() {
     if (modal.hidden) return;
     if (OS.lanim) OS.lanim.stop();
+    whyHome = null;
     modal.hidden = true;
     modal.innerHTML = '';
     scrim.hidden = true;
@@ -564,10 +566,26 @@
   }
   const sure = (msg) => window.confirm(msg);
   // 一鍵排班的分析過程動畫（live-autoanim.js）：照這次排班的紀錄一步一步演
-  function autoAnim() {
+  // o.at：從員工習慣、數字說明回來，直接顯示演完的樣子、停在第幾步
+  function autoAnim(o) {
     if (!st || !st.autoRun || !OS.lanim) return;
     openModal(V.autoAnim(st, D));
-    OS.lanim.play(st);
+    OS.lanim.play(st, o);
+  }
+  // 員工排班習慣（live-habit.js）：w＝和哪一週排的班比，from＝從排班過程的第幾步來（回去用）
+  function openHabit(sid, w, from) {
+    if (!st || !V.habit) return;
+    if (OS.lanim) OS.lanim.stop();
+    openModal(V.habit(st, D, sid, { w, from }));
+  }
+  // 現在的對話框是不是點數字之後要回得去的地方
+  function homeOf() {
+    const h = !modal.hidden && modal.querySelector('[data-home]');
+    if (!h) return null;
+    const [k, sid, w, from] = h.dataset.home.split('|');
+    if (k === 'habit') return { label: `回${(L.staffOf(st, sid) || { name: '員工' }).name}的習慣`, open: () => openHabit(sid, w, from) };
+    if (k === 'aa') { const pn = modal.querySelector('.aa [data-pn]:not([hidden])'); const at = pn ? +pn.dataset.pn : 4; return { label: '回排班過程', open: () => autoAnim({ at }) }; }
+    return null;
   }
 
   /* ---------- 事件 ---------- */
@@ -716,10 +734,19 @@
         const n = L.why(st, D, d.k, d.a);
         if (!n) { toast('這個數字只有店長和老闆看得到'); break; }
         const inside = !modal.hidden && modal.querySelector('.why');
-        if (inside && whyCur) whyStack.push(whyCur); else whyStack = [];
+        if (inside && whyCur) whyStack.push(whyCur); else { whyStack = []; whyHome = homeOf(); }
         whyCur = [d.k, d.a];
         swapDir = 'fwd';
-        m(V.why(st, D, n, whyPath()));
+        m(V.why(st, D, n, whyPath(), whyHome && whyHome.label));
+        break;
+      }
+      case 'whyHome': {
+        const h = whyHome;
+        whyHome = null;
+        whyStack = [];
+        whyCur = null;
+        swapDir = 'back';
+        if (h) h.open();
         break;
       }
       case 'whyBack': case 'whyJump': {
@@ -732,7 +759,7 @@
         swapDir = 'back';
         if (hq) { const n = L.chain.why(hq.meta, hq.dash, prev[0], prev[1], hq); if (n) m(H.why(n, hqStoreBtn(prev[1]), whyPath())); break; }
         const n = L.why(st, D, prev[0], prev[1]);
-        if (n) m(V.why(st, D, n, whyPath()));
+        if (n) m(V.why(st, D, n, whyPath(), whyHome && whyHome.label));
         break;
       }
       case 'pick': picked = d.id; loginScreen(); break;
@@ -781,6 +808,8 @@
         break;
       }
       case 'autoAnim': autoAnim(); break;
+      case 'habit': if (!modal.hidden) swapDir = 'fwd'; openHabit(d.id, d.w, d.from); break;
+      case 'habitBack': swapDir = 'back'; autoAnim({ at: d.from === 'aa4' ? 4 : 1 }); break;
       case 'aaSkip': if (OS.lanim) OS.lanim.skip(); break;
       case 'aaStage': if (OS.lanim) OS.lanim.show(+d.i); break;
       case 'publish': run('publish', { w: ui.week }); break;

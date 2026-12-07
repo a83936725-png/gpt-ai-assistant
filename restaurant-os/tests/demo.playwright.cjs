@@ -313,6 +313,57 @@ const TIMES = ['09:35', '12:15', '15:00', '18:30', '21:05'];
   await page.keyboard.press('Escape');
   await page.emulateMedia({ reducedMotion: 'no-preference' });
 
+  /* ---------- 4e. 每個員工點得開：看他的排班習慣（常上的班、星期幾幾點在班、上下班時間），和下週排的班比 ---------- */
+  await page.locator('#sch1 [data-act=autoAnim]').click();
+  await page.waitForSelector('#modal .aa');
+  await page.locator('#modal [data-act=aaStage][data-i="1"]').click();
+  await page.waitForSelector('#modal .aa.end');
+  const cards = page.locator('#modal [data-pn="1"] .aa-pp[data-act=habit]');
+  ok(await cards.count() === R.crew.length, `人力：每個人一張卡、點得開（${await cards.count()} 人）`);
+  const card = cards.filter({ hasText: '黃雅婷' });
+  ok(/常上 17:30–20:30/.test(await card.innerText()), '人力卡寫出平常的習慣（常上 17:30–20:30）');
+  await card.click();
+  await page.waitForSelector('#modal .hbt');
+  const hb = await page.evaluate(() => ({
+    who: document.querySelector('#modal .hb-hd b').textContent, rows: document.querySelectorAll('#modal .hb-row').length, cells: document.querySelectorAll('#modal .hb-row i').length,
+    pp: document.querySelectorAll('#modal .hb-p').length, on: document.querySelector('#modal .hb-p.on') && document.querySelector('#modal .hb-p.on').textContent,
+    top: document.querySelector('#modal .hb-pat b') && document.querySelector('#modal .hb-pat b').textContent, cmp: document.querySelectorAll('#modal .hb-cl li').length, focus: document.activeElement.classList.contains('hb-p'),
+  }));
+  const H = await page.evaluate(() => window.OS.live.habit(window.OS.lS, window.OS.lD.now, 'u8'));
+  const X = await page.evaluate(() => window.OS.live.habitWeek(window.OS.lS, window.OS.lD.now, 'u2', 'u8', 1));
+  ok(hb.who === '黃雅婷' && hb.rows === 7 && hb.cells === 7 * 13, '習慣頁：一週的習慣是 7 天 × 13 個小時');
+  ok(hb.pp === R.crew.length && /黃雅婷/.test(hb.on) && hb.focus, '上面一排員工，現在選的是黃雅婷，焦點在她身上');
+  ok(hb.top === '17:30–20:30' && H.top.n === 24, '最常上的班：17:30–20:30（24 次）');
+  ok(hb.cmp === X.n && X.n > 0, `下週排的 ${X.n} 個班逐一和習慣比`);
+  await shot(page, 'demo-06e-員工習慣', false);
+  // 換人
+  await page.locator('#modal .hb-p', { hasText: '吳俊傑' }).click();
+  await page.waitForFunction(() => document.querySelector('#modal .hb-hd b').textContent === '吳俊傑');
+  ok(/午短/.test(await page.locator('#modal .hb-pat li').first().innerText()), '點上面的名字換人：吳俊傑最常上午短');
+  // 點數字看怎麼算，再回到習慣、回到排班過程
+  await page.locator('#modal .hb-row .hb-dn').nth(5).click();
+  await page.waitForSelector('#modal .why');
+  ok(/週六/.test(await page.locator('#modal h2').innerText()) && await page.locator('#modal [data-act=whyHome]').count() === 1, '點星期幾：說明那天上了幾次、有「回吳俊傑的習慣」');
+  await page.locator('#modal [data-act=whyHome]').click();
+  await page.waitForSelector('#modal .hbt');
+  ok((await page.locator('#modal .hb-hd b').innerText()) === '吳俊傑', '回到吳俊傑的習慣');
+  await page.locator('#modal [data-act=habitBack]').click();
+  await page.waitForSelector('#modal .aa.end');
+  ok(await aaStep() === 1, '回排班過程：停在剛剛的「人力」');
+  await page.locator('#modal [data-act=aaStage][data-i="4"]').click();
+  ok(await page.locator('#modal .aa-pc').count() === R.crew.length, '完成：每個人排到的班，點名字看習慣');
+  await page.locator('#modal .aa-pc').first().click();
+  await page.waitForSelector('#modal .hbt');
+  await page.locator('#modal [data-act=habitBack]').click();
+  await page.waitForSelector('#modal .aa.end');
+  ok(await aaStep() === 4, '從完成那一步點進去的，回來也在完成');
+  await page.keyboard.press('Escape');
+  // 排班頁的員工時段分析：點名字
+  await page.locator('#pref .hb-nm').nth(1).click();
+  await page.waitForSelector('#modal .hbt');
+  ok(await page.locator('#modal [data-act=habitBack]').count() === 0 && await page.locator('#modal .hb-cmp').count() === 1, '排班頁的時段分析點名字：看習慣、和這週排的班比');
+  await page.keyboard.press('Escape');
+
   /* ---------- 5. 往前＝重新產生；重設 ---------- */
   await asRole('u2');
   const d0 = dialogs;

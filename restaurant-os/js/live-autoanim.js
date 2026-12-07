@@ -77,8 +77,14 @@
         <span class="v">${d < R.from ? '已過' : `${dayN[d]} 單`}</span><span class="bar"><i></i></span><span class="l">週${wd}<small>${L.md(date(d))}</small></span><span class="n">${d < R.from ? '班不動' : `需 ${needN[d]} 人時`}</span><em>${d === top ? '最忙' : ''}</em><span class="vh">：看怎麼算</span></button>`).join('')}</div>
       <p class="aa-cap"><button class="lnk" ${W('autoRun', '')}>${R.from ? `週${OS.WEEK[R.from]}起` : '整週'}預估 ${sum(live, (d) => dayN[d])} 單、需要 ${sum(live, (d) => needN[d])} 人時</button>：每小時需要人數＝預估單量 ÷ 每人每小時 ${R.cap} 單 ＋ 1，最少 2 人</p>`;
 
-    const crew = `<div class="aa-crew">${R.crew.map(([sid, ft, , area, days, lv], i) => `<div class="aa-pp" style="--i:${i}"><b>${esc(nm(st, sid))}</b><span>${esc(OS.SEED.areas[area] || area)}・${ft ? '全職' : '兼職'}</span><span>可排 ${days} 天${lv ? `・<b class="dn">請假 ${lv} 天</b>` : ''}</span></div>`).join('')}</div>
-      <p class="aa-cap"><button class="lnk" ${W('autoRun', 'crew')}>${R.crew.length} 人：${Object.entries(byArea).map(([a, n]) => `${OS.SEED.areas[a] || a} ${n}`).join('、')}</button>；照可上班時段、請假和工時上限排${R.pref ? '，同樣能補時先排常上這個時段的人' : ''}</p>`;
+    // 每個人一張卡：可以排幾天、請假，加上平常的習慣；點了看這個人的排班習慣
+    const hab = !!(V.habit && L.habit);
+    const ww = w == null ? '' : w;
+    const pp = (sid, i, body, from) => (hab && L.staffOf(st, sid)
+      ? `<button type="button" class="aa-pp" style="--i:${i}" data-act="habit" data-id="${esc(sid)}" data-w="${ww}" data-from="${from}">${body}<span class="aa-hb">${esc(V.habitShort(st, D, sid))}</span>${V.habitDots(st, D, sid)}<span class="aa-go">看習慣 ›</span></button>`
+      : `<div class="aa-pp" style="--i:${i}">${body}</div>`);
+    const crew = `<div class="aa-crew">${R.crew.map(([sid, ft, , area, days, lv], i) => pp(sid, i, `<b>${esc(nm(st, sid))}</b><span>${esc(OS.SEED.areas[area] || area)}・${ft ? '全職' : '兼職'}</span><span>可排 ${days} 天${lv ? `・<b class="dn">請假 ${lv} 天</b>` : ''}</span>`, 'aa1')).join('')}</div>
+      <p class="aa-cap"><button class="lnk" ${W('autoRun', 'crew')}>${R.crew.length} 人：${Object.entries(byArea).map(([a, n]) => `${OS.SEED.areas[a] || a} ${n}`).join('、')}</button>；照可上班時段、請假和工時上限排${R.pref ? '，同樣能補時先排常上這個時段的人' : ''}${hab ? '。點一個人看他平常大部分怎麼上班' : ''}</p>`;
 
     const axis = [9, 12, 15, 18, 21].map((h) => `<span style="top:${pos(h * 60)}%">${h}</span>`).join('');
     const cols = OS.WEEK.map((wd, d) => `<div class="aa-col${d < R.from ? ' past' : ''}"><div class="aa-dh">週${wd}</div><div class="aa-tl">
@@ -113,13 +119,21 @@
     }
     const sig = (y) => `${y.sid}|${y.d}|${y.s}|${y.e}`;
     const changed = w != null && Sch.shifts(D.v, w).map(sig).sort().join(',') !== M.list.map(sig).sort().join(',');
+    // 每個人排到的班：照現在的班表，和這個人的習慣比（店長按了看細節）
+    const mine = (sid) => M.list.filter((y) => y.sid === sid);
+    const people = hab ? `<h3 class="sub">每個人排到的班<span class="r note">點名字看他的習慣</span></h3><div class="aa-pl">${R.crew.filter(([sid]) => L.staffOf(st, sid)).map(([sid], i) => {
+      const X = w != null ? L.habitWeek(st, D.now, D.me.id, sid, w) : null;
+      const n = X ? X.n : mine(sid).length;
+      const hh = X ? X.h : h1(sum(mine(sid), OS.workH));
+      return `<button type="button" class="aa-pc" style="--i:${i}" data-act="habit" data-id="${esc(sid)}" data-w="${ww}" data-from="aa4"><b>${esc(nm(st, sid))}</b><span>${n} 個班・${hh} 小時</span>${X && X.n ? `<span class="${X.both === X.n ? 'ok' : 'df'}">${X.both === X.n ? '都和平常一樣' : `${X.n - X.both} 個和平常不一樣`}</span>` : ''}</button>`;
+    }).join('')}</div>` : '';
     const kb = (l, v, a) => `<button class="kpi lnk" ${W('autoRun', a)}><span class="l">${l}<span class="hint">怎麼算 ›</span></span><span class="v">${v}</span></button>`;
     const done = `<div class="kpis aa-k">${kb('排了', `${X.shifts} 個班`, '')}${kb('工時', `${h1(X.hours)} 小時`, '')}${kb('人力成本', money(X.cost), '')}${kb('時段足夠', `${X.ok}/${X.slots}`, '')}${kb('勞基法', X.bad ? `${X.bad} 項違規` : '沒有違規', 'law')}</div>
       <p class="aa-cap">${X.short ? `<button class="lnk" ${W('autoRun', '')}>還有 ${X.short} 個時段缺人（共 ${X.shortH} 人時）</button>：現有人力的可上班時段或工時上限不夠。` : '每個時段都排夠了。'}${changed ? '<br><b>之後有人手動調整過班表</b>：這裡是當時排出來的結果，現在的數字看排班頁。' : ''}</p>
-      <h3 class="sub">接下來</h3>${ops}`;
+      ${people}<h3 class="sub">接下來</h3>${ops}`;
 
     const panel = (i, body) => `<section class="aa-pn" data-pn="${i}" ${i ? 'hidden' : ''}>${body}</section>`;
-    return `<div class="aa" data-run="${R.id}">
+    return `<div class="aa" data-run="${R.id}" data-home="aa">
       <h2>一鍵排班・分析過程<span class="r">${wk} ${L.md(date(0))}–${L.md(date(6))}</span></h2>
       <p class="note aa-by">${esc(L.autoBy(R))}，照下面的順序排出 ${X.shifts} 個班</p>
       <ol class="aa-st">${STAGES.map((s, i) => `<li data-st="${i}" class="${i ? '' : 'on'}"><button type="button" data-act="aaStage" data-i="${i}" aria-current="${i ? 'false' : 'step'}"><span data-nowhy>${i + 1}</span>${s}</button></li>`).join('')}</ol>
@@ -148,7 +162,7 @@
     root.querySelectorAll('[data-st]').forEach((el) => { el.className = +el.dataset.st === i ? 'on ok' : 'ok'; el.firstElementChild.setAttribute('aria-current', +el.dataset.st === i ? 'step' : 'false'); });
   };
   P.playing = () => !!cur;
-  P.play = function play(st) {
+  P.play = function play(st, o) {
     P.stop();
     const root = document.querySelector('#modal .aa');
     const R = st.autoRun;
@@ -226,6 +240,7 @@
       qa('.aa-c.fl').forEach((el) => el.classList.remove('fl'));
       count();
       qa('.aa-fd, .aa-pp, .aa-law li').forEach((el) => el.classList.add('in'));
+      setTimeout(() => qa('.aa-pc').forEach((el) => el.classList.add('in')), 30); // 每個人排到的班一個一個跳出來
       q('[data-ph]').innerHTML = [1, 2, 3].map((ph) => `<b><span data-nowhy>${'①②③'[ph - 1]}</span> ${L.AUTO_PH[ph]} ${R.steps.filter((x) => x[0] === ph).length} 個班</b>`).join('・');
       q('[data-log]').textContent = '點上面的「1 預估」到「4 勞基法」回去看每一步；點數字看怎麼算';
       root.classList.add('end');
@@ -243,6 +258,14 @@
       if (cur === me) cur = null;
     };
 
+    // 從員工習慣、數字說明回來：直接是演完的樣子，停在原本那一步
+    if (o && o.at != null) {
+      me.finish();
+      P.show(o.at);
+      const b = q(`[data-act=aaStage][data-i="${o.at}"]`);
+      if (b) b.focus({ preventScroll: true });
+      return;
+    }
     if (calm()) { me.finish(); return; }
     const skipBtn = q('[data-act=aaSkip]');
     if (skipBtn) skipBtn.focus({ preventScroll: true });

@@ -97,6 +97,129 @@
   L.prefMap = (st, now) => { const P = L.prefs(st, now); return Object.fromEntries(Object.keys(P).map((sid) => [sid, fitMap(P[sid])])); };
   L.fitOf = (st, now, sid, sh) => Sch.fitOf(fitMap(L.prefs(st, now)[sid]), sh);
 
+  /* ---------- 員工排班習慣：一個人近 8 週大部分怎麼上班 ----------
+     看的班和時段分析一樣（近 8 週已發布、已經上過的班）；從店裡第一個班那天算起（新店不會把沒資料的週算進去）。
+     - 常上的班：同樣上下班時間的班上了幾次（占全部幾成）、多在星期幾
+     - 一週的習慣：星期幾的幾點在班（以 h:30 為準）：那個星期幾出現幾次、其中幾次在班
+     - 上下班時間：最常幾點上班、幾點下班；打卡平均提早幾分鐘到、晚幾分鐘走
+     - 每週上幾天、幾小時（有薪工時，扣休息）；請假、換班、臨時支援
+     - 某一週排的班和習慣比：同樣的班上過 2 次以上＝常上的班；那個星期幾一半以上的週都有上＝常上的日子 */
+  L.HAB_H = [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]; // 一週的習慣畫 09:00–22:00
+  L.HAB_MIN = 2; // 同樣的班上過幾次算「常上的班」
+  L.HAB_DAY = 0.5; // 那個星期幾有幾成的週有上算「常上的日子」
+  const r1 = (x) => Math.round(x * 10) / 10;
+  const mode = (xs) => { const c = new Map(); xs.forEach((x) => c.set(x, (c.get(x) || 0) + 1)); let best = null; c.forEach((n, x) => { if (!best || n > best.n || (n === best.n && x < best.x)) best = { x, n }; }); return best; };
+  const tplOf = (s, e) => { const t = S.templates.find((x) => x.s === s && x.e === e); return t ? t.k : ''; };
+  L.tplOf = tplOf;
+  // 常上的日子怎麼說：上 4 天以上的說哪幾天休，比較短
+  L.habDays = (usual) => {
+    const wd = (d) => `週${OS.WEEK[d]}`;
+    if (usual.length === 7) return '每天都上';
+    if (usual.length >= 4) return `${OS.WEEK.map((_, d) => d).filter((d) => !usual.includes(d)).map(wd).join('、')}通常休`;
+    return `常上${usual.map(wd).join('、')}`;
+  };
+  L.habit = (st, now, sid) => cached(st, `h${now.date}|${sid}`, () => {
+    const s = L.staffOf(st, sid);
+    if (!s) return null;
+    const from = L.addDays(now.date, -L.PREF_DAYS);
+    const all = st.shifts.filter((x) => !x.draft && x.date >= from && x.date < now.date);
+    const first = all.reduce((m, x) => (m && m < x.date ? m : x.date), '');
+    const start = first || from;
+    const span = Math.max(0, Math.round((Date.parse(now.date) - Date.parse(start)) / 864e5));
+    const weeks = span / 7;
+    const mine = all.filter((x) => x.sid === sid).sort((a, b) => a.date.localeCompare(b.date) || a.s - b.s);
+    // 每個星期幾在這段期間出現幾次、這個人上了幾次
+    const dowN = [0, 0, 0, 0, 0, 0, 0];
+    for (let i = 0; i < span; i += 1) dowN[L.dowOf(L.addDays(start, i))] += 1;
+    const dates = [...new Set(mine.map((x) => x.date))];
+    const dowW = [0, 0, 0, 0, 0, 0, 0];
+    dates.forEach((d) => { dowW[L.dowOf(d)] += 1; });
+    const dowR = dowW.map((n, d) => (dowN[d] ? n / dowN[d] : 0));
+    // 幾天在班（同一天重疊的班只算一次）
+    const heat = OS.WEEK.map((_, d) => L.HAB_H.map((h) => new Set(mine.filter((x) => L.dowOf(x.date) === d && Sch.covers(x, h)).map((x) => x.date)).size));
+    // 常上的班
+    const pm = new Map();
+    mine.forEach((x) => {
+      const k = `${x.s}-${x.e}`;
+      if (!pm.has(k)) pm.set(k, { s: x.s, e: x.e, n: 0, dow: [0, 0, 0, 0, 0, 0, 0], dates: [] });
+      const p = pm.get(k);
+      p.n += 1;
+      p.dow[L.dowOf(x.date)] += 1;
+      p.dates.push(x.date);
+    });
+    const pats = [...pm.values()].map((p) => ({
+      ...p, share: mine.length ? p.n / mine.length : 0, name: tplOf(p.s, p.e), band: Sch.bandOf(p), h: OS.workH(p),
+      // 多在星期幾：那個星期幾一半以上的時候上這個班；都沒有就列最多的兩天
+      days: (() => { const k = p.dow.map((n, d) => d).filter((d) => dowN[d] && p.dow[d] >= dowN[d] * L.HAB_DAY); return k.length ? k : p.dow.map((n, d) => ({ n, d })).filter((y) => y.n).sort((a, b) => b.n - a.n || a.d - b.d).slice(0, 2).map((y) => y.d).sort(); })(),
+    })).sort((a, b) => b.n - a.n || a.s - b.s);
+    // 上下班時間、打卡
+    const sM = mode(mine.map((x) => x.s));
+    const eM = mode(mine.map((x) => x.e));
+    const ids = new Set(mine.map((x) => x.id));
+    const byId = new Map(mine.map((x) => [x.id, x]));
+    const att = st.att.filter((a) => ids.has(a.shift) && a.in != null);
+    const outs = att.filter((a) => a.out != null);
+    const early = att.length ? r1(sum(att, (a) => byId.get(a.shift).s - a.in) / att.length) : null;
+    const stay = outs.length ? r1(sum(outs, (a) => a.out - byId.get(a.shift).e) / outs.length) : null;
+    const lateN = att.filter((a) => a.late > 5).length;
+    // 每週（從店裡第一個班的那週起，到昨天）
+    const wk = [];
+    if (span) {
+      for (let m = L.monday(start); m < now.date; m = L.addDays(m, 7)) {
+        const xs = mine.filter((x) => x.date >= m && x.date < L.addDays(m, 7));
+        wk.push({
+          mon: m, n: xs.length, days: new Set(xs.map((x) => x.date)).size, h: r1(sum(xs, OS.workH)), part: m < start || L.addDays(m, 7) > now.date,
+        });
+      }
+    }
+    const h = r1(sum(mine, OS.workH));
+    const usual = dowR.map((r, d) => ({ r, d })).filter((y) => y.r >= L.HAB_DAY).map((y) => y.d);
+    const never = dowR.map((r, d) => ({ r, d })).filter((y) => dowN[y.d] && !y.r).map((y) => y.d);
+    const inRange = (date) => date >= start && date < now.date;
+    const leaves = st.leaves.filter((l) => l.sid === sid && l.st !== 'no' && inRange(l.date)).length;
+    const shiftDate = (id) => { const x = st.shifts.find((y) => y.id === id); return x ? x.date : ''; };
+    const okSw = st.swaps.filter((w) => w.st === 'ok' && inRange(shiftDate(w.shift)));
+    const gave = okSw.filter((w) => w.from === sid).length;
+    const took = okSw.filter((w) => w.to === sid).length;
+    const calls = (st.calls || []).filter((c) => c.took === sid && inRange(c.date)).length;
+    const top = pats[0] || null;
+    const P = L.prefs(st, now)[sid];
+    const bits = [];
+    if (mine.length) {
+      if (P && P.top) bits.push(P.label);
+      if (top) bits.push(`最常上 ${hm(top.s)}–${hm(top.e)}${top.name ? `（${top.name}）` : ''}`);
+      if (usual.length) bits.push(L.habDays(usual));
+      bits.push(`一週平均 ${r1(dates.length / Math.max(1, weeks))} 天、${r1(h / Math.max(1, weeks))} 小時`);
+    }
+    return {
+      sid, from, start, end: L.addDays(now.date, -1), span, weeks: r1(weeks), n: mine.length, days: dates.length, h,
+      perW: { days: weeks ? r1(dates.length / weeks) : 0, h: weeks ? r1(h / weeks) : 0 },
+      dowN, dowW, dowR, heat, usual, never, pats, top,
+      sTime: sM, eTime: eM, first: mine.length ? Math.min(...mine.map((x) => x.s)) : null, last: mine.length ? Math.max(...mine.map((x) => x.e)) : null,
+      len: mine.length ? r1(h / mine.length) : 0, nAtt: att.length, early, stay, lateN, wk, leaves, gave, took, calls,
+      text: mine.length ? bits.join('・') : '這段期間還沒有上班紀錄', list: mine,
+    };
+  });
+  // 某一週排的班（照現在的班表）和習慣比
+  L.habitWeek = (st, now, me, sid, w) => {
+    const H = L.habit(st, now, sid);
+    if (!H) return null;
+    const v = L.view(st, now, me);
+    const list = Sch.shifts(v, w).filter((x) => x.sid === sid).sort((a, b) => a.d - b.d || a.s - b.s).map((x) => {
+      const p = H.pats.find((y) => y.s === x.s && y.e === x.e);
+      const patN = p ? p.n : 0;
+      const dayR = H.dowR[x.d];
+      return {
+        id: x.id, d: x.d, date: v.dates[w][x.d], s: x.s, e: x.e, h: OS.workH(x), patN, dayR, name: tplOf(x.s, x.e),
+        same: patN >= L.HAB_MIN, day: dayR >= L.HAB_DAY, fit: L.fitOf(st, now, sid, x),
+      };
+    });
+    return {
+      w, mon: v.dates[w][0], list, n: list.length, h: r1(sum(list, (x) => x.h)), same: list.filter((x) => x.same).length, day: list.filter((x) => x.day).length,
+      both: list.filter((x) => x.same && x.day).length,
+    };
+  };
+
   /* ---------- 備選／備用 ---------- */
   // sh：{ id?, sid?, date, s, e }。回傳 { ok: 能接的人（分數高的在前）, blocked: 不能接的人和原因 }
   const outside = (st, sid, sh) => {

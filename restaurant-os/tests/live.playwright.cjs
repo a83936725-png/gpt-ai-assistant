@@ -197,6 +197,9 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   ok((await mei.locator('.shift.me').count()) > 0, '員工看到自己下週的班');
   ok(!(await mei.locator('[data-act=auto]').count()), '員工沒有 AI 排班按鈕');
   ok(await mei.evaluate(() => !('autoRun' in window.OS.lS)) && !(await mei.locator('[data-act=autoAnim]').count()), '員工拿不到排班過程（有時薪），也沒有「看排班過程」');
+  // 員工排班習慣：員工只看得到自己的（指定別人也只會打開自己的），沒有其他人的名字可以點
+  const habMe = await mei.evaluate(() => { const { lS: s, lD: d, lv: v } = window.OS; const other = s.staff.find((x) => x.id !== d.me.id && x.area !== 'owner'); const h = document.createElement('div'); h.innerHTML = v.habit(s, d, other.id, { w: 1 }); return { me: d.me.name, who: (h.querySelector('.hb-hd b') || {}).textContent, pick: h.querySelectorAll('.hb-p').length, cmp: h.querySelectorAll('.hb-cmp').length }; });
+  ok(habMe.who === habMe.me && habMe.pick === 0 && habMe.cmp === 0 && !(await mei.locator('#pref .hb-nm').count()), '員工的排班習慣只看得到自己的，看不到別人的、也沒有和排班比');
   await shot(mei, '06-staff-schedule-phone');
 
   // 老闆：看到日結營收、叫貨成本、新員工；員工看不到營收

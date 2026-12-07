@@ -184,7 +184,7 @@
     const bars = p ? `<div class="rows">${Sch.BANDS.map((b) => { const x = p.band[b.k]; return `<div class="row"><span class="t">${b.n}</span><span class="bar"><i style="width:${P100(x.share)}%;background:${p.best === b.k ? 'var(--s2)' : 'var(--fc2)'}"></i></span><button class="v lnk" ${whyAttr('prefCell', `${me.id}|${b.k}`)}>${P100(x.share)}%<span class="vh">：我的${b.n}，看怎麼算</span></button></div>`; }).join('')}</div>
       <p class="mt"><button class="lnk" ${whyAttr('pref', me.id)}>${p.n ? `${esc(p.label)}・最適合${L.BAND[p.best]}` : '還沒有上班紀錄'}</button></p>` : '<p class="empty">還沒有上班紀錄。</p>';
     return `<div class="g g2 mt">
-      <section class="pn"><h2>我常上的時段<button class="r lnk" ${whyAttr('pref', me.id)}>近 ${L.PREF_DAYS / 7} 週</button></h2>${bars}<p class="note mt" data-nowhy>店長排班、找人代班時會參考；想多排或少排哪個時段，改上面的可上班時段。</p></section>
+      <section class="pn"><h2>我常上的時段<button class="r lnk" ${whyAttr('pref', me.id)}>近 ${L.PREF_DAYS / 7} 週</button></h2>${bars}${V.habit && p && p.n ? `<div class="mt"><button class="btn sm" data-act="habit" data-id="${esc(me.id)}">看我的排班習慣</button></div>` : ''}<p class="note mt" data-nowhy>店長排班、找人代班時會參考；想多排或少排哪個時段，改上面的可上班時段。</p></section>
       <section class="pn" id="notify"><h2>班表寄到信箱、LINE</h2><label class="field">我的信箱<input id="me-email" type="email" maxlength="120" autocomplete="email" value="${esc(me.email || '')}" placeholder="例如 name@example.com"></label>
         <div class="mt"><button class="btn p" data-act="myEmail">存檔</button></div><p class="note mt" data-nowhy>店長發布班表時，會把你這週的班寄到這個信箱；只有你和店長看得到。留空＝不寄。</p>
         <h3 class="sub lnhd">LINE 通知</h3>
@@ -238,18 +238,19 @@
       <p class="note">試用版沒有真的官方帳號；按「模擬綁定」看看綁定後的樣子。</p><div class="acts"><button class="btn" data-act="close">取消</button><button class="btn p" data-act="lineDemo">模擬綁定</button></div>`
     : `<h2>綁定 LINE 通知</h2><ol class="howto" data-nowhy><li>${j.add ? `<a href="${esc(j.add)}" target="_blank" rel="noopener">加「${esc(j.name || '店的官方帳號')}」好友</a>${j.basicId ? `（LINE ID ${esc(j.basicId)}）` : ''}` : '用手機加店的 LINE 官方帳號好友'}</li><li>把這組綁定碼傳給官方帳號：<b class="bigcode">${esc(j.code)}</b>（10 分鐘內有效）</li><li>官方帳號回「綁定完成」就好了；這個頁面幾秒後會顯示「已綁定」</li></ol>
       <div class="acts"><button class="btn p" data-act="close">好</button></div>`);
-  function prefSection(st, D) {
+  function prefSection(st, D, w) {
     const P = L.prefs(st, D.now);
+    const hab = !!V.habit;
     const B = Sch.BANDS;
     const rows = L.crew(st).map((s) => {
       const p = P[s.id];
       if (!p) return '';
-      return `<tr><th scope="row"><b>${esc(s.name)}</b><br><span class="note">${esc(s.title)}</span></th>${B.map((b) => { const x = p.band[b.k]; return `<td class="${p.n && p.best === b.k ? 'best' : ''}"><button class="pc" style="--p:${P100(x.share)}%" ${whyAttr('prefCell', `${s.id}|${b.k}`)}><span>${P100(x.share)}%</span><small>適合 ${P100(x.fit)}</small><span class="vh">：${esc(s.name)}${b.n}，看怎麼算</span></button></td>`; }).join('')}
+      return `<tr><th scope="row">${hab ? `<button class="hb-nm" data-act="habit" data-id="${esc(s.id)}" data-w="${w}"><b>${esc(s.name)}</b><span class="note">${esc(s.title)}</span><span class="vh">：看排班習慣</span></button>` : `<b>${esc(s.name)}</b><br><span class="note">${esc(s.title)}</span>`}</th>${B.map((b) => { const x = p.band[b.k]; return `<td class="${p.n && p.best === b.k ? 'best' : ''}"><button class="pc" style="--p:${P100(x.share)}%" ${whyAttr('prefCell', `${s.id}|${b.k}`)}><span>${P100(x.share)}%</span><small>適合 ${P100(x.fit)}</small><span class="vh">：${esc(s.name)}${b.n}，看怎麼算</span></button></td>`; }).join('')}
         <td><button class="lnk" ${whyAttr('pref', s.id)}>${p.n ? `適合${L.BAND[p.best]}` : '還沒有紀錄'}<br><span class="note">${esc(p.label)}</span></button></td><td><button class="lnk" ${whyAttr('pref', s.id)}>${p.days.length ? p.days.map((d) => `週${OS.WEEK[d]}`).join('、') : '—'}<span class="vh">：${esc(s.name)}常上的日子</span></button></td><td class="n"><button class="lnk" ${whyAttr('pref', s.id)}>${p.nSeen ? pct(p.onAll) : '—'}<span class="vh">：${esc(s.name)}準時率</span></button></td></tr>`;
     }).join('');
     return `<section class="pn mt" id="pref"><h2>員工時段分析<span class="r"><button class="lnk" ${whyAttr('prefRule', '')}>近 8 週的班・適合度怎麼算</button></span></h2>
       <div class="scroll"><table class="pref"><thead><tr><th>員工</th>${B.map((b) => `<th>${b.n}<br><span class="note" data-nowhy>${hm(b.s)}–${hm(b.e)}</span></th>`).join('')}<th>最適合</th><th>常上</th><th class="n">準時</th></tr></thead><tbody>${rows}</tbody></table></div>
-      <p class="note mt" data-nowhy>格子的百分比＝這個時段占這個人上班的比例（照時段長度換算，長的時段不會比較吃香）；框起來的是最適合的時段。一鍵排班、一鍵配對、備選人力都會先排適合的人。</p></section>`;
+      <p class="note mt" data-nowhy>${hab ? '點名字看這個人的排班習慣：常上的班、星期幾幾點在班、通常幾點到幾點走、每週上幾天，和這週排的班比一比。' : ''}格子的百分比＝這個時段占這個人上班的比例（照時段長度換算，長的時段不會比較吃香）；框起來的是最適合的時段。一鍵排班、一鍵配對、備選人力都會先排適合的人。</p></section>`;
   }
   function matchSection(st, D, w) {
     const fp = L.fillPreview(st, D.now, D.me.id, w);
@@ -416,7 +417,7 @@
         <p class="note mt" data-nowhy>簡化版規則（每日 ≤ 12 小時、兩班間隔 ≥ 11 小時、每 7 天 1 天例假、週 40 小時以上算加班），正式使用請依最新法規確認。</p></section>
     </div>
     ${L.openCall ? callSection(st, D) : ''}
-    ${L.prefs ? `${prefSection(st, D)}${L.fromDay(D.now, w) <= 6 ? `${matchSection(st, D, w)}${hireSection(st, D, w)}` : ''}${mailSection(st)}` : ''}`;
+    ${L.prefs ? `${prefSection(st, D, w)}${L.fromDay(D.now, w) <= 6 ? `${matchSection(st, D, w)}${hireSection(st, D, w)}` : ''}${mailSection(st)}` : ''}`;
   };
 
   /* ================= 庫存叫貨 ================= */
@@ -1076,7 +1077,7 @@
   // path＝一路點過來的數字（標題），最上面顯示成「說明路徑」，點任何一個回到那裡
   const crumbs = (path) => (path && path.length ? `<nav class="crumbs" aria-label="說明路徑">${path.map((t, i) => `<button data-act="whyJump" data-i="${i}">${esc(t)}</button><span aria-hidden="true">›</span>`).join('')}<b aria-current="page">這裡</b></nav>` : '');
   V.crumbs = crumbs;
-  V.why = (st, D, n, path) => `<div class="why">
+  V.why = (st, D, n, path, home) => `<div class="why">
     ${crumbs(path)}<p class="note">數字說明</p><h2>${esc(n.title)}</h2><p class="whyv">${esc(n.value)}</p>
     <h3>怎麼算</h3><ol class="calc">${n.calc.map((x, i) => `<li style="--i:${i}">${esc(x)}</li>`).join('')}</ol>
     ${n.why.length ? `<h3>為什麼／代表什麼</h3><ul class="reason">${n.why.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
@@ -1084,7 +1085,7 @@
       <div><h3>從這些數字來</h3>${n.from.length ? `<div class="lks">${n.from.map(chip).join('')}</div>` : '<p class="note">這是輸入的資料（打卡、日結、盤點、設定），不是算出來的。</p>'}</div>
       <div><h3>會影響這些數字</h3>${n.to.length ? `<div class="lks">${n.to.map(chip).join('')}</div>` : '<p class="note">這是最後的結果。</p>'}</div>
     </div>
-    <div class="acts">${path && path.length ? '<button class="btn" data-act="whyBack">‹ 上一個</button>' : ''}${n.todo.map((t) => (t.act ? `<button class="btn p" data-act="${esc(t.act)}" data-id="${esc(t.id)}">${esc(t.text)}</button>` : `<button class="btn p" data-act="go" data-v="${esc(t.view)}">${esc(t.text)}</button>`)).join('')}<button class="btn" data-act="close">關閉</button></div></div>`;
+    <div class="acts">${path && path.length ? '<button class="btn" data-act="whyBack">‹ 上一個</button>' : home ? `<button class="btn" data-act="whyHome">‹ ${esc(home)}</button>` : ''}${n.todo.map((t) => (t.act ? `<button class="btn p" data-act="${esc(t.act)}" data-id="${esc(t.id)}">${esc(t.text)}</button>` : `<button class="btn p" data-act="go" data-v="${esc(t.view)}">${esc(t.text)}</button>`)).join('')}<button class="btn" data-act="close">關閉</button></div></div>`;
 
   /* ================= 數字地圖 ================= */
   V.mapSection = function mapSection(st, D) {

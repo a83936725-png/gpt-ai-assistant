@@ -1577,6 +1577,139 @@
       todo: [],
     });
   });
+  /* ---------- 員工排班習慣（live-staffing.js 的 L.habit） ---------- */
+  const habOf = (st, D, a) => { const sid = D.mgr ? String(a).split('|')[0] : D.me.id; const H = L.habit(st, D.now, sid); return H ? { sid, H, who: name(st, sid) } : null; };
+  const habRange = (H) => `${L.md(H.start)}–${L.md(H.end)}（${H.span} 天、${H.weeks} 週）`;
+  const mins = (x) => (x == null ? '—' : x >= 0 ? `提早 ${x} 分鐘` : `晚 ${-x} 分鐘`);
+  const after = (x) => (x == null ? '—' : x >= 0 ? `晚 ${x} 分鐘` : `早 ${-x} 分鐘`);
+  def('habit', 1, (st, D, a) => {
+    const o = habOf(st, D, a);
+    if (!o) return null;
+    const { sid, H, who } = o;
+    const p = L.prefs(st, D.now)[sid];
+    return clean({
+      title: `${who}的排班習慣`,
+      value: H.n ? `一週 ${H.perW.days} 天・${H.perW.h} 小時` : '還沒有紀錄',
+      calc: [`看 ${habRange(H)} 已發布、已經上過的班：${H.n} 個班、${H.days} 天、${H.h} 小時（有薪工時，扣休息）`,
+        H.n ? `一週平均：${H.days} 天 ÷ ${H.weeks} 週 ＝ ${H.perW.days} 天；${H.h} 小時 ÷ ${H.weeks} 週 ＝ ${H.perW.h} 小時` : '',
+        H.top ? `最常上的班：${hm(H.top.s)}–${hm(H.top.e)}${H.top.name ? `（${H.top.name}）` : ''} ${H.top.n} 次，占 ${pct(H.top.share)}` : '',
+        H.n ? `常上的日子（一半以上的週都有上）：${H.usual.length ? H.usual.map((d) => `週${OS.WEEK[d]}`).join('、') : '沒有固定的'}${H.never.length ? `；從來沒上：${H.never.map((d) => `週${OS.WEEK[d]}`).join('、')}` : ''}` : '',
+        H.sTime ? `通常 ${hm(H.sTime.x)} 上班（${H.sTime.n} 次）、${hm(H.eTime.x)} 下班（${H.eTime.n} 次）` : '',
+        p && p.n ? `時段：${p.label}` : '',
+        H.nAtt ? `打卡 ${H.nAtt} 次：平均${mins(H.early)}到、遲到超過 5 分鐘 ${H.lateN} 次` : '',
+        `請假 ${H.leaves} 天・換班換出 ${H.gave} 次、幫別人代 ${H.took} 次・臨時徵人接了 ${H.calls} 次`],
+      from: [ref('pref', sid, `${who}的時段分析`, p && p.n ? `適合${L.BAND[p.best]}` : ''), H.top ? ref('habitPat', `${sid}|${H.top.s}|${H.top.e}`, '最常上的班', `${H.top.n} 次`) : null,
+        H.n ? ref('habitTime', sid, '上下班時間', hm(H.sTime.x)) : null],
+      to: [ref('prefRule', '', '適合度（一鍵排班、一鍵配對、備選）', '')],
+      why: [H.n ? `${H.text}。` : '還沒有上班紀錄：先照可上班時段排，上幾週之後就看得出習慣。',
+        '店長排班、找人代班時參考：照習慣排，員工比較不會臨時請假或換班；想排不一樣的時段，先問本人。'],
+      todo: [],
+    });
+  });
+  def('habitPat', 1, (st, D, a) => {
+    const o = habOf(st, D, a);
+    if (!o) return null;
+    const [, s0, e0] = String(a).split('|');
+    const { sid, H, who } = o;
+    const p = H.pats.find((y) => y.s === +s0 && y.e === +e0);
+    if (!p) return null;
+    const fit = L.fitOf(st, D.now, sid, p);
+    return clean({
+      title: `${who}・${hm(p.s)}–${hm(p.e)} 的班`,
+      value: `${p.n} 次・${pct(p.share)}`,
+      calc: [`${habRange(H)}一共 ${H.n} 個班，其中 ${hm(p.s)}–${hm(p.e)} 有 ${p.n} 個 → ${p.n} ÷ ${H.n} ＝ ${pct(p.share)}`,
+        p.name ? `是排班的「${p.name}」班別` : '不是固定班別（手動排的時間）',
+        `有薪工時 ${p.h} 小時，大部分在${L.BAND[p.band]}`,
+        `星期幾：${p.dow.map((n, d) => (n ? `週${OS.WEEK[d]} ${n} 次` : '')).filter(Boolean).join('、')}`,
+        `日期：${p.dates.map((x) => L.md(x)).join('、')}`,
+        `${who}排這個班的適合度 ${Math.round(fit * 100)}（照時段分析）`],
+      from: [ref('habit', sid, `${who}的排班習慣`, '')],
+      to: [ref('pref', sid, `${who}的時段分析`, '')],
+      why: [p.n >= L.HAB_MIN ? `上過 ${L.HAB_MIN} 次以上，算${who}常上的班；之後排到一樣的班，習慣頁會標「常上的班」。` : `只上過 ${p.n} 次，還不算常上的班。`],
+      todo: [],
+    });
+  });
+  def('habitDay', 1, (st, D, a) => {
+    const o = habOf(st, D, a);
+    if (!o) return null;
+    const d = +String(a).split('|')[1];
+    if (!(d >= 0 && d < 7)) return null;
+    const { sid, H, who } = o;
+    const list = H.list.filter((x) => L.dowOf(x.date) === d);
+    const hrs = L.HAB_H.map((h, j) => ({ h, n: H.heat[d][j] })).filter((y) => y.n);
+    return clean({
+      title: `${who}・週${OS.WEEK[d]}`,
+      value: `${H.dowW[d]}/${H.dowN[d]} 次有上`,
+      calc: [`${habRange(H)}有 ${H.dowN[d]} 個週${OS.WEEK[d]}，${who}上了 ${H.dowW[d]} 個 → ${pct(H.dowR[d])}${H.dowR[d] >= L.HAB_DAY ? '，算常上的日子' : ''}`,
+        list.length ? `上的班：${list.map((x) => `${L.md(x.date)} ${hm(x.s)}–${hm(x.e)}`).join('、')}` : '這段期間週這天都沒有班',
+        hrs.length ? `每個小時（以 h:30 為準）幾次在班：${hrs.map((y) => `${y.h} 點 ${y.n} 次`).join('、')}` : '',
+        '一週的習慣表顏色：在班次數 ÷ 這個星期幾出現的次數，越深越常在班'],
+      from: [ref('habit', sid, `${who}的排班習慣`, '')],
+      to: [],
+      why: [H.dowR[d] >= L.HAB_DAY ? `週${OS.WEEK[d]}是${who}常上的日子。` : H.dowW[d] ? `${who}偶爾上週${OS.WEEK[d]}。` : `${who}週${OS.WEEK[d]}通常不上班；要排之前先問本人，也看可上班時段。`],
+      todo: [],
+    });
+  });
+  def('habitTime', 1, (st, D, a) => {
+    const o = habOf(st, D, a);
+    if (!o || !o.H.n) return null;
+    const { sid, H, who } = o;
+    const dist = (key) => { const c = {}; H.list.forEach((x) => { c[x[key]] = (c[x[key]] || 0) + 1; }); return Object.entries(c).sort((x, y) => y[1] - x[1] || x[0] - y[0]).map(([m, n]) => `${hm(+m)} ${n} 次`).join('、'); };
+    return clean({
+      title: `${who}的上下班時間`,
+      value: `${hm(H.sTime.x)}–${hm(H.eTime.x)}`,
+      calc: [`上班時間：${dist('s')} → 最常 ${hm(H.sTime.x)}，最早 ${hm(H.first)}`,
+        `下班時間：${dist('e')} → 最常 ${hm(H.eTime.x)}，最晚 ${hm(H.last)}`,
+        `平均每班 ${H.h} 小時 ÷ ${H.n} 個班 ＝ ${H.len} 小時（有薪工時）`,
+        H.nAtt ? `打卡 ${H.nAtt} 次：上班打卡平均比班表${mins(H.early)}（班表上班時間 − 打卡時間，平均）` : '這段期間沒有打卡紀錄',
+        H.stay != null ? `下班打卡平均比班表${after(H.stay)}` : '',
+        H.nAtt ? `遲到超過 5 分鐘 ${H.lateN} 次` : ''],
+      from: [ref('habit', sid, `${who}的排班習慣`, ''), ref('pref', sid, `${who}的準時率`, '')],
+      to: [],
+      why: [H.early != null && H.early >= 5 ? `${who}習慣提早到。` : H.early != null && H.early < 0 ? `${who}常常晚到，排早上的班要注意。` : '', '一鍵排班的班別是固定的上下班時間；常上的時間代表他最常排到、也最常上的班。'],
+      todo: [],
+    });
+  });
+  def('habitWk', 1, (st, D, a) => {
+    const o = habOf(st, D, a);
+    if (!o) return null;
+    const mon = String(a).split('|')[1];
+    const { sid, H, who } = o;
+    const x = H.wk.find((y) => y.mon === mon);
+    if (!x) return null;
+    const list = H.list.filter((y) => y.date >= mon && y.date < L.addDays(mon, 7));
+    return clean({
+      title: `${who}・${L.md(mon)} 那週`,
+      value: `${x.days} 天・${x.h} 小時`,
+      calc: [list.length ? `${list.map((y) => `${wd(y.date)} ${hm(y.s)}–${hm(y.e)}（${OS.workH(y)} 小時）`).join('、')}` : '這週沒有班',
+        `合計 ${x.n} 個班、${x.days} 天、${x.h} 小時`,
+        x.part ? `這週只算到 ${L.md(H.end)}（或從 ${L.md(H.start)} 開始），不是整週` : '',
+        `平均一週 ${H.perW.h} 小時：${x.h > H.perW.h + 4 ? '這週比平常多' : x.h < H.perW.h - 4 ? '這週比平常少' : '和平常差不多'}`],
+      from: [ref('habit', sid, `${who}的排班習慣`, '')],
+      to: [],
+      why: [x.h > 40 ? '超過 40 小時的部分算加班。' : ''],
+      todo: [],
+    });
+  });
+  def('habitWeek', 2, (st, D, a) => {
+    const [sid, ws] = String(a).split('|');
+    const w = +ws ? 1 : 0;
+    const X = L.habitWeek(st, D.now, D.me.id, sid, w);
+    if (!X) return null;
+    const who = name(st, sid);
+    return clean({
+      title: `${who}・${w ? '下週' : '本週'}排的班和習慣比`,
+      value: X.n ? `${X.both}/${X.n} 個和平常一樣` : '沒有排班',
+      calc: [X.n ? `${w ? '下週' : '本週'} ${L.md(X.mon)} 起排了 ${X.n} 個班、${X.h} 小時` : `${w ? '下週' : '本週'}沒有排${who}的班`,
+        ...X.list.map((x) => `${wd(x.date)} ${hm(x.s)}–${hm(x.e)}：這個班上過 ${x.patN} 次${x.same ? '（常上的班）' : ''}；週${OS.WEEK[x.d]}有上的比例 ${pct(x.dayR)}${x.day ? '（常上的日子）' : ''}；適合度 ${Math.round(x.fit * 100)}`),
+        `常上的班＝同樣的上下班時間上過 ${L.HAB_MIN} 次以上；常上的日子＝那個星期幾有 ${Math.round(L.HAB_DAY * 100)}% 以上的週有上`,
+        X.n ? `兩個都符合 ${X.both} 個、只符合班別 ${X.same - X.both} 個、只符合日子 ${X.day - X.both} 個` : ''],
+      from: [ref('habit', sid, `${who}的排班習慣`, '')].concat(X.list.slice(0, 6).map((x) => ref('shift', x.id, `${wd(x.date)} ${hm(x.s)}`, ''))),
+      to: [],
+      why: [!X.n ? '' : X.both === X.n ? `每個班都是${who}平常上的班、平常上的日子。` : `有 ${X.n - X.both} 個班和平常不一樣：發布前可以先問${who}方便嗎，比較不會臨時換班。`],
+      todo: [],
+    });
+  });
   def('fillPre', 2, (st, D, a) => {
     const w = +a ? 1 : 0;
     const fp = L.fillPreview(st, D.now, D.me.id, w);

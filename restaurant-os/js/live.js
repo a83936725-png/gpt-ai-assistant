@@ -79,6 +79,7 @@
         if (S.avail[s.id]) st.avail[id] = S.avail[s.id].slice();
       });
       st.ing = S.ing.map((i) => ({ ...i }));
+      if (S.menu) st.menu = S.menu.map((m) => ({ ...m, rec: { ...m.rec } }));
       st.seq.ing = st.ing.length;
     }
     log(st, now, null, `建立門市「${st.store.name}」`, [o.sample ? '已載入範例員工、食材與 SOP（範例 PIN 都一樣，請每個人登入後改掉）' : '從空白開始：先到「員工」新增人員']);
@@ -138,6 +139,23 @@
   L.hourShare = (h) => P[h] || 0; // 這個小時占一天單量的比例（來客曲線）
   L.hourForecast = (st, date, h) => Math.round(L.dayForecast(st, date).n * P[h]);
 
+  /* ---------- 可上班時段：那一週有填問卷（live-plus.js）就照問卷，沒有就用平常登記的 ---------- */
+  L.availFor = (st, mon) => {
+    const sv = st.survey && st.survey[mon];
+    if (!sv) return st.avail;
+    const o = { ...st.avail };
+    Object.keys(sv.ans || {}).forEach((sid) => { o[sid] = sv.ans[sid].d; });
+    return o;
+  };
+  L.capFor = (st, mon) => {
+    const sv = st.survey && st.survey[mon];
+    const o = {};
+    if (sv) Object.keys(sv.ans || {}).forEach((sid) => { if (sv.ans[sid].max) o[sid] = sv.ans[sid].max; });
+    return o;
+  };
+  L.avOn = (st, sid, date) => (L.availFor(st, L.monday(date))[sid] || [])[L.dowOf(date)] || 'all';
+  L.okOn = (st, sid, date, s, e) => OS.availOk(L.availFor(st, L.monday(date)), sid, L.dowOf(date), s, e);
+
   /* ---------- 週視圖：把日期換算成 schedule.js 用的 w／d ---------- */
   L.view = function view(st, now, me) {
     const mon0 = L.monday(now.date);
@@ -150,7 +168,7 @@
     st.leaves.forEach((l) => { const p = where(l.date); if (p) leaves.push({ ...l, w: p.w, d: p.d }); });
     const actor = staffOf(st, me);
     return {
-      staff: L.crew(st), avail: st.avail, shifts, leaves, swaps: st.swaps, seq: st.seq, log: [], msgs: [],
+      staff: L.crew(st), avail: st.avail, availW: [L.availFor(st, mon0), L.availFor(st, dates[1][0])], capW: [L.capFor(st, mon0), L.capFor(st, dates[1][0])], shifts, leaves, swaps: st.swaps, seq: st.seq, log: [], msgs: [],
       dow: now.dow, clock: now.min, role: 'staff', me, actorName: actor ? actor.name : '',
       pubW: [!!st.pub[mon0], !!st.pub[L.addDays(mon0, 7)]], mon0, dates,
       fcFn: (w, d, h) => L.hourForecast(st, dates[w][d], h),
@@ -619,7 +637,7 @@
       need: OS.WEEK.map((_, d) => H.map((h) => OS.need(Sch.fc(v, w, d, h)))),
       // 員工：[代號, 全職, 時薪, 區域, 這週可以排的天數, 請假天數]
       crew: v.staff.map((s) => [s.id, s.ft ? 1 : 0, s.wage, s.area,
-        OS.WEEK.filter((_, d) => d >= from && ((v.avail[s.id] || [])[d] || 'all') !== 'off').length,
+        OS.WEEK.filter((_, d) => d >= from && ((Sch.avOf(v, w)[s.id] || [])[d] || 'all') !== 'off').length,
         new Set(v.leaves.filter((l) => l.sid === s.id && l.w === w && l.d >= from && l.st !== 'no').map((l) => l.d)).size]),
       kept: Sch.shifts(v, w).filter((x) => x.d < from).map((x) => [x.sid, x.d, x.s, x.e]),
       // 每個班：[第幾步 1 店長收店／2 廚房備料／3 補缺口, 員工, 星期, 上班, 下班, 補到幾個缺人的小時, 多出來幾小時, 廚房缺人幾小時, 適合度（-1＝沒有時段資料）, 全職未滿 32 小時, 班的代號]

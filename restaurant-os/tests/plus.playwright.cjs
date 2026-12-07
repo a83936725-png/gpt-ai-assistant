@@ -1,0 +1,360 @@
+// 第二十二輪端到端（index.html?demo=1，不碰伺服器）：
+// 1. 問卷：店長提醒沒填的、幫員工填（自訂時間）、照問卷排班（排出來的班都在填的時間內）、點得開排班結果；員工改自己的問卷；#survey 連結。
+// 2. 匯入：選檔案（UTF-8 CSV 每道菜銷售、Big5 CSV 日結、Excel 班表〔日期序號、時間小數〕）、貼上、拖進頁面、範本下載、舊版 .xls 擋下、復原。
+// 3. 庫存：照建議叫貨、記經驗、新增／刪除菜色、說的或打字盤點帶入表格。
+// 4. 建議頁行銷：推薦、策略庫、開始活動、結束活動。首頁「今日預估」說用途、排班頁「人力成本」說清楚。
+// 5. 員工看不到叫貨建議、匯入；拖檔案進來不會打開匯入。手機版對話框不用橫向捲動。
+// 執行：node restaurant-os/tests/plus.playwright.cjs [截圖資料夾]
+const path = require('path');
+const zlib = require('zlib');
+const iconv = require('iconv-lite');
+const { chromium, devices } = require('playwright');
+
+const shots = process.argv[2];
+const errors = [];
+const ok = (cond, msg) => { if (!cond) errors.push(`斷言失敗：${msg}`); };
+
+function startServer() {
+  const express = require('express');
+  const root = path.join(__dirname, '..', '..');
+  const app = express();
+  app.use('/restaurant-os', express.static(path.join(root, 'restaurant-os')));
+  return new Promise((resolve) => { const s = app.listen(0, () => resolve(s)); });
+}
+function watch(page, who) {
+  page.on('pageerror', (e) => errors.push(`${who}: ${e.message}`));
+  page.on('console', (m) => {
+    if (m.type() === 'error' && !/fonts\.(googleapis|gstatic)|ERR_/.test(m.text())) errors.push(`${who}: ${m.text()}`);
+  });
+}
+const shot = async (page, name, full = false) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png`, fullPage: full }); };
+
+/* ---------- 做一個真的 .xlsx（zip＋XML），測試讀 Excel ---------- */
+const CRC = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+const crc32 = (buf) => { let c = 0xffffffff; for (const b of buf) c = CRC[(c ^ b) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+function zip(files) {
+  const local = [];
+  const central = [];
+  let off = 0;
+  Object.entries(files).forEach(([name, text]) => {
+    const raw = Buffer.from(text, 'utf8');
+    const data = zlib.deflateRawSync(raw);
+    const nm = Buffer.from(name, 'utf8');
+    const h = Buffer.alloc(30);
+    h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt16LE(0, 6); h.writeUInt16LE(8, 8);
+    h.writeUInt32LE(crc32(raw), 14); h.writeUInt32LE(data.length, 18); h.writeUInt32LE(raw.length, 22); h.writeUInt16LE(nm.length, 26);
+    local.push(h, nm, data);
+    const c = Buffer.alloc(46);
+    c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(20, 4); c.writeUInt16LE(20, 6); c.writeUInt16LE(8, 10);
+    c.writeUInt32LE(crc32(raw), 16); c.writeUInt32LE(data.length, 20); c.writeUInt32LE(raw.length, 24); c.writeUInt16LE(nm.length, 28); c.writeUInt32LE(off, 42);
+    central.push(c, nm);
+    off += 30 + nm.length + data.length;
+  });
+  const cd = Buffer.concat(central);
+  const e = Buffer.alloc(22);
+  e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(Object.keys(files).length, 8); e.writeUInt16LE(Object.keys(files).length, 10);
+  e.writeUInt32LE(cd.length, 12); e.writeUInt32LE(off, 16);
+  return Buffer.concat([...local, cd, e]);
+}
+function xlsx(rows) {
+  const ss = [];
+  const si = (s) => { let i = ss.indexOf(s); if (i < 0) { ss.push(s); i = ss.length - 1; } return i; };
+  const col = (j) => String.fromCharCode(65 + j);
+  const sheet = rows.map((r, i) => `<row r="${i + 1}">${r.map((v, j) => (typeof v === 'number' ? `<c r="${col(j)}${i + 1}"><v>${v}</v></c>` : `<c r="${col(j)}${i + 1}" t="s"><v>${si(v)}</v></c>`)).join('')}</row>`).join('');
+  return zip({
+    '[Content_Types].xml': '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>',
+    'xl/workbook.xml': '<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="班表" sheetId="1" r:id="rId1"/></sheets></workbook>',
+    'xl/_rels/workbook.xml.rels': '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+    'xl/sharedStrings.xml': `<?xml version="1.0" encoding="UTF-8"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${ss.map((s) => `<si><t>${s}</t></si>`).join('')}</sst>`,
+    'xl/worksheets/sheet1.xml': `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${sheet}</sheetData></worksheet>`,
+  });
+}
+const serial = (date) => Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse('1899-12-30T00:00:00Z')) / 86400000);
+
+(async () => {
+  const server = await startServer();
+  const base = `http://127.0.0.1:${server.address().port}/restaurant-os/index.html`;
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, acceptDownloads: true });
+  const page = await ctx.newPage();
+  watch(page, '電腦');
+  page.on('dialog', (d) => d.accept());
+  const apiCalls = [];
+  page.on('request', (r) => { if (/\/api\//.test(r.url())) apiCalls.push(r.url()); });
+
+  const toast = () => page.locator('#toast').innerText();
+  const waitToast = async (re, msg) => {
+    try { await page.waitForFunction((s) => new RegExp(s).test(document.querySelector('#toast').textContent), re.source, { timeout: 8000 }); ok(true, msg); } catch (e) { ok(false, `${msg}（提示：${await toast()}）`); }
+  };
+  const asRole = async (sid) => {
+    await page.locator(`#demo [data-act=demoMe][data-id=${sid}]`).click();
+    await page.waitForSelector(`#demo [data-act=demoMe][data-id=${sid}][aria-pressed=true]`);
+  };
+  const goView = async (v) => { await page.evaluate((x) => { location.hash = x; }, v); await page.waitForTimeout(80); };
+  const modalOpen = () => page.locator('#modal').isVisible();
+  const closeModal = async () => { if (await modalOpen()) await page.keyboard.press('Escape'); };
+  const E = (fn, arg) => page.evaluate(fn, arg);
+
+  await page.goto(`${base}?demo=1`);
+  await page.waitForSelector('#demo [data-act=demoMe]');
+  const info = await E(() => { const L = window.OS.live; const D = window.OS.lD; return { today: D.now.date, mon: L.svMon(D.now), old: L.addDays(D.now.date, -150) }; });
+
+  /* ---------- 0. 首頁和排班頁的說明 ---------- */
+  await goView('today');
+  ok(/排班、備料、叫貨都用這個/.test(await page.locator('main .kpi:has-text("今日預估")').first().innerText()), '今日預估說用途：排班、備料、叫貨');
+  await page.locator('main .kpi:has-text("今日預估")').first().click();
+  ok(/這個數字拿來做三件事/.test(await page.locator('#modal').innerText()), '今日預估的說明：拿來做三件事');
+  await closeModal();
+  await goView('schedule');
+  ok(await page.locator('main .kpi:has-text("人力成本（照班表算的薪資）")').count() === 1, '排班頁：人力成本寫清楚是照班表算的薪資');
+
+  /* ---------- 1. 問卷（店長） ---------- */
+  const sv = page.locator('main #survey');
+  ok(await sv.count() === 1, '排班頁有問卷那一段');
+  ok(/已填 5\/7/.test(await sv.locator('h2').innerText()), '問卷：已填 5/7');
+  await sv.locator('[data-act=svRemind]').click();
+  await waitToast(/已提醒 2 人/, '提醒沒填的 2 人');
+  await sv.locator('[data-act=svFillOpen][data-sid]').first().click();
+  ok(/幫.+填/.test(await page.locator('#modal h2').innerText()), '幫員工填問卷的對話框');
+  ok(await page.locator('#modal [data-svd]').count() === 7, '一週 7 天都要選');
+  await page.locator('#modal [data-svd="2"]').selectOption('custom');
+  ok(await page.locator('#modal .svd:nth-child(3) .svc').isVisible(), '選自訂時間才出現幾點到幾點');
+  await page.locator('#modal [data-svs="2"]').selectOption(String(11 * 60));
+  await page.locator('#modal [data-sve="2"]').selectOption(String(15 * 60));
+  await page.locator('#modal [data-svd="4"]').selectOption('off');
+  await page.locator('#modal #sv-max').fill('16');
+  await page.locator('#modal #sv-note').fill('週五要回診');
+  await shot(page, 'plus-01-幫員工填問卷');
+  await page.locator('#modal [data-act=svFillSend]').click();
+  await waitToast(/已送出/, '幫填的問卷送出');
+  ok(/已填 6\/7/.test(await sv.locator('h2').innerText()), '問卷：已填 6/7');
+  ok(/11:00–15:00/.test(await sv.innerText()), '問卷表格顯示自訂的 11:00–15:00');
+  // 照問卷排班
+  await sv.locator('[data-act=svRun]').click();
+  await waitToast(/照問卷排好 \d+ 個班/, '照問卷排班');
+  ok(await page.locator('main [data-act=week][data-w="1"][aria-pressed=true]').count() === 1, '排完切到下週');
+  const runLink = page.locator('main #survey button.lnk:has-text("照問卷排了")');
+  ok(await runLink.count() === 1, '問卷那段寫出照問卷排了幾個班');
+  await runLink.click();
+  ok(/照問卷排班/.test(await page.locator('#modal').innerText()), '排班結果點得開怎麼算');
+  await closeModal();
+  const outside = await E((mon) => {
+    const { live: L, sched: Sch } = window.OS;
+    const v = L.view(window.OS.lS, window.OS.lD.now, window.OS.lD.me.id);
+    const sh = Sch.shifts(v, 1);
+    return { n: sh.length, bad: sh.filter((x) => !window.OS.availOk(Sch.avOf(v, 1), x.sid, x.d, x.s, x.e)).length, mon: v.dates[1][0] === mon };
+  }, info.mon);
+  ok(outside.mon && outside.n > 20 && outside.bad === 0, `照問卷排的 ${outside.n} 個班都在填的時間內（${outside.bad} 個不在）`);
+  await shot(page, 'plus-02-照問卷排班', true);
+  // #survey 連結：店長捲到問卷那段
+  await goView('today');
+  await goView('survey');
+  ok(await page.locator('#nav a[href="#schedule"][aria-current=page]').count() === 1, '#survey 打開排班頁');
+
+  /* ---------- 2. 問卷（員工） ---------- */
+  await asRole('u4');
+  await goView('schedule');
+  const mine = page.locator('main .sv-me');
+  ok(await mine.count() === 1 && /已填/.test(await mine.innerText()), '員工看到自己填過的問卷');
+  ok(await page.locator('main [data-act=svRun], main [data-act=svRemind]').count() === 0, '員工沒有排班、提醒的按鈕');
+  await mine.locator('[data-act=svFillOpen]').click();
+  ok(await page.locator('#modal [data-svd="2"]').inputValue() === 'pm', '帶入上次填的（週三只能晚）');
+  await page.locator('#modal [data-svd="0"]').selectOption('off');
+  await page.locator('#modal [data-act=svFillSend]').click();
+  await waitToast(/已送出/, '員工改問卷');
+  ok(/週一 不行/.test(await mine.innerText()), '改完顯示週一不行');
+  // 員工：沒有匯入、叫貨建議、記經驗、新增菜色
+  await goView('stock');
+  ok(await page.locator('main #plan').count() === 0, '員工看不到叫貨建議');
+  ok(await page.locator('main #menu').count() === 1, '員工看得到菜單與配方');
+  ok(await page.locator('main [data-act=menuOpen], main [data-act=impOpen]').count() === 0, '員工不能改菜單、不能匯入');
+  await E(() => {
+    const dt = new DataTransfer();
+    dt.items.add(new File(['食材,實盤\n牛腱,1\n'], 'x.csv', { type: 'text/csv' }));
+    document.body.dispatchEvent(new DragEvent('dragenter', { dataTransfer: dt, bubbles: true }));
+    document.body.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  });
+  ok(!(await modalOpen()), '員工把檔案拖進來不會打開匯入');
+
+  /* ---------- 3. 匯入（店長） ---------- */
+  await asRole('u2');
+  await goView('sales');
+  ok(await page.locator('main #dish').count() === 1, '報表頁有每道菜銷售');
+  ok(/近 7 天 [\d.]+ 份/.test(await page.locator('main #dish h2').innerText()), '每道菜銷售：近 7 天幾份');
+  ok(await page.locator('main #imports').count() === 1, '報表頁有匯入紀錄');
+  const openImp = async () => { await page.locator('main .head [data-act=impOpen]').click(); await page.waitForSelector('#modal #imp-drop'); };
+  // a. UTF-8 CSV：每道菜銷售（沒有日期欄、有新的菜、有合計列）
+  await openImp();
+  await page.setInputFiles('#imp-file', { name: '商品銷售報表.csv', mimeType: 'text/csv', buffer: Buffer.from('﻿商品名稱,數量,銷售額\r\n紅燒牛肉麵,35,"7,000"\r\n麻辣臭豆腐,12,1440\r\n合計,47,8440\r\n', 'utf8') });
+  await page.waitForSelector('#modal #imp-prev b');
+  let prev = await page.locator('#modal #imp-prev').innerText();
+  ok(/每道菜銷售/.test(prev), '自動判斷是每道菜銷售');
+  ok(/菜單會新增：麻辣臭豆腐/.test(prev), '預覽列出會新增的菜');
+  ok(await page.locator('#modal #imp-date').count() === 1, '沒有日期欄：要選哪一天');
+  ok(/合計列/.test(prev), '合計列標成略過');
+  ok(await page.locator('#modal #imp-go').innerText() === '匯入 2 列', '匯入按鈕寫幾列');
+  await shot(page, 'plus-03-匯入預覽');
+  await page.locator('#modal #imp-go').click();
+  await waitToast(/已匯入每道菜銷售 2 列，略過 1 列，菜單新增 1 道/, '匯入每道菜銷售');
+  ok(/商品銷售報表\.csv/.test(await page.locator('main #imports').innerText()), '匯入紀錄有這個檔案');
+  // b. Big5 CSV：日結
+  await openImp();
+  const old = info.old.replace(/-/g, '/');
+  await page.setInputFiles('#imp-file', { name: '日結.csv', mimeType: 'text/csv', buffer: iconv.encode(`日期,營業額,單數,內用,外帶,外送\r\n${old},"41,000",201,22000,11000,8000\r\n`, 'big5') });
+  await page.waitForSelector('#modal #imp-prev b');
+  prev = await page.locator('#modal #imp-prev').innerText();
+  ok(/日結/.test(prev) && /營業額＝「營業額」/.test(prev), 'Big5 的 CSV 讀得出中文表頭');
+  await page.locator('#modal #imp-go').click();
+  await waitToast(/已匯入日結 1 列/, '匯入 Big5 日結');
+  ok(await E((d) => window.OS.lS.sales[d] && window.OS.lS.sales[d].rev, info.old) === 41000, '日結寫進去了（41,000）');
+  // c. Excel：下週的班表（日期序號、時間是小數）
+  await openImp();
+  const d0 = info.mon;
+  await page.setInputFiles('#imp-file', { name: '班表.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: xlsx([['下週班表'], ['日期', '員工', '上班', '下班'], [serial(d0), '王小美', 6 / 24, 8 / 24], [serial(d0), '路人甲', 0.25, 0.5]]) });
+  await page.waitForSelector('#modal #imp-prev b');
+  prev = await page.locator('#modal #imp-prev').innerText();
+  ok(/班表/.test(prev) && /表頭在第 2 列/.test(prev), 'Excel：判斷是班表，表頭在第 2 列');
+  ok(/對不到的名字：路人甲/.test(prev), 'Excel：列出對不到的員工');
+  await page.locator('#modal #imp-go').click();
+  await waitToast(/已匯入班表 1 列，略過 1 列/, '匯入 Excel 班表');
+  ok(await E((d) => window.OS.lS.shifts.some((x) => x.date === d && x.s === 360 && x.e === 480 && x.draft), d0), 'Excel 的班變成下週草稿 06:00–08:00');
+  // d. 貼上（從 Excel 複製的是 tab 分隔）：盤點 → 匯入 → 復原
+  await openImp();
+  await page.locator('#modal #imp-paste').fill('品項\t數量\n牛腱\t6.5\n拉麵條\t22\n');
+  await page.waitForSelector('#modal #imp-prev b');
+  ok(/盤點/.test(await page.locator('#modal #imp-prev').innerText()), '貼上：名字是食材就判斷成盤點');
+  await page.locator('#modal #imp-go').click();
+  await waitToast(/已匯入盤點 2 列/, '貼上的盤點匯入');
+  const beefNow = await E(() => window.OS.lS.ing.find((i) => i.id === 'beef').stock);
+  ok(beefNow === 6.5, '牛腱庫存變 6.5');
+  await page.locator('main #imports [data-act=impUndo]').first().click();
+  await waitToast(/已復原/, '復原匯入');
+  ok(await E(() => window.OS.lS.ing.find((i) => i.id === 'beef').stock) !== 6.5, '復原後牛腱庫存改回來');
+  ok(/已復原/.test(await page.locator('main #imports .li').first().innerText()), '匯入紀錄標成已復原');
+  // e. 拖進頁面
+  await goView('stock');
+  await E(() => {
+    const dt = new DataTransfer();
+    dt.items.add(new File(['食材,實盤\n牛腱,7\n'], '盤點.csv', { type: 'text/csv' }));
+    document.body.dispatchEvent(new DragEvent('dragenter', { dataTransfer: dt, bubbles: true }));
+    window.__drag = document.body.classList.contains('dragging');
+    document.body.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  });
+  ok(await E(() => window.__drag), '拖進來時整頁出現「放開就匯入」');
+  await page.waitForSelector('#modal #imp-prev b');
+  ok(/盤點\.csv/.test(await page.locator('#modal #imp-prev').innerText()), '把檔案拖進任何一頁就打開匯入並預覽');
+  ok(!(await E(() => document.body.classList.contains('dragging'))), '放開後提示消失');
+  // f. 範本下載、舊版 .xls
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('#modal [data-act=impTpl][data-v=shifts]').click()]);
+  ok(dl.suggestedFilename() === 'restaurant-template-shifts.csv', `下載班表範本（${dl.suggestedFilename()}）`);
+  const tpl = require('fs').readFileSync(await dl.path(), 'utf8');
+  ok(tpl.startsWith('﻿日期,員工,上班,下班'), '範本有 BOM（Excel 打開不亂碼）和表頭');
+  await page.setInputFiles('#imp-file', { name: '舊報表.xls', mimeType: 'application/vnd.ms-excel', buffer: Buffer.from([0xd0, 0xcf, 0x11, 0xe0]) });
+  await waitToast(/\.xls/, '舊版 .xls 會說要另存成 .xlsx 或 CSV');
+  await closeModal();
+
+  /* ---------- 4. 庫存：叫貨建議、記經驗、菜單、說的盤點 ---------- */
+  await goView('stock');
+  ok(await page.locator('main #plan').count() === 1, '店長看得到叫貨建議');
+  ok(await page.locator('main #plan tbody tr').count() >= 10, '每項食材一列');
+  ok(/多叫 10%/.test(await page.locator('main #plan tr:has-text("牛腱")').innerText()), '牛腱：老手經驗多叫 10%');
+  ok(/習慣 ×1\.10/.test(await page.locator('main #plan tr:has-text("雞腿")').innerText()), '雞腿：照習慣 ×1.10');
+  await page.locator('main #plan tr:has-text("牛腱") [data-act=why]').first().click();
+  ok(/建議/.test(await page.locator('#modal').innerText()), '叫貨建議點得開怎麼算');
+  await closeModal();
+  await shot(page, 'plus-04-叫貨建議', true);
+  await page.locator('main #plan tr:has-text("青菜") [data-act=tipOpen]').click();
+  await page.locator('#modal #tp-adj').fill('15');
+  await page.locator('#modal #tp-tip').fill('颱風前一天多叫');
+  await page.locator('#modal [data-act=tipSend]').click();
+  await waitToast(/已記下 青菜 的叫貨經驗/, '記經驗');
+  ok(/多叫 15%・颱風前一天多叫/.test(await page.locator('main #plan tr:has-text("青菜")').innerText()), '青菜顯示多叫 15% 和備註');
+  if (await page.locator('main [data-act=planOpen]').count()) {
+    await page.locator('main [data-act=planOpen]').first().click();
+    const n = await page.locator('#modal [data-plan]').count();
+    ok(n > 0, `照建議叫貨：${n} 項`);
+    await page.locator('#modal [data-pnote]').first().fill('週末多叫');
+    await page.locator('#modal [data-act=planSend]').click();
+    await waitToast(/已叫 \d+ 項/, '照建議叫貨送出');
+    ok(await E(() => window.OS.lS.pos.some((p) => p.note === '週末多叫' && p.sug != null)), '叫貨單記下建議量和備註');
+  } else ok(false, '試用資料應該有要叫的貨');
+  // 菜單：新增 → 改 → 刪除
+  await page.locator('main #menu [data-act=menuOpen]:not([data-id])').click();
+  await page.locator('#modal #mn-name').fill('牛肉炒飯');
+  await page.locator('#modal #mn-price').fill('160');
+  await page.locator('#modal [data-reci]').first().selectOption('beef');
+  await page.locator('#modal [data-recq]').first().fill('0.08');
+  await page.locator('#modal [data-act=recAdd]').click();
+  ok(await page.locator('#modal .recl').count() === 3, '再加一項配方');
+  await page.locator('#modal [data-reci]').nth(1).selectOption('rice');
+  await page.locator('#modal [data-recq]').nth(1).fill('0.2');
+  await page.locator('#modal [data-act=menuSend]').click();
+  await waitToast(/已儲存 牛肉炒飯/, '新增菜色');
+  ok(/牛腱 0\.08kg、白米 0\.2kg/.test(await page.locator('main #menu tr:has-text("牛肉炒飯")').innerText()), '菜單顯示配方');
+  await page.locator('main #menu tr:has-text("牛肉炒飯") [data-act=menuOpen]').click();
+  await page.locator('#modal [data-act=menuDel]').click();
+  await waitToast(/已刪除 牛肉炒飯/, '刪除菜色');
+  // 說的或打字盤點
+  await page.locator('main [data-act=countOpen]').first().click();
+  ok(await page.locator('#modal .say').count() === 1, '盤點對話框有「用說的或打字」');
+  await page.locator('#modal #ct-say').fill('牛腱三點五公斤、拉麵條二十，雞腿80支 青菜一斤半');
+  await page.locator('#modal [data-act=sayFill]').click();
+  ok(await page.locator('#modal [data-count=beef]').inputValue() === '3.5', '說的盤點：牛腱 3.5');
+  ok(await page.locator('#modal [data-count=noodle]').inputValue() === '20', '說的盤點：拉麵條 20');
+  ok(await page.locator('#modal [data-count=leg]').inputValue() === '80', '說的盤點：雞腿 80');
+  ok(await page.locator('#modal [data-count=veg]').inputValue() === '0.9', '說的盤點：青菜一斤半＝0.9 kg');
+  ok(/帶入 4 項/.test(await page.locator('#modal #say-out').innerText()), '說的盤點：顯示帶入幾項');
+  await shot(page, 'plus-05-說的盤點');
+  await closeModal();
+
+  /* ---------- 5. 行銷 ---------- */
+  await goView('advice');
+  const mk = page.locator('main #mkt');
+  ok(await mk.count() === 1, '建議頁有行銷');
+  ok(await mk.locator('[data-act=why]').count() >= 3, '推薦和活動成效都點得開');
+  ok(/IG 廣告＋招牌菜短影音/.test(await mk.innerText()), '活動成效列出 IG 廣告');
+  await mk.locator('details summary').click();
+  ok(await mk.locator('details .li').count() >= 12, '策略庫線上＋線下 12 個');
+  await mk.locator('.list').first().locator('[data-act=campOpen]').first().click();
+  ok(await page.locator('#modal #cp-mk').inputValue() !== '', '從推薦開始：策略帶入');
+  await page.locator('#modal #cp-cost').fill('500');
+  await page.locator('#modal [data-act=campSend]').click();
+  await waitToast(/已記錄活動/, '開始行銷活動');
+  ok(await E(() => window.OS.lS.exp.some((x) => x.cat === 'mkt' && x.amt === 500)), '活動花費記到支出');
+  await mk.locator('[data-act=campEnd]').first().click();
+  await waitToast(/已結束/, '結束活動');
+  await shot(page, 'plus-06-行銷', true);
+
+  ok(apiCalls.length === 0, `試用模式不碰伺服器（${apiCalls.length} 次）`);
+
+  /* ---------- 6. 手機 ---------- */
+  const mctx = await browser.newContext({ ...devices['iPhone 13'] });
+  const mp = await mctx.newPage();
+  watch(mp, '手機');
+  await mp.goto(`${base}?demo=1#schedule`);
+  await mp.waitForSelector('main #survey');
+  const wide = () => mp.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  ok(await wide() <= 0, '手機排班頁（含問卷）不用橫向捲動');
+  await mp.locator('main #survey [data-act=svFillOpen][data-sid]').first().click();
+  ok(await wide() <= 0, '手機問卷對話框不用橫向捲動');
+  await mp.keyboard.press('Escape');
+  await mp.evaluate(() => { location.hash = 'sales'; });
+  await mp.waitForSelector('main #imports');
+  await mp.locator('main .head [data-act=impOpen]').click();
+  ok(await wide() <= 0, '手機匯入對話框不用橫向捲動');
+  await mp.keyboard.press('Escape');
+  await mp.evaluate(() => { location.hash = 'stock'; });
+  await mp.waitForSelector('main #plan');
+  ok(await wide() <= 0, '手機庫存頁（叫貨建議表在框裡捲）不用橫向捲動');
+  if (shots) await mp.screenshot({ path: `${shots}/plus-07-手機問卷.png` });
+  await mctx.close();
+
+  await browser.close();
+  server.close();
+  if (errors.length) {
+    console.error(errors.join('\n'));
+    console.error(`共 ${errors.length} 個問題`);
+    process.exit(1);
+  }
+  console.log('第二十二輪端到端測試通過：問卷（提醒、幫填、照問卷排班、員工修改）、匯入（UTF-8／Big5 CSV、Excel、貼上、拖放、範本、復原）、叫貨建議、記經驗、菜單、說的盤點、行銷、手機');
+})().catch((e) => { console.error(e); process.exit(1); });

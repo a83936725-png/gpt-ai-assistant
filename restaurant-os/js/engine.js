@@ -19,10 +19,15 @@
   // 有薪工時＝班表時間扣掉休息（超過 4 小時扣 30 分鐘、超過 8.5 小時扣 1 小時）
   OS.workH = (sh) => { const span = (sh.e - sh.s) / 60; return span - (span > 8.5 ? 1 : span > 4 ? 0.5 : 0); };
   // 可上班時段：全天／只能早（15:00 前下班）／只能晚（14:00 後上班）／不行
+  // 問卷也可以填自訂時間「開始-結束」（分鐘，例如 '600-900'＝10:00–15:00）：班要整個落在裡面
+  OS.availSpan = (a) => { const m = /^(\d{1,4})-(\d{1,4})$/.exec(a || ''); return m ? [+m[1], +m[2]] : null; };
   OS.availOk = (av, sid, d, s, e) => {
     const a = ((av || {})[sid] || [])[d] || 'all';
+    const x = OS.availSpan(a);
+    if (x) return s >= x[0] && e <= x[1];
     return a === 'all' || (a === 'am' && e <= 15 * 60) || (a === 'pm' && s >= 14 * 60);
   };
+  OS.availLabel = (a) => { const x = OS.availSpan(a); return x ? `${OS.hm(x[0])}–${OS.hm(x[1])}` : S.availName[a || 'all'] || '全天'; };
 
   const staffOf = (st, id) => st.staff.find((s) => s.id === id);
   OS.staffOf = staffOf;

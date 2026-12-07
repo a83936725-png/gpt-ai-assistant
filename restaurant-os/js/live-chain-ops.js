@@ -130,7 +130,9 @@
   };
   C.pushMenu = function pushMenu(st, menu, ts, text) {
     const now = L.clock(ts);
-    st.menu = clone(menu);
+    // 菜名、價格照總部；門市自己填的配方留著（叫貨建議要用），門市自己加的菜（own）也留著
+    const old = st.menu || [];
+    st.menu = clone(menu).map((m) => { const o = old.find((x) => x.id === m.id); return o && o.rec && !m.rec ? { ...m, rec: o.rec } : m; }).concat(old.filter((x) => x.own));
     L.notify(st, now, 'all', `【總部菜單】${text}`);
     L.logIt(st, now, '總部', '總部更新菜單', [text]);
     bump(st);

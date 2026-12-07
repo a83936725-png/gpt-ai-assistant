@@ -42,7 +42,7 @@ const RKEY = 'ros:revs'; // 各店的資料版本（總部同步時先比這個�
 const LOCK = 'ros:lock';
 const TTL = 30 * 86400;
 const PIN = /^\d{4,8}$/;
-const ENGINE = ['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-staffing.js', 'live-reviews.js', 'live-chain.js', 'live-chain-ops.js'];
+const ENGINE = ['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-staffing.js', 'live-reviews.js', 'live-plus.js', 'live-chain.js', 'live-chain-ops.js'];
 
 // 跟瀏覽器同一份營運規則，在隔離的 context 裡執行
 export function loadEngine(dir = path.join(process.cwd(), 'restaurant-os', 'js')) {
@@ -327,8 +327,9 @@ export function createRestaurantRouter({
   router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
   const small = express.json({ limit: '20kb' });
   const big = express.json({ limit: '1mb' }); // 還原備份
+  const act = express.json({ limit: '300kb' }); // 動作：匯入檔案一次最多 2,000 列
   const hook = express.json({ limit: '200kb', verify: (req, res, buf) => { req.rawBody = buf; } }); // LINE 簽章要原始內容
-  const parsers = { '/restore': big, '/line/webhook': hook };
+  const parsers = { '/restore': big, '/line/webhook': hook, '/action': act };
   router.use((req, res, next) => (parsers[req.path] || small)(req, res, next));
   router.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
     res.status(err && err.type === 'entity.too.large' ? 413 : 400).json({ error: '資料格式不對' });

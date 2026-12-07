@@ -21,6 +21,9 @@
   const isPub = (st, w) => !!st.pubW[w];
   Sch.isPub = isPub;
   Sch.shifts = (st, w) => st.shifts.filter((sh) => (sh.w || 0) === w);
+  // 那一週的可上班時段：有填問卷的週照問卷（live.js 的 availW），沒有就用平常登記的
+  Sch.avOf = (st, w) => (st.availW && st.availW[w]) || st.avail;
+  Sch.capOf = (st, w, sid) => (st.capW && st.capW[w] && st.capW[w][sid]) || 0; // 問卷填的「這週最多幾小時」
   Sch.kNeed = (need) => Math.max(1, Math.ceil(need * 0.4)); // 廚房至少占 4 成
   const isK = (st, sid) => OS.staffOf(st, sid).area === 'kitchen';
   const covers = (sh, h) => sh.s <= h * 60 + 30 && sh.e > h * 60 + 30;
@@ -59,7 +62,7 @@
     const opt = o || {};
     const staff = OS.staffOf(st, sid);
     if (st.leaves.some((l) => l.sid === sid && l.w === w && l.d === d && l.st !== 'no')) return '當天請假';
-    if (!opt.anyTime && (w > 0 || d > st.dow) && !OS.availOk(st.avail, sid, d, s, e)) return '不在可上班時段'; // anyTime：換班時代班同事自己答應了，可上班時段只提醒
+    if (!opt.anyTime && (w > 0 || d > st.dow) && !OS.availOk(Sch.avOf(st, w), sid, d, s, e)) return '不在可上班時段'; // anyTime：換班時代班同事自己答應了，可上班時段只提醒
     const mine = list.filter((x) => x.sid === sid);
     const ds = mine.filter((x) => x.d === d);
     if (ds.length >= 2) return '當天已有兩個班';
@@ -70,6 +73,8 @@
     const weekH = sum(mine, OS.workH) + OS.workH(t);
     const cap = staff.ft ? (opt.ftCap || 46) : (staff.cap || 24);
     if (weekH > cap) return '本週工時已滿';
+    const mx = opt.anyTime ? 0 : Sch.capOf(st, w, sid);
+    if (mx && weekH > mx) return '超過問卷填的時數';
     const days = new Set(mine.map((x) => x.d));
     days.add(d);
     if (days.size > (opt.maxDays || 6)) return '本週要休 1 天';
@@ -116,8 +121,10 @@
       if (ot > 10.5) add(null, 'bad', '加班可能超過每月 46 小時', `本週加班 ${ot} 小時`);
       else if (ot > 0) add(null, 'warn', '有加班', `本週 ${hours} 小時，加班 ${ot} 小時，加班費約 ${OS.money(ot * s.wage * 0.34)}`);
       if (!s.ft && s.cap && hours > s.cap) add(null, 'warn', '超過兼職約定時數', `約定每週最多 ${s.cap} 小時，排了 ${hours} 小時`);
+      const mx = Sch.capOf(st, w, s.id);
+      if (mx && hours > mx) add(null, 'warn', '超過問卷填的時數', `問卷填這週最多 ${mx} 小時，排了 ${hours} 小時`);
       mine.forEach((x) => {
-        if ((w > 0 || x.d > st.dow) && !OS.availOk(st.avail, s.id, x.d, x.s, x.e)) add(x.d, 'warn', '超出可上班時段', `${day(w, x.d)} 登記「${S.availName[st.avail[s.id][x.d]]}」，排了 ${hm(x.s)}–${hm(x.e)}`, x.id);
+        if ((w > 0 || x.d > st.dow) && !OS.availOk(Sch.avOf(st, w), s.id, x.d, x.s, x.e)) add(x.d, 'warn', '超出可上班時段', `${day(w, x.d)} 登記「${OS.availLabel(Sch.avOf(st, w)[s.id][x.d])}」，排了 ${hm(x.s)}–${hm(x.e)}`, x.id);
         if (st.leaves.some((l) => l.sid === s.id && l.w === w && l.d === x.d && l.st === 'ok')) add(x.d, 'bad', '請假當天有班', `${day(w, x.d)} 已核准請假`, x.id);
       });
       per[s.id] = { hours, ot, worked, dayH, pay: p.pay };

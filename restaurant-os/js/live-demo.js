@@ -188,7 +188,7 @@
     // 先找那天登記的時段也可以的同事，都沒有才找只是答應代班的
     const swapAsk = (from, after, to, why, min) => {
       const list = st.shifts.filter((x) => x.sid === from && x.date > after && !x.draft).sort((a, b) => a.date.localeCompare(b.date) || a.s - b.s);
-      const fits = (sh, t) => OS.availOk(st.avail, t, L.dowOf(sh.date), sh.s, sh.e);
+      const fits = (sh, t) => L.okOn(st, t, sh.date, sh.s, sh.e);
       return [true, false].some((strict) => list.some((sh) => to.some((t) => (!strict || fits(sh, t)) && run(st, 'swapReq', { shift: sh.id, to: t, why }, from, date, min))));
     };
     // 一次性的事：請假、換班、公告、問答（都相對於「今天」）
@@ -315,7 +315,60 @@
         });
       }
     }));
+    plusPlan(st, date, k, ev, S.orders, past);
     return E.sort((a, b) => a.min - b.min);
+  }
+
+  /* ---------- 第二十二輪：每道菜的銷售、可上班時間問卷、行銷活動、老手的叫貨經驗（只放在主試用店） ---------- */
+  // 每道菜平常一天幾份（一天 240 單時）；週末牛肉麵多賣一成多
+  const DISH = { m1: 33, m2: 16, m3: 30, m4: 39, m5: 9, m6: 26, m7: 10, m8: 62, m9: 44, m10: 8 };
+  const dishQty = (st, date, orders) => {
+    const o = {};
+    const we = L.dowOf(date) >= 5;
+    (st.menu || []).forEach((m) => {
+      if (!DISH[m.id]) return;
+      o[m.id] = Math.max(0, Math.round(DISH[m.id] * (orders / 240) * (we && (m.id === 'm1' || m.id === 'm2') ? 1.12 : 1) * (0.88 + 0.24 * rnd(date, m.id, 'dish'))));
+    });
+    return o;
+  };
+  function plusPlan(st, date, k, ev, orders, past) {
+    if (vOf(st).salt) return;
+    // 每道菜的銷售：打烊後從 POS 匯出；昨天那份是店長把 POS 的「商品銷售報表」Excel 拖進來匯入的
+    if (past) {
+      const items = dishQty(st, date, orders);
+      if (k === -1) {
+        ev(21 * 60 + 30, () => run(st, 'importData', {
+          kind: 'sales', file: `商品銷售報表_${date.replace(/-/g, '')}.xlsx`,
+          rows: Object.keys(items).map((mid, i) => { const m = st.menu.find((x) => x.id === mid); return { line: i + 2, date: date.replace(/-/g, '/'), item: m.name, qty: String(items[mid]), amt: String(items[mid] * m.price) }; }),
+        }, boss(st, date), date, 21 * 60 + 30));
+      } else ev(21 * 60 + 12, () => { st.items = st.items || {}; st.items[date] = items; });
+    }
+    // 老手的叫貨經驗：開店第一天記下（牛腱週末前多叫一成；雞腿老手平常都多叫一點）
+    if (date === st.demo.from) {
+      ev(8 * 60 + 10, () => {
+        run(st, 'ingTip', { iid: 'beef', adj: 10, tip: '週五、週六前多叫 1 成：假日牛肉麵賣比較多' }, OWNER, date, 8 * 60 + 10);
+        run(st, 'ingTip', { iid: 'veg', tip: '颱風、下大雨前一天多叫，菜價會漲' }, OWNER, date, 8 * 60 + 10);
+        const leg = st.ing.find((i) => i.id === 'leg');
+        if (leg) leg.hab = [1.1, 1.05, 1.1, 1.15];
+      });
+    }
+    // 行銷活動：Google 商家廣告（和支出那筆 NT$3,000 同一個）、每月的 IG、結帳的評論 QR 卡
+    if (k === -14) ev(16 * 60, () => run(st, 'campStart', { mk: 'review', from: date, cost: 0, note: '自己印的桌卡' }, MGR, date, 16 * 60));
+    if (k === -9) ev(15 * 60 + 5, () => run(st, 'campStart', { mk: 'ads', from: date, to: L.addDays(date, 6), cost: 3000, exp: false, note: '附近 2 公里、午晚餐時段' }, boss(st, date), date, 15 * 60 + 5));
+    if (+date.slice(8) === 1 && k > -28) ev(14 * 60 + 25, () => run(st, 'campStart', { mk: 'hero', name: 'IG 廣告＋招牌菜短影音', from: date, to: L.addDays(date, L.dim(date) - 1), cost: 2000, exp: false, note: '每月 IG 廣告 NT$2,000' }, boss(st, date), date, 14 * 60 + 25));
+    // 下週可上班時間問卷：前一週的週五發、週三截止（今天是週一的話，還有兩個人沒填）；截止那天 10 點提醒、晚上的排程照問卷排
+    const mon = L.addDays(L.monday(st.demo.day), 7);
+    const j = Math.round((Date.parse(date) - Date.parse(mon)) / 864e5); // -10＝前一週的週五
+    if (j === -10) ev(15 * 60 + 30, () => run(st, 'surveySend', { mon }, MGR, date, 15 * 60 + 30));
+    const fill = (sid, min, ch, max, note) => ev(min, () => {
+      const d = (L.availFor(st, mon)[sid] || Array(7).fill('all')).slice();
+      Object.keys(ch).forEach((x) => { d[x] = ch[x]; });
+      run(st, 'surveyFill', { mon, d, max, note }, sid, date, min);
+    });
+    if (j === -10) { fill('u3', 17 * 60 + 40, {}, 0, ''); fill('u4', 21 * 60 + 5, { 2: 'pm' }, 0, '週三早上要去銀行'); }
+    if (j === -9) { fill('u5', 11 * 60 + 20, { 3: 'off' }, 20, '週四期末考'); fill('u8', 20 * 60 + 30, { 5: '600-1080' }, 0, '週六晚上有家庭聚會'); }
+    if (j === -8) fill('u9', 9 * 60 + 15, {}, 0, '');
+    if (j >= -6 && j < 0) [10 * 60 + 5, L.CRON_H * 60 + 5].forEach((m) => ev(m, () => L.svTick(st, at(date, m))));
   }
 
   /* ---------- 時間往後撥：照每天的行程做到 toTs ---------- */

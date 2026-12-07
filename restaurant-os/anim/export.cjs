@@ -19,7 +19,7 @@ const JS = path.join(HERE, '..', 'js');
 function loadEngine() {
   const ctx = vm.createContext({ console });
   ctx.window = ctx;
-  ['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-staffing.js', 'live-reviews.js', 'live-demo.js', 'live-why.js', 'live-advice.js']
+  ['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-staffing.js', 'live-reviews.js', 'live-plus.js', 'live-demo.js', 'live-why.js', 'live-plus-why.js', 'live-advice.js']
     .forEach((f) => vm.runInContext(fs.readFileSync(path.join(JS, f), 'utf8'), ctx, { filename: f }));
   return ctx.OS;
 }

@@ -520,9 +520,17 @@
   }
   function route() {
     const h = location.hash.slice(1);
-    view = h === 'map' ? 'sales' : V.NAME[h] || H.NAME[h] ? h : hq ? 'hq' : 'today'; // 舊的「數字地圖」連結 → 報表
+    view = h === 'map' ? 'sales' : h === 'survey' ? 'schedule' : V.NAME[h] || H.NAME[h] ? h : hq ? 'hq' : 'today'; // 舊的「數字地圖」連結 → 報表
     window.scrollTo(0, 0);
     render();
+    if (h === 'survey' && st && D) surveyLink();
+  }
+  // 問卷連結（#survey）：員工直接打開還沒填的問卷，店長捲到問卷那一段
+  function surveyLink() {
+    const mon = D.mgr ? null : Object.keys(st.survey || {}).filter((x) => x > D.now.date && !st.survey[x].ans[D.me.id]).sort()[0];
+    if (mon && V.svModal) { openModal(V.svModal(st, D, mon)); return; }
+    const el = document.getElementById('survey');
+    if (el) el.scrollIntoView({ block: 'start' });
   }
   function go(v) { if (location.hash.slice(1) === v) route(); else location.hash = v; }
   async function logout() {
@@ -565,6 +573,8 @@
     return false;
   }
   const sure = (msg) => window.confirm(msg);
+  // 第二十二輪的畫面（live-plus-views.js）用的操作
+  const X = { run, m: (html) => openModal(html), close: () => closeModal(), toast, render, go, sure, get st() { return st; }, get D() { return D; } };
   // 一鍵排班的分析過程動畫（live-autoanim.js）：照這次排班的紀錄一步一步演
   // o.at：從員工習慣、數字說明回來，直接顯示演完的樣子、停在第幾步
   function autoAnim(o) {
@@ -987,7 +997,7 @@
         api.wipe(pin).then(async () => { await logout(); toast('資料已清除'); }).catch((err) => toast(err.message));
         break;
       }
-      default: break;
+      default: if (V.acts && V.acts[d.act]) V.acts[d.act](d, b, X); break;
     }
   });
   // 產生範例資料要一點時間：先讓提示畫出來再算
@@ -1006,6 +1016,7 @@
   }
   document.addEventListener('change', (e) => {
     const t = e.target;
+    if (V.onChange && V.onChange(t, X)) return;
     if (t.matches('[data-task]')) run('task', { id: t.dataset.task, done: t.checked });
     else if (t.matches('[data-oa]')) { const n = Array.from(document.querySelectorAll('#modal [data-oa]:checked')).reduce((a, el) => a + Number(el.dataset.cost), 0); const out = $('#oa-sum'); if (out) out.textContent = OS.money(n); }
     else if (t.matches('[data-avail]')) run('setAvail', { d: +t.dataset.avail, v: t.value, sid: t.dataset.sid || null });
@@ -1019,6 +1030,8 @@
       });
     }
   });
+  document.addEventListener('input', (e) => { if (V.onInput) V.onInput(e.target, X); });
+  if (V.dropInit) V.dropInit(X);
   document.addEventListener('submit', async (e) => {
     const f = e.target.closest('[data-form]');
     if (!f) return;

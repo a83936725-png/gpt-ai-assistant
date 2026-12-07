@@ -29,6 +29,20 @@
     { id: 'tea', name: '冬瓜紅茶基底', unit: 'L', stock: 20, safety: 5, par: 20, cost: 20, sup: '中央廚房', lead: 1440, step: 5 },
   ];
 
+  // 菜單與配方（每一份用多少食材，單位和食材一樣）：照每道菜的銷售算理論用量、叫貨建議
+  SEED.menu = [
+    { id: 'm1', name: '紅燒牛肉麵', cat: 'main', price: 200, rec: { beef: 0.12, noodle: 0.2, veg: 0.04 } },
+    { id: 'm2', name: '番茄牛肉麵', cat: 'main', price: 210, rec: { beef: 0.12, tomato: 0.2, noodle: 0.2 } },
+    { id: 'm3', name: '滷肉飯套餐', cat: 'main', price: 150, rec: { rice: 0.18, pork: 0.075, veg: 0.06, egg: 0.5 } },
+    { id: 'm4', name: '香酥雞腿飯', cat: 'main', price: 180, rec: { leg: 1, rice: 0.18, veg: 0.06 } },
+    { id: 'm5', name: '手工水餃（10 顆）', cat: 'side', price: 90, rec: { dump: 10 } },
+    { id: 'm6', name: '燙青菜', cat: 'side', price: 50, rec: { veg: 0.12, pork: 0.015 } },
+    { id: 'm7', name: '滷蛋豆腐拼盤', cat: 'side', price: 60, rec: { egg: 1, tofu: 0.15 } },
+    { id: 'm8', name: '冬瓜紅茶', cat: 'drink', price: 35, rec: { tea: 0.08 } },
+    { id: 'm9', name: '麻醬乾麵', cat: 'main', price: 90, rec: { noodle: 0.15, veg: 0.02 } },
+    { id: 'm10', name: '酸辣湯餃', cat: 'main', price: 110, rec: { dump: 8, tofu: 0.1 } },
+  ];
+
   // ft：全職（每週正常工時 40 小時）；兼職每週最多排 cap 小時
   SEED.staff = [
     { id: 's1', name: '陳怡君', title: '店長', area: 'manager', wage: 260, ft: true },

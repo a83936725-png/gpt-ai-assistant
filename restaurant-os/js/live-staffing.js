@@ -224,7 +224,7 @@
   // sh：{ id?, sid?, date, s, e }。回傳 { ok: 能接的人（分數高的在前）, blocked: 不能接的人和原因 }
   const outside = (st, sid, sh, o) => {
     if (st.leaves.some((l) => l.sid === sid && l.date === sh.date && l.st !== 'no')) return '當天請假';
-    if (!(o && o.anyTime) && !OS.availOk(st.avail, sid, L.dowOf(sh.date), sh.s, sh.e)) return '不在可上班時段';
+    if (!(o && o.anyTime) && !L.okOn(st, sid, sh.date, sh.s, sh.e)) return '不在可上班時段';
     if (st.shifts.some((x) => x.sid === sid && x.id !== sh.id && x.date === sh.date && x.s < sh.e && x.e > sh.s)) return '時間重疊';
     return '';
   };
@@ -288,7 +288,7 @@
     const v = L.view(st, now, me);
     v.seq = { ...st.seq };
     v.pref = L.prefMap(st, now);
-    if (extra) { v.staff = v.staff.concat(extra.s); v.avail = { ...v.avail, [extra.s.id]: extra.av }; }
+    if (extra) { v.staff = v.staff.concat(extra.s); v.avail = { ...v.avail, [extra.s.id]: extra.av }; if (v.availW) v.availW = v.availW.map((m) => ({ ...m, [extra.s.id]: extra.av })); }
     const from = L.fromDay(now, w);
     const fut = (cs) => cs.filter((c) => c.d >= from);
     const before = fut(Sch.coverage(v, w).flat());

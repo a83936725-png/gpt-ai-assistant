@@ -7,7 +7,7 @@ import vm from 'vm';
 
 const dir = path.join(process.cwd(), 'restaurant-os', 'js');
 const ctx = vm.createContext({ console });
-['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-staffing.js', 'live-reviews.js', 'live-demo.js', 'live-why.js', 'live-advice.js', 'live-chain.js', 'live-chain-ops.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f }));
+['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-staffing.js', 'live-reviews.js', 'live-plus.js', 'live-demo.js', 'live-why.js', 'live-plus-why.js', 'live-advice.js', 'live-chain.js', 'live-chain-ops.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f }));
 const L = ctx.OS.live;
 const C = L.chain;
 const OS = ctx.OS;
@@ -41,7 +41,8 @@ describe('加盟連鎖：範例資料', () => {
     const same = ['store', 'staff', 'shifts', 'att', 'sales', 'tasks', 'done', 'ing', 'counts', 'notes', 'cmp', 'fin', 'leaves', 'swaps'];
     same.forEach((k) => expect([k, JSON.stringify(states.s1[k])]).toEqual([k, JSON.stringify(one[k])]));
     const diff = Object.keys({ ...one, ...states.s1 }).filter((k) => JSON.stringify(one[k]) !== JSON.stringify(states.s1[k]));
-    expect(diff.sort()).toEqual(['docs', 'hq', 'log', 'menu', 'msgs', 'pos', 'rev', 'seq']);
+    // 菜單照總部的 8 道菜，所以每道菜的銷售（items）和匯入的那份報表也只有這 8 道
+    expect(diff.sort()).toEqual(['docs', 'hq', 'imports', 'items', 'log', 'menu', 'msgs', 'pos', 'rev', 'seq']);
     // 叫貨單一樣，只是中央廚房的多了「出貨」紀錄
     expect(states.s1.pos.map(({ ship, ...p }) => p)).toEqual(one.pos);
     expect(JSON.stringify(C.seed(TS))).toBe(JSON.stringify(base));

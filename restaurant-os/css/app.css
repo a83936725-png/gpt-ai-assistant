@@ -910,3 +910,33 @@ button.aa-pp:focus-visible,.aa-pc:focus-visible,.hb-p:focus-visible,.hb-nm:focus
   .hb-tm b{font-size:18px}
 }
 @media(prefers-reduced-motion:reduce){.aa-pc{transition:none}}
+/* 第二十二輪：問卷、匯入、叫貨建議、說的盤點、菜單配方、行銷 */
+.svt td,.svt th{text-align:center;font-size:13px;white-space:nowrap}
+.svt td:first-child,.svt th:first-child,.svt td:last-child{text-align:left}
+.svt td.off{background:var(--amberbg);color:var(--amber)}
+.svgrid{display:flex;flex-direction:column;gap:6px;margin:10px 0}
+.svd{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}
+.svd>.field{flex:1 1 180px;margin:0}
+.svc{display:flex;gap:8px}
+.svc[hidden]{display:none}
+.svc .field{margin:0}
+.avchips{display:flex;flex-wrap:wrap;gap:6px}
+.drop{border:2px dashed var(--line);border-radius:12px;padding:18px;text-align:center;background:var(--sf)}
+.drop p+p{margin-top:6px}
+body.dragging::after{content:'放開就匯入';position:fixed;inset:12px;z-index:90;display:grid;place-items:center;border:3px dashed var(--s1);border-radius:16px;background:color-mix(in oklab,var(--bg) 82%,transparent);font-size:22px;font-weight:600;color:var(--ink);pointer-events:none}
+.plan td,.plan th{white-space:nowrap}
+.plan td:nth-child(6){white-space:normal;min-width:120px}
+.say{border:1px solid var(--line);border-radius:10px;padding:10px;margin:8px 0 12px;background:var(--sf)}
+.say .field{margin:0}
+.say .bt{margin-top:8px}
+.recl{display:flex;gap:8px;margin-top:6px}
+.recl select{flex:1;min-width:0}
+.recl input{width:110px}
+input.flash{animation:flash 1.2s ease-out}
+@keyframes flash{from{background:var(--greenbg)}to{background:transparent}}
+label.chk{display:flex;align-items:center;gap:8px;align-self:end;min-height:44px}
+label.chk input{width:20px;height:20px}
+#mkt details summary{cursor:pointer;font-weight:600;padding:6px 0}
+@media(prefers-reduced-motion:reduce){input.flash{animation:none}}
+button.warnbox{display:block;width:100%;box-sizing:border-box;text-align:left}
+#dish .row .v{min-width:10.5em} /* 每列的長條一樣長，才比得出多少 */

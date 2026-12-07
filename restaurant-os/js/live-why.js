@@ -52,6 +52,7 @@
     if (dw >= 5) why.push(`${wd(date)}是週末，客人通常比平日多（週六約平日的 1.4 倍）。`);
     else if (dw <= 1) why.push(`${wd(date)}是一週裡客人最少的日子之一。`);
     why.push(f.hist.length ? `用真的單量來估，比固定的猜測準；只看同一個星期幾，是因為週末和平日的客人差很多。${f.hist.length < 4 ? `目前只有 ${f.hist.length} 週資料，累積到 4 週會更穩。` : ''}` : '還沒有日結資料，所以先用平常值。每天做日結，下週同一天就會改用真的單量。');
+    why.push('這個數字拿來做三件事：① 排班——每小時要幾個人；② 備料——早上要先煮幾鍋湯、切多少菜；③ 叫貨——接下來幾天會用掉多少食材（叫貨建議照這個算）。');
     const c = cell(D, date, p);
     return {
       title: `${L.dayLabel(date)} 預估單量`,
@@ -911,7 +912,7 @@
       to: [],
       why: ['依 HR-01：換班要先找好代班同事再申請，店長核准後班表才會換人，兩個人都會收到通知。',
         w.st === 'pending' ? '代班同事自己答應了，所以可上班時段只提醒；時間重疊、當天請假或超過勞基法工時就核准不了（申請時查一次，核准時再查一次，因為中間班表可能又變了）。' : '',
-        !block && sh && t && !OS.availOk(st.avail, w.to, L.dowOf(sh.date), sh.s, sh.e) ? `${t.name}這天登記的可上班時段不包含這個班，核准前先確認。` : ''],
+        !block && sh && t && !L.okOn(st, w.to, sh.date, sh.s, sh.e) ? `${t.name}這天登記的可上班時段不包含這個班，核准前先確認。` : ''],
       todo: D.mgr && w.st === 'pending' ? [{ text: block ? '去退回' : '去核准', view: 'schedule', rank: 2 }] : [],
     });
   });
@@ -2072,6 +2073,9 @@
   });
 
   L.whyRank = (k) => RANK[k] || 3;
+  // 其他檔案（live-plus-why.js）也用同一套登記說明
+  L.whyDef = def;
+  L.whyRef = ref;
   // 連結沒寫數字時，補上那個數字現在的值（只算一層，不會互相無限呼叫）
   function fill(st, D, r) {
     if (r.value) return r;

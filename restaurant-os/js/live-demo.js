@@ -184,13 +184,20 @@
     if (k === -18) spend(15 * 60, 'repair', 6500, '冷凍庫壓縮機維修');
     if (k === -9) spend(15 * 60, 'mkt', 3000, 'Google 商家廣告');
 
+    // 換班申請：從最近的班找起，找第一個同事代得了的（時間不重疊、沒請假、勞基法過；代不了 swapReq 會擋，換下一個）。
+    // 先找那天登記的時段也可以的同事，都沒有才找只是答應代班的
+    const swapAsk = (from, after, to, why, min) => {
+      const list = st.shifts.filter((x) => x.sid === from && x.date > after && !x.draft).sort((a, b) => a.date.localeCompare(b.date) || a.s - b.s);
+      const fits = (sh, t) => OS.availOk(st.avail, t, L.dowOf(sh.date), sh.s, sh.e);
+      return [true, false].some((strict) => list.some((sh) => to.some((t) => (!strict || fits(sh, t)) && run(st, 'swapReq', { shift: sh.id, to: t, why }, from, date, min))));
+    };
     // 一次性的事：請假、換班、公告、問答（都相對於「今天」）
     const once = {
       '-12': [[14 * 60, () => run(st, 'ask', { q: '冷藏溫度要幾度' }, 'u5', date, 14 * 60)]],
       '-8': [[15 * 60, () => run(st, 'leaveReq', { date: L.addDays(day, -5), why: '看醫生' }, 'u6', date, 15 * 60)],
         [18 * 60, () => { const lv = st.leaves.find((l) => l.sid === 'u6' && l.st === 'pending'); if (lv) run(st, 'leaveDecide', { id: lv.id, ok: true }, MGR, date, 18 * 60); }]],
-      '-7': [[16 * 60, () => { const sh = st.shifts.find((x) => x.sid === 'u9' && x.date > date && !x.draft); if (sh) run(st, 'swapReq', { shift: sh.id, to: 'u5', why: '家裡有事' }, 'u9', date, 16 * 60); }],
-        [19 * 60, () => { const sw = st.swaps.find((x) => x.from === 'u9' && x.st === 'pending'); if (sw) run(st, 'swapDecide', { id: sw.id, ok: true }, MGR, date, 19 * 60); }]],
+      '-7': [[16 * 60, () => swapAsk('u8', date, ['u6', 'u4', 'u7'], '家裡有事', 16 * 60)],
+        [19 * 60, () => { const sw = st.swaps.find((x) => x.from === 'u8' && x.st === 'pending'); if (sw) run(st, 'swapDecide', { id: sw.id, ok: true }, MGR, date, 19 * 60); }]],
       '-6': [[16 * 60, () => run(st, 'ask', { q: '客人說湯太鹹怎麼辦？' }, 'u6', date, 16 * 60)]],
       '-4': [[15 * 60 + 20, () => run(st, 'ask', { q: '外送平台備餐時間' }, 'u7', date, 15 * 60 + 20)]],
       '-2': [[16 * 60 + 10, () => run(st, 'note', { title: '本週主推：番茄牛肉麵', body: '點餐時主動推薦，加點小菜 9 折；晚班前記得補番茄。' }, MGR, date, 16 * 60 + 10)],
@@ -211,7 +218,7 @@
           if (sid) run(st, 'addShift', { sid, date: day, s: 12 * 60, e: 15 * 60 }, MGR, date, 18 * 60);
         }],
         [15 * 60 + 30, () => run(st, 'leaveReq', { date: L.addDays(L.monday(day), 11), why: '家裡有事' }, 'u8', date, 15 * 60 + 30)],
-        [20 * 60 + 10, () => { const sh = st.shifts.filter((x) => x.sid === 'u7' && x.date > day && !x.draft).sort((a, b) => a.date.localeCompare(b.date))[0]; if (sh) run(st, 'swapReq', { shift: sh.id, to: 'u6', why: '學校考試' }, 'u7', date, 20 * 60 + 10); }]],
+        [20 * 60 + 10, () => swapAsk('u7', day, ['u6', 'u4', 'u8'], '學校考試', 20 * 60 + 10)]],
       0: [[10 * 60 + 20, () => run(st, 'ask', { q: '停電怎麼辦' }, 'u3', date, 10 * 60 + 20)],
         [9 * 60 + 40, () => { // 店長問備用名單：這幾天能來的人最多的那個尖峰，多找一個人（試用時可以換成被問的人回覆）
           if (!L.A.callOpen) return;

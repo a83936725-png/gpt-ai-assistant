@@ -900,15 +900,19 @@
     const sh = st.shifts.find((x) => x.id === w.shift);
     const f = L.staffOf(st, w.from);
     const t = L.staffOf(st, w.to);
+    const block = w.st === 'pending' && L.swapBlock ? L.swapBlock(st, D.now, D.me.id, w) : '';
     return clean({
       title: `換班：${name(st, w.from)} → ${name(st, w.to)}`,
       value: ST3[w.st] || w.st,
       calc: [swapLine(st, w), w.why ? `原因：${w.why}` : '',
-        sh && D.mgr && f && t ? `人力成本差 ${OS.workH(sh)} 小時 × (${money(t.wage)} − ${money(f.wage)}) ＝ ${money(OS.workH(sh) * (t.wage - f.wage))}` : ''],
+        sh && D.mgr && f && t ? `人力成本差 ${OS.workH(sh)} 小時 × (${money(t.wage)} − ${money(f.wage)}) ＝ ${money(OS.workH(sh) * (t.wage - f.wage))}` : '',
+        w.st === 'pending' && L.swapBlock ? (block ? `核准前檢查：${block}，核准不了` : `核准前檢查：${t ? t.name : '代班同事'}時間不重疊、當天沒請假，單日工時、每週工時、七休一、兩班間隔 11 小時都沒超過`) : ''],
       from: [sh ? ref('shift', sh.id, '這個班', `${hm(sh.s)}–${hm(sh.e)}`) : null],
       to: [],
-      why: ['依 HR-01：換班要先找好代班同事再申請，店長核准後班表才會換人，兩個人都會收到通知。', sh && t && !OS.availOk(st.avail, w.to, L.dowOf(sh.date), sh.s, sh.e) ? `${t.name}這天登記的可上班時段不包含這個班，核准前先確認。` : ''],
-      todo: D.mgr && w.st === 'pending' ? [{ text: '去核准', view: 'schedule', rank: 2 }] : [],
+      why: ['依 HR-01：換班要先找好代班同事再申請，店長核准後班表才會換人，兩個人都會收到通知。',
+        w.st === 'pending' ? '代班同事自己答應了，所以可上班時段只提醒；時間重疊、當天請假或超過勞基法工時就核准不了（申請時查一次，核准時再查一次，因為中間班表可能又變了）。' : '',
+        !block && sh && t && !OS.availOk(st.avail, w.to, L.dowOf(sh.date), sh.s, sh.e) ? `${t.name}這天登記的可上班時段不包含這個班，核准前先確認。` : ''],
+      todo: D.mgr && w.st === 'pending' ? [{ text: block ? '去退回' : '去核准', view: 'schedule', rank: 2 }] : [],
     });
   });
   def('reqs', 1, (st, D) => {

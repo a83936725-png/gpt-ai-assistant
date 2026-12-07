@@ -197,6 +197,25 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   ok((await mei.locator('.shift.me').count()) > 0, '員工看到自己下週的班');
   ok(!(await mei.locator('[data-act=auto]').count()), '員工沒有 AI 排班按鈕');
   ok(await mei.evaluate(() => !('autoRun' in window.OS.lS)) && !(await mei.locator('[data-act=autoAnim]').count()), '員工拿不到排班過程（有時薪），也沒有「看排班過程」');
+  // 申請換班：代班同事照「接不接得了」排，接不了的（時間重疊、請假、勞基法）選不了、寫原因，和引擎同一套規則
+  await mei.locator('.shift.me[data-act=shift]').first().click();
+  await mei.waitForSelector('#modal #sw-to');
+  const swo = await mei.evaluate(() => {
+    const { lS: s, lD: d, live: L } = window.OS;
+    const btn = document.querySelector('#modal [data-act=swapSend]');
+    const sh = s.shifts.find((x) => x.id === btn.dataset.id);
+    const opts = [...document.querySelectorAll('#sw-to option')].filter((o) => o.value).map((o) => ({ id: o.value, off: o.disabled, txt: o.textContent }));
+    const k = opts.findIndex((o) => o.off);
+    return {
+      n: opts.length,
+      order: k < 0 || opts.slice(k).every((o) => o.off),
+      same: opts.every((o) => o.off === !!L.canTake(s, d.now, d.me.id, sh, o.id, { anyTime: true })),
+      why: opts.every((o) => o.off === /不能接：/.test(o.txt)),
+      send: btn.disabled === !opts.some((o) => !o.off),
+    };
+  });
+  ok(swo.n > 0 && swo.order && swo.same && swo.why && swo.send, `申請換班：${swo.n} 位同事，接不了的排後面、選不了、寫原因`);
+  await mei.locator('#modal [data-act=close]').first().click();
   // 員工排班習慣：員工只看得到自己的（指定別人也只會打開自己的），沒有其他人的名字可以點
   const habMe = await mei.evaluate(() => { const { lS: s, lD: d, lv: v } = window.OS; const other = s.staff.find((x) => x.id !== d.me.id && x.area !== 'owner'); const h = document.createElement('div'); h.innerHTML = v.habit(s, d, other.id, { w: 1 }); return { me: d.me.name, who: (h.querySelector('.hb-hd b') || {}).textContent, pick: h.querySelectorAll('.hb-p').length, cmp: h.querySelectorAll('.hb-cmp').length }; });
   ok(habMe.who === habMe.me && habMe.pick === 0 && habMe.cmp === 0 && !(await mei.locator('#pref .hb-nm').count()), '員工的排班習慣只看得到自己的，看不到別人的、也沒有和排班比');

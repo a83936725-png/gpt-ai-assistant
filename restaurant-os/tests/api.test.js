@@ -114,6 +114,28 @@ function flows(label, makeStore) {
       expect(after.done['2026-12-03'].t1.by).toBe(ids['王小美']);
     });
 
+    test('換班：伺服器也檢查代班同事接不接得了（時間重疊、請假、勞基法），接不了回 400、資料不動', async () => {
+      const L = OS.live;
+      const st = (await api.get(`${base}/state`, auth(tok.mgr))).data.state;
+      const now = L.clock(clock);
+      const me = ids['王小美'];
+      const mates = st.staff.filter((x) => x.active && x.id !== me && x.area !== 'manager' && x.area !== 'owner');
+      const pairs = st.shifts.filter((x) => x.sid === me && !x.draft && x.date > now.date)
+        .flatMap((sh) => mates.map((m) => ({ sh, m, why: L.canTake(st, now, me, sh, m.id, { anyTime: true }) })));
+      const bad = pairs.find((x) => x.why);
+      const good = pairs.find((x) => !x.why && x.sh !== (bad && bad.sh));
+      expect(bad && good).toBeTruthy();
+      const r = await act('mei', 'swapReq', { shift: bad.sh.id, to: bad.m.id, why: '測試' });
+      expect(r.status).toBe(400);
+      expect(r.data.error).toBe(`${bad.m.name}不能接：${bad.why}`);
+      const ok = await act('mei', 'swapReq', { shift: good.sh.id, to: good.m.id, why: '測試' });
+      expect(ok.status).toBe(200);
+      const after = (await api.get(`${base}/state`, auth(tok.mgr))).data.state;
+      expect(after.swaps.map((w) => [w.shift, w.to, w.st])).toEqual([[good.sh.id, good.m.id, 'pending']]);
+      // 店長退回，班表不變（後面的流程照原本的班）
+      expect((await act('mgr', 'swapDecide', { id: after.swaps[0].id, ok: false })).status).toBe(200);
+    });
+
     test('改 PIN：拿到新 token，舊的失效，新 PIN 才能登入', async () => {
       expect((await act('mei', 'setPin', { pin: '12' })).status).toBe(400);
       const r = await act('mei', 'setPin', { pin: '2468' });

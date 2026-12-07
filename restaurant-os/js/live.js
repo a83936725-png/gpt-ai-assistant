@@ -369,7 +369,7 @@
     if (D.rank >= 2 || (D.me && D.me.area === 'kitchen')) D.inv.filter((i) => i.status === 'out' || i.status === 'low').forEach((i) => add(i.status === 'out' ? 'high' : 'mid', 'stock', `${i.name} ${i.status === 'out' ? '沒了' : '低於安全量'}`, `剩 ${OS.qty(Math.max(0, i.stock), i.unit)}${i.inQty ? `，在途 ${OS.qty(i.inQty, i.unit)}` : ''}`, 1, ['ing', i.id]));
     D.inv.filter((i) => i.odd).forEach((i) => add('mid', 'stock', `${i.name} 用量比平常多`, `上次 ${OS.qty(i.last, i.unit)}，平均 ${OS.qty(i.avg, i.unit)}`, 2, ['ing', i.id]));
     D.pendingLeaves.forEach((l) => add('info', 'schedule', `${staffOf(st, l.sid).name} 申請 ${L.dayLabel(l.date)} 請假`, '等待核准', 2, ['leave', l.id]));
-    D.pendingSwaps.forEach((s) => add('info', 'schedule', `${staffOf(st, s.from).name} 想換班給 ${staffOf(st, s.to).name}`, '等待核准', 2, ['swap', s.id]));
+    D.pendingSwaps.forEach((s) => { const block = D.rank >= 2 && D.me ? L.swapBlock(st, D.now, D.me.id, s) : ''; add(block ? 'mid' : 'info', 'schedule', `${staffOf(st, s.from).name} 想換班給 ${staffOf(st, s.to).name}`, block ? `${block}，請退回` : '等待核准', 2, ['swap', s.id]); });
     // 客訴：店長看逾時、嚴重、待處理；員工看指派給自己的
     const C = D.cmp;
     if (D.mgr) {
@@ -723,6 +723,19 @@
     if (a.call && gone.length) return calls.length ? `已核准，問了 ${calls.reduce((n, x) => n + x.ask.length, 0)} 位，先回的人代班` : '已核准，但沒有人能代班';
     return '已核准請假';
   });
+  // 換班：代班同事自己答應了，可上班時段只提醒；時間重疊、當天請假、勞基法（單日 12 小時、每週工時上限、七休一、兩班間隔 11 小時）擋下來
+  const SWAP = { anyTime: true };
+  // 這筆換班現在能不能核准：回傳擋下來的原因，沒有就是 ''（申請之後班表可能又變了，所以核准時再檢查一次）
+  L.swapBlock = (st, now, me, w) => {
+    const sh = st.shifts.find((x) => x.id === w.shift);
+    if (!sh) return '這個班已經被刪除';
+    if (sh.sid !== w.from) return '這個班已經改給別人';
+    if (sh.date < now.date || (sh.date === now.date && sh.s <= now.min)) return '這個班已經開始了';
+    const to = staffOf(st, w.to);
+    if (!to || !to.active) return '代班同事已經不在職';
+    const why = L.canTake ? L.canTake(st, now, me, sh, w.to, SWAP) : '';
+    return why ? `${to.name}不能接：${why}` : '';
+  };
   def('swapReq', 'staff', (st, a, c) => {
     const sh = st.shifts.find((x) => x.id === a.shift) || no('找不到這個班');
     if (sh.sid !== c.me) no('只能換自己的班');
@@ -730,6 +743,8 @@
     const to = staffOf(st, a.to);
     if (!to || !to.active || to.id === c.me) no('請選代班同事');
     if (st.swaps.some((w) => w.shift === sh.id && w.st === 'pending')) no('這個班已經在申請中');
+    const why = L.canTake ? L.canTake(st, c.now, c.me, sh, to.id, SWAP) : '';
+    if (why) no(`${to.name}不能接：${why}`);
     st.seq.swap += 1;
     st.swaps.push({ id: `sw${st.seq.swap}`, shift: sh.id, from: c.me, to: to.id, why: txt(a.why, 40), st: 'pending', at: c.now.date });
     notify(st, c.now, 'manager', `【換班】${c.who.name} 申請 ${L.dayLabel(sh.date)} ${OS.hm(sh.s)}–${OS.hm(sh.e)} 由 ${to.name} 代班`);
@@ -742,6 +757,7 @@
     if (sw.st !== 'pending') no('這筆已經處理過了');
     const sh = st.shifts.find((x) => x.id === sw.shift);
     if (!sh) { sw.st = 'no'; no('這個班已經被刪除，申請自動取消'); }
+    if (a.ok) { const why = L.swapBlock(st, c.now, c.me, sw); if (why) no(`${why}，這筆不能核准，請退回`); }
     sw.st = a.ok ? 'ok' : 'no';
     sw.by = c.me;
     const from = staffOf(st, sw.from);

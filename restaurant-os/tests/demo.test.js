@@ -172,7 +172,7 @@ describe('財務：支出、固定成本、損益', () => {
     expect(F.n).toBe(M.days.length);
     expect(F.fixed).toBe(Math.round((F.fixedM * F.n) / M.dim));
     expect(F.fee).toBe(Math.round(F.delivRev * 0.3));
-    expect(F.net).toBe(M.rev - M.food - M.labor - F.fee - F.other - F.fixed);
+    expect(F.net).toBeCloseTo(M.rev - M.food - M.labor - F.fee - F.other - F.fixed, 6); // 人力有小數，加減的順序不同最後一位會差一點
     expect(F.other).toBe(st.exp.filter((e) => e.cat !== 'food' && e.date.startsWith(M.pre)).reduce((n, e) => n + e.amt, 0));
     // 每日損益加起來＝本月（固定成本每天一樣）
     // 還沒日結的今天：成本已經算進本月，營收等日結（每日損益列出來，加起來才會對得上）

@@ -184,7 +184,24 @@ const TIMES = ['09:35', '12:15', '15:00', '18:30', '21:05'];
     await page.waitForTimeout(80);
     ok(/已核准請假/.test(await toast(page)), '核准請假');
   }
-  await page.locator('main [data-act=swap][data-ok="1"]').click();
+  // 換班：核准前再檢查代班同事接不接得了（時間重疊、請假、勞基法）；可上班時段只提醒
+  const swRow = page.locator('main .li:has([data-act=swap][data-ok="1"])');
+  ok(await swRow.count() === 1 && !(await swRow.locator('.chip.red').count()), '待核准的換班：代班同事接得了，有「核准」');
+  // 代班同事後來被排了同一時段的班：只剩「退回」、寫原因（在複本上算，不動試用資料）
+  const blk = await page.evaluate(() => {
+    const { lS, lD, lv: V } = window.OS;
+    const s2 = JSON.parse(JSON.stringify(lS));
+    const w = s2.swaps.find((x) => x.st === 'pending');
+    const sh = s2.shifts.find((x) => x.id === w.shift);
+    s2.shifts.push({ id: 'zz', sid: w.to, date: sh.date, s: sh.s, e: sh.e });
+    s2.rev += 1;
+    const box = document.createElement('div');
+    box.innerHTML = V.schedule(s2, lD);
+    const row = box.querySelector(`.li:has([data-act=swap][data-id="${w.id}"])`);
+    return { chip: (row.querySelector('.chip.red') || {}).textContent || '', okBtn: !!row.querySelector('[data-ok="1"]'), noBtn: !!row.querySelector('[data-ok="0"].p') };
+  });
+  ok(/不能接：時間重疊，核准不了/.test(blk.chip) && !blk.okBtn && blk.noBtn, `代班同事時間重疊：寫「${blk.chip}」、只剩退回`);
+  await swRow.locator('[data-act=swap][data-ok="1"]').click();
   await page.waitForTimeout(80);
   ok(/已核准/.test(await toast(page)), '核准換班');
   await goView('today');
@@ -333,7 +350,7 @@ const TIMES = ['09:35', '12:15', '15:00', '18:30', '21:05'];
   const X = await page.evaluate(() => window.OS.live.habitWeek(window.OS.lS, window.OS.lD.now, 'u2', 'u8', 1));
   ok(hb.who === '黃雅婷' && hb.rows === 7 && hb.cells === 7 * 13, '習慣頁：一週的習慣是 7 天 × 13 個小時');
   ok(hb.pp === R.crew.length && /黃雅婷/.test(hb.on) && hb.focus, '上面一排員工，現在選的是黃雅婷，焦點在她身上');
-  ok(hb.top === '17:30–20:30' && H.top.n === 24, '最常上的班：17:30–20:30（24 次）');
+  ok(hb.top === '17:30–20:30' && H.top.n === 23, '最常上的班：17:30–20:30（23 次，12/3 那班換給李佳穎代）');
   ok(hb.cmp === X.n && X.n > 0, `下週排的 ${X.n} 個班逐一和習慣比`);
   await shot(page, 'demo-06e-員工習慣', false);
   // 換人

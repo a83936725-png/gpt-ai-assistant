@@ -222,21 +222,22 @@
 
   /* ---------- 備選／備用 ---------- */
   // sh：{ id?, sid?, date, s, e }。回傳 { ok: 能接的人（分數高的在前）, blocked: 不能接的人和原因 }
-  const outside = (st, sid, sh) => {
+  const outside = (st, sid, sh, o) => {
     if (st.leaves.some((l) => l.sid === sid && l.date === sh.date && l.st !== 'no')) return '當天請假';
-    if (!OS.availOk(st.avail, sid, L.dowOf(sh.date), sh.s, sh.e)) return '不在可上班時段';
+    if (!(o && o.anyTime) && !OS.availOk(st.avail, sid, L.dowOf(sh.date), sh.s, sh.e)) return '不在可上班時段';
     if (st.shifts.some((x) => x.sid === sid && x.id !== sh.id && x.date === sh.date && x.s < sh.e && x.e > sh.s)) return '時間重疊';
     return '';
   };
-  const ctxOf = (st, now, me, sh) => {
+  const ctxOf = (st, now, me, sh, o) => {
     const v = L.view(st, now, me);
     const p = where(v, sh.date);
     const list = p ? Sch.shifts(v, p.w).filter((x) => x.id !== sh.id) : [];
     const prevSun = p && p.w ? Sch.shifts(v, 0).filter((x) => x.d === 6 && x.id !== sh.id) : [];
-    const why = (sid) => (p ? Sch.canWork(v, list, prevSun, sid, p.w, p.d, sh.s, sh.e) : outside(st, sid, sh));
+    const why = (sid) => (p ? Sch.canWork(v, list, prevSun, sid, p.w, p.d, sh.s, sh.e, o) : outside(st, sid, sh, o));
     return { p, list, why };
   };
-  L.canTake = (st, now, me, sh, sid) => ctxOf(st, now, me, sh).why(sid) || '';
+  // o.anyTime：不看可上班時段（換班用：代班同事自己答應了）；時間重疊、當天請假、勞基法照樣擋
+  L.canTake = (st, now, me, sh, sid, o) => ctxOf(st, now, me, sh, o).why(sid) || '';
   L.backups = (st, now, me, sh) => cached(st, `b${now.date}|${now.min}|${sh.id || ''}|${sh.sid || ''}|${sh.date}|${sh.s}|${sh.e}`, () => {
     const c = ctxOf(st, now, me, sh);
     const P = L.prefs(st, now);

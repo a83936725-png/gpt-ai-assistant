@@ -60,11 +60,11 @@ describe('習慣的數字', () => {
   test('黃雅婷：大部分 17:30–20:30（晚短），週一不上，假日中午也上', () => {
     const H = L.habit(DEMO, NOW, 'u8');
     expect([H.top.s, H.top.e, H.top.name]).toEqual([17 * 60 + 30, 20 * 60 + 30, '晚短']);
-    expect(H.top.n).toBe(24);
+    expect(H.top.n).toBe(23); // 12/3 那個 17:30–20:30 換給李佳穎代（試用資料的換班）
     expect(H.dowW[0]).toBe(0);
     expect(H.never).toEqual([0]);
     expect(H.text).toMatch(/週一通常休/);
-    expect(H.text).toMatch(/一週平均 6 天、24 小時/);
+    expect(H.text).toMatch(/一週平均 5.8 天、23.3 小時/); // 4 週 23 天：12/3 換給李佳穎代，少一天
     const noon = L.HAB_H.indexOf(12);
     expect(H.heat[5][noon]).toBe(4); // 週六 12 點 4 次都在班
     expect(H.heat[1][noon]).toBe(0); // 週二 12 點不在

@@ -157,8 +157,9 @@
     const me = D.me.id;
     const lv = st.leaves.filter((l) => !mineOnly || l.sid === me).slice().reverse().slice(0, 12);
     const sw = st.swaps.filter((s) => !mineOnly || s.from === me || s.to === me).slice().reverse().slice(0, 12);
-    const status = (o, kind) => (o.st === 'pending'
-      ? (mineOnly ? '<span class="chip amber">待核准</span>' : `<button class="btn sm p" data-act="${kind}" data-id="${o.id}" data-ok="1">核准</button><button class="btn sm" data-act="${kind}" data-id="${o.id}" data-ok="0">退回</button>`)
+    // block：換班現在核准不了（代班同事時間重疊、勞基法不過、班已開始……）就只留「退回」
+    const status = (o, kind, block) => (o.st === 'pending'
+      ? (mineOnly ? '<span class="chip amber">待核准</span>' : `${block ? '' : `<button class="btn sm p" data-act="${kind}" data-id="${o.id}" data-ok="1">核准</button>`}<button class="btn sm${block ? ' p' : ''}" data-act="${kind}" data-id="${o.id}" data-ok="0">退回</button>`)
       : `<span class="chip ${o.st === 'ok' ? 'green' : ''}">${o.st === 'ok' ? '已核准' : '已退回'}</span>`);
     // 待核准的請假：當天的班誰能代（備選、備用），可以「核准並找代班」一次做完
     const cover = (l) => {
@@ -172,7 +173,13 @@
       };
     };
     const rows = lv.map((l) => { const cv = cover(l); return `<div class="li"><span class="chip">請假</span><div class="m"><button class="mw" ${whyAttr('leave', l.id)}><b>${nm(st, l.sid)}・${L.dayLabel(l.date)}</b><p>${l.why ? esc(l.why) : '未填原因'}・${L.md(l.at)} 申請</p></button>${cv.txt}</div>${cv.btn}${status(l, 'leave')}</div>`; })
-      .concat(sw.map((w) => { const sh = st.shifts.find((x) => x.id === w.shift); const clash = w.st === 'pending' && sh && !OS.availOk(st.avail, w.to, L.dowOf(sh.date), sh.s, sh.e); return `<div class="li"><span class="chip">換班</span><button class="m" ${whyAttr('swap', w.id)}><b>${nm(st, w.from)} → ${nm(st, w.to)}</b><p>${sh ? `${L.dayLabel(sh.date)} ${hm(sh.s)}–${hm(sh.e)}` : '班已調整'}${w.why ? `・${esc(w.why)}` : ''}</p>${clash ? `<p><span class="chip amber">${nm(st, w.to)}這天登記「${S.availName[st.avail[w.to][L.dowOf(sh.date)]]}」</span></p>` : ''}</button>${status(w, 'swap')}</div>`; }));
+      .concat(sw.map((w) => {
+        const sh = st.shifts.find((x) => x.id === w.shift);
+        const block = w.st === 'pending' && L.swapBlock ? L.swapBlock(st, D.now, me, w) : '';
+        const clash = !block && w.st === 'pending' && sh && !OS.availOk(st.avail, w.to, L.dowOf(sh.date), sh.s, sh.e);
+        const chip = block ? `<p><span class="chip red">${esc(block)}${mineOnly ? '，店長會退回' : '，核准不了'}</span></p>` : (clash ? `<p><span class="chip amber">${nm(st, w.to)}這天登記「${S.availName[st.avail[w.to][L.dowOf(sh.date)]]}」</span></p>` : '');
+        return `<div class="li"><span class="chip">換班</span><button class="m" ${whyAttr('swap', w.id)}><b>${nm(st, w.from)} → ${nm(st, w.to)}</b><p>${sh ? `${L.dayLabel(sh.date)} ${hm(sh.s)}–${hm(sh.e)}` : '班已調整'}${w.why ? `・${esc(w.why)}` : ''}</p>${chip}</button>${status(w, 'swap', block)}</div>`;
+      }));
     return rows.length ? `<div class="list">${rows.join('')}</div>` : '<p class="empty">目前沒有請假或換班申請。</p>';
   }
 
@@ -991,13 +998,16 @@
   V.swapModal = function swapModal(st, D, id) {
     const sh = st.shifts.find((x) => x.id === id);
     const d = L.dowOf(sh.date);
-    const mates = L.crew(st).filter((s) => s.id !== sh.sid && s.area !== 'manager'
-      && !st.shifts.some((x) => x.sid === s.id && x.date === sh.date && x.s < sh.e && x.e > sh.s)
-      && !st.leaves.some((l) => l.sid === s.id && l.date === sh.date && l.st !== 'no'));
+    // 時間重疊、當天請假、勞基法不過的同事也列出來，但選不了，寫原因（店長核准時會再檢查一次）
+    const all = L.crew(st).filter((s) => s.id !== sh.sid && s.area !== 'manager')
+      .map((s) => ({ s, why: L.canTake ? L.canTake(st, D.now, D.me.id, sh, s.id, { anyTime: true }) : '' }));
+    const mates = all.filter((x) => !x.why).concat(all.filter((x) => x.why));
+    const okN = mates.filter((x) => !x.why).length;
     return `<h2>申請換班</h2><p class="note">${L.dayLabel(sh.date)} ${hm(sh.s)}–${hm(sh.e)}・依 HR-01，先找好代班同事</p>
-      <label class="field">代班同事<select id="sw-to">${mates.map((s) => `<option value="${s.id}">${esc(s.name)}（${esc(s.title)}・${S.availName[(st.avail[s.id] || [])[d] || 'all']}）</option>`).join('')}</select></label>
+      <label class="field">代班同事<select id="sw-to">${okN ? '' : '<option value="" selected disabled>沒有同事能代這個班</option>'}${mates.map(({ s, why }) => `<option value="${s.id}"${why ? ' disabled' : ''}>${esc(s.name)}（${esc(s.title)}・${why ? `不能接：${esc(why)}` : S.availName[(st.avail[s.id] || [])[d] || 'all']}）</option>`).join('')}</select></label>
+      <p class="note">${okN ? '時間重疊、當天請假、超過勞基法工時的同事不能代，選不了。' : `目前沒有同事能代這個班，請直接找店長：${mates.map(({ s, why }) => `${esc(s.name)}${esc(why)}`).join('、')}。`}</p>
       <label class="field">原因<input id="sw-why" maxlength="40" placeholder="例如：學校考試"></label>
-      <div class="acts"><button class="btn" data-act="close">取消</button><button class="btn p" data-act="swapSend" data-id="${id}" ${mates.length ? '' : 'disabled'}>送出申請</button></div>`;
+      <div class="acts"><button class="btn" data-act="close">取消</button><button class="btn p" data-act="swapSend" data-id="${id}" ${okN ? '' : 'disabled'}>送出申請</button></div>`;
   };
   V.staffModal = function staffModal(st, D, id, pre) {
     const h = pre && L.HIRE ? L.HIRE.find((x) => x.k === pre.k) : null; // 新增人力試算 → 新增並套用

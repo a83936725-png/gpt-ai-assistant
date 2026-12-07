@@ -59,7 +59,7 @@
     const opt = o || {};
     const staff = OS.staffOf(st, sid);
     if (st.leaves.some((l) => l.sid === sid && l.w === w && l.d === d && l.st !== 'no')) return '當天請假';
-    if ((w > 0 || d > st.dow) && !OS.availOk(st.avail, sid, d, s, e)) return '不在可上班時段';
+    if (!opt.anyTime && (w > 0 || d > st.dow) && !OS.availOk(st.avail, sid, d, s, e)) return '不在可上班時段'; // anyTime：換班時代班同事自己答應了，可上班時段只提醒
     const mine = list.filter((x) => x.sid === sid);
     const ds = mine.filter((x) => x.d === d);
     if (ds.length >= 2) return '當天已有兩個班';

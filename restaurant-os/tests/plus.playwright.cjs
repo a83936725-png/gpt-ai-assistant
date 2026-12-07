@@ -1,6 +1,6 @@
 // 第二十二輪端到端（index.html?demo=1，不碰伺服器）：
 // 1. 問卷：店長提醒沒填的、幫員工填（自訂時間）、照問卷排班（排出來的班都在填的時間內）、點得開排班結果；員工改自己的問卷；#survey 連結。
-// 2. 匯入：選檔案（UTF-8 CSV 每道菜銷售、Big5 CSV 日結、Excel 班表〔日期序號、時間小數〕）、貼上、拖進頁面、範本下載、舊版 .xls 擋下、復原。
+// 2. 匯入：選檔案（UTF-8 CSV 每道菜銷售、Big5 CSV 日結、Excel 班表〔日期序號、時間小數〕）、貼上、拖進頁面、範本下載、舊版 .xls（兩張工作表一次匯入）、復原。
 // 3. 庫存：照建議叫貨、記經驗、新增／刪除菜色、說的或打字盤點帶入表格。
 // 4. 建議頁行銷：推薦、策略庫、開始活動、結束活動。首頁「今日預估」說用途、排班頁「人力成本」說清楚。
 // 5. 員工看不到叫貨建議、匯入；拖檔案進來不會打開匯入。手機版對話框不用橫向捲動。
@@ -9,6 +9,8 @@ const path = require('path');
 const zlib = require('zlib');
 const iconv = require('iconv-lite');
 const { chromium, devices } = require('playwright');
+const makeXls = require('./xls-make.cjs');
+const L_addDays = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
 const shots = process.argv[2];
 const errors = [];
@@ -249,8 +251,16 @@ const serial = (date) => Math.round((Date.parse(`${date}T00:00:00Z`) - Date.pars
   ok(dl.suggestedFilename() === 'restaurant-template-shifts.csv', `下載班表範本（${dl.suggestedFilename()}）`);
   const tpl = require('fs').readFileSync(await dl.path(), 'utf8');
   ok(tpl.startsWith('﻿日期,員工,上班,下班'), '範本有 BOM（Excel 打開不亂碼）和表頭');
-  await page.setInputFiles('#imp-file', { name: '舊報表.xls', mimeType: 'application/vnd.ms-excel', buffer: Buffer.from([0xd0, 0xcf, 0x11, 0xe0]) });
-  await waitToast(/\.xls/, '舊版 .xls 會說要另存成 .xlsx 或 CSV');
+  // 舊版 Excel（.xls），一個檔裡兩張工作表：盤點＋日結 → 一次全部匯入
+  const old2 = L_addDays(info.old, 1);
+  await page.setInputFiles('#imp-file', { name: '舊報表.xls', mimeType: 'application/vnd.ms-excel', buffer: makeXls({ sheets: [{ name: '日結', rows: [['日期', '營業額', '單數'], [{ date: old2 }, 39500, 190]] }, { name: '盤點', rows: [['品項', '數量'], ['牛腱', 5.5]] }] }) });
+  await page.waitForSelector('#modal #imp-q .impq');
+  const q = await page.locator('#modal #imp-q').innerText();
+  ok(/1 個檔案、2 張表/.test(q) && /舊報表\.xls・日結/.test(q) && /舊報表\.xls・盤點/.test(q), '舊版 .xls 讀得出來，每張工作表一項');
+  await page.locator('#modal [data-act=impAll]').click();
+  await waitToast(/全部匯入：2 張表、2 列/, '舊版 .xls 兩張表一次匯入');
+  ok(await E((d) => window.OS.lS.sales[d] && window.OS.lS.sales[d].rev, old2) === 39500, '.xls 的日結寫進去了（39,500）');
+  ok(await E(() => window.OS.lS.ing.find((i) => i.id === 'beef').stock) === 5.5, '.xls 的盤點寫進去了（牛腱 5.5）');
   await closeModal();
 
   /* ---------- 4. 庫存：叫貨建議、記經驗、菜單、說的盤點 ---------- */
@@ -309,14 +319,28 @@ const serial = (date) => Math.round((Date.parse(`${date}T00:00:00Z`) - Date.pars
 
   /* ---------- 5. 行銷 ---------- */
   await goView('advice');
+  ok(await page.locator('main #mktTop .li').count() >= 1, '建議頁有前幾個行銷推薦，連到行銷頁');
+  await goView('mkt');
   const mk = page.locator('main #mkt');
-  ok(await mk.count() === 1, '建議頁有行銷');
+  ok(await mk.count() === 1, '行銷頁有推薦和活動成效');
   ok(await mk.locator('[data-act=why]').count() >= 3, '推薦和活動成效都點得開');
   ok(/IG 廣告＋招牌菜短影音/.test(await mk.innerText()), '活動成效列出 IG 廣告');
-  await mk.locator('details summary').click();
-  ok(await mk.locator('details .li').count() >= 12, '策略庫線上＋線下 12 個');
+  ok(/先從成本低的做起/.test(await mk.locator('.tipbox').innerText()), '提醒先做成本低的');
+  const lib = page.locator('main #mklib');
+  const cols = await lib.locator('.mkcol h3').allInnerTexts();
+  ok(cols.length === 2 && /線上活動/.test(cols[0]) && /線下活動/.test(cols[1]), '活動分線上、線下兩欄');
+  ok(await lib.locator('.mkli').count() >= 12, '可以做的活動：線上＋線下至少 12 個');
+  ok(await lib.locator('.mkli [data-act=why]').count() === await lib.locator('.mkli').count(), '每個活動的成本都點得開');
+  const TIER = ['免費', '千元內', '五千內', '要預算'];
+  for (const col of await lib.locator('.mkcol').all()) {
+    const t = (await col.locator('.mkr .chip').evaluateAll((cs) => cs.map((c) => c.textContent))).filter((x) => TIER.includes(x)).map((x) => TIER.indexOf(x));
+    ok(t.length >= 6 && t[0] === 0 && t.every((x, i) => !i || x >= t[i - 1]), `活動照成本由低到高排、第一個是免費的（${t.join(',')}）`);
+  }
+  await lib.locator('.mkli details summary').first().click();
+  ok(await lib.locator('.mkli details[open] ol li').count() >= 2, '每個活動寫了怎麼做');
   await mk.locator('.list').first().locator('[data-act=campOpen]').first().click();
   ok(await page.locator('#modal #cp-mk').inputValue() !== '', '從推薦開始：策略帶入');
+  ok(/成本/.test(await page.locator('#modal').innerText()), '開始活動前寫出成本');
   await page.locator('#modal #cp-cost').fill('500');
   await page.locator('#modal [data-act=campSend]').click();
   await waitToast(/已記錄活動/, '開始行銷活動');
@@ -356,5 +380,5 @@ const serial = (date) => Math.round((Date.parse(`${date}T00:00:00Z`) - Date.pars
     console.error(`共 ${errors.length} 個問題`);
     process.exit(1);
   }
-  console.log('第二十二輪端到端測試通過：問卷（提醒、幫填、照問卷排班、員工修改）、匯入（UTF-8／Big5 CSV、Excel、貼上、拖放、範本、復原）、叫貨建議、記經驗、菜單、說的盤點、行銷、手機');
+  console.log('第二十二／二十三輪端到端測試通過：問卷（提醒、幫填、照問卷排班、員工修改）、匯入（UTF-8／Big5 CSV、Excel、舊版 .xls 兩張表、貼上、拖放、範本、復原）、叫貨建議、記經驗、菜單、說的盤點、行銷頁（線上／線下、成本由低到高）、手機');
 })().catch((e) => { console.error(e); process.exit(1); });

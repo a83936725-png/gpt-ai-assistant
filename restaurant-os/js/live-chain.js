@@ -70,6 +70,14 @@
     const r = (v) => (M.rev ? v / M.rev : null);
     // 權利金：跟加盟店自己財務頁「抽成＋權利金」裡的同一筆（L.fin 算的），拆成權利金和行銷基金
     const royAll = s.type === 'fr' ? F.royalty || 0 : 0;
+    // 跨店排名：每道菜（近 4 週每天賣幾份、照配方的毛利率）、行銷活動（近 90 天開始的，至少 3 天可以比）
+    const mix = L.menuMix ? L.menuMix(st, D.now) : null;
+    const dishes = mix && mix.n ? mix.list.filter((x) => x.qty > 0).map((x) => ({ name: x.name, cat: x.cat, qty: x.qty, perDay: Math.round(x.perDay * 10) / 10, price: x.price, cost: x.c ? Math.round(x.cost * 10) / 10 : null, rate: x.c ? x.rate : null })) : [];
+    const camps = L.campEffect ? (st.camps || []).filter((c) => c.from >= L.addDays(end, -90) && c.from < end).map((c) => {
+      const e = L.campEffect(st, c, D.now);
+      const x = L.mktOf ? L.mktOf(c.mk) : null;
+      return { id: c.id, name: c.name, mk: c.mk, ch: x ? x.ch : '', from: c.from, to: c.to || null, n: e.n, o: e.o, bo: e.bo, liftPct: e.liftPct, cost: c.cost || 0, gross: e.gross, roi: e.roi == null ? null : e.roi };
+    }).filter((c) => c.n >= 3) : [];
     const roy = s.type === 'fr' && F.roy && F.royRate ? Math.round((royAll * F.roy.pct) / F.royRate) : 0;
     return {
       id: s.id, short: s.short, name: s.name, type: s.type, owner: s.owner, opened: s.opened,
@@ -79,6 +87,7 @@
       royAll, roy, mktFund: royAll - roy, royRate: s.type === 'fr' && F.roy ? F.roy : null,
       cmpN: list.length, cmpOpen: open.length, cmpOver: over.length, orders30, cmpRate: orders30 ? (list.length / orders30) * 1000 : null,
       crew: L.crew(st).length,
+      mixN: mix ? mix.n : 0, mixRev: mix ? mix.rev : 0, mixCost: mix ? mix.cost : 0, gp: mix && mix.rate != null ? 1 - mix.rate : null, dishes, camps,
     };
   };
 
@@ -88,7 +97,8 @@
     if (k.type === 'direct') return out;
     const sh = meta.policy.share;
     const hide = (keys, tag) => { keys.forEach((x) => { out[x] = null; }); out.hid.push(tag); };
-    if (!sh.cost) hide(['food', 'labor', 'prime', 'foodAmt', 'laborAmt'], 'cost');
+    if (!sh.cost) { hide(['food', 'labor', 'prime', 'foodAmt', 'laborAmt', 'gp', 'mixCost'], 'cost'); out.dishes = (k.dishes || []).map((d) => ({ ...d, cost: null, rate: null })); }
+    if (!sh.net) out.camps = (k.camps || []).map((c) => ({ ...c, cost: null, gross: null, roi: null })); // 花了多少、划不划算＝淨利的一部分
     if (!sh.cmp) hide(['cmpN', 'cmpOpen', 'cmpOver', 'cmpRate'], 'cmp');
     if (!sh.net) hide(['net', 'netR'], 'net');
     return out;
@@ -144,7 +154,18 @@
       cmpStores: cmpRows.length,
     };
     const now = raw.length ? raw[0].now : L.clock(ts);
-    return { now, mon: raw.length ? raw[0].mon : now.date.slice(0, 7), rows, flags: C.flags(meta, rows), tot };
+    return { now, mon: raw.length ? raw[0].mon : now.date.slice(0, 7), rows, flags: C.flags(meta, rows), tot, rank: C.rank(rows) };
+  };
+  // 跨店排名：行銷活動（單數比開始前多幾 %）、每道菜（每天賣幾份，哪家賣最好）、菜單毛利率（照配方；沒分享成本的店不排）
+  C.rank = (rows) => {
+    const camps = [];
+    rows.forEach((k) => (k.camps || []).forEach((c) => camps.push({ ...c, sid: k.id, short: k.short })));
+    camps.sort((a, b) => b.liftPct - a.liftPct);
+    const by = {};
+    rows.forEach((k) => (k.dishes || []).forEach((d) => { (by[d.name] = by[d.name] || []).push({ sid: k.id, short: k.short, perDay: d.perDay, rate: d.rate }); }));
+    const dishes = Object.keys(by).map((name) => ({ name, stores: by[name].sort((a, b) => b.perDay - a.perDay), tot: Math.round(sum(by[name], (x) => x.perDay) * 10) / 10 })).sort((a, b) => b.tot - a.tot);
+    const gp = rows.filter((k) => k.mixN).map((k) => ({ sid: k.id, short: k.short, gp: k.gp, rev: k.mixRev, cost: k.mixCost })).sort((a, b) => (b.gp == null ? -1 : b.gp) - (a.gp == null ? -1 : a.gp));
+    return { camps, dishes, gp };
   };
 
   /* ---------- 總部的數字說明：每一格都講得出怎麼算 ---------- */
@@ -193,6 +214,46 @@
     if (key === 'totCmp') {
       const rows = dash.rows.filter((x) => x.cmpN != null);
       return { title: '客訴超過期限（各店）', value: `${dash.tot.cmpOver} 件`, calc: [...rows.map((x) => `${x.short}：近 30 天 ${x.cmpN} 件，還沒結案 ${x.cmpOpen} 件，超過期限 ${x.cmpOver} 件`), `合計超過期限 ${dash.tot.cmpOver} 件`], why: ['期限照嚴重程度：異物或吃了不舒服最短。', '逾期的客訴最容易變成網路負評，總部先追這個；沒分享客訴的加盟店不算在裡面。'] };
+    }
+    if (key === 'rkCamp') {
+      const [sid, cid] = String(id).split('|');
+      const c = (dash.rank.camps || []).find((x) => x.sid === sid && x.id === cid);
+      if (!c) return null;
+      const all = dash.rank.camps;
+      const pos = all.indexOf(c) + 1;
+      return {
+        title: `${c.short}：${c.name}`,
+        value: `單數 ${c.liftPct >= 0 ? '+' : ''}${pct(c.liftPct)}`,
+        calc: [`${L.md(c.from)}${c.to ? `–${L.md(c.to)}` : ' 起'}，可以比的 ${c.n} 天：實際 ${c.o.toLocaleString('en-US')} 單，開始前 4 週同一個星期幾平均 ${c.bo.toLocaleString('en-US')} 單`,
+          `(${c.o.toLocaleString('en-US')} − ${c.bo.toLocaleString('en-US')}) ÷ ${c.bo.toLocaleString('en-US')} ＝ ${pct(c.liftPct)}`,
+          c.roi != null ? `花費 ${money(c.cost)}，多出來的毛利約 ${money(c.gross)}：每花 1 元多賺 ${c.roi.toFixed(1)} 元` : c.cost == null ? '花費和划不划算：這家加盟店沒有分享淨利（分享設定）' : '沒有花錢（只花時間）',
+          `跨店排第 ${pos}／${all.length}（照單數增加的 %）`],
+        why: ['用單數比，不用營收：活動常有折扣，營收會失真；開始前 4 週同一個星期幾當基準，扣掉平日、假日的差別。', '天氣、節日、同時進行的其他活動也會影響，看趨勢就好；效果好的活動，可以請其他店也做做看。'],
+      };
+    }
+    if (key === 'rkDish') {
+      const d = (dash.rank.dishes || []).find((x) => x.name === id);
+      if (!d) return null;
+      const best = d.stores[0];
+      return {
+        title: `${d.name}：各店每天賣幾份`,
+        value: `${best.short} ${best.perDay} 份／天`,
+        calc: [...d.stores.map((x, i) => `${i + 1}. ${x.short}：每天 ${x.perDay} 份${x.rate != null ? `・照配方毛利率 ${pct(x.rate)}` : ''}`), `合計每天 ${d.tot} 份`],
+        why: ['近 4 週每道菜的銷售（匯入的 POS 報表或日結填的）÷ 有資料的天數。', '同一道菜各店差很多時：看賣得好的那家怎麼推（店員推薦、擺在菜單哪裡、套餐搭配），差的那家可以照做。'],
+      };
+    }
+    if (key === 'rkGp') {
+      const g = (dash.rank.gp || []).find((x) => x.sid === id);
+      const kk = dash.rows.find((x) => x.id === id);
+      if (!g || !kk) return null;
+      if (g.gp == null) return { title: `${kk.short}：菜單毛利率`, value: '未分享', calc: [`${kk.owner}（加盟主）沒有分享${C.SHARE.cost}給總部`], why: ['毛利率會看出食材成本，照「總部標準 → 分享設定」的「食材、人力成本率」。'] };
+      const list = dash.rank.gp.filter((x) => x.gp != null);
+      return {
+        title: `${kk.short}：菜單毛利率（照配方）`,
+        value: pct(g.gp),
+        calc: [`近 4 週有配方的菜：營收 ${money(g.rev)}，照配方的食材成本 ${money(g.cost)}`, `1 − ${money(g.cost)} ÷ ${money(g.rev)} ＝ ${pct(g.gp)}`, `跨店排第 ${list.indexOf(g) + 1}／${list.length}`],
+        why: ['照配方算的「應該」毛利率；和實際的食材成本率差很多，就是份量、報廢或叫貨有問題。', '各店菜單一樣、價格一樣時，毛利率不同代表點菜的組合不同：好賺的菜賣得多，毛利率就高。'],
+      };
     }
     if (!k) return null;
     const days = k.days ? `已日結 ${k.days} 天` : '還沒日結';

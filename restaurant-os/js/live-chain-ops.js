@@ -114,7 +114,9 @@
     // 總部版本的 SOP 換進來（門市自己寫的保留）
     st.docs = [...meta.lib.docs.map((d) => ({ ...clone(d), hq: true })), ...st.docs.filter((d) => !ids.has(d.id) && !d.hq)];
     st.docs.forEach((d) => { delete d.upd; delete d.lib; });
-    st.menu = clone(meta.lib.menu);
+    // 菜單照總部；門市原本填好的配方（同一道菜）留著，菜單分析和叫貨建議要用
+    const old = st.menu || [];
+    st.menu = clone(meta.lib.menu).map((m) => { const o = old.find((x) => x.id === m.id || x.name === m.name); return o && o.rec && !m.rec ? { ...m, rec: { ...o.rec } } : m; });
   };
 
   /* ---------- 總部 → 門市：SOP、菜單 ---------- */

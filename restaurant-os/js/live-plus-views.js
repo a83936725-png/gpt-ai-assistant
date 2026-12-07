@@ -31,7 +31,7 @@
     const rows = k.crew.map((s) => {
       const x = sv.ans[s.id];
       const cells = OS.WEEK.map((_, d) => { const c = x ? x.d[d] : null; return `<td class="${c === 'off' ? 'off' : ''}">${c ? esc(avShort(c)) : ''}</td>`; }).join('');
-      return `<tr><td>${x ? `<button class="lnk" ${whyAttr('svAns', `${mon}|${s.id}`)}><b>${esc(s.name)}</b></button>` : `<b>${esc(s.name)}</b>`}</td>${x ? cells : `<td colspan="7"><span class="chip amber">還沒填</span> <span class="note">照平常登記的時段排</span> <button class="btn sm" data-act="svFillOpen" data-id="${mon}" data-sid="${s.id}">幫他填</button></td>`}<td class="n" data-nowhy>${x ? (x.max ? `${x.max}h` : '不限') : ''}</td><td class="note">${x ? esc(x.note) : ''}</td></tr>`;
+      return `<tr><td>${x ? `<button class="lnk" ${whyAttr('svAns', `${mon}|${s.id}`)}><b>${esc(s.name)}</b></button>` : `<b>${esc(s.name)}</b>`}</td>${x ? cells : `<td colspan="7"><span class="chip amber">還沒填</span> <span class="note">照平常登記的時段排</span> <button class="btn sm" data-act="svFillOpen" data-id="${mon}" data-sid="${s.id}">代填</button></td>`}<td class="n" data-nowhy>${x ? (x.max ? `${x.max}h` : '不限') : ''}</td><td class="note">${x && x.want ? `<span class="chip ${x.want > 0 ? 'green' : 'amber'}">${x.want > 0 ? '想多排' : '想少排'}</span> ` : ''}${x ? esc(x.note) : ''}</td></tr>`;
     }).join('');
     const run = sv.run;
     const link = `${location.origin}${location.pathname}${location.search}#survey`;
@@ -49,7 +49,7 @@
       const sv = st.survey[mon];
       const x = sv.ans[D.me.id];
       return `<section class="pn mt sv-me" id="survey"><h2><span data-nowhy>${wk(mon)} 可上班時間問卷</span><span class="r"><button class="lnk" ${whyAttr(x ? 'svAns' : 'svMe', x ? `${mon}|${D.me.id}` : mon)}>${x ? '已填' : `${L.dayLabel(sv.due)} 截止`}</button></span></h2>
-        ${x ? `<div class="avchips">${x.d.map((c, d) => `<span class="chip ${c === 'off' ? 'amber' : ''}">週${OS.WEEK[d]} ${esc(avShort(c))}</span>`).join('')}</div>` : `<p data-nowhy>店長要排 ${wk(mon)} 的班，請填這週可以上班的時間；沒填的話照你平常登記的時段排。</p>`}
+        ${x ? `<div class="avchips">${x.d.map((c, d) => `<span class="chip ${c === 'off' ? 'amber' : ''}">週${OS.WEEK[d]} ${esc(avShort(c))}</span>`).join('')}${x.want ? `<span class="chip ${x.want > 0 ? 'green' : 'amber'}">${x.want > 0 ? '想多排一點' : '少排一點'}</span>` : ''}</div>` : `<p data-nowhy>店長要排 ${wk(mon)} 的班，請填這週可以上班的時間；沒填的話照你平常登記的時段排。</p>`}
         <div class="bt mt"><button class="btn ${x ? '' : 'p'}" data-act="svFillOpen" data-id="${mon}">${x ? '修改' : '填問卷'}</button></div></section>`;
     }).join('');
   };
@@ -82,6 +82,7 @@
     return `<h2>${wk(mon)} 可以上班的時間${who !== D.me.id ? `（幫${nm(st, who)}填）` : ''}</h2>
       <p class="note">${L.dayLabel(sv.due)} 截止。每天選一個；「自訂時間」填幾點到幾點（至少 2 小時）。先帶入${x ? '上次填的' : '平常登記的'}。</p>
       <div class="svgrid">${OS.WEEK.map((_, d) => row(d)).join('')}</div>
+      <label class="field">這週想排多一點還是少一點<select id="sv-want"><option value="0" ${x && x.want ? '' : 'selected'}>照平常</option><option value="1" ${x && x.want === 1 ? 'selected' : ''}>想多排一點（想多賺）</option><option value="-1" ${x && x.want === -1 ? 'selected' : ''}>少排一點（這週比較忙）</option></select></label>
       <div class="two"><label class="field">這週最多幾小時（0＝不限）<input id="sv-max" type="number" inputmode="numeric" min="0" max="60" value="${x && x.max ? x.max : ''}" placeholder="例如 20"></label><label class="field">備註<input id="sv-note" maxlength="60" value="${x ? esc(x.note) : ''}" placeholder="例如：週四期末考"></label></div>
       <div class="acts"><button class="btn" data-act="close">取消</button><button class="btn p" data-act="svFillSend" data-id="${mon}" data-sid="${who}">送出</button></div>`;
   };
@@ -151,64 +152,116 @@
     return files;
   };
   const colNum = (ref) => { const m = /^([A-Z]+)/.exec(ref || ''); let n = 0; if (m) for (const ch of m[1]) n = n * 26 + (ch.charCodeAt(0) - 64); return n - 1; };
-  V.parseXLSX = async (buf) => {
+  // 每張工作表：照活頁簿裡的順序；隱藏的工作表只有在沒有別的時候才讀
+  V.parseXLSXBook = async (buf) => {
     const f = await unzip(buf, (n) => /^xl\/(sharedStrings\.xml|workbook\.xml|_rels\/workbook\.xml\.rels|worksheets\/sheet\d+\.xml)$/.test(n));
     const dp = new DOMParser();
     const xml = (s) => dp.parseFromString(s, 'application/xml');
     const strings = f['xl/sharedStrings.xml'] ? Array.from(xml(f['xl/sharedStrings.xml']).getElementsByTagName('si')).map((si) => Array.from(si.getElementsByTagName('t')).map((t) => t.textContent).join('')) : [];
-    // 第一張工作表：照 workbook 的順序找
-    let sheet = 'xl/worksheets/sheet1.xml';
+    let list = [];
     if (f['xl/workbook.xml'] && f['xl/_rels/workbook.xml.rels']) {
-      const first = xml(f['xl/workbook.xml']).getElementsByTagName('sheet')[0];
-      const rid = first && (first.getAttribute('r:id') || first.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id'));
-      const rel = Array.from(xml(f['xl/_rels/workbook.xml.rels']).getElementsByTagName('Relationship')).find((r) => r.getAttribute('Id') === rid);
-      if (rel) { const tg = rel.getAttribute('Target').replace(/^\/?(xl\/)?/, ''); if (f[`xl/${tg}`]) sheet = `xl/${tg}`; }
+      const rels = Array.from(xml(f['xl/_rels/workbook.xml.rels']).getElementsByTagName('Relationship'));
+      list = Array.from(xml(f['xl/workbook.xml']).getElementsByTagName('sheet')).map((sh) => {
+        const rid = sh.getAttribute('r:id') || sh.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
+        const rel = rels.find((r) => r.getAttribute('Id') === rid);
+        const tg = rel ? `xl/${rel.getAttribute('Target').replace(/^\/?(xl\/)?/, '')}` : '';
+        return { name: sh.getAttribute('name') || '', path: tg, hidden: /hidden/i.test(sh.getAttribute('state') || '') };
+      }).filter((x) => f[x.path]);
     }
-    if (!f[sheet]) sheet = Object.keys(f).filter((n) => /worksheets\/sheet\d+\.xml$/.test(n)).sort()[0];
-    if (!sheet) throw new Error('Excel 裡沒有工作表');
-    const rows = [];
-    Array.from(xml(f[sheet]).getElementsByTagName('row')).forEach((r) => {
-      const ri = (+r.getAttribute('r') || rows.length + 1) - 1;
-      const out = [];
-      Array.from(r.getElementsByTagName('c')).forEach((c, j) => {
-        const ci = c.getAttribute('r') ? colNum(c.getAttribute('r')) : j;
-        const t = c.getAttribute('t');
-        const v = c.getElementsByTagName('v')[0];
-        let val = '';
-        if (t === 's') val = strings[+(v ? v.textContent : 0)] || '';
-        else if (t === 'inlineStr') val = Array.from(c.getElementsByTagName('t')).map((x) => x.textContent).join('');
-        else val = v ? v.textContent : '';
-        out[ci] = val;
+    if (!list.length) list = Object.keys(f).filter((n) => /worksheets\/sheet\d+\.xml$/.test(n)).sort((x, y) => (+x.match(/(\d+)\.xml$/)[1]) - (+y.match(/(\d+)\.xml$/)[1])).map((n) => ({ name: '', path: n, hidden: false }));
+    if (!list.length) throw new Error('Excel 裡沒有工作表');
+    const read = (doc) => {
+      const rows = [];
+      Array.from(xml(doc).getElementsByTagName('row')).forEach((r) => {
+        const ri = (+r.getAttribute('r') || rows.length + 1) - 1;
+        const out = [];
+        Array.from(r.getElementsByTagName('c')).forEach((c, j) => {
+          const ci = c.getAttribute('r') ? colNum(c.getAttribute('r')) : j;
+          const t = c.getAttribute('t');
+          const v = c.getElementsByTagName('v')[0];
+          let val = '';
+          if (t === 's') val = strings[+(v ? v.textContent : 0)] || '';
+          else if (t === 'inlineStr') val = Array.from(c.getElementsByTagName('t')).map((x) => x.textContent).join('');
+          else val = v ? v.textContent : '';
+          out[ci] = val;
+        });
+        rows[ri] = Array.from(out, (x) => (x == null ? '' : x));
       });
-      rows[ri] = Array.from(out, (x) => (x == null ? '' : x));
-    });
-    return Array.from(rows, (r) => r || []).filter((r) => r.some((c) => String(c).trim() !== ''));
+      return Array.from(rows, (r) => r || []).filter((r) => r.some((c) => String(c).trim() !== ''));
+    };
+    const all = list.map((x) => ({ name: x.name, hidden: x.hidden, rows: read(f[x.path]) })).filter((x) => x.rows.length);
+    const shown = all.filter((x) => !x.hidden);
+    return (shown.length ? shown : all).map(({ name, rows }) => ({ name, rows }));
   };
-  V.readFile = async (file) => {
+  V.parseXLSX = async (buf) => { const b = await V.parseXLSXBook(buf); return b.length ? b[0].rows : []; };
+  // 有些系統匯出的「.xls」其實是網頁表格（HTML）：一樣讀得懂
+  const parseHTML = (text) => {
+    const doc = new DOMParser().parseFromString(text, 'text/html');
+    return Array.from(doc.querySelectorAll('table')).map((tb, i) => ({
+      name: tb.getAttribute('summary') || (i ? `表格 ${i + 1}` : ''),
+      rows: Array.from(tb.querySelectorAll('tr')).map((tr) => Array.from(tr.querySelectorAll('th,td')).map((td) => td.textContent.replace(/\s+/g, ' ').trim())).filter((r) => r.some((c) => c !== '')),
+    })).filter((x) => x.rows.length);
+  };
+  // Excel 2003 的「XML 試算表」：<Worksheet ss:Name><Table><Row><Cell ss:Index><Data>
+  const parseSSML = (text) => {
+    const doc = new DOMParser().parseFromString(text, 'application/xml');
+    const NS = 'urn:schemas-microsoft-com:office:spreadsheet';
+    const kids = (el, n) => Array.from(el.childNodes).filter((x) => x.localName === n);
+    return Array.from(doc.getElementsByTagNameNS(NS, 'Worksheet')).map((ws) => {
+      const rows = [];
+      Array.from(ws.getElementsByTagNameNS(NS, 'Row')).forEach((r) => {
+        const ix = +(r.getAttributeNS(NS, 'Index') || 0);
+        const ri = ix ? ix - 1 : rows.length;
+        const out = [];
+        let ci = 0;
+        kids(r, 'Cell').forEach((c) => {
+          const at = +(c.getAttributeNS(NS, 'Index') || 0);
+          if (at) ci = at - 1;
+          const d = kids(c, 'Data')[0];
+          let v = d ? d.textContent : '';
+          if (d && /DateTime/i.test(d.getAttributeNS(NS, 'Type') || '')) v = v.replace(/T00:00:00(\.000)?$/, '').replace(/^1899-12-31T(\d{2}:\d{2}).*$/, '$1');
+          out[ci] = v;
+          ci += 1;
+        });
+        rows[ri] = Array.from(out, (x) => (x == null ? '' : x));
+      });
+      return { name: ws.getAttributeNS(NS, 'Name') || '', rows: Array.from(rows, (x) => x || []).filter((x) => x.some((c) => String(c).trim() !== '')) };
+    }).filter((x) => x.rows.length);
+  };
+  // 一個檔案 → 幾張表：[{ name: 工作表名稱, rows }]。看檔案內容判斷，不只看副檔名
+  V.readBook = async (file) => {
     const buf = await file.arrayBuffer();
-    const name = file.name || '';
-    if (/\.xls$/i.test(name)) throw new Error('舊版 Excel（.xls）讀不了：請在 Excel「另存新檔」成 .xlsx 或 CSV');
     const b = new Uint8Array(buf);
-    if (b[0] === 0x50 && b[1] === 0x4b) return V.parseXLSX(buf); // zip（.xlsx）
-    return V.parseCSV(decode(buf));
+    if (b[0] === 0x50 && b[1] === 0x4b) return V.parseXLSXBook(buf); // zip（.xlsx）
+    if (OS.xlsIsCFB && OS.xlsIsCFB(b)) return OS.xls.read(buf); // 舊版 Excel（.xls）
+    const text = decode(buf);
+    if (/<Workbook[^>]*urn:schemas-microsoft-com:office:spreadsheet/.test(text)) return parseSSML(text);
+    if (/^\s*<(!doctype|html|table|\?xml)/i.test(text) && /<table/i.test(text)) return parseHTML(text);
+    if (/\.(xls|xlsx)$/i.test(file.name || '') && /[\u0000-\u0008]/.test(text.slice(0, 2000))) throw new Error('這個 Excel 檔讀不出來：請在 Excel「另存新檔」成 .xlsx 或 CSV 再試');
+    const rows = V.parseCSV(text);
+    return rows.length ? [{ name: '', rows }] : [];
   };
+  V.readFile = async (file) => { const b = await V.readBook(file); return b.length ? b[0].rows : []; };
   const IMP_TPL = {
     shifts: [['日期', '員工', '上班', '下班'], ['2026/12/14', '王小美', '10:30', '14:30'], ['2026/12/14', '林志豪', '16:30', '21:30']],
     days: [['日期', '營業額', '單數', '內用', '外帶', '外送'], ['2026/12/01', '48200', '232', '26000', '13500', '8700']],
     sales: [['日期', '品項', '數量', '金額'], ['2026/12/01', '紅燒牛肉麵', '35', '7000'], ['2026/12/01', '滷肉飯套餐', '28', '4200']],
     recipes: [['菜名', '食材', '用量', '售價'], ['紅燒牛肉麵', '牛腱', '0.12', '200'], ['紅燒牛肉麵', '拉麵條', '0.2', '']],
     counts: [['食材', '實盤'], ['牛腱', '6.5'], ['拉麵條', '22']],
+    ings: [['食材', '單位', '進價', '安全量', '標準量', '目前庫存', '供應商', '叫貨單位'], ['牛腱', 'kg', '380', '5', '12', '8', '東昇肉品', '1'], ['拉麵條', '包', '28', '15', '40', '30', '麵條行', '10']],
   };
   V.impTpl = (kind) => `﻿${IMP_TPL[kind].map((r) => r.join(',')).join('\r\n')}\r\n`;
-  const imp = { table: null, file: '', kind: '', date: '' };
+  // 這次放進來的：一個檔案、好幾個檔案、或一個 Excel 裡好幾張工作表，每張表是一項（items），一次預覽一項（cur）
+  const imp = { table: null, file: '', kind: '', date: '', guess: '', err: '', items: [], cur: -1 };
   V.impModal = (st, D, kind) => {
-    imp.table = null; imp.file = ''; imp.kind = kind || ''; imp.date = L.addDays(D.now.date, -1);
-    const kinds = [['', '自動判斷'], ...L.IMP_ORDER.map((k) => [k, L.IMP[k].name])];
+    imp.table = null; imp.file = ''; imp.kind = kind || ''; imp.date = L.addDays(D.now.date, -1); imp.guess = ''; imp.err = ''; imp.items = []; imp.cur = -1;
+    const kinds = [['', '自動判斷'], ...L.IMP_UI.map((k) => [k, L.IMP[k].name])];
     return `<h2>匯入檔案</h2>
-      <div class="drop" id="imp-drop"><p><b>把檔案拖進來</b>，或 <label class="btn sm">選檔案<input type="file" id="imp-file" accept=".xlsx,.csv,.tsv,.txt" hidden></label></p><p class="note">Excel（.xlsx）、CSV（UTF-8 或 Big5）。POS 匯出的報表直接放進來就可以。</p></div>
+      <div class="drop" id="imp-drop"><p><b>把檔案拖進來</b>，或 <label class="btn sm">選檔案<input type="file" id="imp-file" accept=".xlsx,.xls,.csv,.tsv,.txt,.xml,.htm,.html" multiple hidden></label></p><p class="note">Excel（.xlsx、舊版 .xls）、CSV（UTF-8 或 Big5）。可以一次放好幾個檔案，Excel 裡每張工作表都會讀；POS 匯出的報表直接放進來就可以。</p></div>
       <label class="field mt">或從 Excel 複製表格貼在這裡<textarea id="imp-paste" rows="3" placeholder="選取表格（含表頭）→ 複製 → 貼上"></textarea></label>
       <div class="filters mt" role="group" aria-label="資料種類">${kinds.map(([k, n]) => `<button data-act="impKind" data-v="${k}" aria-pressed="${imp.kind === k}">${n}</button>`).join('')}</div>
-      <p class="note mt">範本：${L.IMP_ORDER.map((k) => `<button class="lnk" data-act="impTpl" data-v="${k}">${L.IMP[k].name}</button>`).join('・')}（第一列是表頭，欄位順序不拘）</p>
+      <p class="note mt">範本：${L.IMP_UI.map((k) => `<button class="lnk" data-act="impTpl" data-v="${k}">${L.IMP[k].name}</button>`).join('・')}（第一列是表頭，欄位順序不拘）</p>
+      <div id="imp-q" class="mt"></div>
       <div id="imp-prev" class="mt"></div>
       <div class="acts"><button class="btn" data-act="close">取消</button><button class="btn p" data-act="impSend" id="imp-go" disabled>匯入</button></div>`;
   };
@@ -216,7 +269,8 @@
     const box = $('#imp-prev');
     const go = $('#imp-go');
     if (!box) return;
-    if (!imp.table || !imp.table.length) { box.innerHTML = ''; if (go) go.disabled = true; return; }
+    imp.R = null; imp.P = null;
+    if (!imp.table || !imp.table.length) { box.innerHTML = imp.err ? `<p class="warnbox">${esc(imp.file)}：${esc(imp.err)}</p>` : ''; if (go) go.disabled = true; return; }
     const R = L.impRead(st, imp.table, imp.kind || null);
     if (!R) {
       box.innerHTML = `<p class="warnbox">看不出是哪一種資料：第一列要有表頭，例如「日期、品項、數量」。可以先下載範本照著填，或在上面選資料種類。</p>`;
@@ -227,19 +281,21 @@
     const needDate = R.kind === 'sales' && R.map.date == null;
     const P = L.impRows(st, R.kind, R.raw, D.now, { date: imp.date });
     imp.R = R;
+    imp.P = P;
     const spec = L.IMP[R.kind];
     const fields = Object.keys(spec.cols).filter((f) => R.map[f] != null);
-    const FN = { date: '日期', who: '員工', s: '上班', e: '下班', span: '時間', rev: '營業額', orders: '單數', dine: '內用', take: '外帶', deliv: '外送', item: '品項', qty: '數量', amt: '金額', dish: '菜名', ing: '食材', price: '售價' };
+    const FN = { date: '日期', who: '員工', s: '上班', e: '下班', span: '時間', rev: '營業額', orders: '單數', dine: '內用', take: '外帶', deliv: '外送', item: '品項', qty: '數量', amt: '金額', dish: '菜名', ing: '食材', price: '售價', name: '食材', unit: '單位', cost: '進價', safety: '安全量', par: '標準量', stock: '目前庫存', sup: '供應商', step: '叫貨單位' };
     const dates = [];
     for (let k = 0; k <= 14; k += 1) dates.push(L.addDays(D.now.date, -k));
     box.innerHTML = `<p><b>${esc(spec.name)}</b>${imp.file ? `・${esc(imp.file)}` : ''}・表頭在第 ${R.head + 1} 列</p>
       <p class="note">對到的欄位：${fields.map((f) => `${FN[f]}＝「${esc(R.cols[R.map[f]])}」`).join('、')}</p>
-      ${needDate ? `<label class="field mt">這份報表是哪一天的<select id="imp-date">${dates.map((d) => `<option value="${d}" ${d === imp.date ? 'selected' : ''}>${L.dayLabel(d)}</option>`).join('')}</select></label>` : ''}
+      ${needDate ? `<label class="field mt">這份報表是哪一天的${imp.guess && imp.guess === imp.date ? '<span class="note">（從檔名或報表標題看出來的）</span>' : ''}<select id="imp-date">${dates.map((d) => `<option value="${d}" ${d === imp.date ? 'selected' : ''}>${L.dayLabel(d)}</option>`).join('')}</select></label>` : ''}
       <div class="kpis mt"><div class="kpi"><span class="l">可以匯入</span><span class="v">${P.rows.length} 列</span><span class="d">${P.rows.length ? esc(L.impSum(P)) : '沒有'}</span></div>
         <div class="kpi"><span class="l">看不懂</span><span class="v">${P.bad.length} 列</span><span class="d">${P.bad.length ? esc(`第 ${P.bad[0].line} 列：${P.bad[0].why}`) : '都看得懂'}</span></div>
         <div class="kpi"><span class="l">略過</span><span class="v">${P.skip.length} 列</span><span class="d">${P.skip.length ? esc(P.skip[0].why) : '沒有'}</span></div></div>
-      ${P.unknown.length ? `<p class="warnbox mt">對不到的名字：${esc(P.unknown.slice(0, 8).join('、'))}。先到「${R.kind === 'shifts' ? '人員' : '庫存叫貨'}」新增，或改成系統裡的名字再匯入。</p>` : ''}
-      ${P.add.length ? `<p class="note mt">菜單會新增：${esc(P.add.slice(0, 8).join('、'))}${P.add.length > 8 ? ` 等 ${P.add.length} 道` : ''}（之後到「菜單與配方」補配方）</p>` : ''}
+      ${P.unknown.length ? `<p class="warnbox mt">對不到的名字：${esc(P.unknown.slice(0, 8).join('、'))}。${R.kind === 'shifts' ? '先到「人員」新增' : '先匯入「食材清單」或到「庫存叫貨」新增'}，或改成系統裡的名字再匯入。</p>` : ''}
+      ${P.add.length && R.kind === 'ings' ? `<p class="note mt">會新增 ${P.add.length} 項食材：${esc(P.add.slice(0, 8).join('、'))}${P.add.length > 8 ? ' 等' : ''}；已經有的食材只更新表上有填的欄位。</p>` : ''}
+      ${P.add.length && R.kind !== 'ings' ? `<p class="note mt">菜單會新增：${esc(P.add.slice(0, 8).join('、'))}${P.add.length > 8 ? ` 等 ${P.add.length} 道` : ''}（之後到「菜單與配方」補配方）</p>` : ''}
       ${R.kind === 'counts' ? '<p class="note mt">匯入盤點＝做一次盤點：庫存改成表上的數字，用量照帳上算。</p>' : ''}
       ${R.kind === 'days' ? '<p class="note mt">已經有日結的日子會略過，不會蓋掉。</p>' : ''}
       ${R.kind === 'sales' ? '<p class="note mt">同一天同一道菜再匯一次會用新的數字（不會重複加）。</p>' : ''}
@@ -247,13 +303,82 @@
       ${R.raw.length > 8 ? `<p class="note">只列前 8 列，共 ${R.raw.length} 列</p>` : ''}`;
     if (go) { go.disabled = !P.rows.length; go.textContent = P.rows.length ? `匯入 ${P.rows.length} 列` : '匯入'; }
   };
-  const impTake = async (file, X) => {
-    try {
-      imp.table = await V.readFile(file);
-      imp.file = file.name || '';
-      if (imp.table.length > L.IMP_MAX + 10) { X.toast(`一次最多 ${L.IMP_MAX} 列，請分成幾個檔案`); imp.table = imp.table.slice(0, L.IMP_MAX + 10); }
-      impPreview(X.st, X.D);
-    } catch (e) { X.toast(e.message || '檔案讀不出來'); }
+  // 這一項看起來是什麼：種類、幾列、要不要選日期（給清單和「全部匯入」用）
+  // 同一批前面還沒匯入的「食材清單」：配方、盤點先當作這些食材已經有了（全部匯入時會先匯食材清單）
+  const pendIng = (st, D, it) => {
+    const names = [];
+    for (const x of imp.items) {
+      if (x === it) break;
+      if (x.done || x.err) continue;
+      const R = L.impRead(st, x.table, x.kind || null);
+      if (R && R.kind === 'ings') L.impRows(st, 'ings', R.raw, D.now).add.forEach((n) => names.push(n));
+    }
+    return names;
+  };
+  const itemInfo = (st, D, it) => {
+    if (it.err) return { st: it.err };
+    const R = L.impRead(st, it.table, it.kind || null);
+    if (!R) return { st: '看不出是哪一種資料' };
+    const date = it.date || it.guess || '';
+    const needDate = R.kind === 'sales' && R.map.date == null;
+    const pend = R.kind === 'recipes' || R.kind === 'counts' ? pendIng(st, D, it) : [];
+    const st2 = pend.length ? { ...st, ing: st.ing.concat(pend.map((name, i) => ({ id: `tmp${i}`, name }))) } : st;
+    const P = L.impRows(st2, R.kind, R.raw, D.now, { date: date || L.addDays(D.now.date, -1) });
+    const ready = !it.done && P.rows.length > 0 && (!needDate || !!date);
+    return { R, P, ready, st: it.done ? `${L.IMP[R.kind].name}・匯入 ${it.n} 列` : `${L.IMP[R.kind].name}・${P.rows.length} 列${pend.length ? '（等食材清單先匯入）' : ''}${needDate ? (date ? `・${L.md(date)}` : '・要選日期') : ''}` };
+  };
+  const impQueue = (st, D) => {
+    const box = $('#imp-q');
+    if (!box) return;
+    if (imp.items.length < 2) { box.innerHTML = ''; return; }
+    const info = imp.items.map((it) => itemInfo(st, D, it));
+    const ready = info.filter((x) => x.ready).length;
+    const files = new Set(imp.items.map((x) => x.file)).size;
+    box.innerHTML = `<div class="impq"><p class="note">這次放進來 ${files} 個檔案、${imp.items.length} 張表：點一張看預覽，匯入後自動跳到下一張。${info.some((x) => /要選日期/.test(x.st)) ? '沒有日期的銷售報表要一張一張選日期。' : ''}</p>
+      <div class="list" role="group" aria-label="這次放進來的檔案">${imp.items.map((it, i) => `<button class="li${i === imp.cur ? ' on' : ''}" data-act="impPick" data-i="${i}" aria-pressed="${i === imp.cur}"><span class="m"><b>${esc(it.label)}</b><span class="note">${esc(info[i].st)}</span></span>${it.done ? '<span class="chip green">已匯入</span>' : ''}</button>`).join('')}</div>
+      ${ready > 1 ? `<button class="btn sm mt" data-act="impAll">全部匯入（${ready} 張）</button>` : ''}</div>`;
+  };
+  const impPick = (i, X) => {
+    const it = imp.items[i];
+    if (!it) return;
+    imp.cur = i;
+    imp.table = it.table; imp.file = it.label; imp.err = it.err || ''; imp.kind = it.kind || '';
+    imp.guess = it.guess || ''; imp.date = it.date || it.guess || L.addDays(X.D.now.date, -1);
+    document.querySelectorAll('#modal [data-act="impKind"]').forEach((el) => el.setAttribute('aria-pressed', String(el.dataset.v === imp.kind)));
+    impPreview(X.st, X.D);
+    impQueue(X.st, X.D);
+  };
+  // 讀進來：每個檔案、每張工作表各一項；找得到種類的第一項先預覽
+  const impTake = async (files, X) => {
+    const list = Array.from(files || []);
+    if (list.length > 31) X.toast('一次最多 31 個檔案，先讀前 31 個');
+    const items = [];
+    for (const f of list.slice(0, 31)) {
+      try {
+        const book = await V.readBook(f);
+        if (!book.length) items.push({ file: f.name, label: f.name, table: [], err: '檔案裡沒有資料' });
+        book.forEach((sh) => items.push({ file: f.name, label: book.length > 1 && sh.name ? `${f.name}・${sh.name}` : f.name, table: sh.rows }));
+      } catch (e) { items.push({ file: f.name, label: f.name, table: [], err: e.message || '檔案讀不出來' }); }
+    }
+    if (items.some((it) => it.table.length > L.IMP_MAX + 10)) X.toast(`一張表一次最多 ${L.IMP_MAX} 列，多的請分成幾個檔案`);
+    items.forEach((it) => {
+      it.table = it.table.slice(0, L.IMP_MAX + 10);
+      const R = it.table.length ? L.impRead(X.st, it.table, null) : null;
+      it.guess = L.impGuessDate([it.label, ...it.table.slice(0, R ? R.head : 3).map((r) => r.join(' '))], X.D.now);
+      it.ord = R ? L.IMP_UI.indexOf(R.kind) : 99;
+    });
+    // 照建議的順序排：食材清單 → 配方 → 日結 → 每道菜銷售 → 班表 → 盤點（配方要對得到食材）
+    items.sort((a, b) => a.ord - b.ord);
+    imp.items = items;
+    const first = items.findIndex((it) => !it.err && L.impRead(X.st, it.table, imp.kind || null));
+    if (imp.kind && first >= 0) items[first].kind = imp.kind;
+    impPick(first >= 0 ? first : 0, X);
+    if (items.length === 1 && items[0].err) X.toast(items[0].err);
+  };
+  // 匯入完這一項：跳到下一項還沒匯入、看得懂的
+  const impNext = (X) => {
+    const n = imp.items.findIndex((it, i) => i !== imp.cur && !it.done && !it.err && L.impRead(X.st, it.table, it.kind || null));
+    if (n >= 0) impPick(n, X); else impQueue(X.st, X.D);
   };
 
   /* ================= 報表頁：每道菜銷售、匯入紀錄 ================= */
@@ -272,6 +397,38 @@
     return `<section class="pn mt" id="imports"><h2>匯入紀錄<span class="r"><button class="btn sm" data-act="impOpen">匯入檔案</button></span></h2>
       ${list.length ? `<div class="list">${list.slice(0, 8).map((x) => `<div class="li"><button class="m" ${whyAttr('imp', x.id)}><b>${esc(L.IMP[x.kind].name)}${x.file ? `・${esc(x.file)}` : ''}</b><p>${esc(x.sum)}・${x.undone ? '已復原' : `匯入 ${x.n} 列${x.skip ? `、略過 ${x.skip} 列` : ''}`}・${L.md(x.date)} ${hm(x.t)} ${nm(st, x.by)}</p></button>${x.undo && !x.undone ? `<button class="btn sm" data-act="impUndo" data-id="${x.id}">復原</button>` : ''}</div>`).join('')}</div>`
         : '<p class="empty" data-nowhy>可以匯入：班表、日結、每道菜銷售、配方、盤點。把 Excel 或 CSV 拖進任何一頁就會打開匯入。</p>'}</section>`;
+  };
+
+  /* ================= 報表頁：菜單分析（第二十三輪） ================= */
+  V.mixSection = (st, D) => {
+    if (!D.mgr) return '';
+    const X = L.menuMix(st, D.now);
+    if (!X.has.length) {
+      return `<section class="pn mt" id="mix"><h2>菜單分析：賣幾份 × 每份賺多少</h2><p class="empty" data-nowhy>要有每道菜的銷售和配方才算得出來：打烊後從 POS 匯出「商品銷售報表」拖進來，再到「庫存叫貨」的菜單與配方補上每份用多少食材。</p></section>`;
+    }
+    const m0 = (v) => money(Math.round(v));
+    const tag = (x) => `${esc(x.name)}<small>${esc(L.MIX_CAT[x.cat])}</small>`;
+    const box = (k) => {
+      const C = L.MIX[k];
+      const list = X.has.filter((x) => x.cls === k).sort((p, q) => q.profit - p.profit);
+      return `<div class="mq"><h3>${C.name}<small>${C.desc}</small></h3>
+        ${list.length ? `<div class="mql">${list.map((x) => `<button class="lnk" ${whyAttr('mix', x.id)}><b>${tag(x)}</b><span>每份賺 ${m0(x.margin)}・每天 ${r1(x.perDay)} 份</span></button>`).join('')}</div>` : '<p class="note" data-nowhy>沒有</p>'}
+        <p class="note" data-nowhy>${C.todo}</p></div>`;
+    };
+    const one = Object.values(X.cats).filter((g) => g.n === 1).map((g) => g.list[0]);
+    return `<section class="pn mt" id="mix"><h2>菜單分析：賣幾份 × 每份賺多少<span class="r"><button class="lnk" ${whyAttr('mixAll', '')}>照配方算的食材成本率 ${pct(X.rate, 1)}</button></span></h2>
+      <p class="note" data-nowhy>近 ${X.n} 天的每道菜銷售 × 配方 × 食材單價。主餐、小菜、飲料分開比（飲料本來就一杯賺得少、點的人多）。</p>
+      <div class="mixq mt">${['star', 'plow', 'puzzle', 'dog'].map(box).join('')}</div>
+      ${one.length ? `<p class="note mt">${one.map((x) => `<button class="lnk" ${whyAttr('mix', x.id)}>${esc(x.name)} 每份賺 ${m0(x.margin)}</button>`).join('、')}<span data-nowhy>（這一類只有一道，不分）</span></p>` : ''}
+      ${X.ideas.length ? `<h3 class="mt">可以先試的（照現在的份數估一個月）</h3><div class="list">${X.ideas.slice(0, 3).map((d) => `<div class="li"><button class="m" ${whyAttr('mixIdea', d.x.id)}><b>${esc(d.x.name)}：${d.kind === 'up' ? '每份漲 10 元' : '請店員推薦、每天多賣 3 份'}</b><p>一個月約多 ${money(d.amt)}</p></button></div>`).join('')}</div>` : ''}
+      <details class="mt"><summary data-nowhy>每道菜的成本和毛利（${X.list.length} 道）</summary>
+      <div class="scroll mt"><table class="mix"><thead data-nowhy><tr><th>菜</th><th class="n">售價</th><th class="n">每份成本</th><th class="n">每份賺</th><th class="n">毛利率</th><th class="n">近 ${X.n} 天</th><th class="n">賺了</th><th>分類</th></tr></thead><tbody>${X.list.slice().sort((p, q) => (q.profit || 0) - (p.profit || 0)).map((x) => `<tr>
+        <td><b data-nowhy>${esc(x.name)}</b></td>
+        <td class="n"><button class="lnk" ${whyAttr('mix', x.id)}>${money(x.price)}</button></td>
+        ${x.c ? `<td class="n"><button class="lnk" ${whyAttr('mix', x.id)}>NT$${(Math.round(x.cost * 10) / 10).toLocaleString('en-US')}</button></td><td class="n"><button class="lnk" ${whyAttr('mix', x.id)}>${m0(x.margin)}</button></td><td class="n"><button class="lnk" ${whyAttr('mix', x.id)}>${pct(x.rate)}</button></td>` : '<td class="n" colspan="3"><button class="lnk note" data-act="menuOpen" data-id="' + x.id + '">補配方</button></td>'}
+        <td class="n"><button class="lnk" ${whyAttr('mix', x.id)}>${x.qty.toLocaleString('en-US')} 份</button></td>
+        <td class="n">${x.c ? `<button class="lnk" ${whyAttr('mix', x.id)}>${m0(x.profit)}</button>` : '—'}</td>
+        <td>${x.cls ? `<button class="lnk note" ${whyAttr('mixCls', x.cat)}>${L.MIX[x.cls].name}</button>` : '<span class="note">—</span>'}</td></tr>`).join('')}</tbody></table></div></details></section>`;
   };
 
   /* ================= ③ 庫存頁：叫貨建議、菜單與配方 ================= */
@@ -347,25 +504,68 @@
   };
 
   /* ================= ⑤ 行銷（建議頁） ================= */
+  // 行銷頁（第二十三輪）：小提醒（先做成本低的）、照資料推薦（考慮成本）、活動成效、策略庫（線上／線下，照成本排）
+  const costChip = (c) => `<span class="chip${c.tier === 0 ? ' green' : c.tier >= 3 ? ' red' : ''}">${c.tierName}</span>`;
+  const recLi = (st, D, x) => `<div class="li"><button class="m" ${whyAttr('mktRec', x.id)}><b>${esc(x.title)}</b><p>${esc(x.why[0])}</p><p class="note">成本：${esc(x.cost.text)}${x.alt ? `・更便宜的：${esc(x.alt.x.name)}（${esc(x.alt.c.tierName)}）` : ''}</p></button>${costChip(x.cost)}<button class="btn sm" data-act="campOpen" data-id="${x.mk}">開始</button></div>`;
+  const campLi = (st, D, cp) => {
+    const E = L.campEffect(st, cp, D.now);
+    const roi = E.roi != null && E.n ? `・每花 1 元多賺 ${E.roi >= 0 ? '' : '−'}${Math.abs(E.roi).toFixed(1)} 元` : '';
+    return `<div class="li"><button class="m" ${whyAttr('camp', cp.id)}><b>${esc(cp.name)}</b><p>${L.md(cp.from)}–${cp.to ? L.md(cp.to) : '進行中'}・${E.n ? `單數 ${E.lift >= 0 ? '+' : ''}${pct(E.liftPct, 1)}、營收 ${E.revLift >= 0 ? '+' : '−'}${money(Math.abs(E.revLift))}${cp.cost ? `・花 ${money(cp.cost)}${roi}` : '・沒花錢'}` : '還沒有日結可以比'}</p></button>${E.running && !cp.to ? `<button class="btn sm" data-act="campEnd" data-id="${cp.id}">結束</button>` : ''}</div>`;
+  };
+  const libCol = (st, D, ch) => {
+    const running = new Set((st.camps || []).filter((x) => !x.to || x.to >= D.now.date).map((x) => x.mk));
+    const list = L.MKT.filter((x) => x.ch === ch).map((x) => ({ x, c: L.mktCost(st, D.now, x) })).sort((p, q) => p.c.hi - q.c.hi || p.c.lo - q.c.lo);
+    return `<div class="mkcol"><h3 data-nowhy>${ch === 'online' ? '線上活動' : '線下活動'}<small>${list.length} 個・照成本由低到高</small></h3><div class="list">${list.map(({ x, c }) => `<div class="li mkli"><div class="m"><b data-nowhy>${esc(x.name)}</b>
+      <p><button class="lnk" ${whyAttr('mktCost', x.id)}>成本：${esc(c.text)}</button></p>
+      <p class="note" data-nowhy>${esc(c.what)}</p>
+      <details data-nowhy><summary>怎麼做・看什麼</summary><ol>${x.how.map((h) => `<li>${esc(h)}</li>`).join('')}</ol><p class="note">目的：${esc(L.MKT_GOAL[x.goal])}・看成效：${esc(x.kpi)}</p></details></div>
+      <div class="mkr">${costChip(c)}${running.has(x.id) ? '<span class="chip">進行中</span>' : `<button class="btn sm" data-act="campOpen" data-id="${x.id}">開始</button>`}</div></div>`).join('')}</div></div>`;
+  };
+  const MKT_TIP = '小提醒：先從成本低的做起。免費的（Google 商家貼文、店員推薦、IG 短影音）先做 2 週，看單數有沒有變多；要花錢的活動，多出來的毛利要大於花費才划算，一次只開一個，才看得出是哪個有效。';
   V.mktSection = (st, D) => {
     const recs = L.mktRecs(st, D.now);
     const camps = st.camps || [];
-    const lib = (ch) => L.MKT.filter((x) => x.ch === ch).map((x) => `<div class="li"><div class="m"><b>${esc(x.name)}</b><p>${esc(x.how.join('；'))}</p><p class="note">花費：${esc(x.cost)}・看：${esc(x.kpi)}</p></div><button class="btn sm" data-act="campOpen" data-id="${x.id}">開始</button></div>`).join('');
-    return `<section class="pn mt" id="mkt"><h2>行銷<span class="r"><button class="btn sm" data-act="campOpen">記錄活動</button></span></h2>
-      <h3 style="font-size:15px">照店裡的資料推薦</h3>
-      ${recs.length ? `${recs[0].warn ? `<button class="warnbox lnk" ${whyAttr('mktRec', recs[0].id)}>${esc(recs[0].warn)}</button>` : ''}<div class="list">${recs.map((x) => `<div class="li"><button class="m" ${whyAttr('mktRec', x.id)}><b>${esc(x.title)}</b><p>${esc(x.why[0])}</p></button><button class="btn sm" data-act="campOpen" data-id="${x.mk}">開始</button></div>`).join('')}</div>` : '<p class="empty" data-nowhy>資料還不夠（要 2 週以上的日結），或推薦的活動都在進行中。</p>'}
+    return `<section class="pn mt" id="mkt"><h2>照店裡的資料推薦<span class="r"><button class="btn sm" data-act="campOpen">記錄活動</button></span></h2>
+      <p class="tipbox" data-nowhy>${MKT_TIP}</p>
+      ${recs.length ? `${recs[0].warn ? `<button class="warnbox lnk mt" ${whyAttr('mktRec', recs[0].id)}>${esc(recs[0].warn)}</button>` : ''}<div class="list mt">${recs.map((x) => recLi(st, D, x)).join('')}</div>` : '<p class="empty" data-nowhy>資料還不夠（要 2 週以上的日結），或推薦的活動都在進行中。</p>'}
       <h3 class="mt" style="font-size:15px">活動成效</h3>
-      ${camps.length ? `<div class="list">${camps.slice(0, 8).map((cp) => { const E = L.campEffect(st, cp, D.now); return `<div class="li"><button class="m" ${whyAttr('camp', cp.id)}><b>${esc(cp.name)}</b><p>${L.md(cp.from)}–${cp.to ? L.md(cp.to) : '進行中'}・${E.n ? `單數 ${E.lift >= 0 ? '+' : ''}${pct(E.liftPct, 1)}、營收 ${E.revLift >= 0 ? '+' : '−'}${money(Math.abs(E.revLift))}${cp.cost ? `・花 ${money(cp.cost)}` : ''}` : '還沒有日結可以比'}</p></button>${E.running && !cp.to ? `<button class="btn sm" data-act="campEnd" data-id="${cp.id}">結束</button>` : ''}</div>`; }).join('')}</div>`
-        : '<p class="empty" data-nowhy>還沒有活動紀錄。開始一個活動，系統會拿活動期間和開始前 4 週的同一個星期幾比，看單數和營收有沒有變多。</p>'}
-      <details class="mt" data-nowhy><summary>策略庫（線上 ${L.MKT.filter((x) => x.ch === 'online').length}・線下 ${L.MKT.filter((x) => x.ch === 'offline').length}）</summary>
-        <h3 class="mt" style="font-size:15px">線上</h3><div class="list">${lib('online')}</div>
-        <h3 class="mt" style="font-size:15px">線下</h3><div class="list">${lib('offline')}</div></details></section>`;
+      ${camps.length ? `<div class="list">${camps.slice(0, 8).map((cp) => campLi(st, D, cp)).join('')}</div>`
+        : '<p class="empty" data-nowhy>還沒有活動紀錄。開始一個活動，系統會拿活動期間和開始前 4 週的同一個星期幾比，看單數和營收有沒有變多。</p>'}</section>
+      <section class="pn mt" id="mklib"><h2 data-nowhy>可以做的活動（線上 ${L.MKT.filter((x) => x.ch === 'online').length}・線下 ${L.MKT.filter((x) => x.ch === 'offline').length}）</h2>
+      <p class="note" data-nowhy>成本分四級：免費（只花時間）、千元內、五千內、要預算。每個活動寫了花的是哪一種成本：時間、印刷、食材、折扣（少收的錢）、現金（廣告費）。</p>
+      <div class="mklib mt">${libCol(st, D, 'online')}${libCol(st, D, 'offline')}</div></section>`;
+  };
+  V.mkt = (st, D) => {
+    const recs = L.mktRecs(st, D.now);
+    const run = (st.camps || []).filter((x) => !x.to || x.to >= D.now.date);
+    const M = L.month(st, D.now);
+    const spent = sum((st.camps || []).filter((x) => x.from.slice(0, 7) === D.now.date.slice(0, 7)), (x) => x.cost || 0);
+    return `<div class="head"><div><h1>行銷</h1><p>${L.dayLabel(D.now.date)}・${esc(st.store.name)}・線上和線下活動、每個要花多少、做了有沒有用</p></div></div>
+      <div class="kpis"><button class="kpi lnk" ${whyAttr('mktRecAll', '')}><span class="l">推薦</span><span class="v">${recs.length} 個</span><span class="d">${recs.filter((x) => x.cost.tier === 0).length} 個免費</span></button>
+        <div class="kpi"><span class="l">進行中</span><span class="v" data-nowhy>${run.length} 個</span><span class="d" data-nowhy>${run.length ? esc(run.map((x) => x.name).slice(0, 2).join('、')) : '沒有'}</span></div>
+        <button class="kpi lnk" ${whyAttr('mktSpent', '')}><span class="l">本月行銷花費</span><span class="v">${money(spent)}</span><span class="d">營收的 ${pct(M.rev ? spent / M.rev : 0, 1)}</span></button></div>
+      ${V.mktSection(st, D)}`;
+  };
+  // 建議頁：只放前 2 個推薦，連到行銷頁
+  V.mktTop = (st, D) => {
+    const recs = L.mktRecs(st, D.now);
+    if (!recs.length) return '';
+    return `<section class="pn mt" id="mktTop"><h2>行銷推薦<span class="r"><button class="lnk" data-act="go" data-v="mkt" data-nowhy>到行銷頁 ›</button></span></h2><div class="list">${recs.slice(0, 2).map((x) => recLi(st, D, x)).join('')}</div></section>`;
+  };
+  // 選了策略：寫出成本是哪一種、大約多少；同樣的目的有更便宜、最近沒做過的，提醒先做那個
+  V.campInfo = (st, D, mk) => {
+    const x = L.mktOf(mk);
+    if (!x) return '';
+    const c = L.mktCost(st, D.now, x);
+    const ch = L.mktCheaper(st, D.now, x.id).slice(0, 2);
+    return `<p class="note">成本：${esc(c.text)}・${esc(c.what)}</p>${ch.length ? `<p class="tipbox mt">小提醒：同樣是要「${esc(L.MKT_GOAL[x.goal])}」，可以先試成本更低的：${ch.map((y) => `${esc(y.x.name)}（${y.c.hi === 0 ? '免費' : esc(y.c.text)}）`).join('、')}。</p>` : ''}`;
   };
   V.campModal = (st, D, mk) => {
     const opts = [];
     for (let k = -30; k <= 14; k += 1) opts.push(L.addDays(D.now.date, k));
     return `<h2>記錄行銷活動</h2>
-      <label class="field">策略<select id="cp-mk"><option value="">自訂（下面填名稱）</option>${L.MKT.map((x) => `<option value="${x.id}" ${x.id === mk ? 'selected' : ''}>${x.ch === 'online' ? '線上' : '線下'}・${esc(x.name)}</option>`).join('')}</select></label>
+      <label class="field">策略<select id="cp-mk"><option value="">自訂（下面填名稱）</option>${['online', 'offline'].map((ch) => `<optgroup label="${ch === 'online' ? '線上活動' : '線下活動'}">${L.MKT.filter((x) => x.ch === ch).map((x) => `<option value="${x.id}" ${x.id === mk ? 'selected' : ''}>${esc(x.name)}（${esc(L.mktCost(st, D.now, x).tierName)}）</option>`).join('')}</optgroup>`).join('')}</select></label>
+      <div id="cp-info">${V.campInfo(st, D, mk)}</div>
       <label class="field">名稱（選填，沒填用策略名稱）<input id="cp-name" maxlength="30" placeholder="例如：12 月 IG 廣告"></label>
       <div class="two"><label class="field">開始<select id="cp-from">${opts.map((d) => `<option value="${d}" ${d === D.now.date ? 'selected' : ''}>${L.dayLabel(d)}</option>`).join('')}</select></label>
         <label class="field">結束（選填）<select id="cp-to"><option value="">還沒決定</option>${opts.concat(Array.from({ length: 30 }, (_, k) => L.addDays(D.now.date, 15 + k))).map((d) => `<option value="${d}">${L.dayLabel(d)}</option>`).join('')}</select></label></div>
@@ -385,24 +585,91 @@
     a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   };
+  /* ================= 教學：先填哪裡、再填哪裡 ================= */
+  const gBtn = (x) => {
+    if (!x.go) return '';
+    const label = x.done || x.info ? '去看' : x.opt ? '去設定' : '去填';
+    const attrs = x.go.act ? `data-act="${esc(x.go.act)}"` : `data-act="goTo" data-v="${esc(x.go.v)}"${x.go.id ? ` data-id="${esc(x.go.id)}"` : ''}`;
+    return `<button class="btn sm ${!x.done && !x.opt && !x.info ? 'p' : ''}" ${attrs}>${label}<span class="vh">：${esc(x.title)}</span> ›</button>`;
+  };
+  const gLi = (x, i, next) => `<li class="gs ${x.done ? 'done' : ''} ${x === next ? 'next' : ''}" id="g-${esc(x.k)}"><span class="gn" aria-hidden="true">${x.done ? '✓' : i}</span><div class="gm"><b>${esc(x.title)}</b>${x.done ? ' <span class="chip green">已完成</span>' : x === next ? ' <span class="chip amber">下一步</span>' : x.info ? ' <span class="chip">隨時可以</span>' : x.opt ? ' <span class="chip">選填</span>' : ''}
+      <p class="gw">在哪裡：${esc(x.where)}</p><p class="note">為什麼：${esc(x.why)}</p><p class="gst">${esc(x.sub)}</p></div><div class="ga">${gBtn(x)}</div></li>`;
+  const IMP_TIP = '一次可以放好幾個檔：Excel（.xlsx、舊的 .xls，每個工作表都會讀）、CSV、TSV、文字檔。建議的順序：食材清單 → 配方 → 日結 → 每道菜銷售 → 班表；配方要對得到食材，所以食材先。每次匯入都可以在「匯入紀錄」復原。';
+  V.guide = (st, D) => {
+    const all = L.guide(st, D);
+    const firstPh = D.mgr ? 'set' : 'me';
+    const setup = all.filter((x) => x.ph === firstPh && !x.opt);
+    const next = all.find((x) => !x.done && !x.opt && (x.ph === firstPh || x.ph === 'me')) || all.find((x) => !x.done && !x.opt) || null;
+    const doneN = setup.filter((x) => x.done).length;
+    const phs = [...new Set(all.map((x) => x.ph))];
+    let n = 0;
+    return `<div class="head"><div><h1>使用教學</h1><p>${L.dayLabel(D.now.date)}・${esc(st.store.name)}・先填哪裡、再填哪裡，做好的會自動打勾</p></div></div>
+      <div class="kpis"><button class="kpi lnk" ${whyAttr('guide', '')}><span class="l">${D.mgr ? '開店設定' : '第一次登入'}</span><span class="v">${doneN}/${setup.length} 步</span><span class="d">${doneN === setup.length ? '都完成了' : `還差 ${setup.length - doneN} 步`}</span></button>
+        ${next ? `<div class="kpi gnext"><span class="l">下一步</span><span class="v" data-nowhy>${esc(next.title)}</span><span class="d">${esc(next.where)}</span><span class="mt">${gBtn(next)}</span></div>` : '<div class="kpi"><span class="l">下一步</span><span class="v">沒有了</span><span class="d">照「今天」頁的流程每天做就好</span></div>'}</div>
+      <p class="banner" data-nowhy>${D.mgr ? '照 1、2、3 的順序填：前面的資料後面會用到（例如配方要先有食材、排班要先有員工）。每一步都可以先跳過，之後再回來補；系統會照店裡實際的資料判斷做好了沒有。' : '先把自己的帳號弄好，之後每天照「今天」頁的流程按就好。'}</p>
+      ${phs.map((ph) => `<section class="pn mt" id="gp-${ph}"><h2>${esc(L.GUIDE_PH[ph][0])}<span class="r" data-nowhy>${esc(L.GUIDE_PH[ph][1])}</span></h2>
+        <ol class="guide" data-nowhy>${all.filter((x) => x.ph === ph).map((x) => { n += 1; return gLi(x, n, next); }).join('')}</ol>
+        ${ph === 'set' ? `<p class="tipbox mt" data-nowhy>匯入檔案：${esc(IMP_TIP)}</p>` : ''}
+        ${ph === 'grow' ? `<p class="tipbox mt" data-nowhy>${esc(MKT_TIP)}</p>` : ''}</section>`).join('')}`;
+  };
+  // 今天頁：設定還沒做完時，提醒下一步
+  V.guideTop = (st, D) => {
+    const left = L.guideLeft(st, D);
+    if (!left.length) return '';
+    const x = left[0];
+    return `<section class="pn" id="guidetop"><h2>${D.mgr ? '開店設定' : '第一次登入'}還差 <button class="lnk" ${whyAttr('guide', '')}>${left.length} 步</button><span class="r"><button class="lnk" data-act="go" data-v="guide" data-nowhy>看教學 ›</button></span></h2>
+      <div class="list"><div class="li"><span class="dot mid"></span><div class="m" data-nowhy><b>下一步：${esc(x.title)}</b><p>${esc(x.where)}・${esc(x.sub)}</p></div>${gBtn(x)}</div></div></section>`;
+  };
+
   V.acts = {
+    // 換頁後捲到那一段，閃一下讓人看到
+    goTo: (d, b, X) => {
+      X.go(d.v);
+      if (!d.id) return;
+      let k = 0;
+      const find = () => {
+        const el = document.getElementById(d.id);
+        if (el && document.querySelector('main').contains(el)) { el.scrollIntoView({ block: 'start' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600); return; }
+        if ((k += 1) < 30) requestAnimationFrame(find);
+      };
+      requestAnimationFrame(find);
+    },
     svSendOpen: (d, b, X) => X.m(V.svSendModal(X.st, X.D)),
     svSend: (d, b, X) => X.run('surveySend', { mon: d.id, due: $('#sv-due').value }),
     svFillOpen: (d, b, X) => X.m(V.svModal(X.st, X.D, d.id || L.svMon(X.D.now), d.sid || null)),
     svFillSend: (d, b, X) => {
       const max = $('#sv-max').value;
-      X.run('surveyFill', { mon: d.id, sid: d.sid, d: svRead(), max: max === '' ? 0 : +max, note: $('#sv-note').value });
+      X.run('surveyFill', { mon: d.id, sid: d.sid, d: svRead(), max: max === '' ? 0 : +max, want: +(($('#sv-want') || { value: 0 }).value), note: $('#sv-note').value });
     },
     svRemind: (d, b, X) => X.run('surveyRemind', { mon: d.id }),
     svRun: (d, b, X) => { if (!X.D.v.shifts.some((x) => x.w === 1) || X.sure('照問卷重新排下週的班？下週現在的草稿會換掉。')) X.run('surveyRun', { mon: d.id }).then((ok) => { if (ok) { ui.week = 1; X.go('schedule'); } }); },
     svWeek: (d, b, X) => { ui.week = 1; X.close(); X.go('schedule'); },
     svCopy: (d, b, X) => { const t = d.v; (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => X.toast('已複製問卷連結，貼到 LINE 群組就可以')).catch(() => window.prompt('複製這個連結', t)); },
     impOpen: (d, b, X) => X.m(V.impModal(X.st, X.D, d.v || '')),
-    impKind: (d, b, X) => { imp.kind = d.v; document.querySelectorAll('#modal [data-act="impKind"]').forEach((el) => el.setAttribute('aria-pressed', String(el.dataset.v === d.v))); impPreview(X.st, X.D); },
+    impKind: (d, b, X) => { imp.kind = d.v; if (imp.items[imp.cur]) imp.items[imp.cur].kind = d.v; document.querySelectorAll('#modal [data-act="impKind"]').forEach((el) => el.setAttribute('aria-pressed', String(el.dataset.v === d.v))); impPreview(X.st, X.D); impQueue(X.st, X.D); },
+    impPick: (d, b, X) => impPick(+d.i, X),
+    impAll: async (d, b, X) => {
+      let k = 0;
+      let rows = 0;
+      for (let i = 0; i < imp.items.length; i += 1) {
+        const it = imp.items[i];
+        const x = itemInfo(X.st, X.D, it);
+        if (!x.ready) continue;
+        const ok = await X.run('importData', { kind: x.R.kind, rows: x.R.raw, file: it.label, date: it.date || it.guess || null }, true);
+        if (!ok) break;
+        it.done = true; it.n = x.P.rows.length; k += 1; rows += x.P.rows.length;
+      }
+      if (k) X.toast(`全部匯入：${k} 張表、${rows} 列；每一張都可以在「匯入紀錄」復原`);
+      impNext(X);
+    },
     impTpl: (d) => download(`restaurant-template-${d.v}.csv`, V.impTpl(d.v)), // 檔名用英文：有些瀏覽器下載 blob 時中文檔名會變成沒有副檔名的 download
-    impSend: (d, b, X) => {
+    impSend: async (d, b, X) => {
       if (!imp.R) return;
-      X.run('importData', { kind: imp.R.kind, rows: imp.R.raw, file: imp.file, date: imp.date });
+      const it = imp.items[imp.cur];
+      const n = imp.P ? imp.P.rows.length : 0;
+      const more = imp.items.some((x, i) => i !== imp.cur && !x.done && !x.err);
+      const ok = await X.run('importData', { kind: imp.R.kind, rows: imp.R.raw, file: imp.file, date: imp.date }, more);
+      if (ok && it && more) { it.done = true; it.n = n; impNext(X); }
     },
     impUndo: (d, b, X) => { if (X.sure('復原這次匯入？匯入的資料會拿掉。')) X.run('importUndo', { id: d.id }); },
     planOpen: (d, b, X) => X.m(V.planModal(X.st, X.D)),
@@ -442,14 +709,16 @@
   // 下拉選單、檔案、貼上
   V.onChange = (t, X) => {
     if (t.matches('[data-svd]')) { const sp = t.closest('.svd').querySelector('.svc'); if (sp) sp.hidden = t.value !== 'custom'; return true; }
-    if (t.id === 'imp-file' && t.files && t.files[0]) { impTake(t.files[0], X); return true; }
-    if (t.id === 'imp-date') { imp.date = t.value; impPreview(X.st, X.D); return true; }
+    if (t.id === 'imp-file' && t.files && t.files.length) { impTake(t.files, X); return true; }
+    if (t.id === 'cp-mk') { const box = $('#cp-info'); if (box) box.innerHTML = V.campInfo(X.st, X.D, t.value); return true; }
+    if (t.id === 'imp-date') { imp.date = t.value; if (imp.items[imp.cur]) imp.items[imp.cur].date = t.value; impPreview(X.st, X.D); impQueue(X.st, X.D); return true; }
     return false;
   };
   V.onInput = (t, X) => {
     if (t.id !== 'imp-paste') return false;
     imp.table = t.value.trim() ? V.parseCSV(t.value) : null;
-    imp.file = '';
+    imp.file = ''; imp.err = ''; imp.items = []; imp.cur = -1; imp.guess = '';
+    impQueue(X.st, X.D);
     impPreview(X.st, X.D);
     return true;
   };
@@ -465,10 +734,10 @@
       e.preventDefault();
       n = 0;
       document.body.classList.remove('dragging');
-      const f = e.dataTransfer.files && e.dataTransfer.files[0];
-      if (!f) return;
+      const fs = e.dataTransfer.files;
+      if (!fs || !fs.length) return;
       if (!$('#imp-drop')) X.m(V.impModal(X.st, X.D, ''));
-      impTake(f, X);
+      impTake(fs, X);
     });
   };
 }());

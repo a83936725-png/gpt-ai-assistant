@@ -23,11 +23,11 @@
   const dot = { high: 'high', mid: 'mid', info: 'info' };
 
   V.NAV = {
-    staff: ['today', 'schedule', 'stock', 'cmp', 'sop'],
-    manager: ['today', 'schedule', 'stock', 'sales', 'finance', 'advice', 'cmp', 'rev', 'team', 'sop', 'settings'],
-    owner: ['today', 'sales', 'finance', 'advice', 'cmp', 'rev', 'schedule', 'stock', 'team', 'sop', 'settings'],
+    staff: ['today', 'schedule', 'stock', 'cmp', 'sop', 'guide'],
+    manager: ['today', 'schedule', 'stock', 'sales', 'finance', 'advice', 'mkt', 'cmp', 'rev', 'team', 'sop', 'settings', 'guide'],
+    owner: ['today', 'sales', 'finance', 'advice', 'mkt', 'cmp', 'rev', 'schedule', 'stock', 'team', 'sop', 'settings', 'guide'],
   };
-  V.NAME = { today: '今天', schedule: '排班', stock: '庫存叫貨', sales: '報表', finance: '財務', advice: '建議', cmp: '客訴', rev: '評論', team: '人員', sop: '知識中心', settings: '設定' };
+  V.NAME = { today: '今天', schedule: '排班', stock: '庫存叫貨', sales: '報表', finance: '財務', advice: '建議', mkt: '行銷', cmp: '客訴', rev: '評論', team: '人員', sop: '知識中心', settings: '設定', guide: '教學' };
   // 員工被設成客服同事，才多一頁「評論」（在客訴後面）
   V.navFor = (st, D) => {
     const v = V.NAV[D.me.role].slice();
@@ -99,12 +99,13 @@
       <div class="cov c5">${D.cov.map((c) => `<button class="${c.short ? 'short' : ''} ${D.now.min >= c.h * 60 && D.now.min < c.h * 60 + 60 ? 'cur' : ''}" ${whyAttr('cov', `${D.now.date}|${c.h}`)}><small>${c.h}:00</small>${c.sched}／${c.need}<span class="vh">：排了 ${c.sched} 人，需要 ${c.need} 人，看怎麼算</span></button>`).join('')}</div></section>` : '';
     const unread = st.notes.filter((n) => !n.read.includes(me.id)).slice(0, 3);
     return `${head(st, D, `${D.now.min < 11 * 60 ? '早安' : D.now.min < 17 * 60 ? '午安' : '晚安'}，${esc(me.name)}`, L.ROLE[me.role])}
-    ${st.demo ? '<p class="banner" data-nowhy>試用模式：範例店和 4 週的範例資料，只存在這台裝置，不會動到正式資料。用上方的試用列切換角色和時間，照「今天的流程」一步一步按就能走完一天。</p>' : ''}
+    ${st.demo ? '<p class="banner" data-nowhy>試用模式：範例店和 4 週的範例資料，只存在這台裝置，不會動到正式資料。用上方的試用列切換角色和時間，照「今天的流程」一步一步按就能走完一天；第一次用，先看「教學」頁。</p>' : ''}
     <section class="kpis">
       ${kpi('現在在班', `${D.onDuty.length}`, D.mgr && D.late.length ? `<b class="dn">${D.late.length} 人未打卡</b>` : `今天排了 ${new Set(D.today.map((x) => x.sid)).size} 人`, null, ['onDuty'])}
       ${kpi('今日預估', `${D.fc.n} 單`, `${esc(D.fc.src)}・排班、備料、叫貨都用這個`, null, ['fc', D.now.date])}
       ${D.mgr ? (D.closed ? kpi('今天日結', money(st.sales[D.now.date].rev), `${st.sales[D.now.date].orders} 單`, null, ['sale', D.now.date]) : kpi('今天日結', '還沒做', '打烊三步的第 2 步', null, ['closeDue'])) : ''}
     </section>
+    ${V.guideTop ? V.guideTop(st, D) : ''}
     ${V.flow(st, D)}
     ${OS.hqStore ? OS.hqStore.today(st, D) : ''}
     ${unread.length ? `<section class="pn" data-nowhy><h2>新公告</h2><div class="list">${unread.map((n) => `<div class="li"><div class="m"><b>${esc(n.title)}</b><p>${esc(n.body)}</p><p>${L.md(n.date)}・${nm(st, n.by)}</p></div><button class="btn sm" data-act="readNote" data-id="${n.id}">已讀</button></div>`).join('')}</div></section>` : ''}
@@ -437,7 +438,7 @@
     const sent = st.pos.filter((p) => p.st === 'sent');
     const lastCount = st.counts[st.counts.length - 1];
     const sugN = inv.filter((i) => i.sug > 0).length;
-    return `${head(st, D, '庫存叫貨', '庫存、叫貨、驗收、盤點', `${inv.length ? '<button class="btn sm p" data-act="countOpen">盤點</button>' : ''}${mgr && sugN ? `<button class="btn sm p" data-act="orderOpen">照建議叫貨（${sugN} 項）</button>` : ''}${mgr ? '<button class="btn sm" data-act="impOpen" data-v="counts">匯入</button>' : ''}${mgr ? '<button class="btn sm" data-act="ingNew">新增食材</button>' : ''}`)}
+    return `${head(st, D, '庫存叫貨', '庫存、叫貨、驗收、盤點', `${inv.length ? '<button class="btn sm p" data-act="countOpen">盤點</button>' : ''}${mgr && sugN ? `<button class="btn sm p" data-act="orderOpen">照建議叫貨（${sugN} 項）</button>` : ''}${mgr ? '<button class="btn sm" data-act="impOpen">匯入</button>' : ''}${mgr ? '<button class="btn sm" data-act="ingNew">新增食材</button>' : ''}`)}
     <section class="kpis">
       ${kpi('要處理的食材', `${inv.filter((i) => i.status === 'out' || i.status === 'low').length} 項`, '沒了或低於安全量', null, ['invLow'])}
       ${kpi('上次盤點', lastCount ? L.md(lastCount.date) : '還沒盤', lastCount ? `${hm(lastCount.at)}・${nm(st, lastCount.by)}` : '每天打烊盤高價食材', null, ['lastCount'])}
@@ -492,6 +493,7 @@
         <div class="scroll mt"><table><thead><tr><th>日期</th><th class="n">營收</th><th class="n">單數</th><th class="n">客單價</th><th class="n">達成</th><th class="n">當天預估</th><th>備註</th></tr></thead><tbody>${recent.length ? recent.map((d) => { const x = st.sales[d]; const f = L.dayForecast(st, d).n; return `<tr ${whyAttr('sale', d)}><td>${L.dayLabel(d)}</td><td class="n"><button class="lnk" ${whyAttr('sale', d)}>${money(x.rev)}</button></td><td class="n">${x.orders}</td><td class="n">${money(x.orders ? x.rev / x.orders : 0)}</td><td class="n" style="color:${x.rev >= st.store.target ? 'var(--green)' : 'var(--red)'}">${pct(x.rev / Math.max(1, st.store.target))}</td><td class="n"><button class="lnk" ${whyAttr('fc', d)}>${f} 單</button>${x.orders ? `<span class="note">（${x.orders >= f ? '+' : ''}${pct((x.orders - f) / Math.max(1, f))}）</span>` : ''}</td><td>${esc(x.note)}</td></tr>`; }).join('') : '<tr><td colspan="7" class="empty">還沒有日結紀錄。</td></tr>'}</tbody></table></div></section>
     </div>
     ${V.dishSection ? V.dishSection(st, D) : ''}
+    ${V.mixSection ? V.mixSection(st, D) : ''}
     ${V.mapSection(st, D)}
     ${V.impSection ? V.impSection(st) : ''}`;
   };
@@ -680,7 +682,7 @@
     ${open.length ? `<div class="filters mt" role="group" aria-label="建議分類">${[['all', '全部', open.length], ...areas.map((k) => [k, L.ADV_AREA[k], open.filter((x) => x.area === k).length])].map(([k, n, c]) => `<button data-act="advArea" data-v="${k}" aria-pressed="${f === k}">${n} ${c}</button>`).join('')}</div>
     <div class="advs">${list.map(advCard).join('')}</div>` : '<section class="pn mt"><p class="empty">目前沒有新的建議。資料每天都在變，日結、打卡、盤點做得越完整，建議越準。</p></section>'}
     ${done.length ? `<section class="pn mt"><h2>已處理<span class="r"><button class="lnk" ${whyAttr('advSum', 'done')}>${done.length} 項</button></span></h2><div class="list">${done.map((x) => `<div class="li"><span class="chip ${x.mark.st === 'done' ? 'green' : ''}">${x.mark.st === 'done' ? '採用' : '略過'}</span><button class="m" ${whyAttr('adv', x.id)}><b>${esc(x.title)}</b><p>${nm(st, x.mark.by)}・${L.md(x.mark.date)}${x.kind !== 'none' ? `・${impText(x)}` : ''}</p></button><button class="btn sm" data-act="advMark" data-id="${esc(x.id)}" data-st="undo" data-t="${esc(x.title)}">放回</button></div>`).join('')}</div></section>` : ''}
-    ${V.mktSection ? V.mktSection(st, D) : ''}`;
+    ${V.mktTop ? V.mktTop(st, D) : ''}`;
   };
 
   /* ================= 客訴 ================= */

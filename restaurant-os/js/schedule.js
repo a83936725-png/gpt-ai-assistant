@@ -24,6 +24,9 @@
   // 那一週的可上班時段：有填問卷的週照問卷（live.js 的 availW），沒有就用平常登記的
   Sch.avOf = (st, w) => (st.availW && st.availW[w]) || st.avail;
   Sch.capOf = (st, w, sid) => (st.capW && st.capW[w] && st.capW[w][sid]) || 0; // 問卷填的「這週最多幾小時」
+  Sch.wantOf = (st, w, sid) => (st.wantW && st.wantW[w] && st.wantW[w][sid]) || 0; // 問卷填的「想多排（1）／少排一點（-1）」
+  Sch.LESS = 0.7; // 「少排一點」：工時上限打 7 折
+  Sch.WANT_PTS = 1.5; // 每小時加減幾分：和「全職還沒滿 32 小時」一樣重
   Sch.kNeed = (need) => Math.max(1, Math.ceil(need * 0.4)); // 廚房至少占 4 成
   const isK = (st, sid) => OS.staffOf(st, sid).area === 'kitchen';
   const covers = (sh, h) => sh.s <= h * 60 + 30 && sh.e > h * 60 + 30;
@@ -75,6 +78,8 @@
     if (weekH > cap) return '本週工時已滿';
     const mx = opt.anyTime ? 0 : Sch.capOf(st, w, sid);
     if (mx && weekH > mx) return '超過問卷填的時數';
+    // 問卷勾「這週少排一點」：沒填最多幾小時，就抓平常上限的 7 成（全職抓 40 小時的 7 成）
+    if (!mx && !opt.anyTime && Sch.wantOf(st, w, sid) < 0 && weekH > Math.round((staff.ft ? 40 : cap) * Sch.LESS)) return '問卷填了這週少排一點';
     const days = new Set(mine.map((x) => x.d));
     days.add(d);
     if (days.size > (opt.maxDays || 6)) return '本週要休 1 天';
@@ -189,7 +194,7 @@
           if (s.area === 'kitchen' && kNeed[d][i] - kHave[d][i] > 0) kg += 1;
         });
         trace.push({
-          ph: why || 3, sid: s.id, d, s: t.s, e: t.e, gain, waste, kg, fit: st.pref ? Sch.fitOf(st.pref[s.id], t) : null, bonus: !!s.ft && (hrs[s.id] || 0) < 32,
+          ph: why || 3, sid: s.id, d, s: t.s, e: t.e, gain, waste, kg, fit: st.pref ? Sch.fitOf(st.pref[s.id], t) : null, bonus: !!s.ft && (hrs[s.id] || 0) < 32, want: Sch.wantOf(st, w, s.id) || 0,
         });
       }
       plan.push({ sid: s.id, w, d, s: t.s, e: t.e, kept });
@@ -229,7 +234,7 @@
             });
             if (!gain) return;
             const wh = OS.workH(t);
-            const base = gain * 10 - waste * 4 - (wh * s.wage) / 200 + (st.pref ? Sch.PREF_PTS * Sch.fitOf(st.pref[s.id], t) : 0);
+            const base = gain * 10 - waste * 4 - (wh * s.wage) / 200 + (st.pref ? Sch.PREF_PTS * Sch.fitOf(st.pref[s.id], t) : 0) + Sch.WANT_PTS * Sch.wantOf(st, w, s.id) * wh;
             // 先比分數，比目前最好的高才檢查能不能排（勞基法檢查比較花時間；結果和先檢查一樣）
             if (best && base + (s.ft ? wh * 1.5 : 0) <= best.score) return;
             const score = base + (s.ft && hoursOf(s.id) < 32 ? wh * 1.5 : 0);

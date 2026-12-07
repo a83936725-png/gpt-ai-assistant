@@ -45,7 +45,7 @@
     return {
       title: `${name(st, sid)}：${wk(mon)} 可以上班的時間`,
       value: x.max ? `最多 ${x.max} 小時` : '時數不限',
-      calc: [ansText(x), x.max ? `這週最多 ${x.max} 小時：排班不會超過` : '沒有填最多幾小時：照平常的工時上限', x.note ? `備註：${x.note}` : '',
+      calc: [ansText(x), x.max ? `這週最多 ${x.max} 小時：排班不會超過` : '沒有填最多幾小時：照平常的工時上限', x.want > 0 ? `這週想多排一點：排班時每小時多加 ${OS.sched.WANT_PTS} 分（和全職補滿工時一樣重），同樣補得到缺口時先排` : x.want < 0 ? `這週想少排一點：${x.max ? '照填的最多時數' : `工時上限抓平常的 ${Math.round(OS.sched.LESS * 100)}%`}，同樣補得到缺口時後排` : '', x.note ? `備註：${x.note}` : '',
         `${L.dayLabel(x.at.date)} ${hm(x.at.t)} 填的${x.by ? `（${name(st, x.by)}代填）` : ''}`, ...(diff.length ? diff : ['和平常登記的一樣'])].filter(Boolean),
       from: [],
       to: [ref('svDone', mon, '問卷進度', ''), ref('svRun', mon, '照問卷排班', '')],
@@ -159,6 +159,88 @@
     };
   });
 
+  /* ---------- 菜單分析（第二十三輪） ---------- */
+  const mixOf = (st, D) => L.menuMix(st, D.now);
+  const m1 = (v) => `NT$${(Math.round(v * 10) / 10).toLocaleString('en-US')}`; // 小數一位：每份成本常常是幾塊幾毛
+  const costLines = (x) => (x.c ? x.c.parts.map((p) => `${p.name} ${p.q} ${p.unit} × ${money(p.price)}／${p.unit} ＝ ${m1(p.cost)}`) : []);
+  def('mix', 2, (st, D, a) => {
+    const X = mixOf(st, D);
+    const x = X.list.find((y) => y.id === a);
+    if (!x) return null;
+    const g = X.cats[x.cat];
+    const C = x.cls ? L.MIX[x.cls] : null;
+    return {
+      title: `${x.name}：賣幾份 × 每份賺多少`,
+      value: x.c ? `每份賺 ${money(Math.round(x.margin))}` : '還沒有配方',
+      calc: x.c ? [
+        '每份成本＝配方每項用量 × 食材單價（叫貨的價格）：', ...costLines(x),
+        `合計 ${m1(x.cost)}；售價 ${money(x.price)} − 成本 ＝ 每份賺 ${money(Math.round(x.margin))}（${pct(x.rate)}）`,
+        `近 ${X.n} 天賣 ${x.qty} 份（每天 ${r1(x.perDay)} 份），占${g.name} ${pct(x.share || 0, 1)}`,
+        `近 ${X.n} 天這道菜賺 ${money(Math.round(x.profit))}（每份賺的 × 份數，還沒扣人力、房租）`,
+        C ? `${g.name}共 ${g.n} 道：賣得多＝占比 ≥ ${pct(g.pop, 1)}（平均 ${pct(1 / g.n, 1)} 的 70%）、賺得多＝每份 ≥ ${money(Math.round(g.avgM))}（照份數加權的平均）→ ${C.name}（${C.desc}）` : `${g.name}只有 ${g.n} 道有賣、有配方，不分類`,
+      ] : ['這道菜還沒有配方，算不出每份成本；到「庫存叫貨」的菜單與配方補上', `近 ${X.n} 天賣 ${x.qty} 份、售價 ${money(x.price)}`],
+      from: [ref('dish', x.id, `${x.name}銷售`, ''), ...(x.c ? x.c.parts.map((p) => ref('plan', p.iid, `${p.name}叫貨建議`, '')) : [])],
+      to: [ref('mixAll', '', '照配方算的食材成本率', ''), ...(x.cls ? [ref('mixCls', x.cat, `${g.name}怎麼分`, '')] : [])],
+      why: [C ? `${C.name}：${C.todo}` : '有配方、有每道菜銷售，才算得出每份賺多少。',
+        '食材單價用叫貨的價格；價格變了到「庫存叫貨」改食材的單價，這裡會跟著重算。'],
+      todo: [{ text: x.c ? '改配方或售價' : '補配方', act: 'menuOpen', id: x.id, rank: 2 }],
+    };
+  });
+  def('mixAll', 2, (st, D) => {
+    const X = mixOf(st, D);
+    if (!X.has.length) return null;
+    const top = X.has.slice().sort((p, q) => q.cost * q.qty - p.cost * p.qty).slice(0, 5);
+    return {
+      title: `照配方算的食材成本率（近 ${X.n} 天）`,
+      value: pct(X.rate, 1),
+      calc: [`每道菜：份數 × 每份成本，加起來 ＝ ${money(Math.round(X.cost))}`,
+        ...top.map((x) => `${x.name} ${x.qty.toLocaleString('en-US')} 份 × ${m1(x.cost)} ＝ ${money(Math.round(x.cost * x.qty))}`), X.has.length > 5 ? `…共 ${X.has.length} 道` : '',
+        `每道菜：份數 × 售價，加起來 ＝ ${money(X.rev)}`,
+        `${money(Math.round(X.cost))} ÷ ${money(X.rev)} ＝ ${pct(X.rate, 1)}`,
+        X.actual != null ? `財務頁本月實際食材成本率（叫貨＋臨時採購 ÷ 營收）${pct(X.actual, 1)}，${X.actual > X.rate ? `多 ${r1((X.actual - X.rate) * 100)} 個百分點` : '沒有比較高'}` : '',
+        X.noRec.length ? `沒配方、沒算進來：${X.noRec.map((x) => x.name).join('、')}` : ''].filter(Boolean),
+      from: [ref('dishAll', '', '每道菜銷售', ''), ...(X.actual != null ? [ref('mFood', '', '本月食材成本', '')] : [])],
+      to: [],
+      why: ['照配方算的是「理想上」該花多少食材；實際（叫貨的金額）比它高很多，代表份量給太多、報廢、或叫了還沒用完。',
+        '實際是用本月叫貨的金額算，月初庫存變化大時會不準，看趨勢就好；每項食材的差異在叫貨建議的「差異」欄。'],
+      todo: [],
+    };
+  });
+  def('mixCls', 2, (st, D, a) => {
+    const X = mixOf(st, D);
+    const g = X.cats[a];
+    if (!g || !g.ok) return null;
+    return {
+      title: `${g.name}怎麼分（近 ${X.n} 天）`,
+      value: `${g.n} 道`,
+      calc: [`${g.name} ${g.n} 道共賣 ${g.qty} 份；平均每道占 ${pct(1 / g.n, 1)}，70% 是 ${pct(g.pop, 1)} → 占比到這裡算「賣得多」`,
+        `每份平均賺 ${money(Math.round(g.avgM))}（每道每份賺的 × 份數加起來 ÷ 總份數）→ 到這裡算「賺得多」`,
+        ...g.list.map((x) => `${x.name}：占 ${pct(x.share, 1)}、每份賺 ${money(Math.round(x.margin))} → ${L.MIX[x.cls].name}`)],
+      from: g.list.slice(0, 4).map((x) => ref('mix', x.id, x.name, '')),
+      to: [],
+      why: ['主餐、小菜、飲料分開比：飲料一杯本來就賺得少、點的人多，和主餐一起比會不公平。',
+        '「賣得多」用平均占比的 70% 當門檻，是菜單分析常用的做法：每道都一樣多的話，每道都算賣得多。'],
+      todo: [],
+    };
+  });
+  def('mixIdea', 2, (st, D, a) => {
+    const X = mixOf(st, D);
+    const d = X.ideas.find((y) => y.x.id === a);
+    if (!d) return null;
+    const { x } = d;
+    return {
+      title: d.kind === 'up' ? `${x.name}：每份漲 10 元` : `${x.name}：每天多賣 3 份`,
+      value: `一個月約多 ${money(d.amt)}`,
+      calc: d.kind === 'up'
+        ? [`近 ${X.n} 天每天 ${r1(x.perDay)} 份 × 30 天 × 10 元 ＝ ${money(d.amt)}`, `售價 ${money(x.price)} → ${money(x.price + 10)}，每份賺 ${money(Math.round(x.margin))} → ${money(Math.round(x.margin + 10))}`]
+        : [`每份賺 ${money(Math.round(x.margin))} × 每天多 3 份 × 30 天 ＝ ${money(d.amt)}`, `現在每天 ${r1(x.perDay)} 份`],
+      from: [ref('mix', x.id, x.name, '')],
+      to: [],
+      why: [d.kind === 'up' ? '賣得好代表客人接受度高，小漲價通常影響不大；這是份數不變的估計，客人如果變少就要打折扣，先試兩週看每天份數。' : '這道每份賺得多，點的人多一點就很有感；請店員推薦、放菜單前面，兩週後看每天份數有沒有變多。'],
+      todo: [{ text: '改售價或配方', act: 'menuOpen', id: x.id, rank: 2 }],
+    };
+  });
+
   /* ---------- 叫貨建議 ---------- */
   const planOf = (st, D, iid) => L.orderPlan(st, D.now).find((p) => p.iid === iid);
   def('plan', 2, (st, D, a) => {
@@ -224,7 +306,8 @@
         `單數 ${E.o} − 平常 ${E.bo} ＝ ${sign(E.lift)}${E.lift} 單（${sign(E.liftPct)}${pct(E.liftPct, 1)}）`,
         `營收 ${money(E.r)} − 平常 ${money(E.br)} ＝ ${sign(E.revLift)}${money(E.revLift)}`,
         `多出來的毛利 ≈ ${money(E.revLift)} × (1 − 食材成本率 ${pct(E.food)}) ＝ ${money(E.gross)}`,
-        `− 花費 ${money(cp.cost || 0)} ＝ ${E.net >= 0 ? '賺' : '虧'} ${money(Math.abs(E.net))}`].filter(Boolean)
+        `− 花費 ${money(cp.cost || 0)} ＝ ${E.net >= 0 ? '賺' : '虧'} ${money(Math.abs(E.net))}`,
+        E.roi != null ? `每花 1 元多賺 ${E.roi.toFixed(1)} 元（多出來的毛利 ${money(E.gross)} ÷ 花費 ${money(cp.cost)}）${E.roi < 1 ? '：還沒回本' : ''}` : ''].filter(Boolean)
         : [`${L.md(cp.from)} 開始，還沒有活動期間的日結`, '有日結之後，每天和開始前 4 週的同一個星期幾比'],
       from: E.days.slice(0, 3).map((x) => ref('sale', x.date, `${L.md(x.date)} 日結`, `${x.o} 單`)),
       to: [ref('mRev', '', '本月營收', '')],
@@ -234,6 +317,67 @@
       todo: E.running && cp.to == null ? [{ text: '結束這個活動', act: 'campEnd', id: cp.id, rank: 2 }] : [],
     };
   });
+  def('mktCost', 2, (st, D, a) => {
+    const x = L.mktOf(a);
+    if (!x) return null;
+    const c = L.mktCost(st, D.now, x);
+    const ch = L.mktCheaper(st, D.now, x.id);
+    return {
+      title: `${x.name}：要花多少`,
+      value: c.text,
+      calc: [`花的是：${c.kindName}`, c.what, x.stamp ? (() => { const M = L.month(st, D.now); const o = M.days.length ? Math.round((M.orders / M.days.length) * 30) : 0; const h = L.stampBowl(st); return `每月約 ${o.toLocaleString('en-US')} 單 × 參加 ${pct(x.stamp[0])}–${pct(x.stamp[1])} ÷ 8 點 × 送的${h.name}食材 ${money(Math.round(h.cost))} ＝ ${money(c.lo)}–${money(c.hi)}`; })() : `${c.once ? '一次的花費' : '每月大約'}：${c.hi ? `${money(c.lo)}–${money(c.hi)}` : '不用錢'}（一般小店的估計，實際照你填的花費算成效）`,
+        `成本等級：${c.tierName}（免費／千元內／五千內／要預算）`,
+        ch.length ? `同樣是要「${L.MKT_GOAL[x.goal]}」，更便宜的：${ch.slice(0, 3).map((y) => `${y.x.name}（${y.c.text}）`).join('、')}` : `同樣是要「${L.MKT_GOAL[x.goal]}」，沒有更便宜的了`].filter(Boolean),
+      from: x.stamp ? [ref('mRev', '', '本月營收', '')] : [],
+      to: [],
+      why: ['先做成本低的：免費的做 2 週看單數有沒有變多，有效再花錢加碼；一次只開一個，才看得出是哪個有效。', `看成效：${x.kpi}`],
+      todo: [{ text: '開始這個活動', act: 'campOpen', id: x.id, rank: 2 }],
+    };
+  });
+  def('mktRecAll', 2, (st, D) => {
+    const R = L.mktRecs(st, D.now);
+    return {
+      title: '行銷推薦',
+      value: `${R.length} 個`,
+      calc: R.length ? R.map((x) => `${x.title}：需要 ${r1(x.need)} 分 × ${L.MKT_K[x.cost.tier]}（${x.cost.tierName}）＝ ${r1(x.score)} 分`) : ['資料還不夠（要 2 週以上的日結），或推薦的活動都在進行中'],
+      from: [ref('mRev', '', '本月營收', ''), ref('dishAll', '', '每道菜銷售', '')],
+      to: [],
+      why: ['照近 4 週的日結（最冷的星期幾、外送占比、下雨天）、每道菜銷售和菜單分析、Google 評分找出可以做的活動；成本越低排越前面。'],
+      todo: [],
+    };
+  });
+  def('guide', 1, (st, D) => {
+    const all = L.guide(st, D);
+    const ph = D.mgr ? 'set' : 'me';
+    const list = all.filter((x) => x.ph === ph);
+    const req = list.filter((x) => !x.opt);
+    const done = req.filter((x) => x.done).length;
+    const next = req.find((x) => !x.done);
+    return {
+      title: D.mgr ? '開店設定進度' : '第一次登入',
+      value: `${done}/${req.length} 步`,
+      calc: list.map((x) => `${x.done ? '✓' : '○'} ${x.title}${x.opt ? '（選填，不算）' : ''}：${x.sub}`),
+      from: [],
+      to: [],
+      why: [D.mgr ? '照店裡實際的資料判斷：有 2 位以上員工、每個人登記了可上班時段（或用問卷）、每項食材都有進價、每道菜都有配方、有 7 天以上的日結……就算做好。前面的資料後面會用到，所以照順序填最快。' : '用的是預設 PIN、還沒填下週問卷，系統都看得出來；做好了會自動打勾。'],
+      todo: next ? [`下一步：${next.title}（${next.where}）`] : ['都做好了：每天照「今天」頁的流程做就好'],
+    };
+  });
+  def('mktSpent', 2, (st, D) => {
+    const pre = D.now.date.slice(0, 7);
+    const list = (st.camps || []).filter((x) => x.from.slice(0, 7) === pre);
+    const M = L.month(st, D.now);
+    const spent = sum(list, (x) => x.cost || 0);
+    return {
+      title: '本月行銷花費',
+      value: money(spent),
+      calc: [...list.map((x) => `${x.name}（${L.md(x.from)} 開始）：${money(x.cost || 0)}`), `合計 ${money(spent)} ÷ 本月營收 ${money(M.rev)} ＝ ${pct(M.rev ? spent / M.rev : 0, 1)}`],
+      from: [ref('mRev', '', '本月營收', '')],
+      to: [ref('expCat', 'mkt', '本月行銷廣告支出', '')],
+      why: ['算本月開始的活動填的花費；有勾「記到支出」的會在財務頁的行銷廣告。小店的行銷花費一般抓營收的 1–3%，先用免費的做出成效再加。'],
+      todo: [],
+    };
+  });
   def('mktRec', 2, (st, D, a) => {
     const x = L.mktRecs(st, D.now).find((y) => y.id === a);
     if (!x) return null;
@@ -241,10 +385,10 @@
     return {
       title: `行銷建議：${x.title}`,
       value: mk ? mk.name : '',
-      calc: [...x.why, ...(mk ? [`做法：${mk.how.join('；')}`, `花費：${mk.cost}`, `看成效：${mk.kpi}（開始後記錄活動，系統會跟開始前比）`] : [])],
+      calc: [...x.why, ...(mk ? [`做法：${mk.how.join('；')}`, `成本：${x.cost.text}（${mk.costWhat}）`, x.alt ? `同樣是要「${L.MKT_GOAL[mk.goal]}」，更便宜的：${x.alt.x.name}（${x.alt.c.text}）` : '', `排序：需要的程度 ${r1(x.need)} 分 × 成本係數 ${L.MKT_K[x.cost.tier]}（${x.cost.tierName}）＝ ${r1(x.score)} 分`, `看成效：${mk.kpi}（開始後記錄活動，系統會跟開始前比）`].filter(Boolean) : [])],
       from: [ref('mRev', '', '本月營收', ''), ...(x.mk === 'hero' || x.mk === 'combo' ? [ref('dishAll', '', '每道菜銷售', '')] : []), ...(x.mk === 'review' && D.rev ? [ref('revRating', '', 'Google 評分', '')] : [])],
       to: [],
-      why: [x.warn || '照這家店近 4 週的日結、每道菜銷售、Google 評論算出來的；正在進行的同一種活動不會再推薦。'],
+      why: [x.warn || '照這家店近 4 週的日結、每道菜銷售、Google 評論算出來的；正在進行的同一種活動不會再推薦。', '成本越低排越前面（免費 ×1、千元內 ×0.85、五千內 ×0.6、要預算 ×0.4）：先做便宜的，有效再加碼。'],
       todo: [{ text: '開始這個活動', act: 'campOpen', id: x.mk, rank: 2 }],
     };
   });

@@ -153,6 +153,13 @@
     if (sv) Object.keys(sv.ans || {}).forEach((sid) => { if (sv.ans[sid].max) o[sid] = sv.ans[sid].max; });
     return o;
   };
+  // 問卷填的「這週想多排（1）／少排一點（-1）」
+  L.wantFor = (st, mon) => {
+    const sv = st.survey && st.survey[mon];
+    const o = {};
+    if (sv) Object.keys(sv.ans || {}).forEach((sid) => { if (sv.ans[sid].want) o[sid] = sv.ans[sid].want; });
+    return o;
+  };
   L.avOn = (st, sid, date) => (L.availFor(st, L.monday(date))[sid] || [])[L.dowOf(date)] || 'all';
   L.okOn = (st, sid, date, s, e) => OS.availOk(L.availFor(st, L.monday(date)), sid, L.dowOf(date), s, e);
 
@@ -168,7 +175,7 @@
     st.leaves.forEach((l) => { const p = where(l.date); if (p) leaves.push({ ...l, w: p.w, d: p.d }); });
     const actor = staffOf(st, me);
     return {
-      staff: L.crew(st), avail: st.avail, availW: [L.availFor(st, mon0), L.availFor(st, dates[1][0])], capW: [L.capFor(st, mon0), L.capFor(st, dates[1][0])], shifts, leaves, swaps: st.swaps, seq: st.seq, log: [], msgs: [],
+      staff: L.crew(st), avail: st.avail, availW: [L.availFor(st, mon0), L.availFor(st, dates[1][0])], capW: [L.capFor(st, mon0), L.capFor(st, dates[1][0])], wantW: [L.wantFor(st, mon0), L.wantFor(st, dates[1][0])], shifts, leaves, swaps: st.swaps, seq: st.seq, log: [], msgs: [],
       dow: now.dow, clock: now.min, role: 'staff', me, actorName: actor ? actor.name : '',
       pubW: [!!st.pub[mon0], !!st.pub[L.addDays(mon0, 7)]], mon0, dates,
       fcFn: (w, d, h) => L.hourForecast(st, dates[w][d], h),

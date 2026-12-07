@@ -325,14 +325,28 @@
   const dishQty = (st, date, orders) => {
     const o = {};
     const we = L.dowOf(date) >= 5;
+    const salt = vOf(st).salt;
     (st.menu || []).forEach((m) => {
       if (!DISH[m.id]) return;
-      o[m.id] = Math.max(0, Math.round(DISH[m.id] * (orders / 240) * (we && (m.id === 'm1' || m.id === 'm2') ? 1.12 : 1) * (0.88 + 0.24 * rnd(date, m.id, 'dish'))));
+      // 連鎖的其他門市：每家店的點菜習慣不一樣（固定的店別係數），每天的起伏也不同
+      const mix = salt ? 0.7 + 0.6 * rnd(salt, m.id, 'mix') : 1;
+      const r = salt ? rnd(salt, date, m.id, 'dish') : rnd(date, m.id, 'dish');
+      o[m.id] = Math.max(0, Math.round(DISH[m.id] * mix * (orders / 240) * (we && (m.id === 'm1' || m.id === 'm2') ? 1.12 : 1) * (0.88 + 0.24 * r)));
     });
     return o;
   };
+  // 連鎖試用的加盟店也做行銷（試跨店排名）：板橋店 LINE 官方帳號＋集點卡、台中公益店 KOL＋外送平台活動
+  const CHAIN_CAMP = {
+    banqiao: [[-20, { mk: 'lineoa', days: 14, cost: 800, note: 'LINE 好友 9 折券' }], [-7, { mk: 'stamp', cost: 1500, note: '集 8 點送一碗牛肉麵' }]],
+    taichung: [[-18, { mk: 'kol', days: 7, cost: 6000, note: '在地美食帳號開箱' }], [-6, { mk: 'delivpromo', days: 7, cost: 2500, note: '外送滿 300 折 30' }]],
+  };
   function plusPlan(st, date, k, ev, orders, past) {
-    if (vOf(st).salt) return;
+    const salt = vOf(st).salt;
+    if (salt) {
+      if (past) { const items = dishQty(st, date, orders); ev(21 * 60 + 12, () => { st.items = st.items || {}; st.items[date] = items; }); }
+      (CHAIN_CAMP[salt] || []).filter(([d]) => d === k).forEach(([, c]) => ev(15 * 60, () => run(st, 'campStart', { mk: c.mk, from: date, to: c.days ? L.addDays(date, c.days - 1) : null, cost: c.cost, exp: false, note: c.note }, boss(st, date), date, 15 * 60)));
+      return;
+    }
     // 每道菜的銷售：打烊後從 POS 匯出；昨天那份是店長把 POS 的「商品銷售報表」Excel 拖進來匯入的
     if (past) {
       const items = dishQty(st, date, orders);

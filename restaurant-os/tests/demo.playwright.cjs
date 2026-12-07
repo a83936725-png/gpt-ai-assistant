@@ -28,7 +28,7 @@ function watch(page, who) {
 }
 const shot = async (page, name, full = true) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png`, fullPage: full }); };
 const toast = (page) => page.locator('#toast').innerText();
-const ROLES = [['u1', '林老闆', 11], ['u2', '陳怡君', 11], ['u4', '王小美', 6], ['u3', '林志豪', 5]]; // 王小美是客服同事，多了「評論」
+const ROLES = [['u1', '林老闆', 13], ['u2', '陳怡君', 13], ['u4', '王小美', 7], ['u3', '林志豪', 6]]; // 王小美是客服同事，多了「評論」；每個人都有「教學」，老闆店長多了「行銷」
 const TIMES = ['09:35', '12:15', '15:00', '18:30', '21:05'];
 
 (async () => {

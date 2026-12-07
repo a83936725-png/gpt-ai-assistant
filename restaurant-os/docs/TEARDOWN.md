@@ -237,7 +237,15 @@
   - **員工看得到的範圍**（`L.visible()`）：問卷只看得到別人填的時段和時數、看不到備註和排班結果；看不到匯入紀錄、行銷活動、叫貨經驗和習慣。
   - **試用資料**：上週五發了下週的問卷，5 個人填了（王小美週三只能晚、張家豪週四期末考最多 20 小時、黃雅婷週六 10:00–18:00），李佳穎和吳俊傑還沒填；4 週每道菜銷售（昨天那份是匯入的 Excel）、牛腱「週五、週六前多叫 1 成」、雞腿的習慣 1.1 倍、青菜的備註；3 個行銷活動（評論 QR 卡、Google 商家廣告、IG 招牌菜短影音）。
   - **測試** `plus.test.js`、`plus-api.test.js`、`plus.playwright.cjs`（自己做 .xlsx 和 Big5 CSV 檔案實際匯入）。
-  - 還沒做：總部看各店的行銷活動排名（要照分享設定）、POS 直接串接（現在是匯出檔案再匯入）、問卷「想多排／少排」、配方的成本和毛利（每道菜賺多少）、匯入 .xls 舊格式。
+  - 還沒做：POS 直接串接（現在是匯出檔案再匯入）。總部行銷排名、問卷想多排／少排、配方成本毛利、.xls 在第二十三輪做了。
+- **教學、行銷頁、菜單分析、匯入升級、總部排名（第二十三輪）**：
+  - **教學** `L.GUIDE_PH`（set 開店設定、week 每週、day 每天、grow 讓店更好；員工 me、mine）、`L.guide(st, D)` 回傳每一步 `{ph, k, title, where, why, done, sub, go: {v, id} | {act}, opt}`，完成與否全部照真的資料判斷（例如員工 ≥ 2 人、每項食材都有進價、每道菜都有配方、≥ 7 天日結、下週問卷發了、下週班表發布了、今天盤點而且日結了）；`L.guideLeft()` 給首頁的「還差幾步」。畫面 `V.guide`、`V.guideTop`；`goTo` 動作換頁後等那個元素出現，捲過去並閃一下。數字說明 `guide`。
+  - **行銷** `L.MKT` 20 個（`ch` online／offline、`goal`、`costKind` time／print／food／disc／cash、`cost` [低, 高] 每月、`costWhat`、`how`、`kpi`；集點卡 `stamp` 照每月單數 × 參加比例 ÷ 8 × `L.stampBowl()` 的食材成本）。`L.mktCost()` → `{lo, hi, tier, tierName, kind, text}`，四級 `L.MKT_TIER`（免費、千元內、五千內、要預算）；`L.mktRecs()` 的分數 × `L.MKT_K[tier]`（越便宜越前面），要花錢的推薦用 `L.mktCheaper()` 找同樣 `goal`、比較便宜、近 90 天沒做過也沒在進行的放進 `alt`（分數權重 `L.MKT_K` = 1／0.85／0.6／0.4）。畫面 `V.mkt`（獨立一頁）、`V.mktTop`（建議頁前 2 個）。
+  - **菜單分析** `L.dishCost()`（配方 × 食材進價）、`L.menuMix()`（主餐、小菜、飲料各自用份數和每份賺的中位數分四象限 `L.MIX`）、`ideas`（漲 10 元、每天多賣 3 份）。數字說明 `mix`、`mixIdea`。
+  - **匯入** 多了 `ings` 食材清單（`APPLY.ings` 新增或只更新有填的欄位，`undo` 記舊值、刪掉沒被配方／叫貨／盤點用到的新食材），`L.IMP_ORDER`（判斷種類同分時的順序）和 `L.IMP_UI`（多檔時的匯入順序）。`js/xls.js`（`OS.xls.read`）：複合文件（FAT、迷你串流）＋ BIFF8／BIFF5 紀錄（SST＋CONTINUE、LABELSST、RK、MULRK、NUMBER、FORMULA＋STRING、FORMAT／XF 判斷日期和時間、1904 日期、codepage 950 用 `TextDecoder('big5')`），不用外掛。預覽前把同一批待匯入的食材先放進一份暫時的資料，配方和盤點才對得到。
+  - **問卷想多排／少排** `ans.want`（1／−1）、`Sch.wantOf()`；排班分數加 `Sch.WANT_PTS × want × 工時`，少排的人每週上限 × `Sch.LESS`（0.7）。`L.view()` 多了 `wantW`。
+  - **總部排名** `C.kpi()` 多了 `dishes`、`camps`、`gp`、`mixCost`；`C.shared()` 沒分享成本就清掉毛利和每道菜成本、沒分享淨利就清掉活動花費和 ROI；`C.rank()`；畫面 `H.rank`（`#hqRank`），數字說明 `rkCamp`、`rkDish`、`rkGp`。試用的加盟店也有配方、叫貨和行銷活動（板橋 LINE 官方帳號、集點卡；台中美食社團、外送平台活動）。
+  - **測試** `round23.test.js`、`flow.playwright.cjs`（空白新店照教學走完整個流程，可以 `FLOW_BASE` 對正式網站跑）、`plus.playwright.cjs`（.xls 兩張工作表、行銷頁）。
 - 部署、資料庫、安全與限制：[LIVE.md](LIVE.md)。
 
 ---
@@ -304,10 +312,14 @@
 | `js/live-reviews.js` | Google 評論：同步進來、交給客服同事、公關風險分數與原因、回覆草稿、轉成客訴、權限（瀏覽器與伺服器共用） |
 | `js/live-autoanim.js` | 一鍵排班的分析過程動畫：照這次排班的紀錄演預估 → 人力 → 排班 → 勞基法 → 完成（只動畫面，不動資料） |
 | `js/live-habit.js` | 員工排班習慣頁：常上的班、一週的習慣熱度表、上下班時間、每週上班、和排的班比；一鍵排班人力卡的習慣一行字 |
-| `js/live-plus.js` | 第二十二輪規則：可上班時間問卷、匯入檔案（五種資料、預覽、復原）、菜單與配方、叫貨建議、說的盤點、行銷（瀏覽器與伺服器共用） |
+| `js/live-plus.js` | 第二十二、二十三輪規則：可上班時間問卷（想多排／少排）、匯入檔案（六種資料、預覽、復原）、菜單與配方、菜單分析、叫貨建議、說的盤點、行銷（線上線下 20 個、成本分級）、教學步驟（瀏覽器與伺服器共用） |
+| `js/xls.js` | 讀舊版 Excel（.xls）：複合文件＋ BIFF8／BIFF5 |
 | `js/live-plus-why.js` | 第二十二輪的數字說明：問卷、匯入、每道菜銷售、叫貨建議、活動成效、行銷推薦 |
-| `js/live-plus-views.js` | 第二十二輪畫面：問卷、讀 Excel／CSV、匯入對話框、拖放、叫貨建議、菜單、說的盤點、行銷 |
+| `js/live-plus-views.js` | 第二十二、二十三輪畫面：問卷、讀 Excel／CSV、匯入對話框（多檔、多工作表）、拖放、叫貨建議、菜單、菜單分析、說的盤點、行銷頁、教學頁 |
 | `tests/plus.test.js` | 問卷、匯入、菜單、叫貨建議、說的盤點、行銷、員工看得到的範圍、數字說明 |
+| `tests/round23.test.js` | 舊版 .xls、食材清單匯入、菜單分析、行銷成本、教學、想多排／少排、總部排名 |
+| `tests/flow.playwright.cjs` | 空白新店照教學頁走完整個流程（也能對正式網站跑） |
+| `tests/xls-make.cjs` | 測試用：產生真的 .xls 檔 |
 | `tests/plus-api.test.js` | 伺服器：一次 2,000 列的匯入、權限、員工拿到的資料、照問卷排班 |
 | `tests/plus.playwright.cjs` | 第二十二輪端到端：問卷、匯入（UTF-8／Big5 CSV、Excel、貼上、拖放）、叫貨建議、菜單、說的盤點、行銷、手機 |
 | `js/live-fx.js` | 互動質感：換頁淡入、數字變動提示、滑鼠懸停預覽（只動畫面，不動資料；照「減少動態效果」關掉） |

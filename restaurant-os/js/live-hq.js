@@ -84,7 +84,22 @@
         <td class="n${k.cmpOver ? ' over' : ''}">${k.cmpOver == null ? '—' : `<button class="lnk" ${whyAttr('cmp', k.id)}>${k.cmpOver} 件</button>`}</td>
         ${cell(h, k, 'netR', pc(k.netR))}
         ${showRoy ? `<td class="n"><button class="lnk" ${whyAttr('roy', k.id)}>${k.type === 'fr' ? money(k.royAll) : '不收'}</button></td>` : ''}</tr>`).join('')}</tbody></table></div>
-      <p class="note mt" data-nowhy>本月日結少於 ${C.MINDAYS} 天的店，成本率和淨利率先不提醒（一兩天的叫貨會讓比率失真）。客訴用每千單比較，生意好的店才不會吃虧。</p></section>`;
+      <p class="note mt" data-nowhy>本月日結少於 ${C.MINDAYS} 天的店，成本率和淨利率先不提醒（一兩天的叫貨會讓比率失真）。客訴用每千單比較，生意好的店才不會吃虧。</p></section>
+    ${H.rank(h)}`;
+  };
+  // 跨店排名：行銷活動、每道菜、菜單毛利率（照分享設定：加盟店沒分享成本就不排毛利率、沒分享淨利就不寫花費）
+  H.rank = (h) => {
+    const R = h.dash.rank;
+    if (!R || (!R.camps.length && !R.dishes.length && !R.gp.length)) return '';
+    const sign = (x) => `${x >= 0 ? '+' : ''}${pc(x)}`;
+    const ch = (c) => (c.ch === 'online' ? '線上' : c.ch === 'offline' ? '線下' : '');
+    return `<section class="pn mt" id="hqRank"><h2>跨店排名<span class="r" data-nowhy>近 4 週・行銷看近 90 天・照分享設定</span></h2>
+      <div class="rk3">
+        <div><h3 class="sub">行銷活動成效</h3>${R.camps.length ? `<ol class="rk">${R.camps.slice(0, 6).map((c) => `<li><button class="lnk" ${whyAttr('rkCamp', `${c.sid}|${c.id}`)}><b>${esc(c.short)}・${esc(c.name)}</b><span class="rv ${c.liftPct > 0 ? 'up' : ''}">單數 ${sign(c.liftPct)}</span><small>${ch(c)}${c.roi != null ? `・每花 1 元多賺 ${c.roi.toFixed(1)} 元` : c.cost == null ? '・花費未分享' : c.cost ? '' : '・免費'}</small></button></li>`).join('')}</ol>` : '<p class="empty" data-nowhy>近 90 天各店都沒有記錄行銷活動。</p>'}</div>
+        <div><h3 class="sub">每道菜：每天賣幾份</h3>${R.dishes.length ? `<ol class="rk">${R.dishes.slice(0, 6).map((d) => `<li><button class="lnk" ${whyAttr('rkDish', d.name)}><b>${esc(d.name)}</b><span class="rv">${esc(d.stores[0].short)} 最多 ${d.stores[0].perDay} 份</span><small>${d.stores.map((x) => `${esc(x.short)} ${x.perDay}`).join('・')}</small></button></li>`).join('')}</ol>` : '<p class="empty" data-nowhy>各店還沒有每道菜的銷售：門市匯入 POS 的商品銷售報表就會有。</p>'}</div>
+        <div><h3 class="sub">菜單毛利率（照配方）</h3>${R.gp.length ? `<ol class="rk">${R.gp.map((g) => `<li><button class="lnk" ${whyAttr('rkGp', g.sid)}><b>${esc(g.short)}</b><span class="rv">${g.gp == null ? '未分享' : pc(g.gp)}</span><small>${g.gp == null ? '加盟店沒有分享成本' : `營收 ${money(g.rev)}・食材 ${money(g.cost)}`}</small></button></li>`).join('')}</ol>` : '<p class="empty" data-nowhy>各店還沒有配方和每道菜的銷售。</p>'}</div>
+      </div>
+      <p class="note mt" data-nowhy>行銷用單數比開始前 4 週的同一個星期幾；效果好的活動，可以請其他店也做。同一道菜各店差很多，看賣得好的那家怎麼推。</p></section>`;
   };
 
   /* ================= 門市 ================= */

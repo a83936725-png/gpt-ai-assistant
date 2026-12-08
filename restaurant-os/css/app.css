@@ -1050,3 +1050,7 @@ button.warnbox{display:block;width:100%;box-sizing:border-box;text-align:left}
   .cd .hn{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   #calday .acts2{margin-left:20px;width:100%}
 }
+/* 勞健保表：手機只列員工、每週工時、月薪、合計（點名字看每一項） */
+@media (max-width:640px){#ins thead th:nth-child(n+4):nth-child(-n+7),#ins tbody td:nth-child(n+4):nth-child(-n+7),#ins tfoot td:nth-child(n+3):nth-child(-n+6){display:none}}
+.ins-m{display:none}
+@media (max-width:640px){.ins-m{display:inline}}

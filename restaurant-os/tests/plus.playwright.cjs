@@ -416,7 +416,7 @@ const serial = (date) => Math.round((Date.parse(`${date}T00:00:00Z`) - Date.pars
   await asRole('u1');
   await goView('cal');
   await page.waitForSelector('main #calrt');
-  ok(/繳勞保、健保、勞退/.test(await page.locator('main #calrt').innerText()) && /營業稅申報/.test(await page.locator('main #calrt').innerText()), '老闆的固定事項有勞健保、營業稅');
+  ok(/繳勞保.*健保.*勞退/.test(await page.locator('main #calrt').innerText()) && /營業稅申報/.test(await page.locator('main #calrt').innerText()), '老闆的固定事項有勞健保、營業稅');
 
   // 國定假日：時間固定在 12/22（二）中午，這週有 12/25 行憲紀念日、下週有 1/1 元旦
   {
@@ -525,7 +525,7 @@ const serial = (date) => Math.round((Date.parse(`${date}T00:00:00Z`) - Date.pars
   ok(await page.locator('main #feat details.fm').count() >= 12 && await page.locator('main [data-act=scrollTo][data-id=feat]').count() === 1, '教學頁有全部功能總表（至少 12 大類），上方有「全部功能總表 ↓」');
   await page.locator('#feat-q').fill('勞健保');
   const featVis = await page.locator('#feat ul.fi > li:visible').count();
-  ok(featVis >= 1 && featVis <= 4 && await page.locator('#feat-none').isHidden(), `找「勞健保」只留下相關的（${featVis} 項）`);
+  ok(featVis >= 1 && featVis <= 6 && await page.locator('#feat-none').isHidden(), `找「勞健保」只留下相關的（${featVis} 項）`);
   await page.locator('#feat-q').fill('沒有這個功能');
   ok(await page.locator('#feat-none').isVisible() && await page.locator('#feat ul.fi > li:visible').count() === 0, '找不到時說找不到');
   await page.locator('#feat-q').fill('勞健保');
@@ -624,7 +624,7 @@ const serial = (date) => Math.round((Date.parse(`${date}T00:00:00Z`) - Date.pars
   await mpage.waitForLoadState('load');
   await mpage.waitForSelector('#rail .tk');
   ok(await mpage.title() === '餐廳營運中樞操作手冊', '手冊的標題');
-  ok(await mpage.locator('#rail .tk').count() === 5 && await mpage.locator('section.band').count() === 13, '手冊：一天 5 張單子、13 段（含行事曆、全部功能總表）');
+  ok(await mpage.locator('#rail .tk').count() === 5 && await mpage.locator('section.band').count() === 14, '手冊：一天 5 張單子、14 段（含行事曆、法規、全部功能總表）');
   const fHref = await mpage.locator('#feat-list a.go').evaluateAll((a) => a.map((x) => x.getAttribute('href')));
   ok(fHref.length >= 90 && fHref.every((h) => /^index\.html\?demo=1&(as=u[1-4]|chain=1)#[\w/]+$/.test(h)), `手冊的全部功能總表：${fHref.length} 個「去操作」都連到試用模式`);
   const mWide = () => mpage.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

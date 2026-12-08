@@ -188,6 +188,15 @@ describe('加盟連鎖：總部的動作', () => {
     expect(ownerD(st).fin.royalty).toBe(2100);
   });
 
+  test('加盟資訊揭露：簽約要在書面揭露 10 天以後；記在門市資料和紀錄（公平會規範說明第 3、4 點）', () => {
+    const { meta, states } = fresh();
+    expect(() => C.act(meta, states, 'hqOpenStore', { short: '新竹店', owner: '陳先生', type: 'fr', disc: '2026-11-25', sign: '2026-12-01' }, TS)).toThrow(/10 天以後/);
+    C.act(meta, states, 'hqOpenStore', { short: '新竹店', owner: '陳先生', type: 'fr', disc: '2026-11-10', sign: '2026-11-25', rev5: true }, TS);
+    expect(meta.stores.find((x) => x.short === '新竹店')).toMatchObject({ disc: '2026-11-10', sign: '2026-11-25', rev5: 1 });
+    C.act(meta, states, 'hqOpenStore', { short: '竹北店', owner: '林小姐', type: 'fr' }, TS);
+    expect(JSON.stringify(meta.log.slice(0, 2))).toMatch('締約 10 天前要書面提供');
+  });
+
   test('開店的檢查：名稱必填、不能重複、直營店不收權利金、最多 12 家', () => {
     const { meta, states } = fresh();
     expect(() => C.act(meta, states, 'hqOpenStore', { short: '', owner: 'A' }, TS)).toThrow(/門市名稱/);

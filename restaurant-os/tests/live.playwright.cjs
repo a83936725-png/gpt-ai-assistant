@@ -73,13 +73,13 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   await owner.fill('#su-pin2', '5678');
   await owner.locator('[data-form=setup] button[type=submit]').click();
   await owner.waitForSelector('#nav a');
-  ok((await owner.locator('#nav a').count()) === 14, '老闆有 14 個功能（數字地圖在報表裡；行事曆、財務、建議、行銷、客訴、評論、教學各自一頁）');
+  ok((await owner.locator('#nav a').count()) === 15, '老闆有 15 個功能（數字地圖在報表裡；行事曆、財務、建議、行銷、客訴、評論、法規、教學各自一頁）');
   ok(/林老闆・老闆/.test(await owner.locator('#who').innerText()), '右上角是老闆');
 
   // 員工（手機）：第一次登入要改 PIN → 打卡 → 勾任務 → 請假
   await login(mei, url, '王小美', '1234', '2468');
   await shot(mei, '02-login-staff-phone');
-  ok((await mei.locator('#nav a').count()) === 7, '員工有 7 個功能（多了行事曆、客訴和教學；不是客服同事，沒有評論）');
+  ok((await mei.locator('#nav a').count()) === 8, '員工有 8 個功能（多了行事曆、客訴、法規和教學；不是客服同事，沒有評論）');
   ok(await act(mei, '[data-act=clockIn]') === 200, '員工打卡上班');
   ok(/上班/.test(await toast(mei)), '打卡提示');
   ok(await mei.locator('#flow [data-act=clockOut]').count() === 1 && await mei.locator('[data-act=clockIn]').count() === 0, '今天的流程：上班打卡完成，換成下班打卡');
@@ -100,7 +100,7 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
 
   // 店長（平板）：核准請假、AI 排下週並發布、叫貨、驗收、盤點、日結
   await login(mgr, url, '陳怡君', '1234', '1357');
-  ok((await mgr.locator('#nav a').count()) === 14, '店長有 14 個功能（多了行事曆、評論、行銷、教學）');
+  ok((await mgr.locator('#nav a').count()) === 15, '店長有 15 個功能（多了行事曆、評論、行銷、法規、教學）');
   ok(/請假/.test(await mgr.locator('main').innerText()), '店長首頁看到請假待處理');
   // 公告併在通知裡：店長從通知發布
   await mgr.locator('.bell').click();

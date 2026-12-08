@@ -229,7 +229,7 @@
   L.certNeed = (st) => {
     const K = L.KINDS[L.lawProf(st).kind] || L.KINDS.other;
     const ks = st.staff.filter((s) => s.active && s.role !== 'owner' && s.area === 'kitchen');
-    const need = Math.ceil(ks.length * K.cert - 1e-9);
+    const need = Math.max(0, Math.ceil(ks.length * K.cert - 1e-9));
     const have = ks.filter((s) => s.cert).length;
     return { kind: K.n, rate: K.cert, n: ks.length, need, have, ok: have >= need };
   };
@@ -447,7 +447,7 @@
     { id: 'al', ag: 0, t: '特別休假：告知、排休、沒休完折算工資', law: '勞基法第 38 條；施行細則第 24、24-1 條', go: 'team',
       why: '照年資給特休，開始有特休 30 天內要告知；年度結束沒休完的要折算工資，每年要用書面告訴員工特休的日數和折算。',
       how: ['「人員」填到職日，系統算特休', '請假選「特休」，年度到期前會提醒'],
-      chk: (st, D) => { const xs = L.alAll(st, D.now); const nh = xs.filter((x) => x.noHire).length; const owe = xs.filter((x) => x.prev && !x.prev.paid && x.prev.left > 0 && x.prev.to >= (st.created || '')).length; return owe ? bad(`${owe} 人上一年度特休沒休完要折算`) : nh ? warn(`${nh} 人沒填到職日，算不出特休`) : ok('都算得出特休'); } },
+      chk: (st, D) => { const xs = L.alAll(st, D.now); const nh = xs.filter((x) => x.noHire).length; const owe = xs.filter((x) => x.prev && !x.prev.paid && x.prev.left > 0 && x.prev.to >= (st.created || '')); const late = owe.filter((x) => x.prev.payBy && D.now.date > x.prev.payBy).length; return late ? bad(`${late} 人上一年度特休折算過了發放期限`) : owe.length ? warn(`${owe.length} 人上一年度特休沒休完，要在期限內折算發給`) : nh ? warn(`${nh} 人沒填到職日，算不出特休`) : ok('都算得出特休'); } },
     { id: 'young', ag: 0, t: '未滿 18 歲：法定代理人同意書；童工工時限制', law: '勞基法第 44–48 條', go: 'team',
       why: '未滿 15 歲原則上不能僱用；15 到 16 歲是童工，每天 ≤ 8 小時、每週 ≤ 40 小時、晚上 8 點到早上 6 點和例假不能上班；未滿 18 歲要有法定代理人同意書和年齡證明，不能做危險工作（職業安全衛生法第 29 條）。',
       how: ['「人員」填出生日期', '未滿 18 歲收到同意書後打勾', '童工的班系統會自動擋'],

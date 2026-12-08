@@ -690,7 +690,7 @@
       case 'hqOpen': m(H.openModal(hq)); break;
       case 'hqOpenSend': {
         const t = document.querySelector('#modal input[name="ho-type"]:checked');
-        run('hqOpenStore', { short: val('#ho-name'), owner: val('#ho-owner'), type: t ? t.value : 'fr', pin: val('#ho-pin') || undefined });
+        run('hqOpenStore', { short: val('#ho-name'), owner: val('#ho-owner'), type: t ? t.value : 'fr', pin: val('#ho-pin') || undefined, disc: val('#ho-disc') || undefined, sign: val('#ho-sign') || undefined, rev5: !!($('#ho-rev5') && $('#ho-rev5').checked) });
         break;
       }
       case 'hqPolicySave': {

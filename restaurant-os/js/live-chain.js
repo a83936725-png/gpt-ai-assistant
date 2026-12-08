@@ -342,6 +342,11 @@
     if (!owner) no(type === 'fr' ? '請填加盟主名字' : '請填這家店的負責人');
     if (meta.stores.length >= 12) no(meta.demo ? '試用版最多 12 家門市' : '最多 12 家門市');
     if (!meta.demo && !a.pinHash) no(`請給${type === 'fr' ? '加盟主' : '負責人'}一組臨時 PIN（4–8 位數字），第一次登入要改`);
+    // 加盟資訊揭露（公平會「對於加盟業主經營行為之規範說明」第 3、4 點）：締約 10 天前書面提供加盟重要資訊、合約審閱至少 5 天
+    const disc = type === 'fr' && L.isDate(a.disc) ? a.disc : '';
+    const sign = type === 'fr' && L.isDate(a.sign) ? a.sign : '';
+    if (disc && sign && L.daysBetween(disc, sign) < 10) no('簽約日要在提供加盟資訊揭露的 10 天以後（公平會規範說明第 3 點）');
+    if (sign && sign > now.date) no('簽約日不能是未來');
     const name = `${meta.brand} ${short}`;
     const st = L.create({ store: name, ownerName: owner, ownerPin: a.pinHash || 'demo$-$-', sample: false }, ts);
     st.staff[0].title = type === 'fr' ? '加盟主' : '老闆';
@@ -360,9 +365,9 @@
     L.hqNote(st, ts, `歡迎加入${meta.brand}`, '總部標準的每日任務、SOP、食材和指定供應商已經放好了。第一步：到「人員」新增員工和 PIN；第二步：到「財務」設定固定成本；第三步：每天打烊日結，數字就會回到總部。');
     meta.seq += 1;
     const id = `s${meta.seq}`;
-    meta.stores.push({ id, short, name, type, owner, opened: now.date, sample: false });
+    meta.stores.push({ id, short, name, type, owner, opened: now.date, sample: false, ...(disc ? { disc } : {}), ...(sign ? { sign } : {}), ...(type === 'fr' && a.rev5 ? { rev5: 1 } : {}) });
     states[id] = st;
-    logIt(meta, now, `開設${C.TYPE[type]}店：${name}`, [`${type === 'fr' ? '加盟主' : '負責人'} ${owner}`, type === 'fr' ? `權利金 ${meta.policy.roy}%＋行銷基金 ${meta.policy.mkt}%` : '直營，不收權利金', '已套用總部標準：每日任務、SOP、菜單、標準食材與供應商'], me.name);
+    logIt(meta, now, `開設${C.TYPE[type]}店：${name}`, [`${type === 'fr' ? '加盟主' : '負責人'} ${owner}`, type === 'fr' ? (disc ? `${disc} 書面揭露加盟資訊${sign ? `、${sign} 簽約` : ''}${a.rev5 ? '、審閱期至少 5 天' : ''}` : '加盟資訊揭露日期沒登記：締約 10 天前要書面提供') : '', type === 'fr' ? `權利金 ${meta.policy.roy}%＋行銷基金 ${meta.policy.mkt}%` : '直營，不收權利金', '已套用總部標準：每日任務、SOP、菜單、標準食材與供應商'], me.name);
     return { msg: `已開設 ${short}（${C.TYPE[type]}），總部標準已套用`, changed: [id], id };
   }
 

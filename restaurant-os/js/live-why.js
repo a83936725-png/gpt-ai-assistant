@@ -2378,8 +2378,8 @@
   const payHow = (r, k) => {
     const m = r.monthly;
     if (k === 'base') return m ? '：月薪（月中到職、離職照在職天數 ÷ 30）' : `：${hh(r.hours - r.rest1 - r.rest2 - r.rest3)} 小時 × ${money(r.rate)}（休息日的時數另外算）`;
-    if (k === 'otPay') return `：前 2 小時 ${hh(r.ot1)} 小時 × ${money(r.rate)} × ${m ? '4/3' : '1/3'}${r.ot2 ? `、第 3 小時起 ${hh(r.ot2)} 小時 × ${m ? '5/3' : '2/3'}` : ''}${m ? '' : '（工時的工資已在本薪）'}`;
-    if (k === 'restPay') return `：前 2 小時 ${hh(r.rest1)} × 4/3${r.rest2 ? ` ＋ 第 3–8 小時 ${hh(r.rest2)} × 5/3` : ''}${r.rest3 ? ` ＋ 第 9 小時起 ${hh(r.rest3)} × 8/3` : ''}，× 每小時 ${money(r.rate)}`;
+    if (k === 'otPay') return `：每次加班的前 2 小時，共 ${hh(r.ot1)} 小時 × ${money(r.rate)} × ${m ? '4/3' : '1/3'}${r.ot2 ? `；第 3 小時起，共 ${hh(r.ot2)} 小時 × ${m ? '5/3' : '2/3'}` : ''}${m ? '' : '（工時的工資已在本薪）'}`;
+    if (k === 'restPay') return `：每個休息日的前 2 小時，共 ${hh(r.rest1)} 小時 × 4/3${r.rest2 ? ` ＋ 第 3–8 小時，共 ${hh(r.rest2)} 小時 × 5/3` : ''}${r.rest3 ? ` ＋ 第 9 小時起，共 ${hh(r.rest3)} 小時 × 8/3` : ''}，× 每小時 ${money(r.rate)}`;
     if (k === 'holPay') return `：國定假日上班 ${hh(r.holH)} 小時 × ${money(r.rate)}（多給一倍）`;
     if (k === 'offPay') return `：例假上班 ${hh(r.offH)} 小時 × ${money(r.rate)}（多給一倍，只有天災、事變、突發事件才可以）`;
     if (k === 'lvPay') return `：有薪假 ${hh(r.lvH)} 小時`;

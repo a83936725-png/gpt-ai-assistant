@@ -28,7 +28,7 @@ function watch(page, who) {
 }
 const shot = async (page, name, full = true) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png`, fullPage: full }); };
 const toast = (page) => page.locator('#toast').innerText();
-const ROLES = [['u1', '林老闆', 14], ['u2', '陳怡君', 14], ['u4', '王小美', 8], ['u3', '林志豪', 7]]; // 王小美是客服同事，多了「評論」；每個人都有「行事曆」和「教學」，老闆店長多了「行銷」
+const ROLES = [['u1', '林老闆', 15], ['u2', '陳怡君', 15], ['u4', '王小美', 9], ['u3', '林志豪', 8]]; // 王小美是客服同事，多了「評論」；每個人都有「行事曆」「法規」和「教學」，老闆店長多了「行銷」
 const TIMES = ['09:35', '12:15', '15:00', '18:30', '21:05'];
 
 (async () => {
@@ -357,7 +357,7 @@ const TIMES = ['09:35', '12:15', '15:00', '18:30', '21:05'];
   const X = await page.evaluate(() => window.OS.live.habitWeek(window.OS.lS, window.OS.lD.now, 'u2', 'u8', 1));
   ok(hb.who === '黃雅婷' && hb.rows === 7 && hb.cells === 7 * 13, '習慣頁：一週的習慣是 7 天 × 13 個小時');
   ok(hb.pp === R.crew.length && /黃雅婷/.test(hb.on) && hb.focus, '上面一排員工，現在選的是黃雅婷，焦點在她身上');
-  ok(hb.top === '17:30–20:30' && H.top.n === 23, '最常上的班：17:30–20:30（23 次，12/3 那班換給李佳穎代）');
+  ok(hb.top === '17:30–20:30' && H.top.n >= 23, `最常上的班：17:30–20:30（${H.top.n} 次，12/3 那班換給李佳穎代；看到哪天跟著今天的日期）｜畫面 ${hb.top}`);
   ok(hb.cmp === X.n && X.n > 0, `下週排的 ${X.n} 個班逐一和習慣比`);
   await shot(page, 'demo-06e-員工習慣', false);
   // 換人

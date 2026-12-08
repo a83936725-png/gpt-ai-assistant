@@ -59,7 +59,7 @@
     const prof = `<section class="pn mt" id="lawprof"><h2>店家資料<span class="r">決定哪些規定適用</span></h2>
       <div class="three"><label class="field">業別${sel('lp-kind', Object.entries(L.KINDS).map(([k, x]) => [k, x.n]), p.kind)}</label><label class="field">縣市${sel('lp-city', [['', '請選'], ...Object.entries(L.CITY)], p.city || '')}</label><label class="field">發票${sel('lp-inv', [['gui', '開統一發票（含電子發票）'], ['small', '小規模營業人（國稅局查定）']], p.inv)}</label></div>
       <div class="three"><label class="field">營業面積（平方公尺）<input id="lp-area" type="number" min="0" value="${p.area || ''}" placeholder="例如 80"></label><label class="field">座位數<input id="lp-seats" type="number" min="0" value="${p.seats || ''}" placeholder="例如 30"></label><label class="field">桶裝瓦斯存量（公斤）<input id="lp-gas" type="number" min="0" value="${p.gas || ''}" placeholder="用天然氣填 0"></label></div>
-      <div class="three"><label class="field">組織${sel('lp-reg', [['firm', '行號（獨資、合夥）'], ['co', '公司']], p.reg)}</label><label class="field" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="lp-chain"${p.chain ? ' checked' : ''}> 連鎖（同品牌 2 家以上）</label><label class="field" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="lp-hi"${p.hi ? ' checked' : ''}> 在 11 樓以上或地下室</label></div>
+      <div class="three"><label class="field">組織${sel('lp-reg', [['firm', '行號（獨資、合夥）'], ['co', '公司']], p.reg)}</label><label class="field" data-nowhy style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="lp-chain"${p.chain ? ' checked' : ''}> 連鎖（同品牌 2 家以上）</label><label class="field" data-nowhy style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="lp-hi"${p.hi ? ' checked' : ''}> 在 11 樓以上或地下室</label></div>
       <div class="bt mt"><button class="btn p" data-act="lawProfSave">儲存店家資料</button></div></section>`;
 
     // 員工法定資料
@@ -81,7 +81,7 @@
     // 教育訓練
     const tr = (st.train || []).filter((x) => x.date >= L.addDays(D.now.date, -400)).slice().sort((a, b) => b.date.localeCompare(a.date));
     const crew = L.active(st).filter((s) => s.role !== 'owner');
-    const train = `<section class="pn mt" id="lawtrain"><h2>教育訓練紀錄<span class="r">保存 5 年</span></h2>
+    const train = `<section class="pn mt" id="lawtrain"><h2>教育訓練紀錄<span class="r" data-nowhy>保存 5 年</span></h2>
       <div class="three"><label class="field">種類<select id="tr-k">${Object.entries(L.TRAIN_K).map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select></label><label class="field">日期<input id="tr-date" type="date" max="${D.now.date}" value="${D.now.date}"></label><label class="field">時數<input id="tr-h" type="number" min="0.5" max="40" step="0.5" value="3"></label></div>
       <label class="field">課程名稱（選填）<input id="tr-t" maxlength="30" placeholder="例如：衛生局食品衛生講習"></label>
       <div class="field"><span>參加的人</span><div class="trs">${crew.map((s) => `<label><input type="checkbox" data-trs="${s.id}"> ${esc(s.name)}</label>`).join('')}</div></div>
@@ -113,7 +113,7 @@
     // 紀錄下載
     const rym = recYm(D);
     const tn = L.tempRows(st, `${rym}-01`, L.monthEnd(rym));
-    const rec = `<section class="pn mt" id="lawrec"><h2>紀錄下載<span class="r">保存 5 年</span></h2>
+    const rec = `<section class="pn mt" id="lawrec"><h2>紀錄下載<span class="r" data-nowhy>保存 5 年</span></h2>
       <div class="two"><label class="field">月份<select id="rec-ym" data-nowhy>${ymOpts(months(D, 60), rym)}</select></label><label class="field">出勤紀錄：誰<select id="rec-sid"><option value="">全部的人</option>${st.staff.filter((s) => s.role !== 'owner').map((s) => `<option value="${s.id}">${esc(s.name)}${s.active ? '' : '（已離職）'}</option>`).join('')}</select></label></div>
       <div class="bt mt"><button class="btn" data-act="recCsv" data-v="att">下載出勤紀錄</button><button class="btn" data-act="recCsv" data-v="temp">下載溫度紀錄</button><button class="btn" data-act="recCsv" data-v="pos">下載進貨紀錄</button></div>
       <p class="note"><button class="lnk${tn.some((r) => L.tempBad(r.c, r.f).length) ? ' dn' : ''}" ${whyAttr('tempMon', rym)}>${ymTxt(rym)}溫度紀錄 ${tn.length} 筆</button></p>

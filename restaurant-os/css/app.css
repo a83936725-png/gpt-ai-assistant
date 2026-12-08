@@ -126,6 +126,7 @@ svg .num{font-family:var(--num);font-size:14px}
 .chk .cm{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
 .chk .tmpin{grid-column:2/-1;grid-row:2;display:flex;gap:10px;flex-wrap:wrap}.chk .tmpin label{display:flex;align-items:center;gap:4px;font-size:13px;color:var(--mute)}.chk .tmpin input{width:5.5em;padding:4px 6px;font:inherit;border:1px solid var(--line);border-radius:6px;background:var(--bg,#fff);color:inherit}
 .sflaw summary{cursor:pointer;font-weight:600;padding:6px 0}.lawag{margin-top:14px}.lawag h3{font-size:14px;margin:0 0 4px}.lawrow .chip{white-space:nowrap}.lawtbl td,.lawtbl th{vertical-align:top}.trs{display:flex;flex-wrap:wrap;gap:6px 14px}.trs label{display:inline-flex;gap:6px;align-items:center}.lawlbl{white-space:pre-wrap;border:1px dashed var(--line);border-radius:8px;padding:10px;margin:6px 0}
+section[id^=law] .bt{display:flex;gap:8px;flex-wrap:wrap}
 .chk:first-child{border-top:0}
 .chk input{appearance:none;width:24px;height:24px;border:2px solid var(--mute);border-radius:6px;flex:none;cursor:pointer;display:grid;place-content:center;margin:0}
 .chk input:checked{background:var(--green);border-color:var(--green)}

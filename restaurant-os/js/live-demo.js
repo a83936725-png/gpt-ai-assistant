@@ -414,6 +414,9 @@
     const st = L.create({ store: o.store || '日日麵飯館 信義店', ownerName: o.owner || '林老闆', ownerPin: PIN, sample: true, samplePin: PIN }, at(from, 7 * 60));
     st.staff.forEach((s, i) => { s.pinTemp = false; if (i && o.names && o.names[i - 1]) s.name = o.names[i - 1]; });
     if (o.ownerTitle) st.staff[0].title = o.ownerTitle;
+    // 範例店守法：時薪不低於今天適用的最低工資（2027 年起 205 元）
+    const minH = OS.minWage(now.date).h;
+    st.staff.forEach((s) => { if (s.wage > 0 && s.wage < minH) s.wage = minH; });
     st.demo = { from, day: now.date, fill: {}, at: targetTs, ...(o.v ? { v: o.v } : {}) };
     // 店長、外場、廚房三個試用角色固定每週休兩天，避開今天：打開試用時他們都有班
     const today = L.dowOf(now.date);

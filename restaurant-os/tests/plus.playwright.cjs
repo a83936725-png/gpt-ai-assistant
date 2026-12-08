@@ -448,7 +448,7 @@ const serial = (date) => Math.round((Date.parse(`${date}T00:00:00Z`) - Date.pars
       const { OS } = window;
       const p = OS.sched.law(OS.lD.v, 0).per.u2;
       const s = OS.live.staffOf(OS.lS, 'u2');
-      return p.holH > 0 && Math.abs(p.pay - (p.hours * s.wage + p.ot * s.wage * 0.34 + p.holH * s.wage)) < 0.01;
+      return p.holH > 0 && Math.abs(p.otPay - s.wage * (p.ot1 * 0.34 + p.ot2 * 0.67)) < 0.01 && Math.abs(p.pay - (p.hours * s.wage + p.otPay + p.holH * s.wage)) < 0.01;
     });
     ok(holOk, '店長本週薪資含 12/25 的加倍');
     // 1/10 是週日：扣繳期限順延到 1/11（老闆）
@@ -463,6 +463,60 @@ const serial = (date) => Math.round((Date.parse(`${date}T00:00:00Z`) - Date.pars
     ok(/你這天(有班：工資加倍|沒有班)/.test(await hp.locator('main #holiUp').innerText()), '員工的今天頁：自己那天有沒有班');
     if (shots) await hp.screenshot({ path: `${shots}/plus-10-國定假日.png` });
     await hctx.close();
+  }
+
+  // 人事成本：時間固定在 12/8（二）中午，離 2027-01-01 最低工資調整還有 24 天
+  {
+    const lctx = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+    const lp = await lctx.newPage();
+    await lp.clock.setFixedTime(new Date('2026-12-08T04:15:00Z'));
+    watch(lp, '人事成本');
+    lp.on('dialog', (d) => d.accept());
+    await lp.goto(`${base}?demo=1`);
+    await lp.waitForSelector('#demo [data-act=demoMe]');
+    const lRole = async (sid) => { await lp.locator(`#demo [data-act=demoMe][data-id=${sid}]`).click(); await lp.waitForSelector(`#demo [data-act=demoMe][data-id=${sid}][aria-pressed=true]`); };
+    const lView = async (v) => { await lp.evaluate((x) => { location.hash = x; }, v); await lp.waitForSelector(`#nav a[href="#${v}"][aria-current=page]`); };
+    const X = await lp.evaluate(() => {
+      const { OS } = window; const L = OS.live;
+      const E = L.insEst(OS.lS, OS.lD.now); const W = L.minWageChk(OS.lS, OS.lD.now);
+      return { total: OS.money(E.total), n: E.rows.length, first: E.rows[0].name, firstT: OS.money(E.rows[0].ins.total), extra: OS.money(W.next.extra), names: W.next.rows.map((r) => r.name) };
+    });
+    await lRole('u2');
+    await lView('today');
+    const al = await lp.locator('main #alerts').innerText();
+    ok(al.includes('1/1 起最低工資時薪 205 元') && al.includes(X.extra), `今天頁提醒：1/1 起最低工資 205 元，每月約多 ${X.extra}`);
+    await lp.locator('main #alerts .li:has-text("最低工資") button.m').click();
+    await lp.waitForSelector('#modal:visible');
+    const mw = await lp.locator('#modal').innerText();
+    ok(/最低工資/.test(mw) && /還有 24 天/.test(mw) && X.names.every((n) => mw.includes(n)) && /最低工資法/.test(mw), '最低工資說明：還有 24 天、要調的人、法條');
+    await lp.keyboard.press('Escape');
+    await lView('team');
+    const ins = lp.locator('main #ins');
+    ok(await ins.count() === 1 && await ins.locator('tbody tr').count() === X.n, `人員頁：勞健保、勞退表 ${X.n} 人`);
+    ok((await ins.locator('tfoot').innerText()).includes(X.total) && (await ins.locator('h2').innerText()).includes(X.total), `合計每月約 ${X.total}`);
+    ok(/1\/1 起最低工資時薪 NT\$205/.test(await ins.locator('.warnbox').innerText()), '表上方列出 1/1 起要調時薪的人');
+    await ins.locator('tbody tr').first().locator('button.lnk').click();
+    await lp.waitForSelector('#modal:visible');
+    const ip = await lp.locator('#modal').innerText();
+    ok(ip.includes(X.first) && ip.includes(X.firstT) && /勞保：投保薪資/.test(ip) && /職災保險/.test(ip) && /勞退：月提繳工資/.test(ip) && !/NaN|undefined/.test(ip), `點 ${X.first}：每一項怎麼算，合計 ${X.firstT}`);
+    await lp.keyboard.press('Escape');
+    await ins.locator('p.note button.lnk').click();
+    await lp.waitForSelector('#modal:visible');
+    ok(/2027 年起每月的勞健保/.test(await lp.locator('#modal h2').innerText()), '明年 1 月 1 日起的估算點得開');
+    await lp.keyboard.press('Escape');
+    await lp.locator('main [data-act=staffNew]').click();
+    await lp.waitForSelector('#modal:visible');
+    ok(+(await lp.locator('#modal #sf-wage').inputValue()) >= 196 && /1\/1 起 205 元/.test(await lp.locator('#modal #sf-mw').innerText()), '新增員工：預設時薪不低於最低工資，寫 1/1 起 205 元');
+    await lp.keyboard.press('Escape');
+    if (shots) await ins.screenshot({ path: `${shots}/plus-11-勞健保.png` });
+    // 老闆：建議頁指出固定成本的勞健保填少了
+    await lRole('u1');
+    await lView('advice');
+    ok(/固定成本的勞健保填 NT\$21,000，照班表估算每月約/.test(await lp.locator('main').innerText()), '老闆的建議：固定成本的勞健保填少了');
+    await lRole('u3');
+    await lView('today');
+    ok(!/最低工資/.test(await lp.locator('main').innerText()), '員工看不到最低工資提醒');
+    await lctx.close();
   }
 
   // 操作手冊（manual.html）：教學頁右上角另開分頁；跟網站放在一起，字型用自己主機上的
@@ -498,5 +552,5 @@ const serial = (date) => Math.round((Date.parse(`${date}T00:00:00Z`) - Date.pars
     console.error(`共 ${errors.length} 個問題`);
     process.exit(1);
   }
-  console.log('第二十二／二十三輪端到端測試通過：問卷（提醒、幫填、照問卷排班、員工修改）、匯入（UTF-8／Big5 CSV、Excel、舊版 .xls 兩張表、貼上、拖放、範本、復原）、叫貨建議、記經驗、菜單、說的盤點、行銷頁（線上／線下、成本由低到高）、手機、行事曆、國定假日（加倍、期限順延）');
+  console.log('第二十二／二十三輪端到端測試通過：問卷（提醒、幫填、照問卷排班、員工修改）、匯入（UTF-8／Big5 CSV、Excel、舊版 .xls 兩張表、貼上、拖放、範本、復原）、叫貨建議、記經驗、菜單、說的盤點、行銷頁（線上／線下、成本由低到高）、手機、行事曆、國定假日（加倍、期限順延）、人事成本（勞健保勞退、最低工資、加班級距）');
 })().catch((e) => { console.error(e); process.exit(1); });

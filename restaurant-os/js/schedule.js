@@ -92,15 +92,24 @@
     return '';
   };
 
-  /* ---------- 一個人一週的工時與薪資：每天超過 8 小時或一週超過 40 小時算加班（取多的），加班以 1.34 倍估 ----------
+  /* ---------- 一個人一週的工時與薪資：每天超過 8 小時或一週超過 40 小時算加班（取多的） ----------
+     加班費照勞基法第 24 條的級距：每天加班的前 2 小時多給 1/3（以 0.34 估），再 2 小時多給 2/3（以 0.67 估）；
+     一週超過 40 小時但每天沒超過 8 小時的部分以 0.34 估（排到休息日上班的實際更高，照約定的休息日算）。
      hol（選填）：這週 7 天哪幾天是國定假日（[週一…週日] 的 true／false）。國定假日上班工資加倍（勞基法第 39 條）：
      8 小時內的工時多給一倍（holH × 時薪）；這些時數不算進一週 40 小時；超過 8 小時的照加班算。 */
+  Sch.OT1 = 0.34;
+  Sch.OT2 = 0.67;
   Sch.payOf = (s, mine, hol) => {
     const dayH = OS.WEEK.map((_, d) => sum(mine.filter((x) => x.d === d), OS.workH));
     const hours = sum(dayH);
     const holH = hol ? dayH.reduce((n, h, d) => n + (hol[d] ? Math.min(8, h) : 0), 0) : 0;
-    const ot = Math.max(sum(dayH, (h) => Math.max(0, h - 8)), hours - holH - 40);
-    return { dayH, hours, ot, holH, pay: hours * s.wage + ot * s.wage * 0.34 + holH * s.wage };
+    const dx = dayH.map((h) => Math.max(0, h - 8));
+    const daily = sum(dx);
+    const ot = Math.max(daily, hours - holH - 40);
+    const ot2 = sum(dx, (x) => Math.max(0, x - 2));
+    const ot1 = ot - ot2;
+    const otPay = s.wage * (ot1 * Sch.OT1 + ot2 * Sch.OT2);
+    return { dayH, hours, ot, ot1, ot2, otPay, holH, pay: hours * s.wage + otPay + holH * s.wage };
   };
   // 這週 7 天哪幾天是國定假日（st.dates 是 L.view 給的兩週日期；沒有日期的舊資料當作沒有）
   Sch.holOf = (st, w) => { const ds = st.dates && st.dates[w]; return ds && OS.holiPay ? ds.map((date) => OS.holiPay(date)) : null; };
@@ -130,7 +139,7 @@
       }
       if (worked === 7) add(6, 'bad', '7 天都有班', '每 7 天至少要有 1 天例假', days[6][0].id);
       if (ot > 10.5) add(null, 'bad', '加班可能超過每月 46 小時', `本週加班 ${ot} 小時`);
-      else if (ot > 0) add(null, 'warn', '有加班', `本週 ${hours} 小時，加班 ${ot} 小時，加班費約 ${OS.money(ot * s.wage * 0.34)}`);
+      else if (ot > 0) add(null, 'warn', '有加班', `本週 ${hours} 小時，加班 ${ot} 小時，加班費約 ${OS.money(p.otPay)}`);
       if (!s.ft && s.cap && hours > s.cap) add(null, 'warn', '超過兼職約定時數', `約定每週最多 ${s.cap} 小時，排了 ${hours} 小時`);
       const mx = Sch.capOf(st, w, s.id);
       if (mx && hours > mx) add(null, 'warn', '超過問卷填的時數', `問卷填這週最多 ${mx} 小時，排了 ${hours} 小時`);
@@ -138,7 +147,7 @@
         if ((w > 0 || x.d > st.dow) && !OS.availOk(Sch.avOf(st, w), s.id, x.d, x.s, x.e)) add(x.d, 'warn', '超出可上班時段', `${day(w, x.d)} 登記「${OS.availLabel(Sch.avOf(st, w)[s.id][x.d])}」，排了 ${hm(x.s)}–${hm(x.e)}`, x.id);
         if (st.leaves.some((l) => l.sid === s.id && l.w === w && l.d === x.d && l.st === 'ok')) add(x.d, 'bad', '請假當天有班', `${day(w, x.d)} 已核准請假`, x.id);
       });
-      per[s.id] = { hours, ot, worked, dayH, holH, pay: p.pay };
+      per[s.id] = { hours, ot, ot1: p.ot1, ot2: p.ot2, otPay: p.otPay, worked, dayH, holH, pay: p.pay };
     });
     return { issues, per };
   };

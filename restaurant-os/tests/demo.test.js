@@ -332,8 +332,8 @@ describe('建議：用這家店自己的資料算出來', () => {
     });
     expect(D.advice[0].id).toMatch(/^short:/);
     expect(D.advice[0].lvl).toBe('high');
-    // 店長也看得到（不含只有老闆能看的）
-    expect(L.derive(st, 'u2', CLOSE).advice.map((x) => x.id)).toEqual(D.advice.map((x) => x.id));
+    // 店長也看得到（不含只有老闆能看的：房租占比、勞健保跟固定成本對不上）
+    expect(L.derive(st, 'u2', CLOSE).advice.map((x) => x.id)).toEqual(D.advice.map((x) => x.id).filter((id) => !/^(rent|ins):/.test(id)));
   });
 
   test('金額怎麼算：月初資料太少就用上個月整月；外送、市場採購、供應商、用量異常都照公式', () => {

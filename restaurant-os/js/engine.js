@@ -57,6 +57,60 @@
   /* 期限遇到假日順延（行政程序法第 48 條）：最後一天是週六、日、國定假日或補假，延到下一個上班日。
      不知道那一年的假日時，只跳過週六、日 */
   OS.dueShift = (date) => { let d = date; for (let k = 0; k < 15 && OS.offDay(d); k += 1) d = nextDate(d); return d; };
+
+  /* ---------- 最低工資與雇主負擔的勞保、就保、職災、工資墊償、健保、勞退（每年 1 月 1 日換一份） ----------
+     來源（2026-12 查證）：勞保局「勞工保險投保薪資分級表」「職災保險投保薪資分級表」「保險費分擔金額表」
+     「勞工退休金月提繳分級表」（115、116 年版）、勞動部「勞工職業災害保險適用行業別及費率表」（114 年起，
+     餐飲業 0.12%＋上下班 0.07%）、積欠工資墊償基金提繳及墊償管理辦法第 3 條（0.025%）、健保署
+     「保險費負擔金額表」（115.1.1，費率 5.17%、雇主 60%、平均眷口 0.56）。116 年健保分級表還是草案（nhiDraft）。
+     liPart：部分工時薪資未達最低工資時才能用的勞保級距；職災、健保沒有，最低就是最低工資。 */
+  const LAB_PART = [11100, 12540, 13500, 15840, 16500, 17280, 17880, 19047, 20008, 21009, 22000, 23100, 24000, 25250, 26400, 27600, 28590];
+  const LAB_PEN = [1500, 3000, 4500, 6000, 7500, 8700, 9900, ...LAB_PART, 29500, 30300, 31800, 33300, 34800, 36300, 38200, 40100, 42000, 43900, 45800,
+    48200, 50600, 53000, 55400, 57800, 60800, 63800, 66800, 69800, 72800, 76500, 80200, 83900, 87600, 92100, 96600, 101100, 105600, 110100, 115500,
+    120900, 126300, 131700, 137100, 142500, 147900, 150000];
+  const labYear = (minM, minH, li, part, draft) => {
+    const pen = LAB_PEN.filter((g) => g !== 30300 || minM === 29500).concat(minM === 29500 ? [] : [minM]).sort((a, b) => a - b);
+    const full = pen.filter((g) => g >= minM);
+    return {
+      minM, minH, li, ei: 0.01, occ: 0.0019, fund: 0.00025, pen: 0.06, nhi: 0.0517, nhiEr: 0.6, nhiDep: 0.56, nhiDraft: !!draft,
+      liFull: full.filter((g) => g <= 45800), liPart: part, occG: full.filter((g) => g <= 72800), penG: pen, nhiG: full,
+    };
+  };
+  OS.LAB = {
+    2026: labYear(29500, 196, 0.115, LAB_PART),
+    2027: labYear(30900, 205, 0.12, [...LAB_PART, 29500], true),
+  };
+  // 那一天適用哪一年的數字；還沒公布的年份先用最近一年的（known: false）
+  OS.labOf = (date) => {
+    const y = +String(date).slice(0, 4);
+    const ys = Object.keys(OS.LAB).map(Number).sort((a, b) => a - b);
+    const use = OS.LAB[y] ? y : y > ys[ys.length - 1] ? ys[ys.length - 1] : ys[0];
+    return { year: use, known: !!OS.LAB[y], ...OS.LAB[use] };
+  };
+  OS.minWage = (date) => { const Y = OS.labOf(date); return { m: Y.minM, h: Y.minH, year: Y.year, known: Y.known }; };
+  // 照月薪資總額找投保級距：第一個大於等於的；超過最高一級用最高一級
+  OS.gradeOf = (list, amt) => list.find((g) => g >= amt) || list[list.length - 1];
+  const rnd = (x) => Math.round(x + 1e-7);
+  /* 一個人一個月雇主要付多少（整月在職）。monthly：月薪資總額；part：部分工時；nhi：要不要由店裡加健保。
+     勞保＋就保照勞保局分擔金額表的算法：普通事故和就保各自四捨五入；健保＝投保金額 × 5.17% × 60% × 1.56。 */
+  OS.insOf = (monthly, date, o) => {
+    const Y = OS.labOf(date);
+    const m = Math.max(0, Math.round(monthly || 0));
+    const part = !!(o && o.part) && m < Y.minM;
+    const nhiOn = !(o && o.nhi === false);
+    const g = {
+      li: part ? OS.gradeOf([...Y.liPart, Y.minM], m) : OS.gradeOf(Y.liFull, Math.max(m, Y.minM)),
+      occ: OS.gradeOf(Y.occG, Math.max(m, Y.minM)),
+      pen: OS.gradeOf(Y.penG, m),
+      nhi: OS.gradeOf(Y.nhiG, Math.max(m, Y.minM)),
+    };
+    const er = {
+      li: rnd(g.li * Y.li * 0.7), ei: rnd(g.li * Y.ei * 0.7), occ: rnd(g.occ * Y.occ), fund: rnd(g.li * Y.fund),
+      nhi: nhiOn ? rnd(g.nhi * Y.nhi * Y.nhiEr * (1 + Y.nhiDep)) : 0, pen: rnd(g.pen * Y.pen),
+    };
+    const total = er.li + er.ei + er.occ + er.fund + er.nhi + er.pen;
+    return { year: Y.year, known: Y.known, nhiDraft: Y.nhiDraft, monthly: m, part, nhiOn, g, er, total, Y };
+  };
   // 可上班時段：全天／只能早（15:00 前下班）／只能晚（14:00 後上班）／不行
   // 問卷也可以填自訂時間「開始-結束」（分鐘，例如 '600-900'＝10:00–15:00）：班要整個落在裡面
   OS.availSpan = (a) => { const m = /^(\d{1,4})-(\d{1,4})$/.exec(a || ''); return m ? [+m[1], +m[2]] : null; };

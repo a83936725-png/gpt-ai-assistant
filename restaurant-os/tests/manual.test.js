@@ -101,6 +101,22 @@ describe('操作手冊跟程式一致', () => {
     expect(OS.dueShift('2027-01-10')).toBe('2027-01-11'); // 手冊說的「順延到哪天」程式真的會算
   });
 
+  test('人事成本：最低工資、費率、天數、工時門檻跟程式一樣', () => {
+    const w = OS.minWage('2027-01-01');
+    const Y = OS.LAB[2027];
+    const pc = (x) => `${+(x * 100).toFixed(3)}%`;
+    expect(text).toMatch(`時薪 ${w.h} 元、月薪 ${money(w.m)} 元`);
+    expect(text).toMatch(`前 ${L.MINW_AHEAD} 天`);
+    expect(text).toMatch(`近 ${L.INS_WEEKS} 週的班`);
+    expect(text).toMatch(`每週 ${L.NHI_MIN_WK} 小時以上`);
+    expect(text).toMatch(`費率 ${pc(Y.li)}＋${pc(Y.ei)}`);
+    expect(text).toMatch(`職災 ${pc(Y.occ)} 和工資墊償 ${pc(Y.fund)}`);
+    expect(text).toMatch(`雇主 ${pc(Y.nhiEr)}`);
+    expect(text).toMatch(`勞退 ${pc(Y.pen)}`);
+    expect(text).toMatch('勞基法第 24 條');
+    expect([OS.sched.OT1, OS.sched.OT2]).toEqual([0.34, 0.67]); // 1/3、2/3
+  });
+
   test('行銷：20 個活動都在，成本和分級跟「行銷」頁一樣', () => {
     const items = M.LAD.flatMap(([, , , tier, list]) => list.map(([name, cost, ids]) => ({ name, cost, ids: ids.split(' '), tier })));
     const ids = items.flatMap((x) => x.ids);

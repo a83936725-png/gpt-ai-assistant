@@ -191,7 +191,7 @@ describe('行事曆：標假日、法定期限順延', () => {
     const F = L.cal(st, D, '2027-02').ev.filter((x) => x.kind === 'rt');
     expect(F.find((x) => x.rt === 'y-whs')).toMatchObject({ date: '2027-02-10', due: '2027-02-11' });
     expect(F.find((x) => x.rt === 'y-whs').sub).toMatch(/遇春節補假順延/);
-    // 不是法定期限的不動（12/20 週日的預算、1/1 元旦的基本工資檢查）
+    // 不是法定期限的不動（12/20 週日的預算、1/1 元旦的最低工資檢查）
     expect(L.cal(st, D, '2026-12').ev.find((x) => x.rt === 'y-budget')).toMatchObject({ date: '2026-12-20', due: '2026-12-20' });
     expect(J.find((x) => x.rt === 'y-wage').due).toBe('2027-01-01');
     // 打勾照原本那天

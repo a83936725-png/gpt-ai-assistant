@@ -317,10 +317,11 @@
     { k: 'fam', area: 'floor', av: 'am', cap: 20, name: '外場兼職・只能早' },
     { k: 'fall', area: 'floor', av: 'all', cap: 24, name: '外場兼職・全天' },
   ];
-  L.hireWage = (st) => { const pt = L.crew(st).filter((s) => !s.ft && s.wage > 0).map((s) => s.wage); return pt.length ? Math.min(...pt) : 196; };
+  // 新人的時薪：現在兼職裡最低的，但不低於那天的最低工資
+  L.hireWage = (st, date) => { const min = OS.minWage(date || '2026-01-01').h; const pt = L.crew(st).filter((s) => !s.ft && s.wage > 0).map((s) => s.wage); return Math.max(min, pt.length ? Math.min(...pt) : min); };
   L.hireSim = (st, now, me, w) => cached(st, `hs${now.date}|${L.fromDay(now, w)}|${w}`, () => {
     const base = L.fillPreview(st, now, me, w);
-    const wage = L.hireWage(st);
+    const wage = L.hireWage(st, now.date);
     const list = L.HIRE.map((h) => {
       const s = {
         id: 'new', name: '新人', title: h.name, area: h.area, role: 'staff', wage, ft: false, cap: h.cap, active: true,
@@ -788,5 +789,84 @@
       return;
     }
     open.forEach((x) => add('mid', 'schedule', `徵人中：${slotText(x)}`, `問了 ${x.ask.length} 位，${x.no.length} 位說不行，等其他人回覆`, 2, ['call', x.id]));
+    // 最低工資：已經低於的先處理；1 月 1 日要調的，前 45 天開始提醒
+    const W = L.minWageChk(st, D.now);
+    if (W.below.length) add('high', 'team', `${W.below.length} 人時薪低於最低工資 ${W.cur.h} 元`, `${W.below.map((x) => `${x.name} ${x.wage} 元`).join('、')}：到「人員」調整`, 2, ['minWage', '']);
+    if (W.next && W.next.rows.length) add('mid', 'team', `${L.md(W.next.date)} 起最低工資時薪 ${W.next.h} 元`, `${W.next.rows.map((x) => x.name).join('、')}時薪要調・每月約多 ${OS.money(W.next.extra)}`, 2, ['minWage', '']);
   };
+
+  /* ---------- 人事成本：每個人每月雇主要付的勞保、就保、職災、工資墊償、健保、勞退；最低工資檢查 ----------
+     費率和級距在 engine.js 的 OS.LAB（照年度）。月薪資總額（估）＝本週以前近 4 週已發布班表的有薪工時，平均每週 × 時薪 × 52 ÷ 12；
+     還沒有排班紀錄時，全職用每週 40 小時、兼職用約定的每週上限估。
+     部分工時（兼職）月薪未達最低工資，勞保用較低的級距；職災、健保最低就是最低工資。
+     健保：兼職平均每週未滿 12 小時，可以用其他身分加保（衛福部 110 年 2 月 20 日函釋），這裡不算。老闆自己的勞健保不算。 */
+  L.INS_WEEKS = 4;
+  L.NHI_MIN_WK = 12;
+  L.WK_MONTH = 52 / 12;
+  L.MINW_AHEAD = 45;
+  L.payEst = (st, now, sid) => cached(st, `pe${now.date}|${sid}`, () => {
+    const s = L.staffOf(st, sid);
+    if (!s || !(s.wage > 0)) return null;
+    const mon0 = L.addDays(now.date, -now.dow);
+    const weeks = [];
+    for (let k = L.INS_WEEKS; k >= 1; k -= 1) {
+      const a = L.addDays(mon0, -7 * k);
+      const b = L.addDays(a, 6);
+      const all = st.shifts.filter((x) => !x.draft && x.date >= a && x.date <= b);
+      if (all.length) weeks.push({ mon: a, h: Math.round(sum(all.filter((x) => x.sid === sid), OS.workH) * 10) / 10 });
+    }
+    const n = weeks.length;
+    const wkH = n ? Math.round((sum(weeks, (w) => w.h) / n) * 10) / 10 : s.ft ? 40 : (s.cap || 24);
+    return { sid, weeks, n, wkH, guess: !n, monthly: Math.round(wkH * s.wage * L.WK_MONTH) };
+  });
+  // 一個人：照月薪估的雇主負擔（date：用哪一年的費率和級距；monthly：要不要換一個月薪試算）
+  L.insOne = (st, now, sid, date, monthly) => {
+    const s = L.staffOf(st, sid);
+    const p = L.payEst(st, now, sid);
+    if (!p) return null;
+    const part = !s.ft;
+    const nhi = !(part && p.wkH < L.NHI_MIN_WK);
+    return { sid, name: s.name, ft: !!s.ft, wage: s.wage, ...p, nhiNeed: nhi, ins: OS.insOf(monthly != null ? monthly : p.monthly, date || now.date, { part, nhi }) };
+  };
+  L.INS_KEYS = ['li', 'ei', 'occ', 'fund', 'nhi', 'pen'];
+  L.insEst = (st, now, date) => cached(st, `ie${now.date}|${date || ''}`, () => {
+    const d = date || now.date;
+    const rows = L.crew(st).filter((s) => s.wage > 0).map((s) => L.insOne(st, now, s.id, d)).filter(Boolean)
+      .sort((a, b) => b.ins.total - a.ins.total || a.name.localeCompare(b.name));
+    const er = Object.fromEntries(L.INS_KEYS.map((k) => [k, sum(rows, (r) => r.ins.er[k])]));
+    const total = sum(rows, (r) => r.ins.total);
+    const pay = sum(rows, (r) => r.monthly);
+    const Y = OS.labOf(d);
+    return { date: d, year: Y.year, known: Y.known, nhiDraft: Y.nhiDraft, Y, rows, er, total, pay, rate: pay ? total / pay : 0 };
+  });
+  // 明年 1 月 1 日起（費率、最低工資換新的）：同樣的時薪和工時，雇主負擔變多少；只在新的一年的數字已經公布時給
+  L.insNext = (st, now) => {
+    const nd = `${+now.date.slice(0, 4) + 1}-01-01`;
+    if (!OS.labOf(nd).known) return null;
+    const a = L.insEst(st, now);
+    const b = L.insEst(st, now, nd);
+    return { date: nd, cur: a, next: b, diff: b.total - a.total };
+  };
+  const dayGap = (a, b) => Math.round((Date.UTC(+b.slice(0, 4), +b.slice(5, 7) - 1, +b.slice(8, 10)) - Date.UTC(+a.slice(0, 4), +a.slice(5, 7) - 1, +a.slice(8, 10))) / 864e5);
+  /* 最低工資：時薪低於現在的最低工資的人；明年 1 月 1 日要調的（前 45 天開始列）：
+     每月多付＝（新時薪 − 現在時薪）× 每週工時 × 52 ÷ 12，加上月薪變高後雇主負擔的差（用明年的費率和級距） */
+  L.minWageChk = (st, now) => cached(st, `mw${now.date}`, () => {
+    const cur = OS.minWage(now.date);
+    const crew = L.crew(st).filter((s) => s.wage > 0);
+    const below = crew.filter((s) => s.wage < cur.h).map((s) => ({ sid: s.id, name: s.name, wage: s.wage }));
+    const nd = `${+now.date.slice(0, 4) + 1}-01-01`;
+    const nx = OS.minWage(nd);
+    const days = dayGap(now.date, nd);
+    let next = null;
+    if (nx.known && nx.h > cur.h && days <= L.MINW_AHEAD) {
+      const rows = crew.filter((s) => s.wage < nx.h).map((s) => {
+        const a = L.insOne(st, now, s.id, nd);
+        const m2 = Math.round(a.wkH * nx.h * L.WK_MONTH);
+        const b = L.insOne(st, now, s.id, nd, m2);
+        return { sid: s.id, name: s.name, wage: s.wage, to: nx.h, wkH: a.wkH, pay: m2 - a.monthly, m1: a.monthly, m2, ins: b.ins.total - a.ins.total, ft: !!s.ft };
+      });
+      next = { date: nd, h: nx.h, m: nx.m, days, rows, extra: sum(rows, (r) => r.pay + r.ins) };
+    }
+    return { cur, below, next };
+  });
 })(typeof window !== 'undefined' ? window : globalThis);

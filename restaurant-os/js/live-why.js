@@ -15,7 +15,7 @@
   const name = (st, id) => { const s = L.staffOf(st, id); return s ? s.name : '（已離職）'; };
   const h1 = (x) => Math.round(x * 10) / 10;
   // 班表預估薪資的算式（Sch.payOf 的結果）：時數 × 時薪 ＋ 國定假日加倍 ＋ 加班
-  const wkPayTxt = (p, wage) => `${p.hours} 小時 × ${money(wage)}${p.holH ? ` ＋ 國定假日加倍 ${h1(p.holH)} 小時 × ${money(wage)}` : ''}${p.ot ? ` ＋ 加班 ${p.ot} 小時 × ${money(wage)} × 0.34` : ''} ＝ ${money(p.pay)}`;
+  const wkPayTxt = (p, wage) => `${p.hours} 小時 × ${money(wage)}${p.holH ? ` ＋ 國定假日加倍 ${h1(p.holH)} 小時 × ${money(wage)}` : ''}${p.ot1 ? ` ＋ 加班 ${p.ot1} 小時 × ${money(wage)} × 0.34` : ''}${p.ot2 ? ` ＋ 加班第 3 小時起 ${p.ot2} 小時 × ${money(wage)} × 0.67` : ''} ＝ ${money(p.pay)}`;
   // 那一天是國定假日的話，寫在班後面
   const holTag = (date) => { const h = OS.holiOf(date); return h && h.pay ? `（${h.name}，國定假日加倍）` : ''; };
   const HOLI_WHY = '國定假日上班工資加倍（勞基法第 39 條）：8 小時內多給一倍，超過 8 小時的照加班算，這些時數不算進每週 40 小時。國定假日要員工上班須經本人同意；時薪人員那天原本是約定上班的日子，讓員工放假也要照給工資。';
@@ -469,9 +469,9 @@
       calc: [...crew.map((s) => `${s.name}：${h1(M.hours[s.id])} 小時 × ${money(s.wage)} ＝ ${money(M.hours[s.id] * s.wage)}`), `合計 ${money(M.labor)}`,
         r != null ? `占營收 ＝ ${money(M.labor)} ÷ ${money(M.rev)} ＝ ${pct(r, 1)}` : '還沒有營收資料，無法算占比'],
       from: [...(cur ? [ref('laborToday', '', '今天人力成本', ''), ref('wkCost', 0, '本週排班預估', '')] : []), ref('mRev', ma(D, M), `${mName(D, M)}營收`, money(M.rev))],
-      to: [...(cur ? [ref('prime', '', '主要成本率', '')] : []), ref('pl', ma(D, M), '淨利', ''), ref('contrib', ma(D, M), '扣掉變動成本後', '')],
+      to: [...(cur ? [ref('prime', '', '主要成本率', '')] : []), ref('pl', ma(D, M), '淨利', ''), ref('contrib', ma(D, M), '扣掉變動成本後', ''), ...(L.insEst ? [ref('insM', '', '勞健保、勞退（雇主負擔）', '')] : [])],
       why: [r == null ? '依實際上下班時間 × 時薪；休息時間依規則扣除。' : r > 0.35 ? `人力成本占 ${pct(r, 1)}，比常見的 25%–35% 高：看排班的「多 2 人以上」時段能不能縮短，或營收是否偏低。` : r < 0.2 ? `人力成本占 ${pct(r, 1)}，偏低：注意尖峰是否缺人、出餐變慢。` : `人力成本占 ${pct(r, 1)}，在常見的 25%–35% 附近。`,
-        '這裡只有時薪人員的打卡薪資；老闆自己的薪資、勞健保雇主負擔請放在「固定成本」。'],
+        `這裡只有時薪人員的打卡薪資；老闆自己的薪資、勞健保雇主負擔請放在「固定成本」${L.insEst ? `（照班表估算，勞健保、勞退雇主負擔每月約 ${money(L.insEst(st, D.now).total)}）` : ''}。`],
       todo: [],
     };
   });
@@ -604,8 +604,9 @@
     return {
       title: '每月固定成本',
       value: money(F.fixedM),
-      calc: F.items.length ? [...F.items.map((f) => `${f.name}：${money(f.amt)}`), `合計每月 ${money(F.fixedM)}`, `${mName(D, M)}已日結 ${F.n} 天：${money(F.fixedM)} × ${F.n} ÷ ${M.dim} 天 ＝ ${money(F.fixed)}（算進到目前為止的淨利）`] : ['還沒有設定固定成本'],
-      from: [],
+      calc: [...(F.items.length ? [...F.items.map((f) => `${f.name}：${money(f.amt)}`), `合計每月 ${money(F.fixedM)}`, `${mName(D, M)}已日結 ${F.n} 天：${money(F.fixedM)} × ${F.n} ÷ ${M.dim} 天 ＝ ${money(F.fixed)}（算進到目前為止的淨利）`] : ['還沒有設定固定成本']),
+        L.insEst && L.crew(st).some((s) => s.wage > 0) ? (() => { const E = L.insEst(st, D.now); const set = L.insSet(D); return `勞健保、勞退雇主負擔照班表估算每月約 ${money(E.total)}${set ? `；這裡填 ${money(set)}${Math.abs(E.total - set) >= Math.max(3000, E.total * 0.2) ? `，差 ${money(Math.abs(E.total - set))}，請對一下繳款單` : ''}` : '；這裡還沒有勞健保這一項'}`; })() : ''].filter(Boolean),
+      from: L.insEst ? [ref('insM', '', '勞健保、勞退（雇主負擔，估算）', '')] : [],
       to: [ref('pl', ma(D, M), '淨利', ''), ref('breakEven', ma(D, M), '損益兩平', '')],
       why: ['房租、老闆薪資、設備攤提、勞健保雇主負擔這類不管生意好壞都要付的錢。', '照天數攤提：月中看的淨利是「到今天為止」，不會因為月初先付房租就看起來大虧。'],
       todo: [{ text: '去修改固定成本', view: 'finance', rank: 3 }],
@@ -1233,9 +1234,85 @@
         att.length > 5 ? `…前面還有 ${att.length - 5} 次` : '', s.wage ? `合計 ${hrs.toFixed(1)} 小時 × 時薪 ${money(s.wage)} ＝ ${money(hrs * s.wage)}` : `合計 ${hrs.toFixed(1)} 小時（沒有設定時薪）`,
         `遲到 ${late} 次（晚 5 分鐘以上）`, s.role === 'staff' ? (s.ft ? '全職' : `兼職，每週最多 ${s.cap} 小時`) : L.ROLE[s.role]],
       from: att.length ? [ref('attRec', att[att.length - 1].id, '最近一次打卡', '')] : [],
-      to: [ref('mLabor', '', '本月人力成本', money(M.labor))],
+      to: [ref('mLabor', '', '本月人力成本', money(M.labor)), s.wage > 0 && L.insOne ? ref('insP', s.id, '每月勞健保、勞退（雇主負擔）', money(L.insOne(st, D.now, s.id).ins.total)) : null],
       why: [BREAK, '這是照打卡算的估計；加班費、勞健保、獎金另外算，實際以薪資單為準。', late >= 3 ? '本月遲到 3 次以上：可以了解原因，或調整到比較適合的班。' : ''],
       todo: [],
+    });
+  });
+  /* ---------- 人事成本：勞健保、勞退（雇主負擔）、最低工資（live-staffing.js 的 L.insEst／L.minWageChk） ---------- */
+  const pp = (x) => `${+(x * 100).toFixed(3)}%`;
+  const INS_RE = /勞健保|勞保|健保|勞退/;
+  const insSet = (D) => (D.fin ? sum((D.fin.items || []).filter((f) => INS_RE.test(f.name)), (f) => f.amt) : null);
+  L.insSet = insSet;
+  const INS_SRC = (Y) => `${Y.year} 年的費率：勞保普通事故 ${pp(Y.li)}＋就業保險 ${pp(Y.ei)}（雇主付 70%）、職災保險 ${pp(Y.occ)}（餐飲業 0.12%＋上下班 0.07%，雇主全付）、工資墊償基金 ${pp(Y.fund)}、健保 ${pp(Y.nhi)}（雇主付 60%，含平均眷口 ${Y.nhiDep} 人）、勞退 ${pp(Y.pen)}。級距照勞保局、健保署公告的分級表。`;
+  const INS_NOTE = '月薪照近 4 週排班估；實際要照每個人真的月薪申報投保薪資，薪資調整後要跟著調。金額以勞保局、健保署的繳款單為準。';
+  const NHI_DRAFT = '健保 116 年的分級表還是草案（第 1 級 30,900），以健保署公告為準。';
+  def('insP', 2, (st, D, a) => {
+    const [sid, date] = String(a || '').split('|');
+    const r = L.insOne(st, D.now, sid, date || undefined);
+    if (!r) return null;
+    const I = r.ins;
+    const { g, er, Y } = I;
+    const yr = date ? `，${+date.slice(0, 4)} 年起` : '';
+    const low = (x) => (x > I.monthly ? '（最低一級）' : '');
+    return clean({
+      title: `${r.name}每月的勞健保、勞退（雇主負擔${yr}）`,
+      value: money(I.total),
+      calc: [r.n ? `近 ${r.n} 週的班：${r.weeks.map((w) => `${L.md(w.mon)} 那週 ${w.h} 小時`).join('、')}，平均每週 ${r.wkH} 小時` : `還沒有排班紀錄，先用每週 ${r.wkH} 小時估`,
+        `月薪（估）＝ ${r.wkH} 小時 × ${money(r.wage)} × 52 ÷ 12 ＝ ${money(r.monthly)}`,
+        `勞保：投保薪資 ${money(g.li)}${I.part ? '（部分工時的級距）' : low(g.li)} × ${pp(Y.li)} × 雇主 70% ＝ ${money(er.li)}`,
+        `就業保險：${money(g.li)} × ${pp(Y.ei)} × 70% ＝ ${money(er.ei)}`,
+        `職災保險：投保薪資 ${money(g.occ)}${low(g.occ)} × ${pp(Y.occ)}，雇主全付 ＝ ${money(er.occ)}`,
+        `工資墊償基金：${money(g.li)} × ${pp(Y.fund)} ＝ ${money(er.fund)}`,
+        I.nhiOn ? `健保：投保金額 ${money(g.nhi)}${low(g.nhi)} × ${pp(Y.nhi)} × 雇主 60% × ${1 + Y.nhiDep} 人 ＝ ${money(er.nhi)}` : `健保：平均每週 ${r.wkH} 小時，未滿 ${L.NHI_MIN_WK} 小時，可以用其他身分加保（這裡不算）`,
+        `勞退：月提繳工資 ${money(g.pen)} × ${pp(Y.pen)} ＝ ${money(er.pen)}`,
+        `合計每月 ${money(I.total)}，是月薪的 ${pct(I.total / Math.max(1, I.monthly), 1)}`],
+      from: [ref('staffM', sid, `${r.name}本月工時`, '')],
+      to: [ref('insM', date || '', date ? `${+date.slice(0, 4)} 年起全店` : '全店每月雇主負擔', '')],
+      why: ['這些錢不在時薪裡，是店裡另外要付的：勞保、就保、職災、工資墊償跟勞保一起繳；健保、勞退分開繳。',
+        r.ft ? '全職的人投保薪資最低就是最低工資那一級。' : '兼職月薪沒有到最低工資時，勞保可以用部分工時的級距；職災、健保最低還是最低工資那一級。兼職平均每週 12 小時以上（或每個工作日都上班），健保要在店裡加保（衛福部 110 年函釋）。',
+        INS_SRC(Y), I.nhiDraft ? NHI_DRAFT : '', INS_NOTE],
+      todo: [{ text: '看人員', view: 'team', rank: 2 }],
+    });
+  });
+  def('insM', 2, (st, D, a) => {
+    const date = a || '';
+    const E = L.insEst(st, D.now, date || undefined);
+    const Nx = date ? null : L.insNext(st, D.now);
+    const set = D.rank >= 3 ? insSet(D) : null;
+    return clean({
+      title: date ? `${E.year} 年起每月的勞健保、勞退（雇主負擔）` : '每月的勞健保、勞退（雇主負擔）',
+      value: money(E.total),
+      calc: [...E.rows.map((r) => `${r.name}：月薪約 ${money(r.monthly)} → ${money(r.ins.total)}`),
+        `勞保 ${money(E.er.li)} ＋ 就保 ${money(E.er.ei)} ＋ 職災 ${money(E.er.occ)} ＋ 墊償 ${money(E.er.fund)} ＋ 健保 ${money(E.er.nhi)} ＋ 勞退 ${money(E.er.pen)} ＝ ${money(E.total)}`,
+        E.pay ? `是月薪合計 ${money(E.pay)} 的 ${pct(E.rate, 1)}` : '',
+        Nx ? `${+Nx.date.slice(0, 4)} 年 1 月 1 日起（費率、級距換新的，時薪和工時不變）：每月約 ${money(Nx.next.total)}，${Nx.diff >= 0 ? '多' : '少'} ${money(Math.abs(Nx.diff))}` : '',
+        set == null ? '' : set ? `固定成本填的勞健保 ${money(set)}，${set < E.total ? `少算 ${money(E.total - set)}` : set > E.total ? `比估算多 ${money(set - E.total)}` : '跟估算一樣'}` : '固定成本還沒有勞健保這一項'],
+      from: E.rows.map((r) => ref('insP', date ? `${r.sid}|${date}` : r.sid, r.name, money(r.ins.total))),
+      to: [D.rank >= 3 ? ref('fixedM', '', '每月固定成本', '') : null, Nx ? ref('insM', Nx.date, `${+Nx.date.slice(0, 4)} 年起`, money(Nx.next.total)) : null],
+      why: [INS_SRC(E.Y), E.nhiDraft ? NHI_DRAFT : '', INS_NOTE,
+        '人力成本（打卡）只算時薪；這些錢和老闆自己的薪資、勞健保一樣，請放在「固定成本」，淨利和損益兩平才算得準。'],
+      todo: [{ text: '看人員', view: 'team', rank: 2 }, D.rank >= 3 ? { text: '去修改固定成本', view: 'finance', rank: 3 } : null].filter(Boolean),
+    });
+  });
+  def('minWage', 2, (st, D) => {
+    const W = L.minWageChk(st, D.now);
+    const n = W.next;
+    return clean({
+      title: '最低工資',
+      value: n ? `${L.md(n.date)} 起時薪 ${money(n.h)}` : `時薪 ${money(W.cur.h)}`,
+      calc: [`${W.cur.year} 年：月薪 ${money(W.cur.m)}、時薪 ${money(W.cur.h)}`,
+        W.below.length ? `時薪低於現在最低工資的：${W.below.map((x) => `${x.name} ${money(x.wage)}`).join('、')}` : '現在每個人的時薪都不低於最低工資',
+        n ? `${+n.date.slice(0, 4)} 年 1 月 1 日起：月薪 ${money(n.m)}、時薪 ${money(n.h)}（還有 ${n.days} 天）` : '',
+        ...(n ? n.rows.map((r) => `${r.name}：時薪 ${money(r.wage)} → ${money(r.to)}，每週約 ${r.wkH} 小時，月薪 ${money(r.m1)} → ${money(r.m2)}（多 ${money(r.pay)}）${r.ins ? `，勞健保勞退多 ${money(r.ins)}` : ''}`) : []),
+        n && n.rows.length ? `每月約多付 ${money(n.extra)}` : n ? '每個人的時薪都已經不低於新的最低工資' : ''],
+      from: [...W.below, ...(n ? n.rows : [])].map((r) => ref('insP', r.sid, `${r.name}的勞健保`, '')),
+      to: [ref('insM', '', '每月雇主負擔', '')],
+      why: ['最低工資法：時薪、月薪都不能低於最低工資，由最低工資審議會每年審議，通常 1 月 1 日生效。',
+        '2027 年：月薪 30,900 元、時薪 205 元（115 年 9 月 24 日審議通過、行政院核定；勞保局的投保薪資分級表第 1 級也改成 30,900）。',
+        '時薪調整後，勞保、健保的投保薪資和勞退提繳工資要跟著申報調整；勞保局會主動調整原本在最低一級的人。',
+        n && n.rows.length ? '時薪在「人員」頁按「編輯」修改；排班的人力成本、薪資估算會照新的時薪算。' : ''],
+      todo: [{ text: '到人員調整時薪', view: 'team', rank: 2 }],
     });
   });
   def('lateM', 2, (st, D) => {
@@ -1265,13 +1342,13 @@
       title: `${s.name}${w ? '下週' : '本週'}的工時`,
       value: `${p.hours} 小時${p.ot ? `・加班 ${p.ot} 小時` : ''}`,
       calc: [...mine.map((x) => `${L.dayLabel(D.dates[w][x.d])} ${hm(x.s)}–${hm(x.e)}：有薪 ${OS.workH(x)} 小時${holTag(D.dates[w][x.d])}${x.draft ? '（草稿）' : ''}`), mine.length ? '' : '這週沒有排班',
-        `合計 ${p.hours} 小時${p.ot ? `，超過 40 小時的 ${p.ot} 小時算加班` : ''}`,
+        `合計 ${p.hours} 小時${p.ot ? `，加班 ${p.ot} 小時（每天超過 8 小時或一週超過 40 小時，取多的）` : ''}`,
         s.wage ? wkPayTxt(p, s.wage) : '',
         s.role === 'staff' && !s.ft ? `兼職每週最多 ${s.cap} 小時${p.hours > s.cap ? `：多排了 ${h1(p.hours - s.cap)} 小時` : ''}` : '',
         ...iss.map((i) => `${i.lvl === 'bad' ? '違規' : '提醒'}：${i.rule}（${i.text}）`)],
       from: [],
       to: [D.mgr ? ref('wkCost', w, `${w ? '下週' : '本週'}人力成本`, '') : null, iss.length ? ref('wkLaw', w, '勞基法檢查', '') : null],
-      why: [iss.some((i) => i.lvl === 'bad') ? '有違反勞基法的班：要先調整再發布。' : '', p.ot ? '一週超過 40 小時要付加班費（這裡用 1.34 倍估）；可以把部分時段改給工時還不多的人。' : '', p.holH ? HOLI_WHY : '', BREAK],
+      why: [iss.some((i) => i.lvl === 'bad') ? '有違反勞基法的班：要先調整再發布。' : '', p.ot ? '加班費照勞基法第 24 條：每天加班的前 2 小時多給 1/3、再 2 小時多給 2/3（這裡用 0.34、0.67 估；排到休息日上班的更高）。可以把部分時段改給工時還不多的人。' : '', p.holH ? HOLI_WHY : '', BREAK],
       todo: D.mgr ? [{ text: '看排班', view: 'schedule', rank: 2 }] : [],
     });
   });

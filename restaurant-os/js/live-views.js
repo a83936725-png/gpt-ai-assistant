@@ -919,6 +919,25 @@
     return `<section class="pn mt" id="org"><h2>組織圖<span class="r">誰向誰報告・各組幾個人</span></h2>
       <div class="org">${lv(top)}${lv(mid)}${cols.length ? `<div class="ocols" style="--n:${cols.length}">${cols.map(([k, xs]) => `<div class="ocol"><h3><button class="lnk" ${whyAttr('org', k)}>${k === 'kitchen' ? '廚房' : k === 'floor' ? '外場' : L.AREA[k]}<span class="n">${xs.length} 人・全職 ${xs.filter((s) => s.ft).length}</span></button></h3><div class="ol">${xs.map(node).join('')}</div></div>`).join('')}</div>` : ''}</div></section>`;
   }
+  // 勞健保、勞退（雇主負擔）：每個人每月估多少；最低工資要調的人（live-staffing.js 的 L.insEst／L.minWageChk）
+  function insPanel(st, D) {
+    if (!L.insEst) return '';
+    const E = L.insEst(st, D.now);
+    if (!E.rows.length) return '';
+    const W = L.minWageChk(st, D.now);
+    const Nx = L.insNext(st, D.now);
+    const n = W.next;
+    const mw = W.below.length
+      ? `<div class="warnbox bad"><button class="lnk" ${whyAttr('minWage', '')}><b>時薪低於最低工資 ${money(W.cur.h)}</b>：${W.below.map((x) => `${esc(x.name)} ${money(x.wage)}`).join('、')}，請按「編輯」調整</button></div>`
+      : n && n.rows.length ? `<div class="warnbox"><button class="lnk" ${whyAttr('minWage', '')}><b>${L.md(n.date)} 起最低工資時薪 ${money(n.h)}</b>：${n.rows.map((x) => `${esc(x.name)} ${money(x.wage)}`).join('、')}要調，每月約多 ${money(n.extra)}（含勞健保）</button></div>` : '';
+    const c = (r, k) => money(k.reduce((t, x) => t + r.ins.er[x], 0));
+    return `<section class="pn mt" id="ins"><h2>勞健保、勞退（雇主負擔）<span class="r"><button class="lnk" ${whyAttr('insM', '')}>每月約 ${money(E.total)}・月薪的 ${OS.pct(E.rate, 1)}</button></span></h2>
+      ${mw}
+      <div class="scroll"><table><thead><tr><th>員工</th><th class="n">每週工時</th><th class="n">月薪（估）</th><th class="n">勞保＋就保</th><th class="n">職災＋墊償</th><th class="n">健保</th><th class="n">勞退</th><th class="n">合計</th></tr></thead><tbody>${E.rows.map((r) => `<tr ${whyAttr('insP', r.sid)}><td><button class="lnk" ${whyAttr('insP', r.sid)}><b>${esc(r.name)}</b></button><br><span class="note">${r.ft ? '全職' : '兼職'}${r.ins.part ? '・部分工時級距' : ''}</span></td><td class="n">${r.wkH}</td><td class="n">${money(r.monthly)}</td><td class="n">${c(r, ['li', 'ei'])}</td><td class="n">${c(r, ['occ', 'fund'])}</td><td class="n">${r.ins.nhiOn ? money(r.ins.er.nhi) : '不在店裡加保'}</td><td class="n">${money(r.ins.er.pen)}</td><td class="n"><b>${money(r.ins.total)}</b></td></tr>`).join('')}</tbody>
+      <tfoot><tr ${whyAttr('insM', '')}><td colspan="2"><b>每月合計</b></td><td class="n">${money(E.pay)}</td><td class="n">${money(E.er.li + E.er.ei)}</td><td class="n">${money(E.er.occ + E.er.fund)}</td><td class="n">${money(E.er.nhi)}</td><td class="n">${money(E.er.pen)}</td><td class="n"><button class="lnk" ${whyAttr('insM', '')}><b>${money(E.total)}</b></button></td></tr></tfoot></table></div>
+      ${Nx ? `<p class="note mt"><button class="lnk" ${whyAttr('insM', Nx.date)}>${+Nx.date.slice(0, 4)} 年 1 月 1 日起勞保費率、最低工資調整：同樣的時薪和工時，每月約 ${money(Nx.next.total)}（${Nx.diff >= 0 ? '多' : '少'} ${money(Math.abs(Nx.diff))}）</button></p>` : ''}
+      <p class="note mt" data-nowhy>月薪照近 4 週的班估；費率、級距照勞保局、健保署 ${E.year} 年公告的分級表（職災用餐飲業的費率）。這些錢不在上面的人力成本裡，請放在財務的「固定成本」；老闆自己的勞健保不在這裡。實際以繳款單為準。</p></section>`;
+  }
   V.team = function team(st, D) {
     const owner = D.rank >= 3;
     const M = D.month;
@@ -932,6 +951,7 @@
       <div class="scroll"><table><thead><tr><th>姓名</th><th>角色・組別</th><th>類型</th><th class="n">時薪</th><th class="n">本月工時</th><th class="n">薪資（估）</th><th></th></tr></thead><tbody>${people.map((s) => `<tr class="${s.id === D.me.id ? 'cur' : ''}" ${whyAttr('staffM', s.id)}><td><button class="lnk" ${whyAttr('staffM', s.id)}><b>${esc(s.name)}</b></button><br><span class="note">${esc(s.title)}${s.pinTemp ? '・還沒改 PIN' : ''}</span></td><td>${L.ROLE[s.role]}・${L.AREA[s.area]}</td><td>${s.area === 'owner' ? '—' : s.ft ? '全職' : `兼職 ≤${s.cap}h`}</td><td class="n">${s.wage ? money(s.wage) : '—'}</td><td class="n">${(M.hours[s.id] || 0).toFixed(1)}</td><td class="n">${s.wage ? money((M.hours[s.id] || 0) * s.wage) : '—'}</td><td>${editable(s) ? `<button class="btn sm" data-act="staffEdit" data-id="${s.id}">編輯</button>` : s.id === D.me.id ? '<button class="btn sm" data-act="pin">改我的 PIN</button>' : ''}</td></tr>`).join('')}</tbody><tfoot><tr><td colspan="5"><b>本月人力成本（打卡）</b></td><td class="n"><button class="lnk" ${whyAttr('mLabor', '')}><b>${money(M.labor)}</b></button></td><td></td></tr></tfoot></table></div>
       <p class="note mt" data-nowhy>有薪工時：超過 4 小時扣 30 分鐘休息、超過 8.5 小時扣 1 小時；加班費、勞健保另計。${owner ? '' : '店長與老闆的帳號由老闆設定。'}</p>
       ${off.length ? `<p class="note mt" data-nowhy>已停用：${off.map((s) => esc(s.name)).join('、')}（打卡與薪資紀錄保留）</p>` : ''}</section>
+    ${insPanel(st, D)}
     ${orgChart(st, D, people)}
     <section class="pn mt"><h2>可上班時段<span class="r">員工自己登記，店長也可以幫忙改</span></h2>
       <div class="scroll"><table class="sched"><thead><tr><th>員工</th>${OS.WEEK.map((w) => `<th>週${w}</th>`).join('')}</tr></thead><tbody>${L.crew(st).map((s) => `<tr><td><b>${esc(s.name)}</b></td>${OS.WEEK.map((w, d) => { const v = (st.avail[s.id] || [])[d] || 'all'; return `<td><select class="mini" data-avail="${d}" data-sid="${s.id}" aria-label="${esc(s.name)} 週${w}">${Object.entries(S.availName).map(([k, n]) => `<option value="${k}" ${v === k ? 'selected' : ''}>${n}</option>`).join('')}</select></td>`; }).join('')}</tr>`).join('')}</tbody></table></div></section>
@@ -1033,14 +1053,16 @@
   };
   V.staffModal = function staffModal(st, D, id, pre) {
     const h = pre && L.HIRE ? L.HIRE.find((x) => x.k === pre.k) : null; // 新增人力試算 → 新增並套用
-    const s = id ? L.staffOf(st, id) : h ? { name: '', title: h.name.split('・')[0], role: 'staff', area: h.area, wage: L.hireWage(st), ft: false, cap: h.cap } : { name: '', title: '', role: 'staff', area: 'floor', wage: 196, ft: false, cap: 24 };
+    const s = id ? L.staffOf(st, id) : h ? { name: '', title: h.name.split('・')[0], role: 'staff', area: h.area, wage: L.hireWage(st, D.now.date), ft: false, cap: h.cap } : { name: '', title: '', role: 'staff', area: 'floor', wage: L.hireWage(st, D.now.date), ft: false, cap: 24 };
+    const mw = OS.minWage(D.now.date);
+    const mwN = L.minWageChk(st, D.now).next;
     const hs = h ? L.hireSim(st, D.now, D.me.id, pre.w).list.find((x) => x.k === h.k) : null;
     const owner = D.rank >= 3;
     const roles = owner ? ['staff', 'manager', 'owner'] : ['staff'];
     return `<h2>${id ? '編輯' : '新增'}人員</h2>
       <div class="two"><label class="field">姓名<input id="sf-name" maxlength="12" value="${esc(s.name)}"></label><label class="field">職稱<input id="sf-title" maxlength="10" value="${esc(s.title)}" placeholder="例如：外場兼職"></label></div>
       <div class="two"><label class="field">角色<select id="sf-role">${roles.map((r) => `<option value="${r}" ${s.role === r ? 'selected' : ''}>${L.ROLE[r]}</option>`).join('')}</select></label><label class="field">組別<select id="sf-area">${['floor', 'kitchen', 'manager'].map((k) => `<option value="${k}" ${s.area === k ? 'selected' : ''}>${L.AREA[k]}</option>`).join('')}</select></label></div>
-      <div class="two"><label class="field">時薪（元）<input id="sf-wage" type="number" min="0" value="${s.wage}"></label><label class="field">類型<select id="sf-ft"><option value="1" ${s.ft ? 'selected' : ''}>全職（每週 40 小時）</option><option value="0" ${s.ft ? '' : 'selected'}>兼職</option></select></label></div>
+      <div class="two"><label class="field">時薪（元）<input id="sf-wage" type="number" min="0" value="${s.wage}" aria-describedby="sf-mw"><span class="note" id="sf-mw" data-nowhy>最低工資時薪 ${mw.h} 元${mwN ? `；${L.md(mwN.date)} 起 ${mwN.h} 元` : ''}</span></label><label class="field">類型<select id="sf-ft"><option value="1" ${s.ft ? 'selected' : ''}>全職（每週 40 小時）</option><option value="0" ${s.ft ? '' : 'selected'}>兼職</option></select></label></div>
       <label class="field">兼職每週最多幾小時<input id="sf-cap" type="number" min="0" max="60" value="${s.cap || 24}"></label>
       <label class="field">${id ? '重設 PIN（不改就留空）' : '登入 PIN（4–8 位數字）'}<input id="sf-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password" placeholder="${id ? '留空＝不改' : '例如 2580'}"></label>
       <label class="field">信箱（選填：發布班表時寄給本人）<input id="sf-email" type="email" maxlength="120" autocomplete="off" value="${esc(s.email || '')}" placeholder="例如 name@example.com"></label>

@@ -107,11 +107,11 @@
     }));
     const ot = Object.entries(law.per).filter(([, p]) => p.ot > 0);
     if (ot.length) {
-      const cost = r100(sum(ot, ([sid, p]) => p.ot * ((L.staffOf(st, sid) || {}).wage || 0) * 0.34) * WK);
+      const cost = r100(sum(ot, ([, p]) => p.otPay || 0) * WK);
       add({
         id: `ot:${mon}`, area: 'labor', lvl: 'mid', kind: 'gain', imp: cost, title: `${wl}有加班：${ot.map(([sid, p]) => `${name(st, sid)} ${p.ot} 小時`).join('、')}`,
-        text: '加班費要多付約 1.34 倍，而且每月有 46 小時上限。',
-        calc: [...ot.map(([sid, p]) => `${name(st, sid)}：${p.ot} 小時 × ${money((L.staffOf(st, sid) || {}).wage || 0)} × 0.34`), `× ${WK} 週 ＝ 每月多付 ${money(cost)}`],
+        text: '加班費前 2 小時要多付 1/3、再 2 小時多付 2/3（勞基法第 24 條），而且每月有 46 小時上限。',
+        calc: [...ot.map(([sid, p]) => { const w = (L.staffOf(st, sid) || {}).wage || 0; return `${name(st, sid)}：${p.ot1} 小時 × ${money(w)} × 0.34${p.ot2 ? ` ＋ ${p.ot2} 小時 × ${money(w)} × 0.67` : ''} ＝ ${money(p.otPay || 0)}`; }), `× ${WK} 週 ＝ 每月多付 ${money(cost)}`],
         how: ['把加班的那幾小時排給還有時數的兼職', '全職每天排滿 8 小時就好，尖峰用兼職補'],
         why: ['wkLaw', w], go: { text: `看${wl}排班`, act: 'goWeek', w },
       });
@@ -313,6 +313,25 @@
           calc: [`${money(rent)} ÷ ${money(monthRev)} ＝ ${pct(rent / monthRev, 1)}`],
           how: ['續約前先談租金，或談幾個月的免租裝修期', '提高營收：外送、加點、弱的星期幾做活動'],
           why: ['fixedM', ''], go: { text: '看固定成本', act: 'why', k: 'fixedM', a: '' },
+        });
+      }
+    }
+
+    /* ---------- 財務（老闆）：固定成本裡的勞健保雇主負擔，跟照班表估算的差太多（live-staffing.js 的 L.insEst） ---------- */
+    if (D.rank >= 3 && D.fin && !D.fin.hidden && L.insEst) {
+      const E = L.insEst(st, now);
+      const items = (D.fin.items || []).filter((f) => /勞健保|勞保|健保|勞退/.test(f.name));
+      const set = sum(items, (f) => f.amt);
+      const gap = E.total - set;
+      if (E.rows.length && E.total > 0 && Math.abs(gap) >= Math.max(3000, E.total * 0.2)) {
+        add({
+          id: `ins:${now.date.slice(0, 7)}`, area: 'money', lvl: gap > 0 ? 'high' : 'low',
+          title: set ? `固定成本的勞健保填 ${money(set)}，照班表估算每月約 ${money(E.total)}` : `固定成本還沒放勞健保雇主負擔（每月約 ${money(E.total)}）`,
+          text: gap > 0 ? `少算 ${money(gap)}：淨利、損益兩平會看起來比實際好。` : `多算 ${money(-gap)}：可能有人沒有在店裡加保，或這一項放了別的費用。`,
+          calc: [`${E.rows.length} 位員工：勞保＋就保 ${money(E.er.li + E.er.ei)}、職災＋墊償 ${money(E.er.occ + E.er.fund)}、健保 ${money(E.er.nhi)}、勞退 ${money(E.er.pen)}`, `合計每月約 ${money(E.total)}`,
+            set ? `固定成本填的：${items.map((f) => `${f.name} ${money(f.amt)}`).join('、')}` : '固定成本沒有勞健保這一項', `差 ${money(Math.abs(gap))}`],
+          how: ['對一下勞保局、健保署寄來的繳款單（勞退在勞保局的同一張或另一張）', '到「財務」把固定成本的勞健保改成繳款單上的合計'],
+          why: ['insM', ''], go: { text: '看勞健保怎麼算', act: 'why', k: 'insM', a: '' },
         });
       }
     }

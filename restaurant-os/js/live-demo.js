@@ -59,6 +59,8 @@
     let note = '';
     const ev = R(date, 'ev');
     if (ev < 0.07) { f *= 0.84; note = '下雨，來客少'; } else if (ev > 0.95) { f *= 1.12; note = '附近有活動'; }
+    // 範例店在商圈：國定假日和補假附近上班族少，單量少一些（預估會從這些日子學出假日係數）
+    if (OS.HOLI[date]) { f *= 0.82; note = `${OS.HOLI[date][0]}，附近上班族少${note ? `；${note}` : ''}`; }
     const orders = Math.round(240 * f * (V.demand || 1));
     const rev = Math.round((orders * (202 + 14 * R(date, 't')) * (V.ticket || 1)) / 10) * 10;
     const dine = Math.round(rev * (0.52 + 0.06 * R(date, 'd')));

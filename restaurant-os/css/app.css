@@ -1019,6 +1019,20 @@ button.warnbox{display:block;width:100%;box-sizing:border-box;text-align:left}
 .calk{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;margin-top:10px}
 .calk .cg{margin-right:-9px}
 .dot.cgd{background:var(--c)}
+/* 國定假日：日期和名稱紅字；補假（公家機關放假）灰字 */
+.g-hol{--c:var(--mute)}
+.cg.hol{--c:var(--red);border-radius:50%}
+.cd.hol .dn2{color:var(--red)}
+.cd.hol.td .dn2{color:var(--onred)}
+.cd .hn{font-size:11px;line-height:1.25;color:var(--red);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;padding:0 2px}
+.cd.obs .hn{color:var(--mute)}
+.holis{display:flex;flex-wrap:wrap;gap:4px 16px;margin:0 0 8px;font-size:14px}
+.holis .lnk{color:var(--red)}
+.holis .lnk.obs{color:var(--mute)}
+.sched th .holb{display:inline-block;margin-top:2px;font-size:12px;color:var(--red);white-space:nowrap}
+.sched th .holb.obs{color:var(--mute)}
+#holiUp{margin:12px 2px 0}
+#holiUp .lnk b{color:var(--red)}
 #calday .li{flex-wrap:wrap}
 #calday .acts2{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
 .rtg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:4px 22px}
@@ -1033,5 +1047,6 @@ button.warnbox{display:block;width:100%;box-sizing:border-box;text-align:left}
   .cd .e span{display:none}
   .cd .e.ok{background:transparent;box-shadow:inset 0 0 0 1.5px var(--c)}
   .cd .more{font-size:10.5px;width:100%;text-align:center;line-height:1;padding:0}
+  .cd .hn{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   #calday .acts2{margin-left:20px;width:100%}
 }

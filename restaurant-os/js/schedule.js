@@ -92,13 +92,18 @@
     return '';
   };
 
-  /* ---------- 一個人一週的工時與薪資：每天超過 8 小時或一週超過 40 小時算加班（取多的），加班以 1.34 倍估 ---------- */
-  Sch.payOf = (s, mine) => {
+  /* ---------- 一個人一週的工時與薪資：每天超過 8 小時或一週超過 40 小時算加班（取多的），加班以 1.34 倍估 ----------
+     hol（選填）：這週 7 天哪幾天是國定假日（[週一…週日] 的 true／false）。國定假日上班工資加倍（勞基法第 39 條）：
+     8 小時內的工時多給一倍（holH × 時薪）；這些時數不算進一週 40 小時；超過 8 小時的照加班算。 */
+  Sch.payOf = (s, mine, hol) => {
     const dayH = OS.WEEK.map((_, d) => sum(mine.filter((x) => x.d === d), OS.workH));
     const hours = sum(dayH);
-    const ot = Math.max(sum(dayH, (h) => Math.max(0, h - 8)), hours - 40);
-    return { dayH, hours, ot, pay: hours * s.wage + ot * s.wage * 0.34 };
+    const holH = hol ? dayH.reduce((n, h, d) => n + (hol[d] ? Math.min(8, h) : 0), 0) : 0;
+    const ot = Math.max(sum(dayH, (h) => Math.max(0, h - 8)), hours - holH - 40);
+    return { dayH, hours, ot, holH, pay: hours * s.wage + ot * s.wage * 0.34 + holH * s.wage };
   };
+  // 這週 7 天哪幾天是國定假日（st.dates 是 L.view 給的兩週日期；沒有日期的舊資料當作沒有）
+  Sch.holOf = (st, w) => { const ds = st.dates && st.dates[w]; return ds && OS.holiPay ? ds.map((date) => OS.holiPay(date)) : null; };
 
   /* ---------- 勞基法與排班規則檢查 ---------- */
   Sch.law = function law(st, w) {
@@ -106,11 +111,12 @@
     const prevSun = w ? Sch.shifts(st, w - 1).filter((x) => x.d === 6) : [];
     const issues = [];
     const per = {};
+    const hol = Sch.holOf(st, w);
     st.staff.forEach((s) => {
       const mine = list.filter((x) => x.sid === s.id);
       const days = OS.WEEK.map((_, d) => mine.filter((x) => x.d === d).sort((a, b) => a.s - b.s));
-      const p = Sch.payOf(s, mine);
-      const { dayH, hours, ot } = p;
+      const p = Sch.payOf(s, mine, hol);
+      const { dayH, hours, ot, holH } = p;
       const worked = dayH.filter((h) => h > 0).length;
       const add = (d, lvl, rule, text, id) => issues.push({ sid: s.id, w, d, lvl, rule, text, id });
       dayH.forEach((h, d) => { if (h > 12) add(d, 'bad', '單日工時超過 12 小時', `${day(w, d)} 排了 ${h} 小時`, days[d][0].id); });
@@ -132,7 +138,7 @@
         if ((w > 0 || x.d > st.dow) && !OS.availOk(Sch.avOf(st, w), s.id, x.d, x.s, x.e)) add(x.d, 'warn', '超出可上班時段', `${day(w, x.d)} 登記「${OS.availLabel(Sch.avOf(st, w)[s.id][x.d])}」，排了 ${hm(x.s)}–${hm(x.e)}`, x.id);
         if (st.leaves.some((l) => l.sid === s.id && l.w === w && l.d === x.d && l.st === 'ok')) add(x.d, 'bad', '請假當天有班', `${day(w, x.d)} 已核准請假`, x.id);
       });
-      per[s.id] = { hours, ot, worked, dayH, pay: p.pay };
+      per[s.id] = { hours, ot, worked, dayH, holH, pay: p.pay };
     });
     return { issues, per };
   };

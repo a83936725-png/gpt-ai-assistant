@@ -85,6 +85,17 @@
   }
 
   /* ================= 今天 ================= */
+  /* 接下來 3 週的國定假日：提早排班（要本人同意、工資加倍）和備料 */
+  const holiUp = (st, D) => {
+    const h = L.holiNext ? L.holiNext(D.now.date, L.HOLI_AHEAD).find((x) => x.pay) : null;
+    if (!h) return '';
+    const n = Math.round((Date.parse(h.date) - Date.parse(D.now.date)) / 864e5);
+    const C = L.holiCost(st, h.date, D.mgr ? null : D.me.id);
+    const when = n === 0 ? '今天' : n === 1 ? '明天' : `還有 ${n} 天`;
+    const tail = D.mgr ? (C.ppl.length ? `排了 ${C.ppl.length} 人，工資加倍多付 ${money(C.extra)}` : '還沒排班：要上班的人先問本人同意，工資加倍')
+      : (C.ppl.length ? '你這天有班：工資加倍' : '你這天沒有班');
+    return `<div class="autoline" id="holiUp"><button class="lnk" ${whyAttr('holi', h.date)}><b>國定假日</b> ${L.dayLabel(h.date)} ${esc(h.name)}（${when}）・${tail}</button></div>`;
+  };
   V.today = function today(st, D) {
     const me = D.me;
     const groups = S.phases.map((p) => {
@@ -107,6 +118,7 @@
     </section>
     ${V.guideTop ? V.guideTop(st, D) : ''}
     ${V.flow(st, D)}
+    ${holiUp(st, D)}
     ${OS.hqStore ? OS.hqStore.today(st, D) : ''}
     ${unread.length ? `<section class="pn" data-nowhy><h2>新公告</h2><div class="list">${unread.map((n) => `<div class="li"><div class="m"><b>${esc(n.title)}</b><p>${esc(n.body)}</p><p>${L.md(n.date)}・${nm(st, n.by)}</p></div><button class="btn sm" data-act="readNote" data-id="${n.id}">已讀</button></div>`).join('')}</div></section>` : ''}
     <div class="g g21 mt">
@@ -355,7 +367,7 @@
     const grid = hidden
       ? `<section class="pn mt"><h2>${w ? '下週' : '本週'}班表</h2><p class="empty">店長還在排班，公布後會通知你。想先避開的日子，在下面登記可上班時段或申請請假。</p></section>`
       : `<section class="pn mt"><h2>${w ? '下週' : '本週'}班表<span class="r">${mgr ? `點班別調整或刪除，＋ 加班${!pubW && list.length ? '・虛線框是草稿' : ''}` : '點自己未來的班可以申請換班'}</span></h2>
-        ${crew.length ? `<div class="scroll"><table class="sched"><thead><tr><th>員工</th>${OS.WEEK.map((wd, d) => `<th class="${isToday(d) ? 'td' : ''}">週${wd}<br><span class="note">${L.md(dates[d])}</span></th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="empty">還沒有員工。先到「人員」新增。</p>'}
+        ${crew.length ? `<div class="scroll"><table class="sched"><thead><tr><th>員工</th>${OS.WEEK.map((wd, d) => { const ho = OS.holiOf(dates[d]); return `<th class="${isToday(d) ? 'td' : ''}">週${wd}<br><span class="note">${L.md(dates[d])}</span>${ho ? `<br><button class="lnk holb${ho.pay ? '' : ' obs'}" ${whyAttr('holi', dates[d])}>${esc(ho.name)}${ho.pay ? ' ×2' : ''}<span class="vh">：${ho.pay ? '國定假日，上班工資加倍' : '公家機關補假'}</span></button>` : ''}</th>`; }).join('')}</tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="empty">還沒有員工。先到「人員」新增。</p>'}
         <p class="note mt" data-nowhy>${mgr ? '紅框＝違反勞基法、黃框＝提醒；空格裡的「只能早／只能晚／不行」是員工登記的可上班時段。' : '紅色是你的班。'}</p></section>`;
 
     if (!mgr) {

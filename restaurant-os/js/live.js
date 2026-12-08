@@ -125,16 +125,45 @@
       || (r >= 2 && ['manager', 'kitchen', 'floor'].includes(m.to)) || (r >= 3 && m.to === 'owner'));
   };
 
-  /* ---------- 預估：依同星期的實際日結學習，沒有資料時用基準單量 ---------- */
+  /* ---------- 預估：依同星期的實際日結學習，沒有資料時用基準單量 ----------
+     國定假日（含補假）的生意跟平常不一樣：不拿來當平常日子的參考（skip 列出跳過的日子）。
+     要估的那天是假日的話，看過去假日（120 天內最近 3 個有日結的）「實際單數 ÷ 那天平常的預估」，平均起來當假日係數乘上去；
+     還沒有過去假日的資料就先照平常估（holi.f ＝ null），數字說明會提醒店長自己調。 */
   const P = (() => { const tot = sum(OS.HOURS, (h) => S.forecast[h]); const o = {}; OS.HOURS.forEach((h) => { o[h] = S.forecast[h] / tot; }); return o; })();
   const avgWF = sum(Sch.WF) / 7;
-  L.dayForecast = (st, date) => {
+  const normalFc = (st, date) => {
     const d = L.dowOf(date);
     const hist = []; // 用到的日子：{ date, orders }，數字說明會列出來
-    for (let k = 1; k <= 8 && hist.length < 4; k += 1) { const day = L.addDays(date, -7 * k); const x = st.sales[day]; if (x && x.orders) hist.push({ date: day, orders: x.orders }); }
-    if (hist.length) return { n: Math.round(sum(hist, (x) => x.orders) / hist.length), src: `近 ${hist.length} 週同星期平均`, hist };
+    const skip = [];
+    for (let k = 1; k <= 8 && hist.length < 4; k += 1) {
+      const day = L.addDays(date, -7 * k);
+      const x = st.sales[day];
+      if (x && x.orders) { if (OS.HOLI[day]) skip.push(day); else hist.push({ date: day, orders: x.orders }); }
+    }
+    if (hist.length) return { n: Math.round(sum(hist, (x) => x.orders) / hist.length), src: `近 ${hist.length} 週同星期平均`, hist, skip };
     const wf = Sch.WF[d] / avgWF;
-    return { n: Math.round(st.store.base * wf), src: '基準單量（還沒有日結資料）', hist, base: st.store.base, wf };
+    return { n: Math.round(st.store.base * wf), src: '基準單量（還沒有日結資料）', hist, skip, base: st.store.base, wf };
+  };
+  L.HOLI_LOOK = 120;
+  L.holiFactor = (st, date) => {
+    const past = [];
+    for (let k = 1; k <= L.HOLI_LOOK && past.length < 3; k += 1) {
+      const day = L.addDays(date, -k);
+      const x = OS.HOLI[day] && st.sales[day];
+      if (x && x.orders) { const norm = normalFc(st, day); if (norm.hist.length) past.push({ date: day, name: OS.HOLI[day][0], orders: x.orders, norm: norm.n }); }
+    }
+    if (!past.length) return { f: null, past };
+    const f = sum(past, (x) => x.orders / x.norm) / past.length;
+    return { f: Math.round(Math.min(1.6, Math.max(0.5, f)) * 100) / 100, past };
+  };
+  L.dayForecast = (st, date) => {
+    const r = normalFc(st, date);
+    const h = OS.HOLI[date];
+    if (!h) return r;
+    const hf = L.holiFactor(st, date);
+    const holi = { name: h[0], obs: h[1] || '', f: hf.f, past: hf.past, n0: r.n };
+    if (hf.f == null) return { ...r, holi };
+    return { ...r, n: Math.round(r.n * hf.f), src: `${r.src} × 國定假日係數 ${hf.f}`, holi };
   };
   L.hourShare = (h) => P[h] || 0; // 這個小時占一天單量的比例（來客曲線）
   L.hourForecast = (st, date, h) => Math.round(L.dayForecast(st, date).n * P[h]);
@@ -198,7 +227,16 @@
     const end = a.out != null ? a.out : (a.date === now.date ? now.min : a.in);
     return Math.max(0, end - a.in);
   };
-  L.attCost = (st, a, now) => { const s = staffOf(st, a.sid); const m = L.workMin(a, now); return OS.workH({ s: 0, e: m }) * (s ? s.wage : 0); };
+  /* 一筆打卡的薪資：有薪工時 × 時薪。國定假日上班工資加倍（勞基法第 39 條）：8 小時內多給一倍，超過的照加班。
+     h 有薪工時、hol 國定假日多給的時數、cost 人力成本 */
+  L.attPay = (st, a, now) => {
+    const s = staffOf(st, a.sid);
+    const h = OS.workH({ s: 0, e: L.workMin(a, now) });
+    const hol = OS.holiPay(a.date) ? Math.min(8, h) : 0;
+    const wage = s ? s.wage : 0;
+    return { h, hol, wage, cost: (h + hol) * wage };
+  };
+  L.attCost = (st, a, now) => L.attPay(st, a, now).cost;
 
   // 庫存：每項的在途、狀態、建議叫貨量、最近用量和預估剩量（只看資料，不看時間；盤點和照建議叫貨也直接用，不用整份 derive）
   L.invOf = (st) => st.ing.map((i) => {

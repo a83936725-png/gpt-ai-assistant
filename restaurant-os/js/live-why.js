@@ -14,6 +14,17 @@
   const wd = (date) => `週${OS.WEEK[L.dowOf(date)]}`;
   const name = (st, id) => { const s = L.staffOf(st, id); return s ? s.name : '（已離職）'; };
   const h1 = (x) => Math.round(x * 10) / 10;
+  // 班表預估薪資的算式（Sch.payOf 的結果）：時數 × 時薪 ＋ 國定假日加倍 ＋ 加班
+  const wkPayTxt = (p, wage) => `${p.hours} 小時 × ${money(wage)}${p.holH ? ` ＋ 國定假日加倍 ${h1(p.holH)} 小時 × ${money(wage)}` : ''}${p.ot ? ` ＋ 加班 ${p.ot} 小時 × ${money(wage)} × 0.34` : ''} ＝ ${money(p.pay)}`;
+  // 那一天是國定假日的話，寫在班後面
+  const holTag = (date) => { const h = OS.holiOf(date); return h && h.pay ? `（${h.name}，國定假日加倍）` : ''; };
+  const HOLI_WHY = '國定假日上班工資加倍（勞基法第 39 條）：8 小時內多給一倍，超過 8 小時的照加班算，這些時數不算進每週 40 小時。國定假日要員工上班須經本人同意；時薪人員那天原本是約定上班的日子，讓員工放假也要照給工資。';
+  const weekHasHoli = (D, w) => D.dates[w].some((date) => OS.holiPay(date));
+  // 打卡薪資的算式：國定假日上班多一行「加倍」
+  const payTxt = (st, a, now) => {
+    const p = L.attPay(st, a, now);
+    return `${h1(p.h)} 小時 × 時薪 ${money(p.wage)}${p.hol ? ` ＋ 國定假日加倍 ${h1(p.hol)} 小時 × ${money(p.wage)}` : ''} ＝ ${money(p.cost)}`;
+  };
   const peakH = (st, date) => OS.HOURS.reduce((b, h) => (L.hourForecast(st, date, h) > L.hourForecast(st, date, b) ? h : b), OS.HOURS[0]);
 
   // 日期在本週或下週的哪一格（排班用週視圖）
@@ -43,11 +54,18 @@
     const p = peakH(st, date);
     const calc = f.hist.length
       ? [`${wd(date)}的預估＝前幾週「同一個星期幾」實際單數的平均`, ...f.hist.map((x) => `${L.dayLabel(x.date)}：${x.orders} 單`),
-        `(${f.hist.map((x) => x.orders).join(' + ')}) ÷ ${f.hist.length} ＝ ${f.n} 單`]
+        `(${f.hist.map((x) => x.orders).join(' + ')}) ÷ ${f.hist.length} ＝ ${f.holi ? f.holi.n0 : f.n} 單`]
       : [`還沒有前幾週${wd(date)}的日結，先用設定的「平常一天幾單」${f.base} 單`,
         `${wd(date)}的比例 ${f.wf.toFixed(2)}（一週平均＝1；週一到週日：${Sch.WF.map((x) => (x / (sum(Sch.WF) / 7)).toFixed(2)).join('、')}）`,
-        `${f.base} × ${f.wf.toFixed(2)} ＝ ${f.n} 單`];
+        `${f.base} × ${f.wf.toFixed(2)} ＝ ${f.holi ? f.holi.n0 : f.n} 單`];
+    if (f.skip && f.skip.length) calc.push(`跳過國定假日：${f.skip.map((x) => `${L.md(x)} ${OS.HOLI[x][0]}`).join('、')}（假日的生意跟平常不一樣，不拿來平均）`);
+    const H = f.holi;
+    if (H && H.f != null) {
+      calc.push(`${L.md(date)} 是${H.name}：過去的假日 ${H.past.map((x) => `${L.md(x.date)} ${x.name} 實際 ${x.orders} 單 ÷ 平常 ${x.norm} 單`).join('、')}`,
+        `假日係數 ${H.f}（平均；${H.f < 1 ? `假日少 ${Math.round((1 - H.f) * 100)}%` : H.f > 1 ? `假日多 ${Math.round((H.f - 1) * 100)}%` : '跟平常差不多'}）`, `${H.n0} × ${H.f} ＝ ${f.n} 單`);
+    } else if (H) calc.push(`${L.md(date)} 是${H.name}：${L.HOLI_LOOK} 天內還沒有國定假日的日結，先照平常估`);
     const why = [];
+    if (H) why.push(`國定假日的客人跟平常不一樣：商圈、辦公區通常變少，觀光區、住宅區可能變多。${H.f != null ? '係數是從這家店過去假日的日結算出來的，假日越多越準。' : '第一次遇到假日先照平常估，請依經驗調整排班和備料；做了日結，下一個假日就會用這天學到的係數。'}${H.obs ? `這天是${OS.HOLI[H.obs][0]}（${L.md(H.obs)}）的補假，公家機關放假，民間公司不一定放。` : ''}`);
     const dw = L.dowOf(date);
     if (dw >= 5) why.push(`${wd(date)}是週末，客人通常比平日多（週六約平日的 1.4 倍）。`);
     else if (dw <= 1) why.push(`${wd(date)}是一週裡客人最少的日子之一。`);
@@ -58,7 +76,8 @@
       title: `${L.dayLabel(date)} 預估單量`,
       value: `${f.n} 單`,
       calc,
-      from: f.hist.length ? f.hist.map((x) => ref('sale', x.date, `${L.md(x.date)} 日結`, `${x.orders} 單`)) : [ref('setBase', '', '平常一天幾單', `${f.base} 單`)],
+      from: [...(f.hist.length ? f.hist.map((x) => ref('sale', x.date, `${L.md(x.date)} 日結`, `${x.orders} 單`)) : [ref('setBase', '', '平常一天幾單', `${f.base} 單`)]),
+        ...(H ? H.past.map((x) => ref('sale', x.date, `${L.md(x.date)} ${x.name}日結`, `${x.orders} 單`)) : [])],
       to: [ref('fcH', `${date}|${p}`, `${p}:00（最忙）預估`, `${L.hourForecast(st, date, p)} 單`),
         ...(c ? [ref('cov', `${date}|${p}`, `${p}:00 排了／需要`, `${c.c.sched}／${c.c.need} 人`), ref('wkSlots', c.w, `${c.w ? '下週' : '本週'}時段人力足夠`, ''), ref('wkCost', c.w, `${c.w ? '下週' : '本週'}人力成本（排班）`, '')] : [])],
       why,
@@ -150,18 +169,19 @@
     const crew = L.crew(st).filter((s) => per[s.id] && per[s.id].hours);
     const cost = sum(crew, (s) => per[s.id].pay);
     const orders = wkFc(st, D, w);
-    const lines = crew.sort((x, y) => per[y.id].pay - per[x.id].pay).map((s) => { const p = per[s.id]; return `${s.name}：${p.hours} 小時 × ${money(s.wage)}${p.ot ? ` ＋ 加班 ${p.ot} 小時 × ${money(s.wage)} × 0.34` : ''} ＝ ${money(p.pay)}`; });
+    const lines = crew.sort((x, y) => per[y.id].pay - per[x.id].pay).map((s) => `${s.name}：${wkPayTxt(per[s.id], s.wage)}`);
     const perOrder = cost / Math.max(1, orders);
     const ticket = D.month.avgTicket;
     return {
       title: `${w ? '下週' : '本週'}人力成本（依排班預估）`,
       value: money(cost),
       calc: [...(lines.length ? lines : ['還沒有排班']), `合計 ${money(cost)}`, `÷ ${w ? '下週' : '本週'}預估 ${orders} 單 ＝ 每單 ${money(perOrder)}`,
-        '工時已扣休息：一班超過 4 小時扣 30 分鐘、超過 8.5 小時扣 1 小時；加班以 1.34 倍估。'],
+        '工時已扣休息：一班超過 4 小時扣 30 分鐘、超過 8.5 小時扣 1 小時；加班以 1.34 倍估。',
+        ...D.dates[w].filter((date) => OS.holiPay(date)).map((date) => `${L.dayLabel(date)}是${OS.holiOf(date).name}：這天上班的工時加倍`)],
       from: [ref('wkShifts', w, '排了幾個班', ''), ref('wkFc', w, `${w ? '下週' : '本週'}預估單量`, `${orders} 單`)],
       to: [ref('mLabor', '', '本月人力成本（打卡）', money(D.month.labor))],
       why: [ticket ? `每單人力成本 ${money(perOrder)}，約占客單價 ${money(ticket)} 的 ${pct(perOrder / ticket)}。常見的人力成本是營收的 25%–35%。` : '有了日結之後，可以和客單價比較每單人力成本合不合理（常見 25%–35%）。',
-        '這是排班的預估；實際成本以打卡時間計算，在「人員」的本月人力成本。'],
+        '這是排班的預估；實際成本以打卡時間計算，在「人員」的本月人力成本。', weekHasHoli(D, w) ? HOLI_WHY : ''].filter(Boolean),
       todo: [{ text: '去排班', view: 'schedule', rank: 2 }],
     };
   });
@@ -229,7 +249,7 @@
   });
 
   def('laborToday', 2, (st, D) => {
-    const lines = D.attToday.map((x) => { const s = L.staffOf(st, x.sid); const m = L.workMin(x, D.now); return `${name(st, x.sid)}：${hm(x.in)}–${x.out != null ? hm(x.out) : `現在（${hm(D.now.min)}）`}，有薪 ${h1(OS.workH({ s: 0, e: m }))} 小時 × ${money(s ? s.wage : 0)} ＝ ${money(L.attCost(st, x, D.now))}`; });
+    const lines = D.attToday.map((x) => `${name(st, x.sid)}：${hm(x.in)}–${x.out != null ? hm(x.out) : `現在（${hm(D.now.min)}）`}，有薪 ${payTxt(st, x, D.now)}`);
     const total = sum(D.attToday, (x) => L.attCost(st, x, D.now));
     return {
       title: '今天人力成本（到目前）',
@@ -804,10 +824,10 @@
     return {
       title: `我${w ? '下週' : '本週'}的工時與薪資`,
       value: `${p.hours} 小時・${money(p.pay)}`,
-      calc: [...mine.map((x) => `${L.dayLabel(D.dates[w][x.d])} ${hm(x.s)}–${hm(x.e)}：有薪 ${OS.workH(x)} 小時`), `合計 ${p.hours} 小時 × 時薪 ${money(me.wage)}${p.ot ? ` ＋ 加班 ${p.ot} 小時 × ${money(me.wage)} × 0.34` : ''} ＝ ${money(p.pay)}`],
+      calc: [...mine.map((x) => `${L.dayLabel(D.dates[w][x.d])} ${hm(x.s)}–${hm(x.e)}：有薪 ${OS.workH(x)} 小時${holTag(D.dates[w][x.d])}`), `合計 ${wkPayTxt(p, me.wage)}`],
       from: [],
       to: [ref('wkCost', w, '全店人力成本', '')],
-      why: ['一班超過 4 小時扣 30 分鐘休息、超過 8.5 小時扣 1 小時；這是依班表的預估，實際薪資以打卡時間為準。'],
+      why: ['一班超過 4 小時扣 30 分鐘休息、超過 8.5 小時扣 1 小時；這是依班表的預估，實際薪資以打卡時間為準。', p.holH ? HOLI_WHY : ''].filter(Boolean),
       todo: [],
     };
   });
@@ -869,7 +889,7 @@
         `上班 ${hm(at.in)}${sh ? (at.late > 5 ? `：晚 ${at.late} 分鐘，算遲到` : '：準時') : ''}`,
         forgot ? '沒有打下班卡：補登之前工時先算 0' : at.out == null ? `還在上班，到現在 ${h1(m / 60)} 小時` : `下班 ${hm(at.out)}${at.fixedBy ? `（${name(st, at.fixedBy)} 補登）` : ''}`,
         forgot ? '' : `在店 ${h1(m / 60)} 小時，扣休息後有薪 ${h1(paidH(m))} 小時`,
-        wage && !forgot ? `${h1(paidH(m))} 小時 × 時薪 ${money(s.wage)} ＝ ${money(L.attCost(st, at, D.now))}` : ''],
+        wage && !forgot ? payTxt(st, at, D.now) : ''],
       from: [sh ? ref('shift', sh.id, `${L.md(sh.date)} 的班`, `${hm(sh.s)}–${hm(sh.e)}`) : null],
       to: [D.mgr ? ref('staffM', at.sid, `${s ? s.name : ''}本月工時`, '') : null, D.mgr && at.date.startsWith(D.month.pre) ? ref('mLabor', '', '本月人力成本', '') : null],
       why: [forgot ? '忘記打下班卡：店長在「人員」補登下班時間後，工時和薪資才會算對。' : '', !sh ? '沒有排班的臨時打卡也會算工時；常常臨時支援的時段，代表排班可能少排了。' : '', BREAK],
@@ -1244,14 +1264,14 @@
     return clean({
       title: `${s.name}${w ? '下週' : '本週'}的工時`,
       value: `${p.hours} 小時${p.ot ? `・加班 ${p.ot} 小時` : ''}`,
-      calc: [...mine.map((x) => `${L.dayLabel(D.dates[w][x.d])} ${hm(x.s)}–${hm(x.e)}：有薪 ${OS.workH(x)} 小時${x.draft ? '（草稿）' : ''}`), mine.length ? '' : '這週沒有排班',
+      calc: [...mine.map((x) => `${L.dayLabel(D.dates[w][x.d])} ${hm(x.s)}–${hm(x.e)}：有薪 ${OS.workH(x)} 小時${holTag(D.dates[w][x.d])}${x.draft ? '（草稿）' : ''}`), mine.length ? '' : '這週沒有排班',
         `合計 ${p.hours} 小時${p.ot ? `，超過 40 小時的 ${p.ot} 小時算加班` : ''}`,
-        s.wage ? `${p.hours} 小時 × ${money(s.wage)}${p.ot ? ` ＋ 加班 ${p.ot} 小時 × ${money(s.wage)} × 0.34` : ''} ＝ ${money(p.pay)}` : '',
+        s.wage ? wkPayTxt(p, s.wage) : '',
         s.role === 'staff' && !s.ft ? `兼職每週最多 ${s.cap} 小時${p.hours > s.cap ? `：多排了 ${h1(p.hours - s.cap)} 小時` : ''}` : '',
         ...iss.map((i) => `${i.lvl === 'bad' ? '違規' : '提醒'}：${i.rule}（${i.text}）`)],
       from: [],
       to: [D.mgr ? ref('wkCost', w, `${w ? '下週' : '本週'}人力成本`, '') : null, iss.length ? ref('wkLaw', w, '勞基法檢查', '') : null],
-      why: [iss.some((i) => i.lvl === 'bad') ? '有違反勞基法的班：要先調整再發布。' : '', p.ot ? '一週超過 40 小時要付加班費（這裡用 1.34 倍估）；可以把部分時段改給工時還不多的人。' : '', BREAK],
+      why: [iss.some((i) => i.lvl === 'bad') ? '有違反勞基法的班：要先調整再發布。' : '', p.ot ? '一週超過 40 小時要付加班費（這裡用 1.34 倍估）；可以把部分時段改給工時還不多的人。' : '', p.holH ? HOLI_WHY : '', BREAK],
       todo: D.mgr ? [{ text: '看排班', view: 'schedule', rank: 2 }] : [],
     });
   });

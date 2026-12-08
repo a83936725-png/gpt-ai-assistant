@@ -92,6 +92,15 @@ describe('操作手冊跟程式一致', () => {
     expect(text).toMatch('甲類場所');
   });
 
+  test('國定假日：天數跟程式的資料一樣，寫了加倍、×2、順延的法條', () => {
+    const n = Object.keys(OS.HOLI).filter((d) => d.startsWith('2027') && OS.holiPay(d)).length;
+    expect(text).toMatch(`一年 ${n} 天`);
+    expect(text).toMatch('上班工資加倍');
+    expect(text).toMatch('「×2」');
+    expect(text).toMatch('行政程序法第 48 條');
+    expect(OS.dueShift('2027-01-10')).toBe('2027-01-11'); // 手冊說的「順延到哪天」程式真的會算
+  });
+
   test('行銷：20 個活動都在，成本和分級跟「行銷」頁一樣', () => {
     const items = M.LAD.flatMap(([, , , tier, list]) => list.map(([name, cost, ids]) => ({ name, cost, ids: ids.split(' '), tier })));
     const ids = items.flatMap((x) => x.ids);

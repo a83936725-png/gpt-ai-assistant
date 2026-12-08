@@ -21,7 +21,8 @@
   L.CAL_WHO = { o: '老闆', m: '店長', om: '老闆或店長' };
 
   /* 固定事項。r：w 每週（wd 0＝週一）｜m 每月（d：幾號，-1＝月底；ms：只有這些月份）｜y 每年（m 月 d 日）
-     who：o 老闆、m 店長、om 兩個都看得到（誰做都可以）；go：到哪一頁做 */
+     who：o 老闆、m 店長、om 兩個都看得到（誰做都可以）；go：到哪一頁做
+     dl：法定期限（報稅、繳費、申報）：最後一天碰到週六、日或國定假日，順延到下一個上班日（行政程序法第 48 條，OS.dueShift） */
   L.CAL_RT = [
     // 每週
     { id: 'wk-num', t: '看上週營收、單數、客單價', who: 'om', area: 'money', go: 'sales', r: { k: 'w', wd: 0 },
@@ -33,18 +34,18 @@
       why: '打卡、請假、加班都在系統裡，月初結一次，發薪才不會漏算。', how: ['人員頁看每個人上個月的工時和薪資', '打卡有漏的先補登，再對一次', '加班和國定假日上班照勞基法加給'] },
     { id: 'mo-pl', t: '看上個月損益', who: 'o', area: 'money', go: 'finance', r: { k: 'm', d: 5 },
       why: '每月看一次營收、食材、人事、房租和淨利，知道錢花到哪裡。', how: ['財務頁切到上個月', '看食材成本率、人力成本率有沒有比上上個月高', '變最多的一項找原因，寫下這個月要調整的一件事'] },
-    { id: 'mo-wht', t: '繳扣繳稅款（上個月有扣繳才要）', who: 'o', area: 'law', r: { k: 'm', d: 10 },
+    { id: 'mo-wht', dl: 1, t: '繳扣繳稅款（上個月有扣繳才要）', who: 'o', area: 'law', r: { k: 'm', d: 10 },
       why: '上個月付薪資、租金、勞務報酬有扣繳稅款，要在每月 10 日前繳。逾期有滯納金和罰鍰。', how: ['和記帳士確認上個月有沒有扣繳', '有的話照繳款書繳', '繳款證明存檔'] },
     { id: 'mo-sup', t: '和廠商對帳', who: 'm', area: 'money', go: 'stock', r: { k: 'm', d: 25 },
       why: '付款前先對帳，避免付錯或重複付。', how: ['收齊廠商的對帳單', '和叫貨單、驗收的實收數量逐筆比對', '單價變了要問清楚，退貨和短少要扣'] },
     { id: 'mo-count', t: '月底盤點庫存', who: 'm', area: 'ops', go: 'stock', r: { k: 'm', d: -1 },
       why: '帳上庫存和實際對不上，食材成本和損益就不準。', how: ['打烊後到庫存頁按「盤點」', '兩人一組，一人點一人記', '差異大的品項複查，原因寫在備註'] },
-    { id: 'mo-ins', t: '繳勞保、健保、勞退（上個月的）', who: 'o', area: 'law', r: { k: 'm', d: -1 },
+    { id: 'mo-ins', dl: 1, t: '繳勞保、健保、勞退（上個月的）', who: 'o', area: 'law', r: { k: 'm', d: -1 },
       why: '勞保局、健保署每月寄繳款單，月底前要繳上個月的保費。逾期有滯納金，建議辦自動扣繳。', how: ['核對繳款單的人數和投保薪資', '繳款，或確認自動扣繳有扣到', '繳費證明存檔'] },
     // 單月（每兩個月一期）
-    { id: 'bi-blank', t: '上傳空白未使用的發票字軌（用電子發票的店）', who: 'om', area: 'law', r: { k: 'm', d: 10, ms: [1, 3, 5, 7, 9, 11] },
+    { id: 'bi-blank', dl: 1, t: '上傳空白未使用的發票字軌（用電子發票的店）', who: 'om', area: 'law', r: { k: 'm', d: 10, ms: [1, 3, 5, 7, 9, 11] },
       why: '電子發票每兩個月一期，沒用完的空白號碼要在次期開始 10 日內上傳到財政部電子發票平台。', how: ['到電子發票整合服務平台', '上傳上一期沒用完的空白字軌號碼', '截圖存檔'] },
-    { id: 'bi-vat', t: '營業稅申報（用統一發票的店）', who: 'o', area: 'law', r: { k: 'm', d: 15, ms: [1, 3, 5, 7, 9, 11] },
+    { id: 'bi-vat', dl: 1, t: '營業稅申報（用統一發票的店）', who: 'o', area: 'law', r: { k: 'm', d: 15, ms: [1, 3, 5, 7, 9, 11] },
       why: '每兩個月一期，單月 15 日前申報前兩個月的營業稅。免用統一發票的小店由國稅局查定，不用自己申報。', how: ['記帳士整理前兩個月的銷項、進項', '確認應納稅額後繳款', '申報書和繳款書存檔'] },
     // 每季
     { id: 'q-equip', t: '設備保養：冰箱、冷凍庫、製冰機、排油煙機', who: 'm', area: 'ops', r: { k: 'm', d: 15, ms: [3, 6, 9, 12] },
@@ -54,26 +55,26 @@
     { id: 'q-price', t: '價格與成本檢查（菜單分析）', who: 'o', area: 'money', go: 'sales', r: { k: 'm', d: 28, ms: [3, 6, 9, 12] },
       why: '食材和人力成本一直在變，售價太久沒調，毛利會慢慢被吃掉。', how: ['報表頁看菜單分析：每道菜的成本和毛利', '進價變了先改食材進價，毛利會重算', '決定調價、換規格或換廠商'] },
     // 每半年
-    { id: 'h-fire', t: '消防安全設備檢修申報', who: 'o', area: 'law', r: { k: 'm', d: -1, ms: [5, 11] },
+    { id: 'h-fire', dl: 1, t: '消防安全設備檢修申報', who: 'o', area: 'law', r: { k: 'm', d: -1, ms: [5, 11] },
       why: '餐廳屬於甲類場所，每半年要請消防設備師檢修並申報一次，期限是 5 月底和 11 月底。', how: ['提早一個月約消防設備師', '檢修後向消防局申報', '逃生通道不能堆貨，滅火器看壓力和期限'] },
     // 每年
     { id: 'y-wage', t: '新年度基本工資生效：檢查時薪和投保薪資', who: 'o', area: 'law', go: 'team', r: { k: 'y', m: 1, d: 1 },
       why: '基本工資通常 1 月 1 日調整。時薪、月薪和勞健保投保薪資低於新標準的都要調。', how: ['人員頁看每個人的時薪', '低於新標準的改掉', '投保薪資一起調整'] },
     { id: 'y-bonus', t: '決定年終獎金和尾牙', who: 'o', area: 'people', r: { k: 'y', m: 1, d: 10 },
       why: '年終和尾牙要提早決定，現金才有時間準備。', how: ['看全年淨利和現金', '決定發放方式和總額', '年終金額記進這個月的支出'] },
-    { id: 'y-wh', t: '扣繳憑單申報', who: 'o', area: 'law', r: { k: 'y', m: 1, d: 31 },
+    { id: 'y-wh', dl: 1, t: '扣繳憑單申報', who: 'o', area: 'law', r: { k: 'y', m: 1, d: 31 },
       why: '每年 1 月申報前一年發給員工、房東的所得和扣繳。逾期或漏報會被罰。', how: ['記帳士整理全年薪資、租金', '核對名單和金額', '1 月底前申報'] },
-    { id: 'y-whs', t: '寄扣繳憑單給員工', who: 'o', area: 'law', r: { k: 'y', m: 2, d: 10 },
+    { id: 'y-whs', dl: 1, t: '寄扣繳憑單給員工', who: 'o', area: 'law', r: { k: 'y', m: 2, d: 10 },
       why: '員工報個人所得稅要用，2 月 10 日前要給。', how: ['下載扣繳憑單', '寄給每位員工（電子的也可以）', '記下寄出日期'] },
     { id: 'y-labor', t: '勞動條件自我檢查', who: 'o', area: 'law', go: 'schedule', r: { k: 'y', m: 3, d: 31 },
       why: '先用勞動部的自主檢查表看一次，勞檢來時不慌。', how: ['對照契約、工時、加班費、例休假、特休、工資清冊', '排班頁的勞基法檢查有沒有紅框', '不符合的列出來改'] },
     { id: 'y-health', t: '安排員工年度健康檢查', who: 'm', area: 'law', go: 'team', r: { k: 'y', m: 4, d: 30 },
       why: '餐飲從業人員每年要健康檢查一次；新進人員要先檢查合格才能上工。', how: ['列出今年還沒檢查的人', '約醫院或診所', '報告影本存檔'] },
-    { id: 'y-cit', t: '營利事業所得稅結算申報', who: 'o', area: 'law', go: 'finance', r: { k: 'y', m: 5, d: 31 },
+    { id: 'y-cit', dl: 1, t: '營利事業所得稅結算申報', who: 'o', area: 'law', go: 'finance', r: { k: 'y', m: 5, d: 31 },
       why: '每年 5 月申報去年的營所稅，是一年最大的一筆稅。', how: ['4 月先和記帳士看去年損益', '確認稅額，放進 5 月的現金', '5 月底前申報繳納'] },
     { id: 'y-food', t: '確認食品業者登錄資料（非登不可）', who: 'o', area: 'law', r: { k: 'y', m: 7, d: 31 },
       why: '完成食品業者登錄的店，每年要確認一次登錄內容；月份照衛生局通知。', how: ['登入食品藥物業者登錄平台', '地址、負責人、營業項目有變的更新', '確認後截圖存檔'] },
-    { id: 'y-prepay', t: '營所稅暫繳', who: 'o', area: 'law', r: { k: 'y', m: 9, d: 30 },
+    { id: 'y-prepay', dl: 1, t: '營所稅暫繳', who: 'o', area: 'law', r: { k: 'y', m: 9, d: 30 },
       why: '9 月要先暫繳今年一部分的營所稅，8 月就要預留現金。', how: ['記帳士試算暫繳金額', '確認後繳納', '繳款書存檔'] },
     { id: 'y-train', t: '持證廚師衛生講習（每年 8 小時）', who: 'm', area: 'law', r: { k: 'y', m: 10, d: 31 },
       why: '持有烹調技術士證的人，每年至少要上 8 小時衛生講習。', how: ['列出持證的人和今年已上的時數', '不夠的報名衛生局認可的講習', '證明影本存檔'] },
@@ -115,6 +116,10 @@
     for (let k = 0; k < 400; k += 1) { const x = L.addDays(date, k); if (L.calRtOn(r, x)) return x; }
     return null;
   };
+  // 法定期限遇假日順延後的最後一天（不是法定期限、或沒有碰到假日：就是原本那天）
+  L.calDue = (x, date) => (x.dl ? OS.dueShift(date) : date);
+  // 為什麼順延：週六、週日、國定假日名稱
+  L.calOffWhy = (date) => { const h = OS.holiOf(date); return h ? h.name : L.dowOf(date) === 5 ? '週六' : '週日'; };
   // 這個角色看得到的固定事項
   // 店裡沒有在職的店長時，店長的事也排給老闆
   L.calHasMgr = (st) => L.active(st).some((s) => s.role === 'manager');
@@ -230,9 +235,10 @@
         rts.forEach((x) => {
           if (!L.calRtOn(x.r, d)) return;
           const done = L.calDoneOf(st, x.id, d);
+          const due = L.calDue(x, d);
           out.push(ev('rt', d, x.id, {
-            title: x.t, short: x.t, sub: `${L.calRule(x.r)}・${L.CAL_AREA[x.area]}・${L.CAL_WHO[x.who]}${done ? `・${nameOf(st, done.by)} ${L.md(done.date)} 完成` : ''}`,
-            go: x.go || '', rt: x.id, done: !!done, lvl: !done && d < now.date && d >= L.addDays(now.date, -30) ? 'mid' : '',
+            title: x.t, short: x.t, sub: `${L.calRule(x.r)}・${L.CAL_AREA[x.area]}・${L.CAL_WHO[x.who]}${due !== d ? `・遇${L.calOffWhy(d)}順延到 ${L.dayLabel(due)}` : ''}${done ? `・${nameOf(st, done.by)} ${L.md(done.date)} 完成` : ''}`,
+            go: x.go || '', rt: x.id, done: !!done, due, lvl: !done && due < now.date && d >= L.addDays(now.date, -30) ? 'mid' : '',
           }));
         });
       }
@@ -249,9 +255,11 @@
     const g1 = L.addDays(L.monday(last), 6);
     const all = L.calRange(st, D, g0, g1);
     const days = [];
-    for (let d = g0; d <= g1; d = L.addDays(d, 1)) days.push({ date: d, out: d.slice(0, 7) !== ym, today: d === D.now.date, ev: all.filter((x) => x.date === d) });
+    for (let d = g0; d <= g1; d = L.addDays(d, 1)) days.push({ date: d, out: d.slice(0, 7) !== ym, today: d === D.now.date, holi: OS.holiOf(d), ev: all.filter((x) => x.date === d) });
     const ev = all.filter((x) => x.date.slice(0, 7) === ym);
-    return { ym, first, last, days, ev };
+    // 這個月的國定假日和補假；known＝有這個月的假日資料（人事總處公布後才有）
+    const holi = days.filter((d) => !d.out && d.holi).map((d) => d.holi);
+    return { ym, first, last, days, ev, holi, known: OS.holiKnown(first) && OS.holiKnown(last) };
   };
   L.calMonAdd = (ym, n) => { const [y, m] = ym.split('-').map(Number); const k = y * 12 + (m - 1) + n; return `${Math.floor(k / 12)}-${pad((k % 12) + 1)}`; };
   // 用 id 找回一件事（id ＝ 類別|日期|編號）
@@ -264,9 +272,36 @@
   L.calSum = (st, D, ym) => {
     const today = D.now.date;
     const wk = L.calRange(st, D, today, L.addDays(today, 6));
-    const late = L.calRange(st, D, L.addDays(today, -30), L.addDays(today, -1)).filter((x) => x.kind === 'rt' && !x.done);
+    // 順延後的期限還沒過的不算逾期
+    const late = L.calRange(st, D, L.addDays(today, -30), L.addDays(today, -1)).filter((x) => x.kind === 'rt' && !x.done && x.due < today);
     const M = L.cal(st, D, ym || today.slice(0, 7));
-    return { today: wk.filter((x) => x.date === today), week: wk, late, mon: M.ev, ym: M.ym };
+    return { today: wk.filter((x) => x.date === today), week: wk, late, mon: M.ev, ym: M.ym, holi: L.holiNext(today, L.HOLI_AHEAD) };
+  };
+  /* 國定假日那天排了誰、多付多少（照班表：每人那天 8 小時內的有薪工時再給一倍）。
+     sid（選填）：只看這個人的、而且只算已發布的班（員工看自己的） */
+  L.holiCost = (st, date, sid) => {
+    if (!OS.holiPay(date)) return null;
+    const by = {};
+    st.shifts.filter((x) => x.date === date && (!sid || (x.sid === sid && !x.draft))).forEach((x) => {
+      const o = by[x.sid] || (by[x.sid] = { sid: x.sid, h: 0, list: [], draft: false });
+      o.h += OS.workH(x);
+      o.list.push(x);
+      o.draft = o.draft || !!x.draft;
+    });
+    const ppl = Object.values(by).map((o) => {
+      const s = L.staffOf(st, o.sid);
+      const wage = s ? s.wage : 0;
+      const hol = Math.min(8, o.h);
+      return { ...o, wage, hol, extra: hol * wage };
+    }).sort((a, b) => b.extra - a.extra);
+    return { date, ppl, hours: OS.sum(ppl, (p) => p.h), extra: OS.sum(ppl, (p) => p.extra), draft: ppl.some((p) => p.draft) };
+  };
+  /* 接下來 n 天的國定假日（含補假）：今天頁、行事曆提醒排班和備料 */
+  L.HOLI_AHEAD = 21;
+  L.holiNext = (from, n) => {
+    const out = [];
+    for (let k = 0; k <= n; k += 1) { const h = OS.holiOf(L.addDays(from, k)); if (h) out.push(h); }
+    return out;
   };
 
   /* ---------- 打勾：固定事項做完了 ---------- */
@@ -324,6 +359,8 @@
     return `FREQ=MONTHLY;BYMONTHDAY=${r.d}`;
   };
   L.ICS_DAYS = 62;
+  const DUE_TXT = '法定期限：最後一天碰到週六、日或國定假日，順延到下一個上班日（行政程序法第 48 條）；稅務期限以財政部公告為準。';
+  L.CAL_DUE_TXT = DUE_TXT;
   L.ics = function ics(st, D) {
     const now = D.now;
     const stamp = utc(now.date, now.min);
@@ -355,7 +392,7 @@
     const rts = L.calRtFor(st, D.me.role);
     rts.forEach((x) => {
       const d0 = L.calRtNext(x.r, now.date);
-      add({ uid: `rt-${x.id}`, when: allDay(d0), sum: x.t, desc: `${L.calRule(x.r)}・${L.CAL_WHO[x.who]}\n${x.why}\n${x.how.map((s, i) => `${i + 1}. ${s}`).join('\n')}`, rule: L.icsRule(x.r) });
+      add({ uid: `rt-${x.id}`, when: allDay(d0), sum: x.t, desc: `${L.calRule(x.r)}・${L.CAL_WHO[x.who]}\n${x.why}\n${x.how.map((s, i) => `${i + 1}. ${s}`).join('\n')}${x.dl ? `\n${DUE_TXT}` : ''}`, rule: L.icsRule(x.r) });
     });
     const text = [...L0, ...body, 'END:VCALENDAR'].map(fold).join('\r\n') + '\r\n';
     // 檔名用英文和數字：有些手機和瀏覽器遇到中文檔名會變成「download」
@@ -377,6 +414,56 @@
     bill: () => `總部每月 1 日開立上個月的對帳單，次月 ${L.chain.BILL_DUE} 日前付款。`,
     fix: () => `巡店不合格的項目，店長要在 ${L.chain.AUDIT_FIX_DAYS} 天內回報改善。`,
   };
+  // 固定事項的期限說明：法定期限遇假日順延（這次有沒有順延、延到哪天）；店裡自己排的事可以提早或延後
+  const rtDueWhy = (x, date) => {
+    if (!x.dl) return '這是店裡自己排的固定時間，碰到假日可以提早或延後做。';
+    const due = L.calDue(x, date);
+    return `${DUE_TXT}${due !== date ? `這次 ${L.md(date)} 是${L.calOffWhy(date)}，最後一天是 ${L.dayLabel(due)}。` : ''}`;
+  };
+  /* 國定假日：那天排了誰、多付多少、法規；補假：公家機關放假、期限順延，民間照約定 */
+  const h1 = (x) => Math.round(x * 10) / 10;
+  def('holi', 1, (st, D, a) => {
+    const h = OS.holiOf(a);
+    if (!h) return null;
+    const date = h.date;
+    const w = D.dates.findIndex((ds) => ds.includes(date));
+    const calc = [`${L.dayLabel(date)}：${h.name}${h.pay ? '（國定假日）' : ''}`];
+    const why = [];
+    const to = [];
+    if (h.pay) {
+      if (D.mgr) {
+        const C = L.holiCost(st, date);
+        if (C.ppl.length) {
+          calc.push(`排了 ${C.ppl.length} 人、有薪 ${h1(C.hours)} 小時${C.draft ? '（有草稿）' : ''}`,
+            ...C.ppl.map((p) => `${nameOf(st, p.sid)} ${p.list.map((x) => `${hm(x.s)}–${hm(x.e)}`).join('、')}：加倍 ${h1(p.hol)} 小時 × 時薪 ${money(p.wage)} ＝ 多 ${money(p.extra)}`),
+            `這天國定假日多付 ${money(C.extra)}（班表預估；實際照打卡算）`);
+        } else calc.push(date < D.now.date ? '這天沒有人上班' : '這天還沒有排班');
+        if (w >= 0) to.push(ref('wkCost', w, `${w ? '下週' : '本週'}人力成本`, ''));
+        to.push(ref('fc', date, '這天的預估單量', `${L.dayForecast(st, date).n} 單`));
+      } else {
+        const C = L.holiCost(st, date, D.me.id);
+        const p = C.ppl[0];
+        calc.push(p ? `你這天的班 ${p.list.map((x) => `${hm(x.s)}–${hm(x.e)}`).join('、')}：有薪 ${h1(p.h)} 小時，其中 ${h1(p.hol)} 小時工資加倍${p.wage ? `，多 ${money(p.extra)}` : ''}` : '你這天沒有班（已發布的班表）');
+        if (w >= 0) to.push(ref('myWeek', w, `我${w ? '下週' : '本週'}的工時與薪資`, ''));
+      }
+      why.push('國定假日是勞工的有薪假（勞基法第 37 條）。這天要員工上班須經本人同意，工資加倍：8 小時內多給一倍，超過 8 小時的照加班算（勞基法第 39 條）。');
+      why.push('國定假日剛好碰到員工的例假或休息日，要另外補假一天，日期由勞資雙方約定（勞動部解釋）；經勞資協商也可以把國定假日調到別天，調移後原本那天照平常算。');
+      if (D.mgr) why.push('時薪人員：國定假日原本是約定上班的日子，讓員工放假也要照給工資，排班時要算進成本。這天的客人也跟平常不一樣，預估單量會照過去假日的日結調整。');
+    } else {
+      const o = OS.holiOf(h.obs);
+      calc.push(`${L.dayLabel(h.obs)}是${o ? o.name : '國定假日'}，碰到週末，政府機關改在這天補假`);
+      why.push('公家機關、學校、銀行和郵局這天休息：報稅、繳費這類期限碰到這天，會順延到下一個上班日。');
+      why.push('民間公司的補假日由勞資雙方約定，不一定是這天；跟員工約定的補假日是這天，那天上班才要加倍。系統不會自動把這天算加倍。');
+      if (D.mgr) to.push(ref('fc', date, '這天的預估單量', `${L.dayForecast(st, date).n} 單`));
+    }
+    // 這一天讓哪些法定期限順延
+    const moved = L.calRange(st, D, L.addDays(date, -10), date).filter((x) => x.kind === 'rt' && x.due > date && x.date <= date);
+    moved.forEach((x) => calc.push(`期限順延：${x.title} ${L.md(x.date)} → ${L.dayLabel(x.due)}`));
+    return {
+      title: h.pay ? `國定假日：${h.name}` : `補假：${h.name}`, value: h.pay ? '上班工資加倍' : '公家機關放假',
+      calc, from: [], to, why: [...why, '日期照行政院人事行政總處公布的政府行政機關辦公日曆表；規定以勞動部、主管機關最新公告為準。'], todo: D.mgr && h.pay && w >= 0 ? [{ text: '看排班', view: 'schedule', rank: 2 }] : [],
+    };
+  });
   def('cal', 1, (st, D, a) => {
     const [kind, date, id] = String(a).split('|');
     // 固定事項一覽：rt||id（沒有日期）→ 看下一次
@@ -387,8 +474,8 @@
       const done = L.calDoneOf(st, x.id, nx);
       return {
         title: x.t, value: L.calRule(x.r),
-        calc: [`${L.calRule(x.r)}・${L.CAL_AREA[x.area]}・${L.CAL_WHO[x.who]}`, `下一次：${L.dayLabel(nx)}${done ? '（已完成）' : ''}`, ...x.how.map((s, i) => `${i + 1}. ${s}`)],
-        from: [], to: [], why: [x.why, '遇到假日，期限照主管機關公告順延；各縣市的規定以主管機關最新公告為準。'], todo: [],
+        calc: [`${L.calRule(x.r)}・${L.CAL_AREA[x.area]}・${L.CAL_WHO[x.who]}`, `下一次：${L.dayLabel(nx)}${L.calDue(x, nx) !== nx ? `，遇${L.calOffWhy(nx)}順延到 ${L.dayLabel(L.calDue(x, nx))}` : ''}${done ? '（已完成）' : ''}`, ...x.how.map((s, i) => `${i + 1}. ${s}`)],
+        from: [], to: [], why: [x.why, rtDueWhy(x, nx)], todo: [],
       };
     }
     const e = L.calFind(st, D, a);
@@ -400,7 +487,7 @@
       return {
         title: x.t, value: L.dayLabel(e.date),
         calc: [`${L.calRule(x.r)} → ${L.dayLabel(e.date)}`, `${L.CAL_AREA[x.area]}・${L.CAL_WHO[x.who]}`, done ? `${nameOf(st, done.by)} ${L.md(done.date)} ${hm(done.t)} 打勾完成` : e.date < D.now.date ? '日子過了，還沒打勾' : '還沒到／還沒做', ...x.how.map((s, i) => `${i + 1}. ${s}`)],
-        from: [], to: [], why: [x.why, '遇到假日，期限照主管機關公告順延；各縣市的規定以主管機關最新公告為準。'], todo: [],
+        from: [], to: [], why: [x.why, rtDueWhy(x, e.date)], todo: [],
       };
     }
     const from = [];

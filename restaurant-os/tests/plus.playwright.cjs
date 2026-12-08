@@ -418,6 +418,53 @@ const serial = (date) => Math.round((Date.parse(`${date}T00:00:00Z`) - Date.pars
   await page.waitForSelector('main #calrt');
   ok(/繳勞保、健保、勞退/.test(await page.locator('main #calrt').innerText()) && /營業稅申報/.test(await page.locator('main #calrt').innerText()), '老闆的固定事項有勞健保、營業稅');
 
+  // 國定假日：時間固定在 12/22（二）中午，這週有 12/25 行憲紀念日、下週有 1/1 元旦
+  {
+    const hctx = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+    const hp = await hctx.newPage();
+    await hp.clock.setFixedTime(new Date('2026-12-22T04:15:00Z'));
+    watch(hp, '國定假日');
+    hp.on('dialog', (d) => d.accept());
+    await hp.goto(`${base}?demo=1`);
+    await hp.waitForSelector('#demo [data-act=demoMe]');
+    const hRole = async (sid) => { await hp.locator(`#demo [data-act=demoMe][data-id=${sid}]`).click(); await hp.waitForSelector(`#demo [data-act=demoMe][data-id=${sid}][aria-pressed=true]`); };
+    const hView = async (v) => { await hp.evaluate((x) => { location.hash = x; }, v); await hp.waitForSelector(`#nav a[href="#${v}"][aria-current=page]`); };
+    await hRole('u2');
+    await hView('today');
+    ok(/國定假日 12\/25（五） 行憲紀念日（還有 3 天）・排了 \d+ 人，工資加倍多付 NT\$[\d,]+/.test(await hp.locator('main #holiUp').innerText()), '今天頁：3 天後的國定假日、排了幾人、多付多少');
+    await hView('cal');
+    const c25 = hp.locator('main .calg .cd.hol[data-v="2026-12-25"]');
+    ok(await c25.count() === 1 && (await c25.locator('.hn').innerText()) === '行憲紀念日', '月曆：12/25 紅字、寫行憲紀念日');
+    await c25.click();
+    ok(/國定假日：行憲紀念日/.test(await hp.locator('main #calday').innerText()) && /多付 NT\$/.test(await hp.locator('main #calday').innerText()), '點 12/25：那天的國定假日和多付的錢');
+    await hp.locator('main #calday [data-k=holi]').click();
+    await hp.waitForSelector('#modal:visible');
+    const hm = await hp.locator('#modal').innerText();
+    ok(/國定假日：行憲紀念日/.test(hm) && /加倍 [\d.]+ 小時 × 時薪/.test(hm) && /勞基法第 37 條/.test(hm) && /第 39 條/.test(hm), '說明：每個人加倍幾小時、多付多少、勞基法');
+    await hp.keyboard.press('Escape');
+    await hView('schedule');
+    ok(/行憲紀念日 ×2/.test(await hp.locator('main table.sched thead').innerText()), '排班表表頭：12/25 行憲紀念日 ×2');
+    const holOk = await hp.evaluate(() => {
+      const { OS } = window;
+      const p = OS.sched.law(OS.lD.v, 0).per.u2;
+      const s = OS.live.staffOf(OS.lS, 'u2');
+      return p.holH > 0 && Math.abs(p.pay - (p.hours * s.wage + p.ot * s.wage * 0.34 + p.holH * s.wage)) < 0.01;
+    });
+    ok(holOk, '店長本週薪資含 12/25 的加倍');
+    // 1/10 是週日：扣繳期限順延到 1/11（老闆）
+    await hRole('u1');
+    await hView('cal');
+    await hp.locator('main [data-act=calMon][data-v="1"]').click();
+    await hp.locator('main .calg [data-act=calDay][data-v="2027-01-10"]').click();
+    ok(/繳扣繳稅款[\s\S]*遇週日順延到 1\/11（一）/.test(await hp.locator('main #calday').innerText()), '1/10 週日：扣繳期限順延到 1/11（一）');
+    ok(/1\/1（五） 元旦/.test(await hp.locator('main #calgrid .holis').innerText()), '1 月的假日列表有元旦');
+    await hRole('u3');
+    await hView('today');
+    ok(/你這天(有班：工資加倍|沒有班)/.test(await hp.locator('main #holiUp').innerText()), '員工的今天頁：自己那天有沒有班');
+    if (shots) await hp.screenshot({ path: `${shots}/plus-10-國定假日.png` });
+    await hctx.close();
+  }
+
   // 操作手冊（manual.html）：教學頁右上角另開分頁；跟網站放在一起，字型用自己主機上的
   await asRole('u1');
   await goView('guide');
@@ -451,5 +498,5 @@ const serial = (date) => Math.round((Date.parse(`${date}T00:00:00Z`) - Date.pars
     console.error(`共 ${errors.length} 個問題`);
     process.exit(1);
   }
-  console.log('第二十二／二十三輪端到端測試通過：問卷（提醒、幫填、照問卷排班、員工修改）、匯入（UTF-8／Big5 CSV、Excel、舊版 .xls 兩張表、貼上、拖放、範本、復原）、叫貨建議、記經驗、菜單、說的盤點、行銷頁（線上／線下、成本由低到高）、手機');
+  console.log('第二十二／二十三輪端到端測試通過：問卷（提醒、幫填、照問卷排班、員工修改）、匯入（UTF-8／Big5 CSV、Excel、舊版 .xls 兩張表、貼上、拖放、範本、復原）、叫貨建議、記經驗、菜單、說的盤點、行銷頁（線上／線下、成本由低到高）、手機、行事曆、國定假日（加倍、期限順延）');
 })().catch((e) => { console.error(e); process.exit(1); });

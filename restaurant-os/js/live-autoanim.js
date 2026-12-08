@@ -185,6 +185,7 @@
     // 排班階段的狀態：每格排了幾人、每個人的班（算成本）
     const have = OS.WEEK.map(() => H.map(() => 0));
     const per = {};
+    const hol = OS.WEEK.map((_, d) => OS.holiPay(L.addDays(R.mon, d))); // 國定假日加倍，和排班頁的人力成本一樣
     let n = 0;
     let hours = 0;
     const cells = {};
@@ -203,7 +204,7 @@
     const count = () => {
       let ok = 0;
       R.need.forEach((row, d) => row.forEach((x, i) => { if (have[d][i] >= x) ok += 1; }));
-      const cost = sum(R.crew, (c) => (per[c[0]] ? Sch.payOf({ wage: c[2] }, per[c[0]]).pay : 0));
+      const cost = sum(R.crew, (c) => (per[c[0]] ? Sch.payOf({ wage: c[2] }, per[c[0]], hol).pay : 0));
       q('[data-n=n]').textContent = n;
       q('[data-n=h]').textContent = h1(hours);
       q('[data-n=ok]').textContent = ok;

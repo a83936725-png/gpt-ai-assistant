@@ -249,6 +249,10 @@
   - **問卷想多排／少排** `ans.want`（1／−1）、`Sch.wantOf()`；排班分數加 `Sch.WANT_PTS × want × 工時`，少排的人每週上限 × `Sch.LESS`（0.7）。`L.view()` 多了 `wantW`。
   - **總部排名** `C.kpi()` 多了 `dishes`、`camps`、`gp`、`mixCost`；`C.shared()` 沒分享成本就清掉毛利和每道菜成本、沒分享淨利就清掉活動花費和 ROI；`C.rank()`；畫面 `H.rank`（`#hqRank`），數字說明 `rkCamp`、`rkDish`、`rkGp`。試用的加盟店也有配方、叫貨和行銷活動（板橋 LINE 官方帳號、集點卡；台中美食社團、外送平台活動）。
   - **測試** `round23.test.js`、`flow.playwright.cjs`（空白新店照教學走完整個流程，可以 `FLOW_BASE` 對正式網站跑）、`plus.playwright.cjs`（.xls 兩張工作表、行銷頁）。
+- **全部功能總表（第三十輪）**：資料在 `js/features.js`（`OS.FEAT.MODS`：`{k, t, d, items: [標題, 說明, 誰能用 'omfkhsc', 去哪裡 '頁面#id@按鈕', 小操作[[名稱, 角色?, 去哪裡?]]]}`），教學頁（`V.featList`，`index.html` 先載入）和 `manual.html`（`#feat-list`）共用。
+  - **去操作**：`goTo` 多了 `data-a`；`V.spot(id, a, v)` 等 `main.dataset.v` 換成那一頁才找，找到那一段（和那個按鈕）捲過去、閃一下、按鈕拿到焦點；按鈕要看當下資料而沒出現時閃那一段。
+  - **網址** `#頁面/id/按鈕`：`route()` 畫好後呼叫 `V.spot`，再把網址改回 `#頁面`；試用模式 `?as=u1`～`u9` 選角色（同時回到單店），`?chain=1` 會回到總部管理。
+  - **測試** `features.test.js`（固定在 12/8 12:15，逐一對照每個角色的頁面、id、按鈕）、`plus.playwright.cjs`（四個角色每一個去操作都按一次、網址直接開、手冊連結）。
 - 部署、資料庫、安全與限制：[LIVE.md](LIVE.md)。
 
 ---
@@ -322,6 +326,7 @@
 | `js/live-cal-views.js` | 行事曆頁：月曆、那天的事、篩選、固定事項一覽、下載 .ics |
 | `tests/calendar.test.js` | 行事曆：固定事項規則、各角色看到的事、打勾、.ics 格式、數字說明 |
 | `tests/holiday.test.js` | 國定假日：日期、期限順延、班表和打卡加倍、預估假日係數、行事曆標假日、數字說明 |
+| `tests/features.test.js` | 全部功能總表對照程式：每一個去的頁面、那一段、按鈕、角色，教學頁和手冊都列出全部 |
 | `tests/labor.test.js` | 人事成本：官方分擔金額對照、分級表、最低工資、加班級距、範例店估算、提醒、數字說明、建議 |
 | `js/live-plus-views.js` | 第二十二、二十三輪畫面：問卷、讀 Excel／CSV、匯入對話框（多檔、多工作表）、拖放、叫貨建議、菜單、菜單分析、說的盤點、行銷頁、教學頁 |
 | `tests/plus.test.js` | 問卷、匯入、菜單、叫貨建議、說的盤點、行銷、員工看得到的範圍、數字說明 |
@@ -345,6 +350,7 @@
 | `tests/demo.test.js` | 試用模式範例資料：合理、可重現、往後撥、打烊三步；財務、建議、客訴的規則與權限 |
 | `tests/charts.test.js` | 圖表版型：瀑布圖、甘特圖、四象限、魚骨圖、組織圖的數字和引擎對得上 |
 | `tests/demo.playwright.cjs` | 試用模式端到端：4 個角色 × 5 個時間 × 每一頁，照流程走一天，手機版 |
+| `js/features.js` | 全部功能總表 `OS.FEAT`：14 大類 → 頁面裡的功能 → 小操作，誰能用、去哪裡（`頁面#那一段@按鈕`）；`forRole()`、`link()`（手冊用的試用網址）。教學頁和操作手冊共用 |
 | `js/data.js` | 營業時間、基準來客曲線，以及開通時的範例員工、食材、每日任務與 SOP |
 | `js/engine.js` | 共用小工具：格式、需要人數、有薪工時、可上班時段、SOP 問答、國定假日（`OS.HOLI`、期限順延 `OS.dueShift`）、最低工資和勞健保勞退費率分級表（`OS.LAB`、`OS.insOf`） |
 | `js/schedule.js` | 排班：一週人力需求、勞基法檢查、AI 自動排班、發布 |

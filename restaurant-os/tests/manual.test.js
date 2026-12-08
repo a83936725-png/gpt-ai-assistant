@@ -162,7 +162,8 @@ describe('操作手冊跟程式一致', () => {
   });
 
   test('連結：都在同一個網站裡，目錄的每一段都找得到', () => {
-    const hrefs = [...html.matchAll(/href="([^"]+)"/g)].map((x) => x[1]).filter((x) => !x.startsWith('data:'));
+    // 頁面裡程式產生的「去操作」連結（全部功能總表）在 features.test.js 逐一對照
+    const hrefs = [...html.replace(/<script>[\s\S]*?<\/script>/g, '').matchAll(/href="([^"]+)"/g)].map((x) => x[1]).filter((x) => !x.startsWith('data:'));
     hrefs.forEach((h) => expect(h).toMatch(/^(#[a-z0-9-]+|\.\/(\?(demo=1(&amp;chain=1)?|local=1))?|fonts\/barlow-sc-700\.woff2)$/));
     hrefs.filter((h) => h.startsWith('#')).forEach((h) => expect(html).toMatch(`id="${h.slice(1)}"`));
     expect(html).not.toMatch(/fonts\.googleapis/);

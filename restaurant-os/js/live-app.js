@@ -296,7 +296,10 @@
   async function detect() {
     if (/[?&]demo=1/.test(location.search)) {
       // ?demo=1&chain=1：直接進加盟連鎖試用（記在這台裝置，網址改回 ?demo=1，之後在試用列切換也不會被網址蓋掉）
-      if (/[?&]chain=1/.test(location.search)) { localStorage.setItem(CMODE, 'chain'); localStorage.setItem(CAT, 'hq'); history.replaceState(null, '', `?demo=1${location.hash}`); }
+      if (/[?&]chain=1/.test(location.search)) { localStorage.setItem(CMODE, 'chain'); localStorage.setItem(CAT, 'hq'); localStorage.removeItem(CHQ); history.replaceState(null, '', `?demo=1${location.hash}`); }
+      // ?demo=1&as=u3：操作手冊「去操作」用哪個角色打開（單店試用）
+      const as = /[?&]as=(u\d{1,2})(?:&|$)/.exec(location.search);
+      if (as) { localStorage.setItem(DMEKEY, as[1]); localStorage.removeItem(CMODE); history.replaceState(null, '', `?demo=1${location.hash}`); }
       return demo;
     }
     if (location.protocol === 'file:' || /[?&]local=1/.test(location.search)) return local;
@@ -382,6 +385,7 @@
       + `<div class="who">${esc(hq.me.name)}<br>${L.chain.HROLE[hq.role]}・${esc(hq.me.title)}</div>`;
     const cur = nav.querySelector('[aria-current]');
     if (cur && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = cur.offsetLeft - (nav.clientWidth - cur.offsetWidth) / 2;
+    main.dataset.v = view;
     main.innerHTML = `${H[view](hq)}<p class="foot"><span>資料在${esc(api.where())}・${hm(L.clock().min)} 更新</span></p>`;
   }
   function render() {
@@ -398,6 +402,7 @@
     renderClock();
     renderTop();
     renderNav(views);
+    main.dataset.v = view; // 「去操作」等畫面換好才找按鈕
     main.innerHTML = `${storageNote()}${V[view](st, D)}<p class="foot"><span>資料在${esc(api.where())}・${hm(D.now.min)} 更新</span></p>`;
     // 正式版：打開評論頁時，上次同步超過 30 分鐘就自動抓一次（同一台裝置 30 分鐘最多試一次）
     const R = D.rev;
@@ -519,11 +524,13 @@
     if (lastFocus && lastFocus.focus && document.contains(lastFocus)) lastFocus.focus();
   }
   function route() {
-    const h = location.hash.slice(1);
+    // #頁面/那一段/按鈕（全部功能總表、操作手冊的「去操作」）：畫好後捲到那裡閃一下，網址改回 #頁面
+    const [h, id, a] = location.hash.slice(1).split('/');
     view = h === 'map' ? 'sales' : h === 'survey' ? 'schedule' : V.NAME[h] || H.NAME[h] ? h : hq ? 'hq' : 'today'; // 舊的「數字地圖」連結 → 報表
     window.scrollTo(0, 0);
     render();
     if (h === 'survey' && st && D) surveyLink();
+    if ((id || a) && view === h) { history.replaceState(null, '', `${location.pathname}${location.search}#${h}`); if (V.spot) V.spot(id || '', a || '', view); }
   }
   // 問卷連結（#survey）：員工直接打開還沒填的問卷，店長捲到問卷那一段
   function surveyLink() {

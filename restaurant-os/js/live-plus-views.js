@@ -603,14 +603,75 @@
     const doneN = setup.filter((x) => x.done).length;
     const phs = [...new Set(all.map((x) => x.ph))];
     let n = 0;
-    return `<div class="head"><div><h1>使用教學</h1><p>${L.dayLabel(D.now.date)}・${esc(st.store.name)}・先填哪裡、再填哪裡，做好的會自動打勾</p></div><div class="r"><a class="btn sm" href="manual.html" target="_blank" rel="noopener" id="manualLink">完整操作手冊 ›</a></div></div>
+    return `<div class="head"><div><h1>使用教學</h1><p>${L.dayLabel(D.now.date)}・${esc(st.store.name)}・先填哪裡、再填哪裡，做好的會自動打勾</p></div><div class="r">${OS.FEAT ? '<button class="btn sm" data-act="scrollTo" data-id="feat">全部功能總表 ↓</button>' : ''}<a class="btn sm" href="manual.html" target="_blank" rel="noopener" id="manualLink">完整操作手冊 ›</a></div></div>
       <div class="kpis"><button class="kpi lnk" ${whyAttr('guide', '')}><span class="l">${D.mgr ? '開店設定' : '第一次登入'}</span><span class="v">${doneN}/${setup.length} 步</span><span class="d">${doneN === setup.length ? '都完成了' : `還差 ${setup.length - doneN} 步`}</span></button>
         ${next ? `<div class="kpi gnext"><span class="l">下一步</span><span class="v" data-nowhy>${esc(next.title)}</span><span class="d">${esc(next.where)}</span><span class="mt">${gBtn(next)}</span></div>` : '<div class="kpi"><span class="l">下一步</span><span class="v">沒有了</span><span class="d">照「今天」頁的流程每天做就好</span></div>'}</div>
       <p class="banner" data-nowhy>${D.mgr ? '照 1、2、3 的順序填：前面的資料後面會用到（例如配方要先有食材、排班要先有員工）。每一步都可以先跳過，之後再回來補；系統會照店裡實際的資料判斷做好了沒有。' : '先把自己的帳號弄好，之後每天照「今天」頁的流程按就好。'}</p>
       ${phs.map((ph) => `<section class="pn mt" id="gp-${ph}"><h2>${esc(L.GUIDE_PH[ph][0])}<span class="r" data-nowhy>${esc(L.GUIDE_PH[ph][1])}</span></h2>
         <ol class="guide" data-nowhy>${all.filter((x) => x.ph === ph).map((x) => { n += 1; return gLi(x, n, next); }).join('')}</ol>
         ${ph === 'set' ? `<p class="tipbox mt" data-nowhy>匯入檔案：${esc(IMP_TIP)}</p>` : ''}
-        ${ph === 'grow' ? `<p class="tipbox mt" data-nowhy>${esc(MKT_TIP)}</p>` : ''}</section>`).join('')}`;
+        ${ph === 'grow' ? `<p class="tipbox mt" data-nowhy>${esc(MKT_TIP)}</p>` : ''}</section>`).join('')}
+      ${V.featList(st, D)}`;
+  };
+  /* ================= 全部功能總表（js/features.js 的 OS.FEAT，操作手冊也用同一份） ================= */
+  const FROLE = { o: '老闆', m: '店長', f: '外場', k: '廚房' };
+  const featWho = (r) => `<span class="fr">${[...r].filter((c) => FROLE[c]).map((c) => FROLE[c]).join('・')}</span>`;
+  const featBtn = (FE, go, t) => {
+    const p = FE.parse(go);
+    return p ? `<button class="btn sm" data-act="goTo" data-v="${esc(p.v)}"${p.id ? ` data-id="${esc(p.id)}"` : ''}${p.a ? ` data-a="${esc(p.a)}"` : ''} data-feat>去操作<span class="vh">：${esc(t)}</span> ›</button>` : '';
+  };
+  V.featList = (st, D) => {
+    const FE = OS.FEAT;
+    if (!FE) return '';
+    const mods = FE.forRole(D.me.role, D.me.area);
+    const n = mods.reduce((k, M) => k + M.items.length, 0);
+    const sn = mods.reduce((k, M) => k + M.items.reduce((j, x) => j + x[4].length, 0), 0);
+    const me = D.me.role === 'owner' ? '老闆' : D.me.role === 'manager' ? '店長' : D.me.area === 'kitchen' ? '廚房' : '外場';
+    return `<section class="pn mt" id="feat" data-nowhy><h2>全部功能總表<span class="r">${mods.length} 大類・${n} 項・${sn} 個小操作</span></h2>
+      <p class="note">由大到小：大功能 → 頁面裡的功能 → 小操作。這裡只列<b>${me}</b>能用的；按「去操作」直接到那一頁，要按的按鈕會閃一下。</p>
+      <div class="featbar"><label class="field">找功能<input type="search" id="feat-q" placeholder="例如：勞健保、叫貨、換班" autocomplete="off"></label><button class="btn sm" data-act="featAll" aria-pressed="false">全部打開</button></div>
+      <p class="note" id="feat-none" role="status" hidden>找不到，換個字試試（例如「班」「貨」「錢」）。</p>
+      <div class="feat">${mods.map((M) => `<details class="fm" id="fm-${esc(M.k)}"><summary><b>${esc(M.t)}</b><span class="chip">${M.items.length} 項</span><span class="fd">${esc(M.d)}</span></summary>
+        <ul class="fi">${M.items.map(([t, d, r, go, sub]) => `<li><div class="fim"><b>${esc(t)}</b> ${featWho(r)}<p class="note">${esc(d)}</p>${sub.length ? `<ul class="fs">${sub.map(([sn2, sr, sg]) => `<li><span>${esc(sn2)}${sr && sr !== r ? ` ${featWho(sr)}` : ''}</span>${sg ? featBtn(FE, sg, sn2) : ''}</li>`).join('')}</ul>` : ''}</div><div class="fa">${featBtn(FE, go, t)}</div></li>`).join('')}</ul></details>`).join('')}</div></section>`;
+  };
+  // 找功能：每一項（含小操作）的字有對到就留下，那一類自動打開
+  const featFilter = (q) => {
+    const k = q.trim().toLowerCase();
+    let any = false;
+    document.querySelectorAll('#feat details.fm').forEach((dt) => {
+      let hit = 0;
+      const mod = !k || dt.querySelector('summary b').textContent.toLowerCase().includes(k); // 大類的名稱對到：整類都留下
+      dt.querySelectorAll('ul.fi > li').forEach((li) => { const ok = mod || li.textContent.toLowerCase().includes(k); li.hidden = !ok; if (ok) hit += 1; });
+      dt.hidden = !hit;
+      if (k) dt.open = !!hit;
+      if (hit) any = true;
+    });
+    const none = $('#feat-none');
+    if (none) none.hidden = any;
+  };
+  // 找到那一段（和那個按鈕）：捲過去、閃一下、按鈕拿到焦點。等換到 v 那一頁畫好才找；按鈕沒出現（要看當下的資料）就閃那一段
+  V.spot = (id, a, v) => {
+    let k = 0;
+    const find = () => {
+      const main = document.querySelector('main');
+      const last = (k += 1) >= 30;
+      const ready = main && (!v || main.dataset.v === v);
+      const sec = ready ? (id ? document.getElementById(id) : main) : null;
+      const inMain = !!sec && main.contains(sec);
+      const btn = inMain && a ? sec.querySelector(`[data-act="${window.CSS && CSS.escape ? CSS.escape(a) : a}"], #${window.CSS && CSS.escape ? CSS.escape(a) : a}`) : null;
+      if (inMain && (btn || !a || (last && sec !== main))) {
+        const el = btn || sec;
+        const dt = el.closest('details');
+        if (dt && !dt.open) dt.open = true;
+        el.scrollIntoView({ block: btn ? 'center' : 'start' });
+        el.classList.add('flash');
+        setTimeout(() => el.classList.remove('flash'), 1600);
+        if (btn && btn.focus) btn.focus({ preventScroll: true });
+        return;
+      }
+      if (!last) requestAnimationFrame(find);
+    };
+    requestAnimationFrame(find);
   };
   // 今天頁：設定還沒做完時，提醒下一步
   V.guideTop = (st, D) => {
@@ -625,14 +686,13 @@
     // 換頁後捲到那一段，閃一下讓人看到
     goTo: (d, b, X) => {
       X.go(d.v);
-      if (!d.id) return;
-      let k = 0;
-      const find = () => {
-        const el = document.getElementById(d.id);
-        if (el && document.querySelector('main').contains(el)) { el.scrollIntoView({ block: 'start' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600); return; }
-        if ((k += 1) < 30) requestAnimationFrame(find);
-      };
-      requestAnimationFrame(find);
+      if (d.id || d.a) V.spot(d.id || '', d.a || '', d.v);
+    },
+    featAll: (d, b) => {
+      const open = b.getAttribute('aria-pressed') !== 'true';
+      document.querySelectorAll('#feat details.fm').forEach((dt) => { dt.open = open; });
+      b.setAttribute('aria-pressed', String(open));
+      b.textContent = open ? '全部收起' : '全部打開';
     },
     svSendOpen: (d, b, X) => X.m(V.svSendModal(X.st, X.D)),
     svSend: (d, b, X) => X.run('surveySend', { mon: d.id, due: $('#sv-due').value }),
@@ -715,6 +775,7 @@
     return false;
   };
   V.onInput = (t, X) => {
+    if (t.id === 'feat-q') { featFilter(t.value); return true; }
     if (t.id !== 'imp-paste') return false;
     imp.table = t.value.trim() ? V.parseCSV(t.value) : null;
     imp.file = ''; imp.err = ''; imp.items = []; imp.cur = -1; imp.guess = '';

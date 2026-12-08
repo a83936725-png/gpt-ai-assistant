@@ -519,6 +519,62 @@ const serial = (date) => Math.round((Date.parse(`${date}T00:00:00Z`) - Date.pars
     await lctx.close();
   }
 
+  // 全部功能總表（教學頁最下面）：由大到小、只列這個角色能用的；找功能；按「去操作」到那一頁那一段、要按的按鈕閃一下
+  await asRole('u1');
+  await goView('guide');
+  ok(await page.locator('main #feat details.fm').count() >= 12 && await page.locator('main [data-act=scrollTo][data-id=feat]').count() === 1, '教學頁有全部功能總表（至少 12 大類），上方有「全部功能總表 ↓」');
+  await page.locator('#feat-q').fill('勞健保');
+  const featVis = await page.locator('#feat ul.fi > li:visible').count();
+  ok(featVis >= 1 && featVis <= 4 && await page.locator('#feat-none').isHidden(), `找「勞健保」只留下相關的（${featVis} 項）`);
+  await page.locator('#feat-q').fill('沒有這個功能');
+  ok(await page.locator('#feat-none').isVisible() && await page.locator('#feat ul.fi > li:visible').count() === 0, '找不到時說找不到');
+  await page.locator('#feat-q').fill('勞健保');
+  await page.locator('#feat .fa [data-act=goTo][data-v=team][data-id=ins]').first().click();
+  ok(await page.waitForFunction(() => location.hash === '#team' && document.querySelector('main #ins.flash'), null, { timeout: 4000 }).then(() => true, () => false), '「勞健保」去操作：到人員頁那一段，閃一下');
+  await goView('guide');
+  await page.locator('#feat [data-act=featAll]').click();
+  ok(await page.locator('#feat details.fm:not([open])').count() === 0, '「全部打開」打開每一大類');
+  await page.locator('#feat .fa [data-act=goTo][data-v=stock][data-a=countOpen]').click();
+  ok(await page.waitForFunction(() => location.hash === '#stock' && document.activeElement && document.activeElement.dataset.act === 'countOpen' && document.activeElement.classList.contains('flash'), null, { timeout: 4000 }).then(() => true, () => false), '「盤點」去操作：到庫存頁，「盤點」按鈕拿到焦點、閃一下');
+  await asRole('u4');
+  await goView('guide');
+  const staffFeat = await page.locator('main #feat').innerText();
+  ok(!/財務|固定成本|勞健保/.test(staffFeat) && /排班與人力/.test(staffFeat), '外場的總表沒有財務、固定成本、勞健保');
+  // 每一個角色的每一個「去操作」都按一次：換到那一頁，那一段（或那個按鈕）閃一下
+  for (const sid of ['u1', 'u2', 'u3', 'u4']) {
+    await asRole(sid);
+    const res = await E(async () => {
+      const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
+      const main = document.querySelector('main');
+      const until = async (fn, ms = 3000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const v = fn(); if (v) return v; await sleep(25); } return null; };
+      const toGuide = async () => { location.hash = 'guide'; await until(() => main.dataset.v === 'guide' && document.querySelector('#feat')); };
+      await toGuide();
+      const n = document.querySelectorAll('#feat [data-feat]').length;
+      const bad = [];
+      for (let i = 0; i < n; i += 1) {
+        if (main.dataset.v !== 'guide' || !document.querySelector('#feat')) await toGuide();
+        const b = document.querySelectorAll('#feat [data-feat]')[i];
+        const { v, id, a } = b.dataset;
+        b.click();
+        // 按鈕要看當下的資料（例如問卷開了沒），沒出現就閃那一段；這些按鈕在 features.test.js 用固定的日子逐一對照
+        const hit = id || a ? await until(() => main.dataset.v === v && main.querySelector('.flash')) : await until(() => main.dataset.v === v);
+        const good = hit && (!(id || a) || (a && (hit.dataset.act === a || hit.id === a)) || (id && hit.id === id));
+        // 確認班表的進度：要那一週發布了才有（前面的測試換到了還沒發布的下週）
+        if (!good && !(id === 'ackp' && main.dataset.v === v)) bad.push(`${v}#${id || ''}@${a || ''}`);
+        await sleep(30);
+      }
+      return { n, bad };
+    });
+    ok(res.n >= 20 && !res.bad.length, `${sid} 的 ${res.n} 個「去操作」都到得了${res.bad.length ? `，到不了：${res.bad.join('、')}` : ''}`);
+  }
+
+  // 網址直接開：?demo=1&as=u4#排班/請假/送出（操作手冊的「去操作」就是這種網址）
+  await page.goto(`${base}?demo=1&as=u1#schedule/leavereq/leaveSend`);
+  await page.waitForSelector('#demo [data-act=demoMe][data-id=u1][aria-pressed=true]');
+  await page.goto(`${base}?demo=1&as=u4#schedule/leavereq/leaveSend`);
+  await page.waitForSelector('#demo [data-act=demoMe][data-id=u4][aria-pressed=true]');
+  ok(await page.waitForFunction(() => location.search === '?demo=1' && location.hash === '#schedule' && document.activeElement && document.activeElement.dataset.act === 'leaveSend', null, { timeout: 4000 }).then(() => true, () => false), '網址 ?as=u4#schedule/leavereq/leaveSend：用外場打開排班頁、請假的送出按鈕拿到焦點，網址改回 #schedule');
+
   // 操作手冊（manual.html）：教學頁右上角另開分頁；跟網站放在一起，字型用自己主機上的
   await asRole('u1');
   await goView('guide');
@@ -529,14 +585,24 @@ const serial = (date) => Math.round((Date.parse(`${date}T00:00:00Z`) - Date.pars
   await mpage.waitForLoadState('load');
   await mpage.waitForSelector('#rail .tk');
   ok(await mpage.title() === '餐廳營運中樞操作手冊', '手冊的標題');
-  ok(await mpage.locator('#rail .tk').count() === 5 && await mpage.locator('section.band').count() === 12, '手冊：一天 5 張單子、12 段（含行事曆）');
+  ok(await mpage.locator('#rail .tk').count() === 5 && await mpage.locator('section.band').count() === 13, '手冊：一天 5 張單子、13 段（含行事曆、全部功能總表）');
+  const fHref = await mpage.locator('#feat-list a.go').evaluateAll((a) => a.map((x) => x.getAttribute('href')));
+  ok(fHref.length >= 90 && fHref.every((h) => /^index\.html\?demo=1&(as=u[1-4]|chain=1)#[\w/]+$/.test(h)), `手冊的全部功能總表：${fHref.length} 個「去操作」都連到試用模式`);
   const mWide = () => mpage.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   ok(await mWide() <= 0, '手冊在電腦上不用橫向捲動');
   ok(await mpage.evaluate(async () => { await document.fonts.ready; return document.fonts.check('700 34px "Barlow Semi Condensed"', '09:35'); }), '手冊的數字字型從自己的主機載入');
   await mpage.locator('.roles button[data-role=f]').click();
   ok(await mpage.locator('#mkt').isHidden() && await mpage.locator('#service').isVisible() && await mpage.locator('#rail li:visible').count() === 5, '只看外場：行銷那段收起來，服務流程和每張單子外場那一條還在');
   ok(await mpage.evaluate(() => [...document.querySelectorAll('section.band:not(.off)')].every((el, i) => el.classList.contains('alt') === (i % 2 === 1))), '收起來之後底色還是一白一灰交錯');
+  ok(await mpage.locator('#fm-money').isHidden() && await mpage.locator('#fm-sched').isVisible(), '只看外場：總表收起財務，排班還在');
   await mpage.locator('.roles button[data-role=all]').click();
+  await mpage.locator('#feat-all').click();
+  ok(await mpage.locator('#feat-list details:not([open])').count() === 0, '手冊總表「全部打開」');
+  const [fpage] = await Promise.all([ctx.waitForEvent('page'), mpage.locator('#feat-list a.go[href="index.html?demo=1&as=u1#team/ins"]').first().click()]);
+  watch(fpage, '手冊去操作');
+  await fpage.waitForSelector('#demo [data-act=demoMe][data-id=u1][aria-pressed=true]');
+  ok(await fpage.waitForFunction(() => location.hash === '#team' && document.querySelector('main #ins'), null, { timeout: 4000 }).then(() => true, () => false), '手冊「勞健保」去操作：用老闆打開人員頁那一段');
+  await fpage.close();
   await mpage.setViewportSize({ width: 390, height: 844 });
   ok(await mWide() <= 0, '手冊在手機寬度不用橫向捲動');
   if (shots) await mpage.screenshot({ path: `${shots}/plus-08-操作手冊.png` });
@@ -552,5 +618,5 @@ const serial = (date) => Math.round((Date.parse(`${date}T00:00:00Z`) - Date.pars
     console.error(`共 ${errors.length} 個問題`);
     process.exit(1);
   }
-  console.log('第二十二／二十三輪端到端測試通過：問卷（提醒、幫填、照問卷排班、員工修改）、匯入（UTF-8／Big5 CSV、Excel、舊版 .xls 兩張表、貼上、拖放、範本、復原）、叫貨建議、記經驗、菜單、說的盤點、行銷頁（線上／線下、成本由低到高）、手機、行事曆、國定假日（加倍、期限順延）、人事成本（勞健保勞退、最低工資、加班級距）');
+  console.log('第二十二／二十三輪端到端測試通過：問卷（提醒、幫填、照問卷排班、員工修改）、匯入（UTF-8／Big5 CSV、Excel、舊版 .xls 兩張表、貼上、拖放、範本、復原）、叫貨建議、記經驗、菜單、說的盤點、行銷頁（線上／線下、成本由低到高）、手機、行事曆、國定假日（加倍、期限順延）、人事成本（勞健保勞退、最低工資、加班級距）、全部功能總表（每個角色每個「去操作」、網址直接開、手冊連結）');
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -1054,3 +1054,24 @@ button.warnbox{display:block;width:100%;box-sizing:border-box;text-align:left}
 @media (max-width:640px){#ins thead th:nth-child(n+4):nth-child(-n+7),#ins tbody td:nth-child(n+4):nth-child(-n+7),#ins tfoot td:nth-child(n+3):nth-child(-n+6){display:none}#ins td .note{white-space:normal}}
 .ins-m{display:none}
 @media (max-width:640px){.ins-m{display:inline}}
+/* 全部功能總表（教學頁最下面）：大類可以收起來，每一項右邊「去操作」 */
+#feat .featbar{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin:10px 0 4px}
+#feat .featbar .field{flex:1 1 240px;margin:0}
+#feat .featbar .btn{min-height:40px}
+.feat details.fm{border:1px solid var(--line);border-radius:12px;margin-top:10px;background:var(--sf)}
+.feat .fm>summary{cursor:pointer;padding:12px 14px;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;border-radius:12px}
+.feat .fm>summary b{font-size:16px}
+.feat .fm>summary .fd{flex-basis:100%;color:var(--mute);font-size:14px}
+.feat .fm[open]>summary{border-bottom:1px solid var(--line);border-radius:12px 12px 0 0}
+.feat .fi{list-style:none;margin:0;padding:0 14px}
+.feat .fi>li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:start;padding:12px 0;border-bottom:1px dashed var(--line)}
+.feat .fi>li:last-child{border-bottom:0}
+.feat [hidden]{display:none!important}
+.feat .fi p{margin:2px 0 0}
+.feat .fr{font-size:12.5px;color:var(--mute);white-space:nowrap}
+.feat .fr::before{content:"・";margin-right:2px}
+.feat .fs{margin:6px 0 0;padding-left:1.1em;font-size:14px}
+.feat .fs li{margin:4px 0}
+.feat .fs li>span{margin-right:8px}
+.feat .fs .btn{padding:3px 10px;min-height:28px;font-size:13px}
+@media(max-width:640px){.feat .fi>li{grid-template-columns:minmax(0,1fr)}.feat .fa{justify-self:start}}

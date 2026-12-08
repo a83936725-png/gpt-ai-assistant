@@ -313,7 +313,7 @@
       : `${cf.mail ? '寄信服務已設定。' : '寄信服務還沒設定（RESEND_API_KEY、MAIL_FROM），信不會寄出。'}${cf.line ? 'LINE 官方帳號已設定。' : 'LINE 官方帳號還沒設定（ROS_LINE_TOKEN、ROS_LINE_SECRET），不會傳 LINE。'}員工一樣收到系統內通知。`;
     const sumOf = (o) => Object.values(o || {}).reduce((a, b) => a + b, 0);
     const line = (b) => Object.entries(b.c || { mail: b.n }).map(([ch, o]) => `${L.CH[ch]} ${sumOf(o)}：${Object.entries(o).map(([k, n]) => `${(ch === 'line' ? L.LINE_ST : L.MAIL_ST)[k] || k} ${n}`).join('・')}`).join('　');
-    return `<section class="pn mt"><h2>通知紀錄<span class="r">發布班表、徵人、確認提醒寄的信和 LINE</span></h2>${bs.length ? `<div class="list">${bs.map((b) => `<div class="li"><button class="m" ${whyAttr('mailLog', b.k)}><b>${L.dayLabel(b.date)} ${hm(b.t)}・${b.list.length} 則</b><p>${line(b)}</p></button></div>`).join('')}</div>` : '<p class="empty">還沒有寄過信或傳過 LINE。</p>'}
+    return `<section class="pn mt" id="mail"><h2>通知紀錄<span class="r">發布班表、徵人、確認提醒寄的信和 LINE</span></h2>${bs.length ? `<div class="list">${bs.map((b) => `<div class="li"><button class="m" ${whyAttr('mailLog', b.k)}><b>${L.dayLabel(b.date)} ${hm(b.t)}・${b.list.length} 則</b><p>${line(b)}</p></button></div>`).join('')}</div>` : '<p class="empty">還沒有寄過信或傳過 LINE。</p>'}
       <p class="note mt" data-nowhy>${how}</p></section>`;
   }
   V.schedCfgModal = (st) => {
@@ -386,10 +386,10 @@
       ${L.ackOf ? `${myCalls(st, D)}${ackPanel(st, D)}` : ''}
       ${grid}
       <div class="g g2 mt">
-        <section class="pn"><h2>我的可上班時段<span class="r">AI 排班會照這個排</span></h2>
+        <section class="pn" id="myavail"><h2>我的可上班時段<span class="r">AI 排班會照這個排</span></h2>
           <div class="avail">${OS.WEEK.map((wd, d) => `<label class="field">週${wd}<select data-avail="${d}">${Object.entries(S.availName).map(([k, n]) => `<option value="${k}" ${myAv[d] === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`).join('')}</div>
           <p class="note mt" data-nowhy>只能早＝15:00 前下班；只能晚＝14:00 後上班。改了店長馬上看得到。</p></section>
-        <section class="pn"><h2>申請請假</h2>
+        <section class="pn" id="leavereq"><h2>申請請假</h2>
           <div class="two"><label class="field">日期<select id="lv-day">${free.map((d) => { const has = st.shifts.filter((x) => x.sid === me.id && x.date === d && !x.draft); return `<option value="${d}">${L.dayLabel(d)}${has.length ? `（有班 ${has.map((x) => hm(x.s)).join('、')}）` : ''}</option>`; }).join('')}</select></label><label class="field">原因<input id="lv-why" maxlength="30" placeholder="例如：期末考"></label></div>
           <div class="mt" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn p" data-act="leaveSend">送出申請</button>${sopBtn(st, 'HR-01')}</div>
           <p class="note mt">核准後當天的班會自動移除。臨時請假請直接打給店長。</p>
@@ -412,7 +412,7 @@
     const lineN = crew.filter((s) => s.line).length;
     const noneN = crew.filter((s) => !s.email && !s.line).length;
     const ak = L.ackOf ? L.ackOf(st, D.now, dates[0]) : null;
-    const ackLine = ak && ak.pub && ak.list.length ? `<div class="autoline mt"><button class="lnk" ${whyAttr('ack', w)}>已確認 ${ak.done.length}/${ak.list.length} 人${ak.left.length ? `・還沒確認：${ak.left.map((x) => nm(st, x.sid)).join('、')}` : '・大家都確認了'}</button>${ak.left.some((x) => x.next) ? `<button class="btn sm" data-act="ackRemind" data-id="${w}">提醒還沒確認的人</button>` : ''}</div>` : '';
+    const ackLine = ak && ak.pub && ak.list.length ? `<div class="autoline mt" id="ackp"><button class="lnk" ${whyAttr('ack', w)}>已確認 ${ak.done.length}/${ak.list.length} 人${ak.left.length ? `・還沒確認：${ak.left.map((x) => nm(st, x.sid)).join('、')}` : '・大家都確認了'}</button>${ak.left.some((x) => x.next) ? `<button class="btn sm" data-act="ackRemind" data-id="${w}">提醒還沒確認的人</button>` : ''}</div>` : '';
     return `${head(st, D, '排班', '人力需求、班表、勞基法', tabs)}
     <section class="kpis">
       ${kpi('人力成本（照班表算的薪資）', money(X.cost), `${X.shifts} 班・${X.hours} 小時・每單 ${money(X.cost / Math.max(1, OS.sum(D.dates[w], (date) => L.dayForecast(st, date).n)))}`, null, ['wkCost', w])}
@@ -434,8 +434,8 @@
       ${heat}</section>
     ${grid}
     <div class="g g2 mt">
-      <section class="pn"><h2>請假與換班<span class="r"><button class="lnk" ${whyAttr('reqs', '')}>${D.pendingLeaves.length + D.pendingSwaps.length} 件待核准</button></span></h2>${requests(st, D, false)}</section>
-      <section class="pn"><h2>勞基法檢查<span class="r"><button class="lnk" ${whyAttr('wkLaw', w)}>${X.bad} 項違規・${X.warn} 項提醒</button></span></h2>${lawList}
+      <section class="pn" id="leave"><h2>請假與換班<span class="r"><button class="lnk" ${whyAttr('reqs', '')}>${D.pendingLeaves.length + D.pendingSwaps.length} 件待核准</button></span></h2>${requests(st, D, false)}</section>
+      <section class="pn" id="law"><h2>勞基法檢查<span class="r"><button class="lnk" ${whyAttr('wkLaw', w)}>${X.bad} 項違規・${X.warn} 項提醒</button></span></h2>${lawList}
         <p class="note mt" data-nowhy>簡化版規則（每日 ≤ 12 小時、兩班間隔 ≥ 11 小時、每 7 天 1 天例假、週 40 小時以上算加班），正式使用請依最新法規確認。</p></section>
     </div>
     ${L.openCall ? callSection(st, D) : ''}
@@ -457,12 +457,12 @@
       ${kpi('用量異常', `${inv.filter((i) => i.odd).length} 項`, '比過去平均多 25% 以上', null, ['oddN'])}
     </section>
     ${mgr && V.planSection ? V.planSection(st, D) : ''}
-    ${sent.length ? `<section class="pn mt"><h2>等待驗收<span class="r"><button class="lnk" ${whyAttr('inbound', '')}>${sent.length} 張在途</button></span></h2><div class="list">${sent.map((p) => { const i = st.ing.find((x) => x.id === p.iid); return i ? `<div class="li"><span class="tm" ${whyAttr('po', p.id)}>${esc(p.id.slice(3))}</span><button class="m" ${whyAttr('po', p.id)}><b>${esc(i.name)} ${qty(p.qty, i.unit)}</b><p>${esc(p.sup)}・${L.md(p.date)} ${hm(p.at)} 叫貨・${p.ship ? `<span class="chip green">總部 ${L.md(p.ship.date)} ${hm(p.ship.at)} 已出貨</span>・` : st.hq && p.sup === '中央廚房' ? '總部還沒出貨・' : ''}${L.dueText(p, D.now)}</p></button><button class="btn sm p" data-act="receive" data-id="${p.id}">驗收</button></div>` : ''; }).join('')}</div></section>` : ''}
-    <section class="pn mt"><h2>原物料庫存<span class="r">黑線＝安全量</span></h2>
+    ${sent.length ? `<section class="pn mt" id="recv"><h2>等待驗收<span class="r"><button class="lnk" ${whyAttr('inbound', '')}>${sent.length} 張在途</button></span></h2><div class="list">${sent.map((p) => { const i = st.ing.find((x) => x.id === p.iid); return i ? `<div class="li"><span class="tm" ${whyAttr('po', p.id)}>${esc(p.id.slice(3))}</span><button class="m" ${whyAttr('po', p.id)}><b>${esc(i.name)} ${qty(p.qty, i.unit)}</b><p>${esc(p.sup)}・${L.md(p.date)} ${hm(p.at)} 叫貨・${p.ship ? `<span class="chip green">總部 ${L.md(p.ship.date)} ${hm(p.ship.at)} 已出貨</span>・` : st.hq && p.sup === '中央廚房' ? '總部還沒出貨・' : ''}${L.dueText(p, D.now)}</p></button><button class="btn sm p" data-act="receive" data-id="${p.id}">驗收</button></div>` : ''; }).join('')}</div></section>` : ''}
+    <section class="pn mt" id="inv"><h2>原物料庫存<span class="r">黑線＝安全量</span></h2>
       ${inv.length ? `<div class="rows">${inv.map((i) => `<div><div class="row"><span class="t">${esc(i.name)}</span><span class="bar"><i style="width:${Math.min(100, (Math.max(0, i.stock) / Math.max(0.01, i.par)) * 100).toFixed(1)}%;background:${i.status === 'ok' ? 'var(--green)' : i.status === 'watch' ? 'var(--s3)' : 'var(--s1)'}"></i><span class="safety" style="left:${Math.min(100, (i.safety / Math.max(0.01, i.par)) * 100).toFixed(1)}%"></span></span><button class="v lnk" ${whyAttr('ing', i.id)} aria-label="${esc(i.name)} ${qty(Math.max(0, i.stock), i.unit)}，看怎麼算">${qty(Math.max(0, i.stock), i.unit)}</button></div>
         <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:4px 0 8px;font-size:13px"><span class="ib" ${whyAttr('ing', i.id)}><span class="chip ${stName[i.status][0]}">${stName[i.status][1]}</span>${i.inQty ? `<span class="chip">在途 ${qty(i.inQty, i.unit)}</span>` : ''}${i.last != null ? `<span class="note">上次用 ${qty(i.last, i.unit)}${i.avg != null ? `・平均 ${qty(i.avg, i.unit)}` : ''}</span>` : ''}${i.odd ? '<span class="chip amber">用量偏多</span>' : ''}</span>${mgr ? `<span style="margin-left:auto;display:flex;gap:6px">${i.sug ? `<button class="btn sm ${i.status === 'out' || i.status === 'low' ? 'p' : ''}" data-act="order" data-id="${i.id}">叫貨 ${qty(i.sug, i.unit)}</button>` : ''}<button class="btn sm" data-act="ingEdit" data-id="${i.id}">編輯</button></span>` : ''}</div></div>`).join('')}</div>` : `<p class="empty">還沒有食材。${mgr ? '按右上角「新增食材」。' : ''}</p>`}
       </section>
-    ${mgr && st.pos.length ? `<section class="pn mt"><h2>叫貨紀錄<span class="r" data-nowhy>最近 20 張</span></h2><div class="scroll"><table><thead><tr><th>單號</th><th>品項</th><th class="n">數量</th><th class="n">金額</th><th>供應商</th><th class="n">日期</th><th>狀態</th></tr></thead><tbody>${st.pos.slice(-20).reverse().map((p) => { const i = st.ing.find((x) => x.id === p.iid) || { name: '（已刪除）', unit: '' }; return `<tr ${whyAttr('po', p.id)}><td><button class="lnk" ${whyAttr('po', p.id)}>${esc(p.id)}</button></td><td>${esc(i.name)}</td><td class="n">${qty(p.qty, i.unit)}</td><td class="n">${money(p.cost)}</td><td>${esc(p.sup)}</td><td class="n">${L.md(p.date)}</td><td>${p.st === 'arrived' ? `<span class="chip green">已驗收${p.got != null && p.got !== p.qty ? `（到 ${qty(p.got, i.unit)}）` : ''}</span>` : '<span class="chip amber">在途</span>'}</td></tr>`; }).join('')}</tbody></table></div></section>` : ''}
+    ${mgr && st.pos.length ? `<section class="pn mt" id="pos"><h2>叫貨紀錄<span class="r" data-nowhy>最近 20 張</span></h2><div class="scroll"><table><thead><tr><th>單號</th><th>品項</th><th class="n">數量</th><th class="n">金額</th><th>供應商</th><th class="n">日期</th><th>狀態</th></tr></thead><tbody>${st.pos.slice(-20).reverse().map((p) => { const i = st.ing.find((x) => x.id === p.iid) || { name: '（已刪除）', unit: '' }; return `<tr ${whyAttr('po', p.id)}><td><button class="lnk" ${whyAttr('po', p.id)}>${esc(p.id)}</button></td><td>${esc(i.name)}</td><td class="n">${qty(p.qty, i.unit)}</td><td class="n">${money(p.cost)}</td><td>${esc(p.sup)}</td><td class="n">${L.md(p.date)}</td><td>${p.st === 'arrived' ? `<span class="chip green">已驗收${p.got != null && p.got !== p.qty ? `（到 ${qty(p.got, i.unit)}）` : ''}</span>` : '<span class="chip amber">在途</span>'}</td></tr>`; }).join('')}</tbody></table></div></section>` : ''}
     ${V.menuSection ? V.menuSection(st, D) : ''}`;
   };
 
@@ -494,14 +494,14 @@
     const recent = Object.keys(st.sales).sort().reverse().slice(0, 14);
     return `${head(st, D, '報表', `本月第 ${+D.now.date.slice(8)} 天・日結・每個數字怎麼連在一起`, V.impModal ? '<button class="btn sm" data-act="impOpen">匯入檔案</button>' : '')}
     <div class="g g12">
-      <section class="pn"><h2>日結<span class="r">${today ? '今天已完成' : '打烊後填'}</span></h2>
+      <section class="pn" id="dayclose"><h2>日結<span class="r">${today ? '今天已完成' : '打烊後填'}</span></h2>
         <label class="field">日期<select id="dc-date">${Array.from({ length: 8 }, (_, k) => L.addDays(D.now.date, -k)).map((d) => `<option value="${d}" ${d === sel ? 'selected' : ''}>${L.dayLabel(d)}${st.sales[d] ? '・已登記' : ''}</option>`).join('')}</select></label>
         <div class="two"><label class="field">營收（元）<input id="dc-rev" type="number" inputmode="numeric" min="0" value="${cur ? cur.rev : ''}" placeholder="例如 48200"></label><label class="field">單數<input id="dc-orders" type="number" inputmode="numeric" min="0" value="${cur ? cur.orders : ''}" placeholder="例如 231"></label></div>
         <div class="three"><label class="field">內用（元）<input id="dc-dine" type="number" inputmode="numeric" min="0" value="${cur ? cur.ch[0] || '' : ''}" placeholder="選填"></label><label class="field">外帶（元）<input id="dc-take" type="number" inputmode="numeric" min="0" value="${cur ? cur.ch[1] || '' : ''}" placeholder="選填"></label><label class="field">外送（元）<input id="dc-deliv" type="number" inputmode="numeric" min="0" value="${cur ? cur.ch[2] || '' : ''}" placeholder="選填"></label></div>
         <label class="field">備註<input id="dc-note" maxlength="80" value="${cur ? esc(cur.note) : ''}" placeholder="例如：下雨、附近有活動"></label>
         <div class="mt"><button class="btn p" data-act="dayClose">${cur ? '更新日結' : '完成日結'}</button></div>
         <p class="note mt">照抄 POS 日結表；單數會讓預估、排班和叫貨越來越準。</p></section>
-      <section class="pn"><h2>本月每日營收<span class="r">紅＝未達日目標・灰線＝還沒日結</span></h2>${monthChart(st, M)}
+      <section class="pn" id="daily"><h2>本月每日營收<span class="r">紅＝未達日目標・灰線＝還沒日結</span></h2>${monthChart(st, M)}
         <div class="scroll mt"><table><thead><tr><th>日期</th><th class="n">營收</th><th class="n">單數</th><th class="n">客單價</th><th class="n">達成</th><th class="n">當天預估</th><th>備註</th></tr></thead><tbody>${recent.length ? recent.map((d) => { const x = st.sales[d]; const f = L.dayForecast(st, d).n; return `<tr ${whyAttr('sale', d)}><td>${L.dayLabel(d)}</td><td class="n"><button class="lnk" ${whyAttr('sale', d)}>${money(x.rev)}</button></td><td class="n">${x.orders}</td><td class="n">${money(x.orders ? x.rev / x.orders : 0)}</td><td class="n" style="color:${x.rev >= st.store.target ? 'var(--green)' : 'var(--red)'}">${pct(x.rev / Math.max(1, st.store.target))}</td><td class="n"><button class="lnk" ${whyAttr('fc', d)}>${f} 單</button>${x.orders ? `<span class="note">（${x.orders >= f ? '+' : ''}${pct((x.orders - f) / Math.max(1, f))}）</span>` : ''}</td><td>${esc(x.note)}</td></tr>`; }).join('') : '<tr><td colspan="7" class="empty">還沒有日結紀錄。</td></tr>'}</tbody></table></div></section>
     </div>
     ${V.dishSection ? V.dishSection(st, D) : ''}
@@ -620,7 +620,7 @@
         ${cats.length ? `<div class="rows">${cats.map((c) => `<button class="row lnk" ${whyAttr('expCat', `${c}|${a}`)}><span class="t">${L.EXP[c]}</span><span class="bar"><i style="width:${((F.byCat[c] / catMax) * 100).toFixed(1)}%;background:${c === 'food' ? 'var(--s3)' : 'var(--s2)'}"></i></span><span class="v">${money(F.byCat[c])}</span></button>`).join('')}</div><p class="note mt"><span class="sw" style="background:var(--s3)"></span>算進食材　<span class="sw" style="background:var(--s2)"></span>算進其他支出</p>` : '<p class="empty">還沒有支出紀錄。</p>'}
       </section>
     </div>
-    <section class="pn mt"><h2>支出紀錄<span class="r"><button class="lnk" ${whyAttr('exp', '')}>${F.exp.length} 筆・${money(sum(F.exp, (e) => e.amt))}</button></span></h2>
+    <section class="pn mt" id="exps"><h2>支出紀錄<span class="r"><button class="lnk" ${whyAttr('exp', '')}>${F.exp.length} 筆・${money(sum(F.exp, (e) => e.amt))}</button></span></h2>
       ${F.exp.length ? `<div class="list exl">${expRows.map((e) => `<div class="li"><span class="tm" ${whyAttr('exp', e.id)}>${L.md(e.date)}</span><button class="m" ${whyAttr('exp', e.id)}><b>${esc(e.note) || L.EXP[e.cat] || esc(e.cat)}</b><p><span class="chip ${e.cat === 'food' ? 'amber' : ''}">${L.EXP[e.cat] || esc(e.cat)}</span> ${nm(st, e.by)} ${hm(e.at || 0)} 登記</p></button><b class="amt" ${whyAttr('exp', e.id)}>${money(e.amt)}</b>${canDel(e) ? `<button class="btn sm" data-act="expDel" data-id="${esc(e.id)}" aria-label="刪除 ${L.md(e.date)} ${money(e.amt)}">刪除</button>` : '<span class="del-sp"></span>'}</div>`).join('')}</div>${F.exp.length > expRows.length ? `<p class="note mt" data-nowhy>只列最近 ${expRows.length} 筆，其他 ${F.exp.length - expRows.length} 筆都有算進合計。</p>` : ''}` : `<p class="empty">${mn}還沒有支出紀錄。用上方「登記支出」記下市場採購、水電、耗材。</p>`}
     </section>
     ${F.days.length ? `<section class="pn mt"><h2>每日損益<span class="r"><span class="sw" style="background:var(--s2)"></span>賺　<span class="sw" style="background:var(--s1)"></span>虧</span></h2>
@@ -947,15 +947,15 @@
     const editable = (s) => s.id !== D.me.id && (owner || L.RANK[s.role] < D.rank);
     return `${head(st, D, '人員', '帳號、本月工時與薪資、可上班時段、打卡', '<button class="btn sm p" data-act="staffNew">新增員工</button>')}
     ${D.forgot.length ? `<section class="pn"><h2>忘記打卡下班<span class="r">補登後薪資才會算對</span></h2><div class="list">${D.forgot.map((a) => `<div class="li"><span class="tm" ${whyAttr('attRec', a.id)}>${L.md(a.date)}</span><button class="m" ${whyAttr('attRec', a.id)}><b>${nm(st, a.sid)}</b><p>${hm(a.in)} 上班，沒有下班紀錄</p></button><select id="fx-${a.id}" aria-label="下班時間">${times(Math.ceil((a.in + 30) / 30) * 30, 23 * 60 + 30, Math.min(23 * 60 + 30, Math.ceil((a.in + 8 * 60) / 30) * 30))}</select><button class="btn sm p" data-act="fixAtt" data-id="${a.id}">補登</button></div>`).join('')}</div></section>` : ''}
-    <section class="pn ${D.forgot.length ? 'mt' : ''}"><h2>人員與本月工時<span class="r"><button class="lnk" ${whyAttr('lateM', '')}>${people.length} 位・遲到 ${M.lateN} 次</button></span></h2>
+    <section class="pn ${D.forgot.length ? 'mt' : ''}" id="people"><h2>人員與本月工時<span class="r"><button class="lnk" ${whyAttr('lateM', '')}>${people.length} 位・遲到 ${M.lateN} 次</button></span></h2>
       <div class="scroll"><table><thead><tr><th>姓名</th><th>角色・組別</th><th>類型</th><th class="n">時薪</th><th class="n">本月工時</th><th class="n">薪資（估）</th><th></th></tr></thead><tbody>${people.map((s) => `<tr class="${s.id === D.me.id ? 'cur' : ''}" ${whyAttr('staffM', s.id)}><td><button class="lnk" ${whyAttr('staffM', s.id)}><b>${esc(s.name)}</b></button><br><span class="note">${esc(s.title)}${s.pinTemp ? '・還沒改 PIN' : ''}</span></td><td>${L.ROLE[s.role]}・${L.AREA[s.area]}</td><td>${s.area === 'owner' ? '—' : s.ft ? '全職' : `兼職 ≤${s.cap}h`}</td><td class="n">${s.wage ? money(s.wage) : '—'}</td><td class="n">${(M.hours[s.id] || 0).toFixed(1)}</td><td class="n">${s.wage ? money((M.hours[s.id] || 0) * s.wage) : '—'}</td><td>${editable(s) ? `<button class="btn sm" data-act="staffEdit" data-id="${s.id}">編輯</button>` : s.id === D.me.id ? '<button class="btn sm" data-act="pin">改我的 PIN</button>' : ''}</td></tr>`).join('')}</tbody><tfoot><tr><td colspan="5"><b>本月人力成本（打卡）</b></td><td class="n"><button class="lnk" ${whyAttr('mLabor', '')}><b>${money(M.labor)}</b></button></td><td></td></tr></tfoot></table></div>
       <p class="note mt" data-nowhy>有薪工時：超過 4 小時扣 30 分鐘休息、超過 8.5 小時扣 1 小時；加班費、勞健保另計。${owner ? '' : '店長與老闆的帳號由老闆設定。'}</p>
       ${off.length ? `<p class="note mt" data-nowhy>已停用：${off.map((s) => esc(s.name)).join('、')}（打卡與薪資紀錄保留）</p>` : ''}</section>
     ${insPanel(st, D)}
     ${orgChart(st, D, people)}
-    <section class="pn mt"><h2>可上班時段<span class="r">員工自己登記，店長也可以幫忙改</span></h2>
+    <section class="pn mt" id="avail"><h2>可上班時段<span class="r">員工自己登記，店長也可以幫忙改</span></h2>
       <div class="scroll"><table class="sched"><thead><tr><th>員工</th>${OS.WEEK.map((w) => `<th>週${w}</th>`).join('')}</tr></thead><tbody>${L.crew(st).map((s) => `<tr><td><b>${esc(s.name)}</b></td>${OS.WEEK.map((w, d) => { const v = (st.avail[s.id] || [])[d] || 'all'; return `<td><select class="mini" data-avail="${d}" data-sid="${s.id}" aria-label="${esc(s.name)} 週${w}">${Object.entries(S.availName).map(([k, n]) => `<option value="${k}" ${v === k ? 'selected' : ''}>${n}</option>`).join('')}</select></td>`; }).join('')}</tr>`).join('')}</tbody></table></div></section>
-    <section class="pn mt"><h2>本週打卡紀錄<span class="r" data-nowhy>${weekAtt.length} 筆</span></h2>
+    <section class="pn mt" id="att"><h2>本週打卡紀錄<span class="r" data-nowhy>${weekAtt.length} 筆</span></h2>
       ${weekAtt.length ? `<div class="scroll"><table><thead><tr><th>日期</th><th>員工</th><th class="n">上班</th><th class="n">下班</th><th class="n">有薪工時</th><th>狀態</th></tr></thead><tbody>${weekAtt.map((a) => { const sh = st.shifts.find((x) => x.id === a.shift); return `<tr ${whyAttr('attRec', a.id)}><td><button class="lnk" ${whyAttr('attRec', a.id)}>${L.dayLabel(a.date)}</button></td><td>${nm(st, a.sid)}</td><td class="n">${hm(a.in)}</td><td class="n">${a.out != null ? hm(a.out) : '—'}</td><td class="n">${OS.workH({ s: 0, e: L.workMin(a, D.now) }).toFixed(1)}</td><td>${a.late > 5 ? `<span class="chip red">遲到 ${a.late} 分</span>` : ''}${!sh ? '<span class="chip amber">沒有排班</span>' : ''}${a.fixedBy ? '<span class="chip">補登</span>' : ''}${a.out == null && a.date === D.now.date ? '<span class="chip green">上班中</span>' : ''}</td></tr>`; }).join('')}</tbody></table></div>` : '<p class="empty">本週還沒有打卡紀錄。</p>'}</section>`;
   };
 

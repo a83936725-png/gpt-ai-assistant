@@ -79,7 +79,7 @@
     for (let t = t0; t <= t1; t += step) ticks.push(t);
     return `<div class="gt" role="table" aria-label="今天的班表和打卡（甘特圖）">
       <div class="gr gh" role="row" aria-hidden="true" data-nowhy><span></span><span class="ax">${ticks.filter((t) => !nowIn || Math.abs(x(t) - x(now)) > 8).map((t) => `<em class="${edge(x(t))}" style="left:${x(t).toFixed(2)}%">${t / 60}</em>`).join('')}${nowIn ? `<em class="nw ${edge(x(now))}" style="left:${x(now).toFixed(2)}%">現在</em>` : ''}</span><span></span></div>
-      ${rows.map((r) => `<div class="gr${r.miss ? ' miss' : ''}" role="row" ${whyAttr(r.why[0], r.why[1])}><span class="nm" role="cell"><button class="gb" ${whyAttr(r.why[0], r.why[1])}><b>${nm(st, r.sid)}</b><small>${r.sub}</small></button></span><span class="tk" aria-hidden="true">${ticks.map((t) => `<u style="left:${x(t).toFixed(2)}%"></u>`).join('')}${r.plan ? seg('gp', r.plan) : ''}${r.work ? seg('gw', r.work) : ''}${nowL}</span><span class="st" role="cell">${r.chip}</span></div>`).join('')}
+      ${rows.map((r) => `<div class="gr${r.miss ? ' miss' : ''}" role="row" ${whyAttr(r.why[0], r.why[1])}><span class="nm" role="cell"><button class="gb" ${whyAttr(r.why[0], r.why[1])}><b>${nm(st, r.sid)}</b><small>${r.sub}</small></button></span><span class="tk" role="cell"><span aria-hidden="true">${ticks.map((t) => `<u style="left:${x(t).toFixed(2)}%"></u>`).join('')}${r.plan ? seg('gp', r.plan) : ''}${r.work ? seg('gw', r.work) : ''}${nowL}</span></span><span class="st" role="cell">${r.chip}</span></div>`).join('')}
     </div>
     <p class="note gtk" data-nowhy><span class="k1"></span>排的班<span class="k2"></span>實際打卡（上班中的畫到現在）<span class="k3"></span>現在${rows.some((r) => r.miss) ? '<span class="k4"></span>該上班還沒打卡' : ''}</p>`;
   }

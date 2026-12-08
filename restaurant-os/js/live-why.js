@@ -549,6 +549,7 @@
     repair: '設備維修通常是一次性的，不會每個月都有；大筆的可以考慮保養合約。',
     mkt: '廣告、外送平台活動、印刷。可以看投放後那幾天的營收有沒有變化。',
     misc: '其他小額支出。金額大的建議分到正確類別，比較好追。',
+    wage: '打卡薪資以外另外發的工資：例如上一年度沒休完的特休折算（人員頁「特休與請假」按「登記已發」會自動記在這裡）。',
   };
   def('expCat', 2, (st, D, a) => {
     const [cat, mon] = String(a || '').split('|');
@@ -898,21 +899,27 @@
     });
   });
 
-  const reqLine = (st, l) => `${name(st, l.sid)} 請假 ${L.dayLabel(l.date)}${l.why ? `（${l.why}）` : ''}`;
+  const reqLine = (st, l) => `${name(st, l.sid)} ${l.kind && L.LVK && L.LVK[l.kind] ? L.LVK[l.kind].n : '請假'} ${L.dayLabel(l.date)}${l.why ? `（${l.why}）` : ''}`;
   const swapLine = (st, w) => { const sh = st.shifts.find((x) => x.id === w.shift); return `${name(st, w.from)} → ${name(st, w.to)} 換班${sh ? ` ${L.dayLabel(sh.date)} ${hm(sh.s)}–${hm(sh.e)}` : ''}`; };
   const ST3 = { pending: '待核准', ok: '已核准', no: '已退回' };
   def('leave', 1, (st, D, a) => {
     const l = st.leaves.find((x) => x.id === a);
     if (!l || (!D.mgr && l.sid !== D.me.id)) return null;
     const has = st.shifts.filter((x) => x.sid === l.sid && x.date === l.date && !x.draft);
+    const K = L.LVK ? L.LVK[l.kind] : null;
+    const p = K ? L.lvPay(st, l) : null;
+    const chk = K && l.st === 'pending' ? L.lvCheck(st, D.now, l.sid, l.kind, l.date, l.h || 0, l.id) : null;
     return clean({
-      title: `請假：${name(st, l.sid)} ${L.md(l.date)}`,
+      title: `${K ? K.n : '請假'}：${name(st, l.sid)} ${L.md(l.date)}`,
       value: ST3[l.st] || l.st,
-      calc: [`${reqLine(st, l)}・${l.at ? `${L.md(l.at)} 申請` : ''}`,
-        has.length ? `這天排了 ${has.map((x) => `${hm(x.s)}–${hm(x.e)}`).join('、')}（有薪 ${sum(has, (x) => OS.workH(x))} 小時）${l.st === 'pending' ? '，核准後會自動移除' : ''}` : '這天沒有排班'],
-      from: [],
-      to: has.length ? [covRef(D, l.date, has[0].s)] : [],
-      why: ['依 HR-01：請假要先申請，店長核准後當天的班自動移除。', l.st === 'pending' && has.length ? '核准前先看那幾個小時會不會變成缺人（排班頁的人力熱圖），缺的話要找人補。' : ''],
+      calc: [`${reqLine(st, l)}・${l.logged ? `${L.md(l.at)} 店長補登` : l.at ? `${L.md(l.at)} 申請` : ''}`,
+        has.length ? `這天排了 ${has.map((x) => `${hm(x.s)}–${hm(x.e)}`).join('、')}（有薪 ${sum(has, (x) => OS.workH(x))} 小時）${l.st === 'pending' ? '，核准後會自動移除' : ''}` : '這天沒有排班',
+        K ? `假別：${K.n}（${K.law}）・${l.h} 小時${has.length ? '（照當天排班，最多 8 小時）' : '（沒有排班：用平常一天的工時）'}` : '還沒選假別：店長核准時可以補選，工資和天數才算得出來',
+        p && (D.mgr || l.sid === D.me.id) && p.wage ? `${p.h} 小時 × 時薪 ${money(p.wage)}${p.rate < 1 ? ` × ${p.rate}` : ''} → ${L.lvPayText(p)}${p.note ? `（${p.note}）` : ''}` : K ? L.lvPayName(p ? p.rate : K.pay) : '',
+        ...(chk ? [chk.block ? `核准前檢查：${chk.block}` : '', ...chk.warn] : [])],
+      from: K && l.kind === 'annual' ? [ref(D.mgr ? 'al' : 'alMe', l.sid, '特休剩下的', '')] : [],
+      to: [has.length ? covRef(D, l.date, has[0].s) : null, K ? ref('lvYear', l.sid, `${name(st, l.sid)}今年的請假`, '') : null],
+      why: ['依 HR-01：請假要先申請，店長核准後當天的班自動移除。', K ? K.note : '', l.st === 'pending' && has.length ? '核准前先看那幾個小時會不會變成缺人（排班頁的人力熱圖），缺的話要找人補。' : ''],
       todo: D.mgr && l.st === 'pending' ? [{ text: '去核准', view: 'schedule', rank: 2 }] : [],
     });
   });
@@ -1313,6 +1320,140 @@
         '時薪調整後，勞保、健保的投保薪資和勞退提繳工資要跟著申報調整；勞保局會主動調整原本在最低一級的人。',
         n && n.rows.length ? '時薪在「人員」頁按「編輯」修改；排班的人力成本、薪資估算會照新的時薪算。' : ''],
       todo: [{ text: '到人員調整時薪', view: 'team', rank: 2 }],
+    });
+  });
+  /* ---------- 請假與特休（live-leave.js 的 L.alOf／L.lvYear／L.lvPay） ---------- */
+  const AL_LAW = '勞基法第 38 條：6 個月以上未滿 1 年 3 天；1 年以上 7 天；2 年以上 10 天；3 年以上每年 14 天；5 年以上每年 15 天；10 年以上每 1 年加 1 天，最多 30 天。';
+  const AL_WEEK = '這裡用週年制（施行細則第 24 條）：從到職日起算，滿 6 個月的 3 天在之後 6 個月內休，之後每個到職週年一段。遞延到下一年、曆年制還沒做。';
+  const AL_PAY = '年度終結或離職時沒休完的特休：天數 × 一日工資（前一天的正常工作時間工資），在發薪日或年度終結後 30 天內發給（勞基法第 38 條第 4 項、施行細則第 24-1 條）；不能因為沒休完就消失。';
+  const AL_PT = (A) => (A.r < 1 ? `兼職照工時比例（勞動部問答）：近 ${A.n || 4} 週平均每週 ${A.wkH} 小時 ÷ 全職 40 小時 ＝ ${A.r}${A.guess ? '（還沒有排班紀錄，先用約定的每週上限估）' : ''}` : '');
+  const alCalcLines = (A) => {
+    const C = A.cur;
+    if (A.noHire) return ['還沒有填到職日：到「人員」按「編輯」填好，才算得出年資和特休'];
+    const sen = `到職日 ${L.ymdText(A.hire)}，到今天年資 ${L.senText(A.mo || 0)}`;
+    if (!C) return [sen, A.next ? `還沒有特休：${L.ymdText(A.next.from)} 滿 6 個月，開始有 ${A.next.days} 天` : ''];
+    return [sen, `這一年（${L.alSpan(C)}）：年資滿 ${C.k ? `${C.k} 年` : '6 個月'} → ${C.days} 天`, AL_PT(A),
+      `${C.days} 天 × 8 小時${A.r < 1 ? ` × ${A.r}` : ''} ＝ ${C.hours} 小時`,
+      `已休或已核准 ${C.used} 小時（${C.list.filter((l) => l.st === 'ok').length} 次）${C.pend ? `、待核准 ${C.pend} 小時` : ''}`,
+      `剩 ${C.hours} − ${C.used} ＝ ${C.left} 小時（約 ${h1(C.left / (8 * A.r))} 天），${L.ymdText(C.to)} 到期，還有 ${C.daysLeft} 天`,
+      A.wage ? `沒休完的折算：${C.left} 小時 × 時薪 ${money(A.wage)} ＝ ${money(C.pay)}` : '',
+      A.next ? `下一年 ${L.ymdText(A.next.from)} 起：${A.next.days} 天` : ''];
+  };
+  const alRefs = (st, A) => [A.r < 1 ? ref('insP', A.sid, `${A.name}近 4 週的班`, `每週 ${A.wkH} 小時`) : null, ref('lvYear', A.sid, `${A.name}今年的請假`, '')];
+  def('al', 2, (st, D, a) => {
+    const A = L.alOf(st, D.now, a);
+    if (!A) return null;
+    const C = A.cur;
+    return clean({
+      title: `${A.name}的特休`,
+      value: A.noHire ? '還沒填到職日' : C ? `剩 ${C.left} 小時` : '還沒有特休',
+      calc: [...alCalcLines(A), C ? (C.noted ? `${L.ymdText(C.noted)} 已告知本人` : `還沒告知本人（${L.ymdText(C.noteBy)} 前）`) : '',
+        A.prev ? `上一年（${L.alSpan(A.prev)}）：${A.prev.hours} 小時，休了 ${A.prev.used} 小時${A.prev.paid ? `，${L.ymdText(A.prev.paid.date)} 登記折算 ${money(A.prev.paid.amt)}` : A.prev.left > 0 ? `，沒休 ${A.prev.left} 小時 → 折算 ${money(A.prev.pay)}` : '，都休完了'}` : ''],
+      from: alRefs(st, A),
+      to: [C ? ref('alNote', a, '告知排休', C.noted ? '已告知' : '') : null, A.prev ? ref('alPayDue', a, '上一年沒休完的折算', '') : null],
+      why: [AL_LAW, AL_WEEK, AL_PAY, '特休由員工排定，店裡有急迫需求或員工有個人原因，雙方可以協商調整（第 38 條第 2 項）。'],
+      todo: [C && !C.noted ? { text: '告知排休', act: 'alNotice', id: a, rank: 2 } : null, A.prev && !A.prev.paid && A.prev.left > 0 && A.prev.to >= (st.created || '') ? { text: `登記已發 ${money(A.prev.pay)}`, act: 'alPay', id: a, rank: 2 } : null, A.noHire ? { text: '填到職日', act: 'staffEdit', id: a, rank: 2 } : null].filter(Boolean),
+    });
+  });
+  def('alNote', 2, (st, D, a) => {
+    const A = L.alOf(st, D.now, a);
+    if (!A || !A.cur) return null;
+    const C = A.cur;
+    const late = !C.noted && D.now.date > C.noteBy;
+    return clean({
+      title: `告知${A.name}排特休`,
+      value: C.noted ? `${L.md(C.noted)} 已告知` : late ? '超過 30 天期限' : `${L.md(C.noteBy)} 前`,
+      calc: [`${L.ymdText(C.from)} 起符合特休條件：${C.days} 天（${C.hours} 小時）`, `30 天內要告知：${L.ymdText(C.from)} ＋ 30 天 ＝ ${L.ymdText(C.noteBy)}`,
+        C.noted ? `${L.ymdText(C.noted)} 已告知，相隔 ${L.dayGap(C.from, C.noted)} 天` : `今天是第 ${L.dayGap(C.from, D.now.date)} 天${late ? '，已經超過期限，請盡快告知' : ''}`],
+      from: [ref('al', a, `${A.name}的特休`, `${C.days} 天`)],
+      to: [],
+      why: ['勞基法第 38 條第 3 項、施行細則第 24 條第 2 項：勞工符合特休條件的時候，雇主要在 30 天內告知勞工排定特休。',
+        '按「告知排休」會傳通知給本人（天數、到期日、怎麼排），並把告知日期記下來；年底對帳或勞檢時看得到。', AL_WEEK],
+      todo: C.noted ? [] : [{ text: '告知排休', act: 'alNotice', id: a, rank: 2 }],
+    });
+  });
+  def('alExp', 2, (st, D, a) => {
+    const A = L.alOf(st, D.now, a);
+    if (!A || !A.cur) return null;
+    const C = A.cur;
+    return clean({
+      title: `${A.name}特休快到期`,
+      value: `剩 ${C.left} 小時`,
+      calc: [`這一年 ${L.alSpan(C)}，${L.ymdText(C.to)} 到期，還有 ${C.daysLeft} 天`, `${C.hours} 小時，已休或已核准 ${C.used} 小時，剩 ${C.left} 小時`,
+        A.wage ? `沒休完的要折算：${C.left} 小時 × ${money(A.wage)} ＝ ${money(C.pay)}` : ''],
+      from: [ref('al', a, `${A.name}的特休`, '')],
+      to: [],
+      why: ['到期前先跟本人確認要不要排休：休假是員工的權利，沒休完也不會消失，到期後要折算工資。', AL_PAY,
+        '排休時看排班頁的人力熱圖，先排在離峰的日子，對人力影響最小。'],
+      todo: [{ text: '去排班', view: 'schedule', rank: 2 }],
+    });
+  });
+  def('alPayDue', 2, (st, D, a) => {
+    const A = L.alOf(st, D.now, a);
+    const P = A && A.prev;
+    if (!P) return null;
+    return clean({
+      title: `${A.name}上一年度沒休完的特休`,
+      value: P.paid ? `${L.md(P.paid.date)} 已登記 ${money(P.paid.amt)}` : P.left > 0 ? money(P.pay) : '都休完了',
+      calc: [`${L.alSpan(P)}：${P.days} 天 × 8 小時${A.r < 1 ? ` × ${A.r}` : ''} ＝ ${P.hours} 小時`, `休了 ${P.used} 小時，沒休 ${P.left} 小時`,
+        A.wage ? `${P.left} 小時 × 時薪 ${money(A.wage)} ＝ ${money(P.pay)}` : '', `最晚 ${L.ymdText(P.payBy)}（年度終結後 30 天）跟薪資一起發`],
+      from: [ref('al', a, `${A.name}的特休`, '')],
+      to: [ref('expCat', 'wage|', '本月薪資補發', '')],
+      why: [AL_PAY, '按「登記已發」會記一筆支出「薪資補發（特休折算等）」，本月損益會算進去，也會通知本人。',
+        '雙方約定把沒休完的天數遞延到下一年也可以（第 38 條第 4 項但書），下一年度終結還沒休完的再折算；這裡還沒做遞延。'],
+      todo: P.paid || !(P.left > 0) ? [] : [{ text: '登記已發', act: 'alPay', id: a, rank: 2 }],
+    });
+  });
+  def('alMe', 1, (st, D) => {
+    const A = L.alOf(st, D.now, D.me.id);
+    if (!A) return null;
+    const C = A.cur;
+    return clean({
+      title: '我的特休',
+      value: A.noHire ? '還沒填到職日' : C ? `剩 ${C.left} 小時` : '還沒有特休',
+      calc: [...alCalcLines(A), ...(C ? C.list.map((l) => `${L.dayLabel(l.date)} ${l.h} 小時・${l.st === 'ok' ? '已核准' : '待核准'}`) : [])],
+      from: [ref('lvYear', D.me.id, '我今年的請假', '')],
+      to: [],
+      why: [AL_LAW, '特休由你自己排：到排班頁「申請請假」選「特休」，店長核准後當天的班會移除、照給工資。', AL_PAY],
+      todo: [{ text: '去申請', view: 'schedule', rank: 1 }],
+    });
+  });
+  def('alNoHire', 2, (st, D) => {
+    const xs = L.alAll(st, D.now).filter((x) => x.noHire);
+    return clean({
+      title: '還沒填到職日',
+      value: `${xs.length} 人`,
+      calc: xs.length ? xs.map((x) => `${x.name}：沒有到職日`) : ['每個人都填了到職日'],
+      from: [],
+      to: xs.map((x) => ref('al', x.sid, `${x.name}的特休`, '')),
+      why: ['到職日用來算年資和特休天數；離職結清、勞健保加保日期也會用到。', AL_LAW],
+      todo: xs.slice(0, 3).map((x) => ({ text: `填${x.name}的到職日`, act: 'staffEdit', id: x.sid, rank: 2 })),
+    });
+  });
+  def('lvYear', 1, (st, D, a) => {
+    const sid = a || D.me.id;
+    if (!D.mgr && sid !== D.me.id) return null;
+    const s = L.staffOf(st, sid);
+    if (!s) return null;
+    const yr = D.now.date.slice(0, 4);
+    const by = L.lvYear(st, sid, yr);
+    const ks = Object.keys(L.LVK).filter((k) => by[k]);
+    const xs = st.leaves.filter((l) => l.sid === sid && l.st !== 'no' && l.date.startsWith(yr) && l.kind).sort((x, y) => x.date.localeCompare(y.date));
+    const pays = xs.map((l) => ({ l, p: L.lvPay(st, l) })).filter((x) => x.p);
+    return clean({
+      title: `${s.name} ${yr} 年的請假`,
+      value: `${xs.length} 天`,
+      calc: [...(ks.length ? ks.map((k) => `${L.LVK[k].n}：${by[k].n} 天、${by[k].h} 小時${L.LVK[k].cap && L.LVK[k].per === 'year' ? `（一年 ${L.LVK[k].cap} 天）` : ''}${by[k].pend ? `，其中 ${by[k].pend} 天待核准` : ''}`) : ['今年還沒有請假']),
+        by.period || by.sick ? `病假上限算的天數：病假 ${by.sick ? by.sick.n : 0} ＋ 超過 3 天的生理假 ${Math.max(0, (by.period ? by.period.n : 0) - 3)} ＝ ${L.sickDays(by)} 天（30 天內工資折半）` : '',
+        by.personal || by.family ? `事假（含家庭照顧假）：${(by.personal ? by.personal.n : 0) + (by.family ? by.family.n : 0)} 天（一年 14 天）` : '',
+        ...(D.mgr && s.wage ? pays.slice(-6).map(({ l, p }) => `${L.md(l.date)} ${L.LVK[l.kind].n} ${p.h} 小時 × ${money(p.wage)}${p.rate < 1 ? ` × ${p.rate}` : ''} → ${L.lvPayText(p)}`) : []),
+        D.mgr && s.wage && pays.length ? `今年有薪假的工資合計 ${money(sum(pays, (x) => x.p.amt))}，不給工資的 ${money(sum(pays, (x) => x.p.ded))}` : ''],
+      from: [],
+      to: [ref(D.mgr ? 'al' : 'alMe', sid, '特休', '')],
+      why: ['假別和工資：特休、婚假、喪假、公假、產檢假、陪產檢及陪產假照給；病假一年 30 天內折半；生理假減半；事假、家庭照顧假不給。',
+        '婚、喪、公假、家庭照顧假、生理假、產檢假、陪產檢及陪產假不能扣全勤獎金；病假扣全勤要照比例，一年 10 天內不能有不利處分（勞工請假規則第 9、9-1 條，性別平等工作法第 21 條）。',
+        '這裡的天數照曆年（1 月 1 日起）算；有薪假的工資不在「人力成本（打卡）」裡，發薪時要另外算。'],
+      todo: [],
     });
   });
   def('lateM', 2, (st, D) => {

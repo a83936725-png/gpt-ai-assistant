@@ -253,6 +253,13 @@
   - **去操作**：`goTo` 多了 `data-a`；`V.spot(id, a, v)` 等 `main.dataset.v` 換成那一頁才找，找到那一段（和那個按鈕）捲過去、閃一下、按鈕拿到焦點；按鈕要看當下資料而沒出現時閃那一段。
   - **網址** `#頁面/id/按鈕`：`route()` 畫好後呼叫 `V.spot`，再把網址改回 `#頁面`；試用模式 `?as=u1`～`u9` 選角色（同時回到單店），`?chain=1` 會回到總部管理。
   - **測試** `features.test.js`（固定在 12/8 12:15，逐一對照每個角色的頁面、id、按鈕）、`plus.playwright.cjs`（四個角色每一個去操作都按一次、網址直接開、手冊連結）。
+- **請假與特休（第三十一輪）**：規則在 `js/live-leave.js`（瀏覽器和伺服器共用，`index.html`、`restaurant-api/index.js` 的 ENGINE、`anim/export.cjs`、各測試的檔案清單都要列）。
+  - **假別** `L.LVK`：`{n, pay, cap, per: 'year'|'month'|'event', into?, law, note}`，12 種；`L.lvCap(k, date)` 處理婚假 2026-10-01 前後（8 → 14 天）。請假紀錄多了 `kind`、`h`（那天班的有薪工時，最多 8；沒班時全職 8、兼職平均每班時數）、`logged`（店長補登）。
+  - **特休** `L.alDays(月數)`、`L.alPeriodAt(到職日, 日期)`（週年制：滿半年那 3 天只到滿 1 年）、`L.alRatio()`（兼職近 4 週工時 ÷ 40）、`L.alCalc()`／`L.alOf()`（快取）：這一期和上一期的天數、時數、已休、申請中、剩下、到期、告知（`st.alNote[sid][from]`）、折算（`st.alPaid[sid][from]`）。
+  - **其他假** `L.lvYear()`（曆年各假別天數）、`L.lvPay()`（照給、折半、不給；病假超過 30 天、生理假超過 3 天併入病假）、`L.lvCheck()`（擋：特休沒到職日、未滿半年、超過剩下；同月第二次生理假。提醒：各種上限、婚假第 9 天起可申請補助）。
+  - **動作** `leaveReq`／`leaveDecide` 多了 `kind`；新的 `leaveLog`（補登，今天的假會拿掉還沒開始的班）、`alNotice`、`alPay`（記一筆 `wage` 支出）；`staffSave` 多了 `hire`；`staffRemove` 算要折算的特休。員工只看得到自己的到職日、告知和折算，別人的假只剩日期和狀態。請假留 800 天（`L.LV_KEEP`）。
+  - **畫面** 人員頁 `V.annualPanel`（`#annual`）、補登 `V.lvLogModal`；排班頁 `#myal`、申請的 `#lv-kind`；數字說明 `al`、`alNote`、`alExp`、`alPayDue`、`alMe`、`alNoHire`、`lvYear`；建議 `alSoon`、`alOwe`；手冊 `#leave`（`#lvk-table` 和 `L.LVK` 對照）。
+  - **測試** `leave.test.js`、`manual.test.js`、`plus.playwright.cjs`（外場選假別送病假、店長告知排休、補登事假）。
 - 部署、資料庫、安全與限制：[LIVE.md](LIVE.md)。
 
 ---
@@ -308,6 +315,7 @@
 | `index.html` | 正式營運版外殼：登入、上方列（真實時鐘、通知、帳號、試用列）、選單 |
 | `js/live.js` | 正式營運版規則：資料結構、權限、所有動作、`derive()`、預估學習、月報；瀏覽器與伺服器共用 |
 | `js/live-views.js` | 正式營運版頁面（今天、排班、庫存叫貨、報表＋數字地圖、財務、建議、客訴、人員、知識中心、設定）、今天的流程與對話框（數字說明、通知與公告、盤點、打烊日結、照建議叫貨、登記客訴、客訴結案） |
+| `js/live-leave.js` | 請假與特休：12 種假別、勞基法第 38 條特休天數（週年制、兼職折算）、工資計算、上限檢查、告知排休、折算、補登 |
 | `js/live-why.js` | 數字說明與數字地圖：每個數字怎麼算、為什麼、上下游關係、建議動作（依角色過濾） |
 | `js/live-advice.js` | 建議：從店裡的資料找出可以改善的地方，算出每月影響金額、怎麼算、怎麼做（只給店長和老闆） |
 | `js/live-app.js` | 正式營運版外殼程式：伺服器／單機／試用三種儲存（試用分單店和加盟連鎖）、登入、開通、路由、同步、試用列、打烊三步 |

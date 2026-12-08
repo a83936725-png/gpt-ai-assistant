@@ -12,7 +12,7 @@ const iconv = require('iconv-lite');
 
 const dir = path.join(process.cwd(), 'restaurant-os', 'js');
 const ctx = vm.createContext({ console, TextDecoder });
-['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-staffing.js', 'live-reviews.js', 'live-plus.js', 'live-demo.js', 'live-why.js', 'live-plus-why.js', 'live-advice.js', 'live-chain.js', 'live-chain-ops.js', 'xls.js']
+['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-staffing.js', 'live-leave.js', 'live-reviews.js', 'live-plus.js', 'live-demo.js', 'live-why.js', 'live-plus-why.js', 'live-advice.js', 'live-chain.js', 'live-chain-ops.js', 'xls.js']
   .forEach((f) => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx));
 const { OS } = ctx;
 const L = OS.live;

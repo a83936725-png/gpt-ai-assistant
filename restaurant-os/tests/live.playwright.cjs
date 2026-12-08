@@ -114,7 +114,11 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   await mgr.locator('#modal [data-act=close]').last().click();
   await mgr.goto(`${url}#schedule`);
   await mgr.waitForSelector('[data-act=leave]');
-  ok(await act(mgr, '[data-act=leave][data-ok="1"]') === 200, '店長核准請假');
+  const lk = mgr.locator('main select[id^=lk-]').first();
+  ok(await lk.inputValue() === '', '員工沒選假別：店長核准時預設不分假別');
+  await lk.selectOption('personal');
+  ok(await act(mgr, '[data-act=leave][data-ok="1"]') === 200, '店長核准請假（改成事假）');
+  ok(await mgr.evaluate(() => window.OS.lS.leaves.some((l) => l.kind === 'personal' && l.st === 'ok' && l.h > 0)), '伺服器存的請假：事假、有時數');
   await mgr.locator('[data-act=week][data-w="1"]').click();
   ok(await act(mgr, '[data-act=auto]') === 200, 'AI 排下週');
   // 排好直接演分析過程（正式版：紀錄從伺服器來）；略過動畫，從「接下來」直接發布
@@ -415,4 +419,4 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   server.close();
   if (errors.length) { console.error(errors.join('\n')); process.exit(1); }
   console.log('live ok');
-})().catch((e) => { console.error(e); process.exit(1); });
+})().catch((e) => { if (errors.length) console.error(errors.join("\n")); console.error(e); process.exit(1); });

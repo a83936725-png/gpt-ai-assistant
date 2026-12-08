@@ -198,13 +198,15 @@
     // 一次性的事：請假、換班、公告、問答（都相對於「今天」）
     const once = {
       '-12': [[14 * 60, () => run(st, 'ask', { q: '冷藏溫度要幾度' }, 'u5', date, 14 * 60)]],
-      '-8': [[15 * 60, () => run(st, 'leaveReq', { date: L.addDays(day, -5), why: '看醫生' }, 'u6', date, 15 * 60)],
+      '-8': [[15 * 60, () => run(st, 'leaveReq', { date: L.addDays(day, -5), kind: 'sick', why: '看醫生' }, 'u6', date, 15 * 60)],
         [18 * 60, () => { const lv = st.leaves.find((l) => l.sid === 'u6' && l.st === 'pending'); if (lv) run(st, 'leaveDecide', { id: lv.id, ok: true }, MGR, date, 18 * 60); }]],
       '-7': [[16 * 60, () => swapAsk('u8', date, ['u6', 'u4', 'u7'], '家裡有事', 16 * 60)],
         [19 * 60, () => { const sw = st.swaps.find((x) => x.from === 'u8' && x.st === 'pending'); if (sw) run(st, 'swapDecide', { id: sw.id, ok: true }, MGR, date, 19 * 60); }]],
       '-6': [[16 * 60, () => run(st, 'ask', { q: '客人說湯太鹹怎麼辦？' }, 'u6', date, 16 * 60)]],
       '-4': [[15 * 60 + 20, () => run(st, 'ask', { q: '外送平台備餐時間' }, 'u7', date, 15 * 60 + 20)]],
-      '-2': [[16 * 60 + 10, () => run(st, 'note', { title: '本週主推：番茄牛肉麵', body: '點餐時主動推薦，加點小菜 9 折；晚班前記得補番茄。' }, MGR, date, 16 * 60 + 10)],
+      '-2': [[16 * 60 + 30, () => run(st, 'leaveReq', { date: L.addDays(L.monday(day), 10), kind: 'annual', why: '回老家' }, 'u4', date, 16 * 60 + 30)],
+        [17 * 60, () => { const lv = st.leaves.find((l) => l.sid === 'u4' && l.kind === 'annual' && l.st === 'pending'); if (lv) run(st, 'leaveDecide', { id: lv.id, ok: true }, MGR, date, 17 * 60); }],
+        [16 * 60 + 10, () => run(st, 'note', { title: '本週主推：番茄牛肉麵', body: '點餐時主動推薦，加點小菜 9 折；晚班前記得補番茄。' }, MGR, date, 16 * 60 + 10)],
         [19 * 60, () => { // 隔天（昨天）要多一個人：問備用名單，20 分鐘後有人接
           if (!L.A.callOpen) return;
           const now2 = L.clock(at(date, 19 * 60));
@@ -221,7 +223,7 @@
           const sid = ['u7', 'u8', 'u6', 'u9', 'u5'].find((x) => !st.shifts.some((y) => y.sid === x && y.date === day && y.s < 15 * 60 && y.e > 12 * 60));
           if (sid) run(st, 'addShift', { sid, date: day, s: 12 * 60, e: 15 * 60 }, MGR, date, 18 * 60);
         }],
-        [15 * 60 + 30, () => run(st, 'leaveReq', { date: L.addDays(L.monday(day), 11), why: '家裡有事' }, 'u8', date, 15 * 60 + 30)],
+        [15 * 60 + 30, () => run(st, 'leaveReq', { date: L.addDays(L.monday(day), 11), kind: 'family', why: '小孩生病要照顧' }, 'u8', date, 15 * 60 + 30)],
         [20 * 60 + 10, () => swapAsk('u7', day, ['u6', 'u4', 'u8'], '學校考試', 20 * 60 + 10)]],
       0: [[10 * 60 + 20, () => run(st, 'ask', { q: '停電怎麼辦' }, 'u3', date, 10 * 60 + 20)],
         [9 * 60 + 40, () => { // 店長問備用名單：這幾天能來的人最多的那個尖峰，多找一個人（試用時可以換成被問的人回覆）
@@ -424,6 +426,14 @@
       const off = days.filter((d) => d !== today).slice(0, 2);
       st.avail[sid] = OS.WEEK.map((_, d) => (off.includes(d) ? 'off' : 'all'));
     });
+    // 到職日（相對於今天）：店長 6 年多、廚房剛滿 3 年（新的一年特休要告知、上一年沒休完的要折算）、
+    // 張家豪剛滿 6 個月（第一次有特休）、李佳穎特休 18 天後到期、黃雅婷到職 4 個月還沒有特休
+    const HIRE = { u2: [-74, 0], u3: [-36, -12], u4: [-29, 0], u5: [-6, -9], u6: [-24, 18], u7: [-16, 0], u8: [-4, 0], u9: [-38, 0] };
+    Object.entries(HIRE).forEach(([sid, [m, d]]) => { const s = L.staffOf(st, sid); if (s) s.hire = L.addDays(L.addMonths(now.date, m), d); });
+    // 用系統之前已經休過的假：店長補登（特休、病假）
+    const PAST = [['u2', [3, 12, 20], 'annual'], ['u3', [10, 40, 75, 110, 150, 200, 260], 'annual'], ['u4', [20, 45, 70, 100], 'annual'], ['u6', [30, 150], 'annual'], ['u7', [40], 'annual'],
+      ['u5', [55], 'sick'], ['u9', [25], 'sick'], ['u6', [90], 'personal']];
+    PAST.forEach(([sid, ds, kind]) => ds.forEach((k) => run(st, 'leaveLog', { sid, date: L.addDays(from, -k), kind, why: '系統啟用前' }, MGR, from, 7 * 60 + 20)));
     run(st, 'finSet', { fixed: o.rent ? FIXED.map((f) => (f.name === '房租' ? { ...f, amt: o.rent } : f)) : FIXED, deliv: 30 }, OWNER, from, 7 * 60 + 30);
     if (o.roy) st.fin.roy = { ...o.roy };
     run(st, 'revSet', { cs: ['u4', 'u6'] }, MGR, from, 7 * 60 + 35); // Google 評論交給外場組長和櫃台

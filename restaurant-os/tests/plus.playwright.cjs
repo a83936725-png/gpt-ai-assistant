@@ -575,6 +575,45 @@ const serial = (date) => Math.round((Date.parse(`${date}T00:00:00Z`) - Date.pars
   await page.waitForSelector('#demo [data-act=demoMe][data-id=u4][aria-pressed=true]');
   ok(await page.waitForFunction(() => location.search === '?demo=1' && location.hash === '#schedule' && document.activeElement && document.activeElement.dataset.act === 'leaveSend', null, { timeout: 4000 }).then(() => true, () => false), '網址 ?as=u4#schedule/leavereq/leaveSend：用外場打開排班頁、請假的送出按鈕拿到焦點，網址改回 #schedule');
 
+  // 請假與特休：員工選假別、看得到自己的特休；店長在人員頁看每個人的特休、告知排休、補登請假、點開怎麼算
+  await asRole('u4');
+  await goView('schedule');
+  await page.waitForSelector('main #lv-kind');
+  ok(await page.locator('main #lv-kind option:not([value=""])').count() === 12 && await page.locator('main #lv-kind').inputValue() === '', '員工請假：12 種假別可以選，預設先不選');
+  const myal = await page.locator('main #myal').innerText();
+  ok(/^我的特休：剩 [\d.]+ 小時（約 [\d.]+ 天）・.+ 到期/.test(myal), `員工請假：看得到自己的特休（${myal}）`);
+  await page.locator('main #lv-kind').selectOption('sick');
+  await page.locator('main #lv-why').fill('看牙醫');
+  await page.locator('main [data-act=leaveSend]').click();
+  await waitToast(/已送出病假申請/, '員工送出病假申請');
+  ok(/^病假/.test(await page.locator('main #leavereq .li').first().innerText()) && /小時・工資折半・看牙醫/.test(await page.locator('main #leavereq .li').first().innerText()), '我的申請：寫病假、時數、工資折半、原因');
+  await page.locator('main #myal [data-k=alMe]').click();
+  ok(await modalOpen() && /我的特休/.test(await page.locator('#modal h2').innerText()) && /天 × 8 小時 ＝ [\d.]+ 小時/.test(await page.locator('#modal').innerText()), '員工點開自己的特休：天數 × 8 小時');
+  await closeModal();
+  await asRole('u2');
+  await goView('team');
+  await page.waitForSelector('main #annual');
+  ok(await page.locator('main #annual tbody tr').count() === 8, '人員頁：8 位員工的特休');
+  const nNote = await page.locator('main #annual [data-act=alNotice]').count();
+  if (nNote) {
+    await page.locator('main #annual [data-act=alNotice].p').first().click(); // 用系統之後才開始的：林志豪、張家豪
+    await waitToast(/^已通知 /, '告知排休：通知本人');
+    ok(await page.locator('main #annual [data-act=alNotice]').count() === nNote - 1, '告知排休：按了之後變成「已告知」');
+  }
+  await page.locator('main #annual tbody tr').nth(1).locator('button.lnk').first().click();
+  ok(await modalOpen() && /林志豪的特休/.test(await page.locator('#modal h2').innerText()) && /14 天 × 8 小時 ＝ 112 小時/.test(await page.locator('#modal').innerText()), '點名字：林志豪 3 年 14 天 ＝ 112 小時');
+  await closeModal();
+  await page.locator('main #annual [data-act=lvLogOpen]').click();
+  ok(await modalOpen() && await page.locator('#modal #ll-kind option').count() === 12, '補登請假的對話框');
+  await page.locator('#modal #ll-sid').selectOption('u9');
+  await page.locator('#modal #ll-kind').selectOption('personal');
+  await page.locator('#modal #ll-date').fill(await page.evaluate(() => { const d = new Date(Date.now() - 2 * 864e5); return d.toISOString().slice(0, 10); }));
+  await page.locator('#modal #ll-h').fill('4');
+  await page.locator('#modal [data-act=lvLogSave]').click();
+  await waitToast(/^已登記 蔡明哲 .+ 事假/, '補登請假：蔡明哲事假 4 小時');
+  ok(/事假 1/.test(await page.locator('main #annual tbody tr').nth(7).innerText()), '人員頁：今年其他假多一天事假');
+  if (shots) await page.locator('main #annual').screenshot({ path: `${shots}/plus-09-特休與請假.png` });
+
   // 操作手冊（manual.html）：教學頁右上角另開分頁；跟網站放在一起，字型用自己主機上的
   await asRole('u1');
   await goView('guide');
@@ -618,5 +657,5 @@ const serial = (date) => Math.round((Date.parse(`${date}T00:00:00Z`) - Date.pars
     console.error(`共 ${errors.length} 個問題`);
     process.exit(1);
   }
-  console.log('第二十二／二十三輪端到端測試通過：問卷（提醒、幫填、照問卷排班、員工修改）、匯入（UTF-8／Big5 CSV、Excel、舊版 .xls 兩張表、貼上、拖放、範本、復原）、叫貨建議、記經驗、菜單、說的盤點、行銷頁（線上／線下、成本由低到高）、手機、行事曆、國定假日（加倍、期限順延）、人事成本（勞健保勞退、最低工資、加班級距）、全部功能總表（每個角色每個「去操作」、網址直接開、手冊連結）');
+  console.log('第二十二／二十三輪端到端測試通過：問卷（提醒、幫填、照問卷排班、員工修改）、匯入（UTF-8／Big5 CSV、Excel、舊版 .xls 兩張表、貼上、拖放、範本、復原）、叫貨建議、記經驗、菜單、說的盤點、行銷頁（線上／線下、成本由低到高）、手機、行事曆、國定假日（加倍、期限順延）、人事成本（勞健保勞退、最低工資、加班級距）、全部功能總表（每個角色每個「去操作」、網址直接開、手冊連結）、請假與特休（選假別、告知排休、補登）');
 })().catch((e) => { console.error(e); process.exit(1); });

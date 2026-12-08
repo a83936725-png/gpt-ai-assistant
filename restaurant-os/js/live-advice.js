@@ -336,6 +336,34 @@
       }
     }
 
+    /* ---------- 人力：特休快到期、上一年度沒休完要折算（live-leave.js 的 L.alAll） ---------- */
+    if (L.alAll) {
+      const A = L.alAll(st, now);
+      const soon = A.filter((x) => x.cur && x.cur.left > 0 && x.cur.daysLeft <= 60);
+      if (soon.length) {
+        const pay = sum(soon, (x) => x.cur.pay);
+        add({
+          id: `alSoon:${now.date.slice(0, 7)}`, area: 'labor', lvl: soon.some((x) => x.cur.daysLeft <= L.AL_SOON) ? 'mid' : 'low', kind: 'gain', imp: pay,
+          title: `${soon.map((x) => x.name).join('、')}的特休 60 天內到期，還有 ${sum(soon, (x) => x.cur.left)} 小時沒休`,
+          text: `到期沒休完要另外折算工資約 ${money(pay)}；排在離峰、人力有多的日子休，不用找人代班，這筆就省下來。`,
+          calc: soon.map((x) => `${x.name}：${L.md(x.cur.to)} 到期，剩 ${x.cur.left} 小時 × ${money(x.wage)} ＝ ${money(x.cur.pay)}`),
+          how: ['看排班頁的人力熱圖，挑人力有多的日子', '跟本人約好日子，請本人在排班頁申請「特休」', '真的排不開，雙方可以約定遞延到下一年（下一年度終結還沒休的再折算）'],
+          why: ['alExp', soon[0].sid], go: { text: '看特休', view: 'team' },
+        });
+      }
+      const owe = A.filter((x) => x.prev && !x.prev.paid && x.prev.left > 0 && x.prev.to >= (st.created || ''));
+      if (owe.length) {
+        add({
+          id: `alOwe:${now.date.slice(0, 7)}`, area: 'money', lvl: 'high', kind: 'cost', imp: sum(owe, (x) => x.prev.pay),
+          title: `上一年度沒休完的特休要折算 ${money(sum(owe, (x) => x.prev.pay))}`,
+          text: '年度終結沒休完的特休要發工資（勞基法第 38 條第 4 項），最晚年度終結後 30 天跟薪資一起發；沒發會被勞檢開罰。',
+          calc: owe.map((x) => `${x.name}：${x.prev.left} 小時 × ${money(x.wage)} ＝ ${money(x.prev.pay)}（${L.md(x.prev.payBy)} 前）`),
+          how: ['這次發薪一起發', '發了到人員頁按「登記已發」，會記成支出「薪資補發」'],
+          why: ['alPayDue', owe[0].sid], go: { text: '去登記', view: 'team' },
+        });
+      }
+    }
+
     const marks = st.adv || {};
     return out.map((x) => ({ ...x, mark: marks[x.id] || null }))
       .sort((x, y) => LV[x.lvl] - LV[y.lvl] || (y.kind === 'gain' ? y.imp : 0) - (x.kind === 'gain' ? x.imp : 0));

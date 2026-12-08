@@ -42,7 +42,7 @@ const RKEY = 'ros:revs'; // 各店的資料版本（總部同步時先比這個�
 const LOCK = 'ros:lock';
 const TTL = 30 * 86400;
 const PIN = /^\d{4,8}$/;
-const ENGINE = ['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-staffing.js', 'live-reviews.js', 'live-plus.js', 'live-chain.js', 'live-chain-ops.js', 'live-cal.js'];
+const ENGINE = ['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-staffing.js', 'live-leave.js', 'live-reviews.js', 'live-plus.js', 'live-chain.js', 'live-chain-ops.js', 'live-cal.js'];
 
 // 跟瀏覽器同一份營運規則，在隔離的 context 裡執行
 export function loadEngine(dir = path.join(process.cwd(), 'restaurant-os', 'js')) {

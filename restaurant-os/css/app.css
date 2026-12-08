@@ -1075,3 +1075,11 @@ button.warnbox{display:block;width:100%;box-sizing:border-box;text-align:left}
 .feat .fs li>span{margin-right:8px}
 .feat .fs .btn{padding:3px 10px;min-height:28px;font-size:13px}
 @media(max-width:640px){.feat .fi>li{grid-template-columns:minmax(0,1fr)}.feat .fa{justify-self:start}}
+/* 特休與請假（人員頁）、請假申請的假別 */
+.li .lvk{display:flex;gap:6px;align-items:center;font-size:13px;margin-top:6px;color:var(--mute,#666)}
+.li .lvk select{max-width:220px}
+#annual .altab td{vertical-align:top}
+#annual .altab td .btn{margin:2px 4px 2px 0;white-space:nowrap}
+#myal{line-height:1.7}
+.al-m{display:none}
+@media (max-width:640px){#annual .altab th:nth-child(2),#annual .altab td:nth-child(2),#annual .altab th:nth-child(4),#annual .altab td:nth-child(4),#annual .altab th:nth-child(7),#annual .altab td:nth-child(7),#annual .altab th:nth-child(8),#annual .altab td:nth-child(8){display:none}.al-m{display:inline}}

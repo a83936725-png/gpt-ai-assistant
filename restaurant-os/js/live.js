@@ -15,13 +15,14 @@
   const txt = (x, max) => Array.from(plain(x)).slice(0, max || 40).join('');
   class Oops extends Error {}
   L.Oops = Oops;
+  L.txt = txt;
   const no = (msg) => { throw new Oops(msg); };
 
   L.RANK = { staff: 1, manager: 2, owner: 3 };
   L.ROLE = { staff: '員工', manager: '店長', owner: '老闆' };
   L.AREA = { owner: '老闆', manager: '管理', kitchen: '廚房', floor: '外場' };
   // 支出類別：臨時採購算進食材成本，其他算進「其他支出」；房租這類每月固定的在財務頁設定
-  L.EXP = { food: '臨時採購（食材）', util: '水電瓦斯', supply: '耗材包材', repair: '維修設備', mkt: '行銷廣告', comp: '客訴補償', misc: '雜支' };
+  L.EXP = { food: '臨時採購（食材）', util: '水電瓦斯', supply: '耗材包材', repair: '維修設備', mkt: '行銷廣告', comp: '客訴補償', wage: '薪資補發（特休折算等）', misc: '雜支' };
   // 客訴：管道、類別、嚴重度、處理方式、原因；期限（分鐘）：嚴重 12 小時、一般 24 小時、輕微 72 小時內結案
   L.CMP_CH = { floor: '現場', phone: '電話', deliv: '外送平台', review: '網路評論', line: 'LINE／訊息', other: '其他' };
   L.CMP_CAT = { food: '餐點品質', slow: '出餐太慢', service: '服務態度', clean: '環境衛生', order: '送錯／漏餐', deliv: '外送包裝', bill: '價格帳務', other: '其他' };
@@ -431,7 +432,7 @@
     // 低庫存：店長、老闆和廚房看得到（外場不用管叫貨）
     if (D.rank >= 2 || (D.me && D.me.area === 'kitchen')) D.inv.filter((i) => i.status === 'out' || i.status === 'low').forEach((i) => add(i.status === 'out' ? 'high' : 'mid', 'stock', `${i.name} ${i.status === 'out' ? '沒了' : '低於安全量'}`, `剩 ${OS.qty(Math.max(0, i.stock), i.unit)}${i.inQty ? `，在途 ${OS.qty(i.inQty, i.unit)}` : ''}`, 1, ['ing', i.id]));
     D.inv.filter((i) => i.odd).forEach((i) => add('mid', 'stock', `${i.name} 用量比平常多`, `上次 ${OS.qty(i.last, i.unit)}，平均 ${OS.qty(i.avg, i.unit)}`, 2, ['ing', i.id]));
-    D.pendingLeaves.forEach((l) => add('info', 'schedule', `${staffOf(st, l.sid).name} 申請 ${L.dayLabel(l.date)} 請假`, '等待核准', 2, ['leave', l.id]));
+    D.pendingLeaves.forEach((l) => add('info', 'schedule', `${staffOf(st, l.sid).name} 申請 ${L.dayLabel(l.date)} ${l.kind && L.lvName ? L.lvName(l) : '請假'}`, '等待核准', 2, ['leave', l.id]));
     D.pendingSwaps.forEach((s) => { const block = D.rank >= 2 && D.me ? L.swapBlock(st, D.now, D.me.id, s) : ''; add(block ? 'mid' : 'info', 'schedule', `${staffOf(st, s.from).name} 想換班給 ${staffOf(st, s.to).name}`, block ? `${block}，請退回` : '等待核准', 2, ['swap', s.id]); });
     // 客訴：店長看逾時、嚴重、待處理；員工看指派給自己的
     const C = D.cmp;
@@ -737,17 +738,35 @@
   def('leaveReq', 'staff', (st, a, c) => {
     if (!L.isDate(a.date) || a.date <= c.now.date) no('請選明天以後的日子');
     if (st.leaves.some((l) => l.sid === c.me && l.date === a.date && l.st !== 'no')) no('這天已經申請過了');
+    // 假別（live-leave.js）：特休超過剩下的、這個月已經請過生理假會擋下來；其他上限只提醒
+    const kind = a.kind && L.LVK && L.LVK[a.kind] ? a.kind : '';
+    if (a.kind && !kind) no('請選假別');
+    const h = L.lvHours ? L.lvHours(st, c.now, c.me, a.date) : 0;
+    const chk = kind ? L.lvCheck(st, c.now, c.me, kind, a.date, h) : { block: '', warn: [] };
+    if (chk.block) no(chk.block);
     st.seq.leave += 1;
-    st.leaves.push({ id: `lv${st.seq.leave}`, sid: c.me, date: a.date, why: txt(a.why, 30), st: 'pending', at: c.now.date });
+    const lv = { id: `lv${st.seq.leave}`, sid: c.me, date: a.date, why: txt(a.why, 30), st: 'pending', at: c.now.date };
+    if (kind) Object.assign(lv, { kind, h });
+    st.leaves.push(lv);
     const sh = st.shifts.filter((x) => x.sid === c.me && x.date === a.date);
-    notify(st, c.now, 'manager', `【請假】${c.who.name} 申請 ${L.dayLabel(a.date)} 請假${a.why ? `（${txt(a.why, 30)}）` : ''}`);
-    log(st, c.now, c.who.name, `${c.who.name} 申請請假`, [`${L.dayLabel(a.date)}${sh.length ? `，原本有 ${sh.map((x) => `${OS.hm(x.s)}–${OS.hm(x.e)}`).join('、')} 的班` : '（當天沒有班）'}`, '通知店長']);
-    return '已送出請假申請';
+    const kn = kind ? L.lvName(lv) : '請假';
+    notify(st, c.now, 'manager', `【請假】${c.who.name} 申請 ${L.dayLabel(a.date)} ${kn}${a.why ? `（${txt(a.why, 30)}）` : ''}`);
+    log(st, c.now, c.who.name, `${c.who.name} 申請${kn}`, [`${L.dayLabel(a.date)}${sh.length ? `，原本有 ${sh.map((x) => `${OS.hm(x.s)}–${OS.hm(x.e)}`).join('、')} 的班` : '（當天沒有班）'}`, kind ? `${h} 小時・${L.lvPayName(L.LVK[kind].pay)}` : '', ...chk.warn, '通知店長'].filter(Boolean));
+    return `已送出${kn}申請`;
   });
   def('leaveDecide', 'manager', (st, a, c) => {
     const lv = st.leaves.find((x) => x.id === a.id) || no('找不到申請');
     if (lv.st !== 'pending') no('這筆已經處理過了');
     const s = staffOf(st, lv.sid);
+    // 店長可以改假別（員工選錯、舊的申請沒有假別）；特休核准前再檢查一次剩下的時數
+    if (a.kind) { if (!L.LVK || !L.LVK[a.kind]) no('請選假別'); lv.kind = a.kind; }
+    const has = st.shifts.filter((x) => x.sid === lv.sid && x.date === lv.date);
+    if (a.ok && lv.kind && L.lvHours) {
+      const h = has.length ? L.lvShiftH(st, lv.sid, lv.date) : lv.h || L.lvHours(st, c.now, lv.sid, lv.date);
+      const chk = L.lvCheck(st, c.now, lv.sid, lv.kind, lv.date, h, lv.id);
+      if (chk.block) no(chk.block);
+      lv.h = h;
+    }
     lv.st = a.ok ? 'ok' : 'no';
     lv.by = c.me;
     if (!a.ok) { notify(st, c.now, lv.sid, `【請假】${L.dayLabel(lv.date)} 的請假未核准`); log(st, c.now, c.who.name, `${c.who.name} 退回請假：${s.name}`, [L.dayLabel(lv.date)]); return '已退回'; }
@@ -778,10 +797,11 @@
     const p = v.leaves.find((x) => x.id === lv.id);
     const short = p ? Sch.coverage(v, p.w)[p.d].filter((x) => x.short > 0).map((x) => `${x.h}:00`) : [];
     notify(st, c.now, lv.sid, `【請假】${L.dayLabel(lv.date)} 請假已核准`);
-    log(st, c.now, c.who.name, `${c.who.name} 核准請假：${s.name}`, [gone.length ? `${L.dayLabel(lv.date)} 移除 ${gone.length} 個班` : `${L.dayLabel(lv.date)} 原本就沒有排班`,
+    const pay = lv.kind && L.lvPay ? L.lvPay(st, lv) : null;
+    log(st, c.now, c.who.name, `${c.who.name} 核准請假：${s.name}`, [pay ? `${L.lvName(lv)} ${lv.h} 小時・${L.lvPayText(pay)}${pay.note ? `（${pay.note}）` : ''}` : '', gone.length ? `${L.dayLabel(lv.date)} 移除 ${gone.length} 個班` : `${L.dayLabel(lv.date)} 原本就沒有排班`,
       ...cover.map((sh) => `${OS.hm(sh.s)}–${OS.hm(sh.e)} 改由備選 ${staffOf(st, sh.sid).name} 代班`),
       ...calls.map((x) => `${OS.hm(x.s)}–${OS.hm(x.e)} 問備用名單 ${x.ask.length} 位，先回先排`),
-      short.length ? `當天缺人時段：${short.join('、')}，請到排班補人` : '當天人力仍足夠']);
+      short.length ? `當天缺人時段：${short.join('、')}，請到排班補人` : '當天人力仍足夠'].filter(Boolean));
     if (a.cover && gone.length) return cover.length ? `已核准，${cover.map((sh) => staffOf(st, sh.sid).name).join('、')} 代班` : '已核准，但找不到能代班的人';
     if (a.call && gone.length) return calls.length ? `已核准，問了 ${calls.reduce((n, x) => n + x.ask.length, 0)} 位，先回的人代班` : '已核准，但沒有人能代班';
     return '已核准請假';
@@ -1015,8 +1035,13 @@
     Object.assign(s, { name, title: txt(a.title, 10) || L.ROLE[role], area: role === 'owner' ? 'owner' : area === 'owner' ? 'manager' : area, role, wage: Math.max(0, Math.round(num(a.wage))), ft: !!a.ft, cap: a.ft ? 0 : Math.max(0, Math.round(num(a.cap, 24))) });
     if (a.pinHash) { s.pin = a.pinHash; s.pinTemp = true; s.tv = (s.tv || 1) + 1; }
     if (a.email !== undefined) s.email = L.emailOk ? L.emailOk(a.email) : '';
+    // 到職日：算年資、特休（live-leave.js）；空白就不填
+    if (a.hire !== undefined) {
+      if (a.hire && (!L.isDate(a.hire) || a.hire < '1950-01-01' || a.hire > L.addDays(c.now.date, 60))) no('到職日格式不對（最晚 60 天後）');
+      if (a.hire) s.hire = a.hire; else delete s.hire;
+    }
     if (isNew) notify(st, c.now, s.id, `【歡迎】${name}，用你的名字和 PIN 登入；第一次登入請改成自己的 PIN`);
-    log(st, c.now, c.who.name, `${c.who.name} ${isNew ? '新增' : '修改'}人員：${name}`, [`${L.ROLE[role]}・${L.AREA[s.area]}・${s.ft ? '全職' : `兼職每週 ≤${s.cap}h`}・時薪 ${OS.money(s.wage)}`, a.pinHash && !isNew ? 'PIN 已重設，舊的登入失效' : ''].filter(Boolean));
+    log(st, c.now, c.who.name, `${c.who.name} ${isNew ? '新增' : '修改'}人員：${name}`, [`${L.ROLE[role]}・${L.AREA[s.area]}・${s.ft ? '全職' : `兼職每週 ≤${s.cap}h`}・時薪 ${OS.money(s.wage)}${s.hire ? `・${L.md(s.hire)} 到職` : ''}`, a.pinHash && !isNew ? 'PIN 已重設，舊的登入失效' : ''].filter(Boolean));
     // 新增人力試算 → 「新增並套用」：照試算的可上班時段，直接幫缺人的時段排班
     if (isNew && a.apply && L.hireApply) return L.hireApply(st, c, s, a);
     return `已儲存 ${name}`;
@@ -1026,12 +1051,17 @@
     if (s.id === c.me) no('不能停用自己');
     if (L.RANK[s.role] >= rankOf(st, c.me) && rankOf(st, c.me) < 3) no('只有老闆能停用店長');
     if (s.role === 'owner' && st.staff.filter((x) => x.role === 'owner' && x.active).length < 2) no('至少要留一位老闆');
+    // 離職：還沒休的特休要折算工資（勞基法第 38 條第 4 項；施行細則第 24-1 條：30 天內發給）
+    const T = L.alCalc ? L.alCalc(st, c.now, s.id) : null;
+    const owe = T ? [T.cur, T.prev && !T.prev.paid && T.prev.to >= (st.created || '') ? T.prev : null].filter((p) => p && p.left > 0) : [];
+    const oweAmt = owe.reduce((n, p) => n + p.pay, 0);
     s.active = false;
     s.tv = (s.tv || 1) + 1;
     const gone = st.shifts.filter((x) => x.sid === s.id && x.date > c.now.date);
     st.shifts = st.shifts.filter((x) => !gone.includes(x));
-    log(st, c.now, c.who.name, `${c.who.name} 停用人員：${s.name}`, [`移除之後的 ${gone.length} 個班`, '打卡與薪資紀錄保留']);
-    return `已停用 ${s.name}`;
+    log(st, c.now, c.who.name, `${c.who.name} 停用人員：${s.name}`, [`移除之後的 ${gone.length} 個班`, '打卡與薪資紀錄保留',
+      ...owe.map((p) => `${L.alSpan(p)} 特休還有 ${p.left} 小時沒休：折算 ${OS.money(p.pay)}`), oweAmt ? `離職要在 30 天內發給特休折算 ${OS.money(oweAmt)}（勞基法第 38 條）` : ''].filter(Boolean));
+    return `已停用 ${s.name}${oweAmt ? `；特休沒休完要折算 ${OS.money(oweAmt)}` : ''}`;
   });
   def('setPin', 'staff', (st, a, c) => {
     if (!a.pinHash) no('請輸入新 PIN');
@@ -1237,7 +1267,8 @@
     const cut = L.addDays(now.date, -L.KEEP_DAYS);
     st.shifts = st.shifts.filter((x) => x.date >= cut);
     st.att = st.att.filter((x) => x.date >= cut);
-    st.leaves = st.leaves.filter((x) => x.date >= cut);
+    const lcut = L.addDays(now.date, -(L.LV_KEEP || L.KEEP_DAYS)); // 請假：特休要看上一個年度，留久一點
+    st.leaves = st.leaves.filter((x) => x.date >= lcut);
     st.pos = st.pos.filter((x) => x.date >= cut);
     const d400 = L.addDays(now.date, -400);
     const d90 = L.addDays(now.date, -90);
@@ -1268,7 +1299,12 @@
     const r = rankOf(st, me);
     delete out.epoch;
     // LINE 綁定：只說有沒有綁，LINE 的使用者代號不給前端
-    out.staff.forEach((s) => { s.hasPin = !!s.pin; delete s.pin; delete s.tv; s.line = !!s.line; if (r < 2 && s.id !== me) { s.wage = 0; delete s.email; } });
+    out.staff.forEach((s) => { s.hasPin = !!s.pin; delete s.pin; delete s.tv; s.line = !!s.line; if (r < 2 && s.id !== me) { s.wage = 0; delete s.email; delete s.hire; } });
+    // 請假：員工看得到別人哪天請假（排班要用），看不到假別、原因、時數（病假、生理假是個人隱私）
+    if (r < 2) {
+      out.leaves = out.leaves.map((l) => (l.sid === me ? l : { id: l.id, sid: l.sid, date: l.date, st: l.st, at: l.at }));
+      ['alNote', 'alPaid'].forEach((k) => { if (out[k]) out[k] = out[k][me] ? { [me]: out[k][me] } : {}; });
+    }
     // 寄信紀錄：員工只看得到寄給自己的
     if (out.outbox && r < 2) out.outbox = out.outbox.filter((x) => x.to === me);
     if (r < 2) {

@@ -9,7 +9,7 @@ const root = path.join(process.cwd(), 'restaurant-os');
 const dir = path.join(root, 'js');
 const ctx = vm.createContext({ console, TextDecoder });
 ctx.window = ctx;
-['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-staffing.js', 'live-reviews.js', 'live-plus.js', 'live-demo.js', 'live-why.js', 'live-plus-why.js', 'live-cal.js', 'live-advice.js', 'live-chain.js', 'live-chain-ops.js', 'live-views.js']
+['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-staffing.js', 'live-leave.js', 'live-reviews.js', 'live-plus.js', 'live-demo.js', 'live-why.js', 'live-plus-why.js', 'live-cal.js', 'live-advice.js', 'live-chain.js', 'live-chain-ops.js', 'live-views.js']
   .forEach((f) => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f }));
 const { OS } = ctx;
 const L = OS.live;
@@ -115,6 +115,25 @@ describe('操作手冊跟程式一致', () => {
     expect(text).toMatch(`勞退 ${pc(Y.pen)}`);
     expect(text).toMatch('勞基法第 24 條');
     expect([OS.sched.OT1, OS.sched.OT2]).toEqual([0.34, 0.67]); // 1/3、2/3
+  });
+
+  test('特休與請假：假別表跟程式一樣（名稱、天數、工資、法條），特休天數照第 38 條', () => {
+    const rows = [...html.matchAll(/<tr data-k="(\w+)"><td[^>]*><b>([^<]+)<\/b><\/td><td[^>]*>([^<]+)<\/td><td[^>]*>([^<]+)<\/td><td[^>]*>([^<]+)<\/td><\/tr>/g)];
+    expect(rows.map((r) => r[1])).toEqual(Object.keys(L.LVK));
+    rows.forEach(([, k, n, days, pay, law]) => {
+      const K = L.LVK[k];
+      expect(n).toBe(K.n);
+      expect(pay).toBe(L.lvPayName(K.pay));
+      expect(law).toBe(K.law);
+      if (K.cap && k !== 'marriage') expect(days).toMatch(`${K.cap} 天`);
+    });
+    expect(html).toMatch(`${L.lvCap('marriage', '2026-10-01')} 天（115 年 10 月 1 日前 ${L.lvCap('marriage', '2026-09-30')} 天）`);
+    // 滿 6 個月 3 天、1 年 7 天、2 年 10 天、3 年 14 天、5 年 15 天、10 年起每年加 1 天，最多 30 天
+    expect(text).toMatch(`滿 6 個月 ${L.alDays(6)} 天、1 年 ${L.alDays(12)} 天、2 年 ${L.alDays(24)} 天、3 年 ${L.alDays(36)} 天、5 年 ${L.alDays(60)} 天`);
+    expect([L.alDays(120), L.alDays(12 * 24), L.alDays(12 * 40)]).toEqual([16, 30, 30]);
+    expect(text).toMatch(`近 ${L.INS_WEEKS} 週的每週工時 ÷ 40`);
+    expect(text).toMatch(`${L.AL_NOTE_DAYS} 天內按「告知排休」`);
+    expect(text).toMatch(`在 ${L.AL_PAY_DAYS} 天內跟薪資一起折算`);
   });
 
   test('行銷：20 個活動都在，成本和分級跟「行銷」頁一樣', () => {

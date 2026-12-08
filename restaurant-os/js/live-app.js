@@ -509,6 +509,9 @@
     modal.hidden = false;
     scrim.hidden = false;
     const box = modal.firstElementChild;
+    // 對話框的名稱：用裡面的標題（螢幕閱讀器打開時會先念）
+    const hd = box.querySelector('h2');
+    if (hd) { hd.id = 'mdl-h'; box.setAttribute('aria-labelledby', 'mdl-h'); }
     // 數字說明比較長：焦點放在框本身，從標題和數字開始看（手機上不會一打開就捲到底下的按鈕）
     const f = box.querySelector('.why') ? null : box.querySelector('[data-focus]') || box.querySelector('input,select,textarea,.btn.p,.btn');
     if (f) f.focus(); else box.focus({ preventScroll: true });
@@ -848,7 +851,11 @@
       }
       case 'shiftDel': if (sure('確定刪除這個班？')) run('editShift', { id: d.id, remove: true }); break;
       case 'swapSend': run('swapReq', { shift: d.id, to: val('#sw-to'), why: val('#sw-why') }); break;
-      case 'leave': run('leaveDecide', { id: d.id, ok: d.ok === '1', cover: d.cover === '1', call: d.call === '1' }); break;
+      case 'leave': { const k = $(`#lk-${d.id}`); run('leaveDecide', { id: d.id, ok: d.ok === '1', cover: d.cover === '1', call: d.call === '1', ...(k && k.value && d.ok === '1' ? { kind: k.value } : {}) }); break; }
+      case 'alNotice': run('alNotice', { sid: d.id }); break;
+      case 'alPay': if (sure('登記上一年度沒休完的特休已經折算發給？會記一筆支出「薪資補發」並通知本人。')) run('alPay', { sid: d.id }); break;
+      case 'lvLogOpen': m(V.lvLogModal(st, D)); break;
+      case 'lvLogSave': run('leaveLog', { sid: val('#ll-sid'), date: val('#ll-date'), kind: val('#ll-kind'), h: val('#ll-h'), why: val('#ll-why') }); break;
       case 'ackWeek': run('ackWeek', { w: Number(d.id) }); break;
       case 'ackRemind': run('ackRemind', { w: d.id != null && d.id !== '' ? Number(d.id) : ui.week }); break;
       case 'callYes': run('callReply', { id: d.id, ok: true }); break;
@@ -865,7 +872,7 @@
       case 'lineDemo': run('lineDemo'); break;
       case 'shiftTo': run('editShift', { id: d.id, to: d.to }); break;
       case 'swap': run('swapDecide', { id: d.id, ok: d.ok === '1' }); break;
-      case 'leaveSend': run('leaveReq', { date: val('#lv-day'), why: val('#lv-why') }); break;
+      case 'leaveSend': run('leaveReq', { date: val('#lv-day'), kind: val('#lv-kind') || undefined, why: val('#lv-why') }); break;
       case 'receive': m(V.receiveModal(st, D, d.id)); break;
       case 'receiveOk': run('receive', { id: d.id, qty: +val('#rc-qty') }); break;
       case 'order': m(V.orderModal(st, D, d.id)); break;
@@ -892,9 +899,9 @@
       case 'staffNew': m(V.staffModal(st, D, null)); break;
       case 'staffEdit': m(V.staffModal(st, D, d.id)); break;
       case 'staffSave': run('staffSave', {
-        id: d.id || null, name: val('#sf-name'), title: val('#sf-title'), role: val('#sf-role'), area: val('#sf-area'), wage: val('#sf-wage'), ft: val('#sf-ft') === '1', cap: val('#sf-cap'), pin: val('#sf-pin'), email: val('#sf-email'), ...(d.apply ? { apply: d.apply, w: Number(d.w) } : {}),
+        id: d.id || null, name: val('#sf-name'), title: val('#sf-title'), role: val('#sf-role'), area: val('#sf-area'), wage: val('#sf-wage'), ft: val('#sf-ft') === '1', cap: val('#sf-cap'), pin: val('#sf-pin'), email: val('#sf-email'), ...($('#sf-hire') ? { hire: val('#sf-hire') } : {}), ...(d.apply ? { apply: d.apply, w: Number(d.w) } : {}),
       }); break;
-      case 'staffOff': if (sure('停用後他就不能登入，之後的班也會移除（打卡紀錄保留）。確定嗎？')) run('staffRemove', { id: d.id }); break;
+      case 'staffOff': if (sure('停用後這個人就不能登入，之後的班也會移除（打卡紀錄保留）；沒休完的特休要折算工資。確定嗎？')) run('staffRemove', { id: d.id }); break;
       case 'pin': m(V.pinModal(st, D, false)); break;
       case 'hqPin': m(V.pinModal(null, null, false, 'hqPinSave')); break;
       case 'pinSave': case 'hqPinSave': {

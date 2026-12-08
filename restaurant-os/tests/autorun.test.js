@@ -7,7 +7,7 @@ import vm from 'vm';
 
 const dir = path.join(process.cwd(), 'restaurant-os', 'js');
 const ctx = vm.createContext({ console });
-['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-staffing.js', 'live-leave.js', 'live-reviews.js', 'live-plus.js', 'live-demo.js', 'live-why.js', 'live-plus-why.js', 'live-advice.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f }));
+['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-staffing.js', 'live-leave.js', 'live-law.js', 'live-reviews.js', 'live-plus.js', 'live-demo.js', 'live-why.js', 'live-plus-why.js', 'live-advice.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f }));
 const { OS } = ctx;
 const L = OS.live;
 const Sch = OS.sched;
@@ -25,7 +25,7 @@ function replay(R) {
   const all = R.kept.map(([sid, d, s, e]) => ({ sid, d, s, e })).concat(R.steps.map((x) => ({ sid: x[1], d: x[2], s: x[3], e: x[4] })));
   let ok = 0;
   R.need.forEach((row, d) => row.forEach((n, i) => { if (all.filter((x) => x.d === d && Sch.covers(x, OS.HOURS[i])).length >= n) ok += 1; }));
-  const cost = R.crew.reduce((a, [sid, , wage]) => a + Sch.payOf({ wage }, all.filter((x) => x.sid === sid)).pay, 0);
+  const cost = R.crew.reduce((a, [sid, ft, wage]) => a + Sch.payOf({ wage, ft: !!ft }, all.filter((x) => x.sid === sid)).pay, 0);
   return { all, ok, cost, hours: all.reduce((a, x) => a + OS.workH(x), 0) };
 }
 

@@ -8,7 +8,7 @@ import vm from 'vm';
 const dir = path.join(process.cwd(), 'restaurant-os', 'js');
 const ctx = vm.createContext({ console, TextDecoder });
 ctx.window = ctx;
-['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-staffing.js', 'live-leave.js', 'live-reviews.js', 'live-plus.js', 'live-demo.js', 'live-why.js', 'live-plus-why.js', 'live-cal.js', 'live-advice.js', 'live-chain.js', 'live-chain-ops.js']
+['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-staffing.js', 'live-leave.js', 'live-law.js', 'live-reviews.js', 'live-plus.js', 'live-demo.js', 'live-why.js', 'live-plus-why.js', 'live-cal.js', 'live-advice.js', 'live-chain.js', 'live-chain-ops.js']
   .forEach((f) => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f }));
 const { OS } = ctx;
 const L = OS.live;
@@ -108,12 +108,26 @@ describe('加班費級距（勞基法第 24 條）', () => {
     expect(p.otPay).toBeCloseTo(200 * (2 * 0.34 + 2 * 0.67));
     expect(p.pay).toBeCloseTo(12 * 200 + p.otPay);
   });
-  test('每天 8 小時、一週 6 天：超過 40 小時的 8 小時都用 0.34', () => {
+  test('每天 8 小時、一週 6 天：第 6 天是休息日上班，前 2 小時加給 1.34、之後 1.67（第 24 條第 2 項）', () => {
     const p = Sch.payOf(s, [0, 1, 2, 3, 4, 5].map((d) => sh(d, 9, 18)));
     expect(p.hours).toBe(48);
-    expect(p.ot).toBe(8);
-    expect(p.ot2).toBe(0);
-    expect(p.otPay).toBeCloseTo(8 * 0.34 * 200);
+    expect(p).toMatchObject({ restD: 5, restH: 8, rest1: 2, rest2: 6, ot: 0, otAll: 8 });
+    expect(p.restPay).toBeCloseTo(200 * (2 * 1.34 + 6 * 1.67));
+    // 時薪人員：時薪已含休息日工資，休息日上班整段照 1⅓／1⅔ 給（勞動部問答）
+    expect(p.pay).toBeCloseTo(40 * 200 + p.restPay);
+    // 月薪人員：月薪之外另給休息日工資，金額一樣
+    const m = Sch.payOf({ wage: 200, ft: true }, [0, 1, 2, 3, 4, 5].map((d) => sh(d, 9, 18)));
+    expect(m.pay).toBeCloseTo(40 * 200 + p.restPay);
+  });
+  test('休息日只上 3 小時：照實際時數算（2 × 1.34 ＋ 1 × 1.67）；不算進每天 8 小時、每週 40 小時', () => {
+    const p = Sch.payOf(s, [...[0, 1, 2, 3, 4].map((d) => sh(d, 9, 18)), sh(6, 11, 14)]);
+    expect(p).toMatchObject({ restD: 6, restH: 3, rest1: 2, rest2: 1, ot: 0, offD: -1 });
+    expect(p.restPay).toBeCloseTo(200 * (2 * 1.34 + 1 * 1.67));
+  });
+  test('7 天都上班：第 7 天是例假，工資加倍；勞基法檢查列違規', () => {
+    const p = Sch.payOf(s, [0, 1, 2, 3, 4, 5, 6].map((d) => sh(d, 9, 18)));
+    expect(p).toMatchObject({ restD: 5, offD: 6, offH: 8, otAll: 8 });
+    expect(p.pay).toBeCloseTo(48 * 200 + p.restPay + 8 * 200);
   });
   test('沒加班就沒有加班費', () => {
     const p = Sch.payOf(s, [sh(0, 9, 18)]);

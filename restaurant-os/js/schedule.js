@@ -60,6 +60,13 @@
     }));
   };
 
+  // 這個人在這週這天是不是童工（有填出生日期才知道；st.dates 是 L.view 給的兩週日期）
+  Sch.young = (st, staff, w, d) => {
+    const date = staff && staff.birth && st.dates && st.dates[w] ? st.dates[w][d] : null;
+    const age = date ? OS.ageAt(staff.birth, date) : null;
+    return age != null && age < 16;
+  };
+
   /* ---------- 這個人這天能不能排這個班 ---------- */
   Sch.canWork = function canWork(st, list, prevSun, sid, w, d, s, e, o) {
     const opt = o || {};
@@ -80,9 +87,21 @@
     if (mx && weekH > mx) return '超過問卷填的時數';
     // 問卷勾「這週少排一點」：沒填最多幾小時，就抓平常上限的 7 成（全職抓 40 小時的 7 成）
     if (!mx && !opt.anyTime && Sch.wantOf(st, w, sid) < 0 && weekH > Math.round((staff.ft ? 40 : cap) * Sch.LESS)) return '問卷填了這週少排一點';
+    // 童工（15 歲以上未滿 16 歲）：每天 ≤ 8 小時、每週 ≤ 40 小時、晚上 8 點到早上 6 點不能上班（勞基法第 47、48 條）
+    if (Sch.young(st, staff, w, d)) {
+      if (dayH > 8) return '童工每天最多 8 小時';
+      if (weekH > 40) return '童工每週最多 40 小時';
+      if (e > 20 * 60 || s < 6 * 60) return '童工晚上 8 點到早上 6 點不能上班';
+    }
     const days = new Set(mine.map((x) => x.d));
     days.add(d);
     if (days.size > (opt.maxDays || 6)) return '本週要休 1 天';
+    // 不能連續上班超過 6 天：跨週也算（下週接著本週看；勞基法第 36 條、施行細則第 22-3 條）
+    if (w > 0 && Sch.shifts) {
+      const on = [...OS.WEEK.map((_, k) => Sch.shifts(st, w - 1).some((x) => x.sid === sid && x.d === k)), ...OS.WEEK.map((_, k) => days.has(k))];
+      let run = 0;
+      if (on.some((x) => { run = x ? run + 1 : 0; return run > 6; })) return '連續上班會超過 6 天';
+    }
     const first = Math.min(s, ...ds.map((x) => x.s));
     const last = Math.max(e, ...ds.map((x) => x.e));
     const prev = d > 0 ? mine.filter((x) => x.d === d - 1) : prevSun.filter((x) => x.sid === sid);
@@ -93,23 +112,46 @@
   };
 
   /* ---------- 一個人一週的工時與薪資：每天超過 8 小時或一週超過 40 小時算加班（取多的） ----------
-     加班費照勞基法第 24 條的級距：每天加班的前 2 小時多給 1/3（以 0.34 估），再 2 小時多給 2/3（以 0.67 估）；
-     一週超過 40 小時但每天沒超過 8 小時的部分以 0.34 估（排到休息日上班的實際更高，照約定的休息日算）。
+     加班費照勞基法第 24 條第 1 項的級距：每天加班的前 2 小時多給 1/3（以 0.34 估），再 2 小時多給 2/3（以 0.67 估）；
+     一週超過 40 小時但每天沒超過 8 小時的部分以 0.34 估。
+     休息日：每 7 天要有 1 天例假、1 天休息日（勞基法第 36 條）。這週上了 6 天班，第 6 個上班日就是在休息日上班（照實際時數算）：
+     前 2 小時 1⅓（以 1.34 估）、第 3–8 小時 1⅔（以 1.67 估）、第 9 小時起 2⅔（以 2.67 估）（第 24 條第 2 項；勞動部休息日加班費圖示）。
+     月薪人員那天的工資已含在月薪裡，這是另外多給的；時薪人員的時薪已含例假、休息日的工資（勞動部問答 7170），這就是當天的全部工資。
+     所以兩種人都是：休息日的時數不算一般工資，另外照上面的倍數算。
+     休息日的時數不算進每天 8 小時、每週 40 小時，但要算進每月 46 小時的加班上限（第 36 條第 3 項）。
+     第 7 個上班日是例假，只有天災、事變、突發事件才可以叫人上班，工資加倍並且事後補假（第 40 條）：時薪人員是工資 × 2，月薪人員多給一倍。
      hol（選填）：這週 7 天哪幾天是國定假日（[週一…週日] 的 true／false）。國定假日上班工資加倍（勞基法第 39 條）：
      8 小時內的工時多給一倍（holH × 時薪）；這些時數不算進一週 40 小時；超過 8 小時的照加班算。 */
   Sch.OT1 = 0.34;
   Sch.OT2 = 0.67;
+  Sch.REST1 = 1.34;
+  Sch.REST2 = 1.67;
+  Sch.REST3 = 2.67;
   Sch.payOf = (s, mine, hol) => {
     const dayH = OS.WEEK.map((_, d) => sum(mine.filter((x) => x.d === d), OS.workH));
     const hours = sum(dayH);
-    const holH = hol ? dayH.reduce((n, h, d) => n + (hol[d] ? Math.min(8, h) : 0), 0) : 0;
-    const dx = dayH.map((h) => Math.max(0, h - 8));
+    const on = dayH.map((h, d) => (h > 0 ? d : -1)).filter((d) => d >= 0);
+    const restD = on.length >= 6 ? on[5] : -1; // 第 6 個上班日＝休息日
+    const offD = on.length >= 7 ? on[6] : -1; // 第 7 個上班日＝例假
+    const restH = restD >= 0 ? dayH[restD] : 0;
+    const offH = offD >= 0 ? dayH[offD] : 0;
+    const rest1 = Math.min(2, restH);
+    const rest2 = Math.min(6, restH - rest1);
+    const rest3 = restH - rest1 - rest2;
+    const restPay = s.wage * (rest1 * Sch.REST1 + rest2 * Sch.REST2 + rest3 * Sch.REST3);
+    const special = (d) => d === restD || d === offD;
+    const holH = hol ? dayH.reduce((n, h, d) => n + (hol[d] && !special(d) ? Math.min(8, h) : 0), 0) : 0;
+    const dx = dayH.map((h, d) => (special(d) ? 0 : Math.max(0, h - 8)));
     const daily = sum(dx);
-    const ot = Math.max(daily, hours - holH - 40);
+    const ot = Math.max(daily, hours - holH - restH - offH - 40);
     const ot2 = sum(dx, (x) => Math.max(0, x - 2));
     const ot1 = ot - ot2;
     const otPay = s.wage * (ot1 * Sch.OT1 + ot2 * Sch.OT2);
-    return { dayH, hours, ot, ot1, ot2, otPay, holH, pay: hours * s.wage + otPay + holH * s.wage };
+    const base = (hours - restH - (s.ft ? offH : 0)) * s.wage; // 休息日照倍數另算；月薪人員例假那天的工資已含在月薪裡
+    return {
+      dayH, hours, ot, ot1, ot2, otPay, holH, restD, restH, rest1, rest2, rest3, restPay, offD, offH, ft: !!s.ft,
+      otAll: ot + restH, pay: base + otPay + holH * s.wage + restPay + offH * s.wage,
+    };
   };
   // 這週 7 天哪幾天是國定假日（st.dates 是 L.view 給的兩週日期；沒有日期的舊資料當作沒有）
   Sch.holOf = (st, w) => { const ds = st.dates && st.dates[w]; return ds && OS.holiPay ? ds.map((date) => OS.holiPay(date)) : null; };
@@ -138,7 +180,24 @@
         }
       }
       if (worked === 7) add(6, 'bad', '7 天都有班', '每 7 天至少要有 1 天例假', days[6][0].id);
-      if (ot > 10.5) add(null, 'bad', '加班可能超過每月 46 小時', `本週加班 ${ot} 小時`);
+      // 童工：每天 ≤ 8 小時、每週 ≤ 40 小時、20:00–06:00 不能上班、例假不能上班（勞基法第 47、48 條）
+      const yd = OS.WEEK.map((_, d) => Sch.young(st, s, w, d));
+      if (yd.some(Boolean)) {
+        dayH.forEach((h, d) => { if (yd[d] && h > 8) add(d, 'bad', '童工單日超過 8 小時', `${day(w, d)} 排了 ${h} 小時`, days[d][0].id); });
+        if (hours > 40) add(null, 'bad', '童工每週超過 40 小時', `本週 ${hours} 小時`);
+        mine.forEach((x) => { if (yd[x.d] && (x.e > 20 * 60 || x.s < 6 * 60)) add(x.d, 'bad', '童工夜間上班', `${day(w, x.d)} ${hm(x.s)}–${hm(x.e)}：晚上 8 點到早上 6 點不能上班`, x.id); });
+      }
+      if (p.restD >= 0) add(p.restD, 'warn', '休息日上班', `${day(w, p.restD)} 是這週第 6 個上班日，算休息日上班：要本人同意和勞資會議同意，${p.restH} 小時工資約 ${OS.money(p.restPay)}（1⅓、1⅔ 倍），時數算進每月 46 小時加班上限`, days[p.restD][0].id);
+      // 不得連續工作超過 6 天（勞基法第 36 條；施行細則第 22-3 條）：跨週也算（下週接著本週看）
+      if (w > 0 && worked < 7) {
+        const prevOn = OS.WEEK.map((_, d) => Sch.shifts(st, w - 1).some((x) => x.sid === s.id && x.d === d));
+        let run = 0;
+        let best = 0;
+        let at = null;
+        [...prevOn, ...dayH.map((h) => h > 0)].forEach((on, i) => { run = on ? run + 1 : 0; if (run > best) { best = run; at = i - 7; } });
+        if (best > 6 && at >= 0) add(at, 'bad', '連續上班超過 6 天', `連上 ${best} 天：每 7 天要有 1 天例假`, days[at][0].id);
+      }
+      if (p.otAll > 10.5) add(null, 'bad', '加班可能超過每月 46 小時', `本週加班 ${p.otAll} 小時${p.restH ? `（含休息日 ${p.restH} 小時）` : ''}，照這樣一個月會超過 46 小時`);
       else if (ot > 0) add(null, 'warn', '有加班', `本週 ${hours} 小時，加班 ${ot} 小時，加班費約 ${OS.money(p.otPay)}`);
       if (!s.ft && s.cap && hours > s.cap) add(null, 'warn', '超過兼職約定時數', `約定每週最多 ${s.cap} 小時，排了 ${hours} 小時`);
       const mx = Sch.capOf(st, w, s.id);
@@ -147,7 +206,7 @@
         if ((w > 0 || x.d > st.dow) && !OS.availOk(Sch.avOf(st, w), s.id, x.d, x.s, x.e)) add(x.d, 'warn', '超出可上班時段', `${day(w, x.d)} 登記「${OS.availLabel(Sch.avOf(st, w)[s.id][x.d])}」，排了 ${hm(x.s)}–${hm(x.e)}`, x.id);
         if (st.leaves.some((l) => l.sid === s.id && l.w === w && l.d === x.d && l.st === 'ok')) add(x.d, 'bad', '請假當天有班', `${day(w, x.d)} 已核准請假`, x.id);
       });
-      per[s.id] = { hours, ot, ot1: p.ot1, ot2: p.ot2, otPay: p.otPay, worked, dayH, holH, pay: p.pay };
+      per[s.id] = { hours, ot, ot1: p.ot1, ot2: p.ot2, otPay: p.otPay, worked, dayH, holH, restD: p.restD, restH: p.restH, rest1: p.rest1, rest2: p.rest2, rest3: p.rest3, restPay: p.restPay, offD: p.offD, offH: p.offH, ft: p.ft, otAll: p.otAll, pay: p.pay };
     });
     return { issues, per };
   };

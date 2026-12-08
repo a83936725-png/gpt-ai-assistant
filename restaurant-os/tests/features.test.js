@@ -10,7 +10,7 @@ const dir = path.join(root, 'js');
 const ctx = vm.createContext({ console, TextDecoder });
 ctx.window = ctx;
 ctx.location = { href: 'https://example.com/restaurant-os/index.html', origin: 'https://example.com', pathname: '/restaurant-os/index.html', search: '', hash: '' };
-['data.js', 'features.js', 'engine.js', 'schedule.js', 'live.js', 'live-staffing.js', 'live-leave.js', 'live-reviews.js', 'live-plus.js', 'live-demo.js', 'live-why.js', 'live-plus-why.js', 'live-cal.js', 'live-advice.js', 'live-chain.js', 'live-chain-ops.js', 'live-views.js', 'live-plus-views.js', 'live-cal-views.js']
+['data.js', 'features.js', 'engine.js', 'schedule.js', 'live.js', 'live-staffing.js', 'live-leave.js', 'live-law.js', 'live-reviews.js', 'live-plus.js', 'live-demo.js', 'live-why.js', 'live-plus-why.js', 'live-cal.js', 'live-advice.js', 'live-chain.js', 'live-chain-ops.js', 'live-views.js', 'live-plus-views.js', 'live-cal-views.js', 'live-law-views.js']
   .forEach((f) => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f }));
 const { OS } = ctx;
 const L = OS.live;

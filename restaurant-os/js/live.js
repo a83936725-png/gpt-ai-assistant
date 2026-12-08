@@ -228,11 +228,14 @@
     const end = a.out != null ? a.out : (a.date === now.date ? now.min : a.in);
     return Math.max(0, end - a.in);
   };
+  /* 一筆打卡的有薪工時：平常照班長扣休息（OS.workH：超過 4 小時扣 30 分鐘、超過 8.5 小時扣 1 小時）；
+     員工標「沒休到」（a.nb）的，休息時間沒有真的休，整段都算工時（勞基法第 35 條：休息要實際休到才不算工時） */
+  L.attH = (a, now) => (a.nb ? L.workMin(a, now) / 60 : OS.workH({ s: 0, e: L.workMin(a, now) }));
   /* 一筆打卡的薪資：有薪工時 × 時薪。國定假日上班工資加倍（勞基法第 39 條）：8 小時內多給一倍，超過的照加班。
      h 有薪工時、hol 國定假日多給的時數、cost 人力成本 */
   L.attPay = (st, a, now) => {
     const s = staffOf(st, a.sid);
-    const h = OS.workH({ s: 0, e: L.workMin(a, now) });
+    const h = L.attH(a, now);
     const hol = OS.holiPay(a.date) ? Math.min(8, h) : 0;
     const wage = s ? s.wage : 0;
     return { h, hol, wage, cost: (h + hol) * wage };
@@ -315,7 +318,7 @@
     const perDay = [];
     for (let i = 1; i <= dim; i += 1) { const d = `${pre}-${pad(i)}`; perDay.push({ date: d, rev: st.sales[d] ? st.sales[d].rev : null, future: d > now.date }); }
     const hours = {};
-    att.forEach((a) => { hours[a.sid] = (hours[a.sid] || 0) + OS.workH({ s: 0, e: L.workMin(a, now) }); });
+    att.forEach((a) => { hours[a.sid] = (hours[a.sid] || 0) + L.attH(a, now); });
     return { pre, dim, days, rev, orders, labor, food, po, buy, loss, target, proj, lateN, perDay, hours, avgTicket: orders ? rev / orders : 0 };
   };
 
@@ -601,6 +604,21 @@
     if (a.done) {
       day[t.id] = { by: c.me, at: c.now.min };
       if (t.due < c.now.min - 10) log(st, c.now, c.who.name, `${c.who.name} 完成：${t.title}`, [`逾時 ${c.now.min - t.due} 分鐘`]);
+      // 溫度要作成紀錄（食品良好衛生規範準則）：冷藏、冷凍都要填
+      if (L.isTempTask && L.isTempTask(t)) {
+        const tv = (v, lo, hi) => { const x = v === '' || v == null ? NaN : Math.round(Number(v) * 10) / 10; return x >= lo && x <= hi ? x : NaN; };
+        const cv = tv(a.c, -10, 30);
+        const fv = tv(a.f, -45, 15);
+        if (Number.isNaN(cv) || Number.isNaN(fv)) { delete day[t.id]; no('請填冷藏和冷凍溫度（冷藏 -10～30°C、冷凍 -45～15°C）'); }
+        Object.assign(day[t.id], { c: cv, f: fv });
+        const bad = L.tempBad(cv, fv);
+        if (bad.length) {
+          log(st, c.now, c.who.name, `${c.who.name} 記錄溫度異常：${bad.join('、')}`, ['高風險食材先移到正常的冰箱，記錄處理方式並找廠商檢修']);
+          notify(st, c.now, 'manager', `【溫度異常】${bad.join('、')}（${c.who.name} ${OS.hm(c.now.min)} 記錄）：先移出食材並檢修`);
+          return `已記錄；${bad.join('、')}：先把食材移到正常的冰箱，已通知店長`;
+        }
+        return `已記錄：冷藏 ${cv}°C、冷凍 ${fv}°C`;
+      }
     } else delete day[t.id];
     return a.done ? '已完成' : '已取消勾選';
   });
@@ -943,6 +961,10 @@
     if (!i) { st.seq.ing += 1; i = { id: `i${st.seq.ing}`, stock: 0 }; st.ing.push(i); }
     Object.assign(i, { name, unit: txt(a.unit, 4) || 'kg', safety: Math.max(0, num(a.safety)), par: Math.max(0, num(a.par)), cost: Math.max(0, num(a.cost)), sup: txt(a.sup, 16), lead: Math.max(0, num(a.lead, 240)), step: Math.max(0.1, num(a.step, 1)) });
     if (a.stock != null && a.stock !== '') i.stock = Math.max(0, num(a.stock));
+    // 菜單標示（live-law.js）：豬肉、牛肉要標原產地（屠宰國）；基因改造黃豆、玉米要標示
+    if (a.meat !== undefined) { if (L.MEAT && L.MEAT[a.meat]) i.meat = a.meat; else delete i.meat; }
+    if (a.orig !== undefined) { const o = txt(a.orig, 20); if (o) i.orig = o; else delete i.orig; }
+    if (a.gmo !== undefined) { if (a.gmo === 'y' || a.gmo === 'n') i.gmo = a.gmo; else delete i.gmo; }
     log(st, c.now, c.who.name, `${c.who.name} ${a.id ? '修改' : '新增'}食材：${name}`, [`安全量 ${OS.qty(i.safety, i.unit)}、標準量 ${OS.qty(i.par, i.unit)}、${OS.money(i.cost)}/${i.unit}`]);
     return `已儲存 ${name}`;
   });
@@ -1040,6 +1062,20 @@
       if (a.hire && (!L.isDate(a.hire) || a.hire < '1950-01-01' || a.hire > L.addDays(c.now.date, 60))) no('到職日格式不對（最晚 60 天後）');
       if (a.hire) s.hire = a.hire; else delete s.hire;
     }
+    // 法定資料（live-law.js）：出生日期、健康檢查日、加保日、法定代理人同意書、烹調技術士證、月薪、健保眷屬、勞退自提
+    const dateIn = (k, label, lo, hi) => {
+      if (a[k] === undefined) return;
+      if (a[k] && (!L.isDate(a[k]) || a[k] < lo || a[k] > hi)) no(`${label}格式不對`);
+      if (a[k]) s[k] = a[k]; else delete s[k];
+    };
+    dateIn('birth', '出生日期', '1930-01-01', L.addDays(c.now.date, -365 * 13));
+    dateIn('hc', '健康檢查日', '2000-01-01', c.now.date);
+    dateIn('insIn', '加保日', '1990-01-01', L.addDays(c.now.date, 60));
+    dateIn('pe', '一般體格檢查日', '2000-01-01', c.now.date);
+    ['guard', 'cert'].forEach((k) => { if (a[k] !== undefined) { if (a[k]) s[k] = 1; else delete s[k]; } });
+    if (a.salary !== undefined) { const v = Math.round(num(a.salary)); if (v > 0 && s.ft && v < OS.minWage(c.now.date).m) no(`月薪不能低於最低工資 ${OS.money(OS.minWage(c.now.date).m)} 元`); if (v > 0 && s.ft) s.salary = Math.min(v, 999999); else delete s.salary; }
+    if (a.dep !== undefined) { const v = Math.max(0, Math.min(3, Math.round(num(a.dep)))); if (v) s.dep = v; else delete s.dep; }
+    if (a.pen6 !== undefined) { const v = Math.max(0, Math.min(6, Math.round(num(a.pen6)))); if (v) s.pen6 = v; else delete s.pen6; }
     if (isNew) notify(st, c.now, s.id, `【歡迎】${name}，用你的名字和 PIN 登入；第一次登入請改成自己的 PIN`);
     log(st, c.now, c.who.name, `${c.who.name} ${isNew ? '新增' : '修改'}人員：${name}`, [`${L.ROLE[role]}・${L.AREA[s.area]}・${s.ft ? '全職' : `兼職每週 ≤${s.cap}h`}・時薪 ${OS.money(s.wage)}${s.hire ? `・${L.md(s.hire)} 到職` : ''}`, a.pinHash && !isNew ? 'PIN 已重設，舊的登入失效' : ''].filter(Boolean));
     // 新增人力試算 → 「新增並套用」：照試算的可上班時段，直接幫缺人的時段排班
@@ -1056,6 +1092,7 @@
     const owe = T ? [T.cur, T.prev && !T.prev.paid && T.prev.to >= (st.created || '') ? T.prev : null].filter((p) => p && p.left > 0) : [];
     const oweAmt = owe.reduce((n, p) => n + p.pay, 0);
     s.active = false;
+    s.left = c.now.date;
     s.tv = (s.tv || 1) + 1;
     const gone = st.shifts.filter((x) => x.sid === s.id && x.date > c.now.date);
     st.shifts = st.shifts.filter((x) => !gone.includes(x));
@@ -1147,7 +1184,7 @@
     st.cmp = st.cmp || [];
     st.seq.cmp = (st.seq.cmp || 0) + 1;
     const x = {
-      id: `c${st.seq.cmp}`, date, t, ch: a.ch, cat: a.cat, lvl, text, ref: txt(a.ref, 20), cust: cn || tel ? { name: cn, tel } : null, sid: sid || '',
+      id: `c${st.seq.cmp}`, date, t, ch: a.ch, cat: a.cat, lvl, text, ref: txt(a.ref, 20), cust: cn || tel ? { name: cn, tel } : null, sid: sid || '', ...(L.SICK && L.SICK.test(text) ? { sick: 1, hold: 1 } : {}),
       by: c.me, at: { date: c.now.date, t: c.now.min }, to, dueAt: L.absMin(c.now.date, c.now.min) + L.CMP_DUE[lvl], st: 'open', notes: [], fix: null,
     };
     st.cmp.push(x);
@@ -1155,6 +1192,8 @@
     const due = L.fromAbs(x.dueAt);
     if (to !== c.me) notify(st, c.now, to, `【客訴】${c.who.name}登記${L.CMP_LVL[lvl]}客訴：${what}「${cut(text, 20)}」，請在 ${L.md(due.date)} ${OS.hm(due.t)} 前處理`);
     if (lvl === 'high' && rankOf(st, to) < 3 && r < 3) notify(st, c.now, 'owner', `【客訴】嚴重客訴：${what}「${cut(text, 20)}」，由 ${nameOf(st, to)} 處理`);
+    // 身體不適：可能是食物中毒，立即停止供應可疑餐點並通報衛生局（食品安全衛生管理法第 7 條第 5 項）；聯絡資料保留到處理完
+    if (x.sick) notify(st, c.now, 'manager', `【食安】客訴寫到身體不適「${cut(text, 20)}」：可疑的餐點先停賣、留樣品，立即通報衛生局；客人聯絡資料會保留`);
     log(st, c.now, c.who.name, `${c.who.name} 登記客訴：${what}`, [cut(text, 40), `${L.CMP_LVL[lvl]}・${L.md(due.date)} ${OS.hm(due.t)} 前要結案`, `負責：${nameOf(st, to)}`]);
     return `已登記客訴，${to === c.me ? '由你處理' : `交給 ${nameOf(st, to)} 處理`}`;
   });
@@ -1265,9 +1304,11 @@
   // 清掉太舊的資料。依日期清的部分，同一份資料同一天只做一次（產生試用資料時一天有上百個動作，每次都掃全部很慢）
   L.prune = (st, now) => {
     const cut = L.addDays(now.date, -L.KEEP_DAYS);
+    const lcut = L.addDays(now.date, -(L.LV_KEEP || L.KEEP_DAYS)); // 請假：特休要看上一個年度，留久一點
+    // 出勤紀錄要保存 5 年（勞基法第 30 條）：舊的打卡和請假整理到每月紀錄（live-law.js），不是刪掉
+    if (L.recArchive) { L.recArchive(st, cut, lcut); L.posArchive(st, cut); L.hygArchive(st, L.addDays(now.date, -31)); L.recPrune(st, now); }
     st.shifts = st.shifts.filter((x) => x.date >= cut);
     st.att = st.att.filter((x) => x.date >= cut);
-    const lcut = L.addDays(now.date, -(L.LV_KEEP || L.KEEP_DAYS)); // 請假：特休要看上一個年度，留久一點
     st.leaves = st.leaves.filter((x) => x.date >= lcut);
     st.pos = st.pos.filter((x) => x.date >= cut);
     const d400 = L.addDays(now.date, -400);
@@ -1277,7 +1318,10 @@
     if (st.cmp) {
       st.cmp = st.cmp.filter((x) => x.date >= d400);
       // 顧客的姓名電話：結案 90 天後刪掉，只留內容和處理紀錄
-      st.cmp.forEach((x) => { if (x.cust && x.fix && x.fix.date < d90) x.cust = null; });
+      // 有爭議或身體不適（hold）的保留到店長取消保留（個資法第 11 條：目的消失才刪）；刪了留紀錄
+      let gone = 0;
+      st.cmp.forEach((x) => { if (x.cust && x.fix && x.fix.date < d90 && !x.hold) { x.cust = null; gone += 1; } });
+      if (gone && st.log) log(st, now, '系統', `刪除 ${gone} 件客訴的顧客姓名電話`, ['結案超過 90 天（個人資料保護法第 11 條：目的消失要刪除）']);
     }
     // Google 評論：留 13 個月、最多 500 則（最新的）
     if (st.revs && st.revs.list) {
@@ -1299,11 +1343,15 @@
     const r = rankOf(st, me);
     delete out.epoch;
     // LINE 綁定：只說有沒有綁，LINE 的使用者代號不給前端
-    out.staff.forEach((s) => { s.hasPin = !!s.pin; delete s.pin; delete s.tv; s.line = !!s.line; if (r < 2 && s.id !== me) { s.wage = 0; delete s.email; delete s.hire; } });
+    out.staff.forEach((s) => { s.hasPin = !!s.pin; delete s.pin; delete s.tv; s.line = !!s.line; if (r < 2 && s.id !== me) { s.wage = 0; ['email', 'hire', 'birth', 'hc', 'pe', 'insIn', 'salary', 'dep', 'pen6', 'guard', 'cert', 'left'].forEach((k) => delete s[k]); } });
     // 請假：員工看得到別人哪天請假（排班要用），看不到假別、原因、時數（病假、生理假是個人隱私）
     if (r < 2) {
       out.leaves = out.leaves.map((l) => (l.sid === me ? l : { id: l.id, sid: l.sid, date: l.date, st: l.st, at: l.at }));
-      ['alNote', 'alPaid'].forEach((k) => { if (out[k]) out[k] = out[k][me] ? { [me]: out[k][me] } : {}; });
+      ['alNote', 'alPaid', 'attArc', 'lvArc'].forEach((k) => { if (out[k]) out[k] = out[k][me] ? { [me]: out[k][me] } : {}; });
+      // 薪資單：只看得到自己的；訓練紀錄只看得到自己參加的；進貨紀錄（有金額）不給
+      if (out.payArc) out.payArc = Object.fromEntries(Object.entries(out.payArc).map(([ym, v]) => [ym, { at: v.at, rows: v.rows.filter((x) => x.sid === me) }]).filter(([, v]) => v.rows.length));
+      if (out.train) out.train = out.train.filter((x) => x.sids.includes(me)).map((x) => ({ ...x, sids: [me] }));
+      delete out.posArc;
     }
     // 寄信紀錄：員工只看得到寄給自己的
     if (out.outbox && r < 2) out.outbox = out.outbox.filter((x) => x.to === me);

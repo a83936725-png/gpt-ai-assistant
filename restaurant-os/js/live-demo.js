@@ -133,7 +133,7 @@
 
     // 打卡：大多提早幾分鐘到；少數遲到；三天前有人忘了打下班卡；今天昨晚加排的午間支援遲到
     const crew = (x) => !['u2', 'u3', 'u4'].includes(x.sid);
-    const lateToday = k === 0 ? shifts.find((x) => crew(x) && x.s === 12 * 60 && x.e === 15 * 60) : null;
+    const lateToday = k === 0 ? shifts.find((x) => crew(x) && x.s === 12 * 60 && x.e === 14 * 60) : null;
     const forgot = k === -3 ? shifts.filter((x) => crew(x) && x.e >= 20 * 60).pop() : null;
     shifts.forEach((sh) => {
       let tin = sh.s - 3 - Math.floor(rnd(date, sh.sid, 'in') * 10);
@@ -150,7 +150,8 @@
       if (t.id === 't13' && past) return; // 盤點完成會自動勾
       let m = t.due - 2 - Math.floor(rnd(date, t.id, 'd') * 22);
       if (rnd(date, t.id, 'late') < 0.05) m = t.due + 12 + Math.floor(rnd(date, t.id, 'lm') * 20);
-      ev(m, () => run(st, 'task', { id: t.id, done: true }, who(st, date, m, t.area), date, m));
+      const tmp = L.isTempTask && L.isTempTask(t) ? { c: 2 + Math.floor(rnd(date, t.id, 'c') * 4), f: -22 + Math.floor(rnd(date, t.id, 'f') * 4) } : {};
+      ev(m, () => run(st, 'task', { id: t.id, done: true, ...tmp }, who(st, date, m, t.area), date, m));
     });
 
     // 到貨驗收：營業時間每 30 分鐘看一次；今天的青菜晚到（13:20 才到）
@@ -219,9 +220,15 @@
         [19 * 60 + 20, () => { const c = (st.calls || []).find((x) => x.st === 'open'); if (c) run(st, 'callReply', { id: c.id, ok: true }, c.ask[0].sid, date, 19 * 60 + 20); }],
         [18 * 60, () => { const n = st.notes[0]; if (n) ['u5', 'u6', 'u9'].forEach((s) => run(st, 'readNote', { id: n.id }, s, date, 18 * 60)); }]],
       '-1': [[11 * 60, () => { const n = st.notes[0]; if (n) ['u7', 'u8'].forEach((s) => run(st, 'readNote', { id: n.id }, s, date, 11 * 60)); }],
-        [18 * 60, () => { // 店長加排明天午間支援 12:00–15:00
-          const sid = ['u7', 'u8', 'u6', 'u9', 'u5'].find((x) => !st.shifts.some((y) => y.sid === x && y.date === day && y.s < 15 * 60 && y.e > 12 * 60));
-          if (sid) run(st, 'addShift', { sid, date: day, s: 12 * 60, e: 15 * 60 }, MGR, date, 18 * 60);
+        [18 * 60, () => { // 店長加排明天午間支援 12:00–14:00
+          // 挑加了以後這週至少還有 1 天例假、不超過兼職約定時數的人（勞基法第 36 條）
+          const wk = (x) => st.shifts.filter((y) => y.sid === x && y.date >= L.monday(day) && y.date <= L.addDays(L.monday(day), 6));
+          const sid = ['u7', 'u8', 'u6', 'u9', 'u5'].find((x) => {
+            const ys = wk(x);
+            const s0 = L.staffOf(st, x);
+            return !ys.some((y) => y.date === day && y.s < 14 * 60 && y.e > 12 * 60) && new Set([...ys.map((y) => y.date), day]).size <= 6 && (s0.ft || OS.sum(ys, OS.workH) + 2 <= (s0.cap || 24));
+          });
+          if (sid) run(st, 'addShift', { sid, date: day, s: 12 * 60, e: 14 * 60 }, MGR, date, 18 * 60);
         }],
         [15 * 60 + 30, () => run(st, 'leaveReq', { date: L.addDays(L.monday(day), 11), kind: 'family', why: '小孩生病要照顧' }, 'u8', date, 15 * 60 + 30)],
         [20 * 60 + 10, () => swapAsk('u7', day, ['u6', 'u4', 'u8'], '學校考試', 20 * 60 + 10)]],
@@ -430,10 +437,37 @@
     // 張家豪剛滿 6 個月（第一次有特休）、李佳穎特休 18 天後到期、黃雅婷到職 4 個月還沒有特休
     const HIRE = { u2: [-74, 0], u3: [-36, -12], u4: [-29, 0], u5: [-6, -9], u6: [-24, 18], u7: [-16, 0], u8: [-4, 0], u9: [-38, 0] };
     Object.entries(HIRE).forEach(([sid, [m, d]]) => { const s = L.staffOf(st, sid); if (s) s.hire = L.addDays(L.addMonths(now.date, m), d); });
+    // 法規：法定資料（出生日期、健康檢查與體格檢查、加保日、烹調技術士證）。[幾歲, 幾天前檢查, 有證]
+    // 王小美的健康檢查 25 天後到期（示範提醒）；黃雅婷 17 歲，已收法定代理人同意書
+    const LAWD = { u2: [38, 200], u3: [47, 100, 1], u4: [25, 340], u5: [22, 150, 1], u6: [31, 60], u7: [20, 250], u8: [17, 0], u9: [52, 180] };
+    Object.entries(LAWD).forEach(([sid, [age, ago, cert]]) => {
+      const s = L.staffOf(st, sid);
+      if (!s) return;
+      s.birth = L.addDays(L.addMonths(now.date, -12 * age), -40 - age * 7);
+      s.hc = sid === 'u8' ? L.addDays(s.hire, -5) : L.addDays(now.date, -ago);
+      s.pe = s.hc;
+      s.insIn = s.hire;
+      if (cert) s.cert = 1;
+      if (age < 18) s.guard = 1;
+    });
+    // 店家資料（決定哪些規定適用）；豬肉、牛肉原產地、豆腐非基改
+    st.law = { p: { kind: 'eatery', city: 'tpe', area: 120, seats: 48, gas: 0, inv: 'gui', reg: 'co' } };
+    [['beef', 'beef', '澳洲'], ['pork', 'pork', '台灣'], ['dump', 'pork', '台灣']].forEach(([iid, meat, orig]) => { const i = st.ing.find((x) => x.id === iid); if (i) Object.assign(i, { meat, orig }); });
+    const tofu = st.ing.find((x) => x.id === 'tofu');
+    if (tofu) tofu.gmo = 'n';
     // 用系統之前已經休過的假：店長補登（特休、病假）
     const PAST = [['u2', [3, 12, 20], 'annual'], ['u3', [10, 40, 75, 110, 150, 200, 260], 'annual'], ['u4', [20, 45, 70, 100], 'annual'], ['u6', [30, 150], 'annual'], ['u7', [40], 'annual'],
       ['u5', [55], 'sick'], ['u9', [25], 'sick'], ['u6', [90], 'personal']];
     PAST.forEach(([sid, ds, kind]) => ds.forEach((k) => run(st, 'leaveLog', { sid, date: L.addDays(from, -k), kind, why: '系統啟用前' }, MGR, from, 7 * 60 + 20)));
+    // 教育訓練（保存 5 年）：全員食品衛生 3 小時、新進安全衛生 3 小時、持證廚師講習 8 小時
+    const crew = st.staff.filter((x) => x.active && x.role !== 'owner').map((x) => x.id);
+    run(st, 'trainLog', { k: 'food', date: L.addDays(from, -45), h: 3, t: '食品衛生講習（衛生局線上課程）', sids: crew.filter((x) => x !== 'u8') }, MGR, from, 7 * 60 + 22);
+    run(st, 'trainLog', { k: 'food', date: L.addDays(L.staffOf(st, 'u8').hire, 1), h: 3, t: '新進人員食品衛生教育訓練', sids: ['u8'] }, MGR, from, 7 * 60 + 23);
+    run(st, 'trainLog', { k: 'safety', date: L.addDays(from, -40), h: 3, t: '安全衛生教育訓練（刀具、燙傷、滑倒）', sids: crew }, MGR, from, 7 * 60 + 24);
+    run(st, 'trainLog', { k: 'cert', date: L.addDays(from, -60), h: 8, t: '持證廚師衛生講習', sids: ['u3', 'u5'] }, MGR, from, 7 * 60 + 25);
+    // 系統查不到、老闆已經做完登記的事（勞資會議、垃圾清運合約這類還沒登記：示範「登記完成」）
+    [['reg', -400, ''], ['fReg', -200, '登錄字號 A-1234567'], ['pli', -60, '產品責任險（每人 300 萬、每事故 1,000 萬）', 305], ['plastic', -300, ''], ['smoking', -300, ''], ['price', -300, '菜單寫不收服務費']]
+      .forEach(([id, d, note, exp]) => run(st, 'lawDone', { id, date: L.addDays(from, d), note, ...(exp ? { exp: L.addDays(from, exp) } : {}) }, OWNER, from, 7 * 60 + 26));
     run(st, 'finSet', { fixed: o.rent ? FIXED.map((f) => (f.name === '房租' ? { ...f, amt: o.rent } : f)) : FIXED, deliv: 30 }, OWNER, from, 7 * 60 + 30);
     if (o.roy) st.fin.roy = { ...o.roy };
     run(st, 'revSet', { cs: ['u4', 'u6'] }, MGR, from, 7 * 60 + 35); // Google 評論交給外場組長和櫃台

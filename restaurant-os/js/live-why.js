@@ -15,7 +15,12 @@
   const name = (st, id) => { const s = L.staffOf(st, id); return s ? s.name : '（已離職）'; };
   const h1 = (x) => Math.round(x * 10) / 10;
   // 班表預估薪資的算式（Sch.payOf 的結果）：時數 × 時薪 ＋ 國定假日加倍 ＋ 加班
-  const wkPayTxt = (p, wage) => `${p.hours} 小時 × ${money(wage)}${p.holH ? ` ＋ 國定假日加倍 ${h1(p.holH)} 小時 × ${money(wage)}` : ''}${p.ot1 ? ` ＋ 加班 ${p.ot1} 小時 × ${money(wage)} × 0.34` : ''}${p.ot2 ? ` ＋ 加班第 3 小時起 ${p.ot2} 小時 × ${money(wage)} × 0.67` : ''} ＝ ${money(p.pay)}`;
+  // 休息日（這週第 6 個上班日）：前 2 小時 1⅓、第 3–8 小時 1⅔、第 9 小時起 2⅔；時薪已含休息日工資，所以休息日不另算本薪（勞基法第 24 條第 2 項、勞動部問答）
+  const wkPayTxt = (p, wage) => {
+    const skip = (p.restH || 0) + (p.ft ? p.offH || 0 : 0);
+    return `${h1(p.hours - skip)} 小時 × ${money(wage)}${p.holH ? ` ＋ 國定假日加倍 ${h1(p.holH)} 小時 × ${money(wage)}` : ''}${p.ot1 ? ` ＋ 加班 ${p.ot1} 小時 × ${money(wage)} × 0.34` : ''}${p.ot2 ? ` ＋ 加班第 3 小時起 ${p.ot2} 小時 × ${money(wage)} × 0.67` : ''}${p.rest1 ? ` ＋ 休息日前 2 小時 ${h1(p.rest1)} 小時 × ${money(wage)} × 1.34` : ''}${p.rest2 ? ` ＋ 休息日第 3–8 小時 ${h1(p.rest2)} 小時 × ${money(wage)} × 1.67` : ''}${p.rest3 ? ` ＋ 休息日第 9 小時起 ${h1(p.rest3)} 小時 × ${money(wage)} × 2.67` : ''}${p.offH ? ` ＋ 例假加倍 ${h1(p.offH)} 小時 × ${money(wage)}` : ''} ＝ ${money(p.pay)}`;
+  };
+  const REST_WHY = '每 7 天要有 1 天例假、1 天休息日（勞基法第 36 條），不能連續上班超過 6 天。一週上 6 天班，第 6 天算休息日上班：要本人同意、也要勞資會議同意；照實際時數算，前 2 小時 1⅓ 倍、第 3–8 小時 1⅔ 倍、第 9 小時起 2⅔ 倍（第 24 條第 2 項；勞動部休息日加班費圖示）。月薪人員是月薪以外另外給；時薪人員的時薪已含休息日工資，這就是那天的工資（勞動部問答 7170）。休息日的時數算進每月 46 小時加班上限（第 36 條第 3 項）。';
   // 那一天是國定假日的話，寫在班後面
   const holTag = (date) => { const h = OS.holiOf(date); return h && h.pay ? `（${h.name}，國定假日加倍）` : ''; };
   const HOLI_WHY = '國定假日上班工資加倍（勞基法第 39 條）：8 小時內多給一倍，超過 8 小時的照加班算，這些時數不算進每週 40 小時。國定假日要員工上班須經本人同意；時薪人員那天原本是約定上班的日子，讓員工放假也要照給工資。';
@@ -177,11 +182,12 @@
       value: money(cost),
       calc: [...(lines.length ? lines : ['還沒有排班']), `合計 ${money(cost)}`, `÷ ${w ? '下週' : '本週'}預估 ${orders} 單 ＝ 每單 ${money(perOrder)}`,
         '工時已扣休息：一班超過 4 小時扣 30 分鐘、超過 8.5 小時扣 1 小時；加班以 1.34 倍估。',
+        ...crew.filter((s) => per[s.id].restH).map((s) => `${s.name}${L.dayLabel(D.dates[w][per[s.id].restD])}是這週第 6 個上班日，算休息日上班（照 1.34／1.67／2.67 倍算）`),
         ...D.dates[w].filter((date) => OS.holiPay(date)).map((date) => `${L.dayLabel(date)}是${OS.holiOf(date).name}：這天上班的工時加倍`)],
       from: [ref('wkShifts', w, '排了幾個班', ''), ref('wkFc', w, `${w ? '下週' : '本週'}預估單量`, `${orders} 單`)],
       to: [ref('mLabor', '', '本月人力成本（打卡）', money(D.month.labor))],
       why: [ticket ? `每單人力成本 ${money(perOrder)}，約占客單價 ${money(ticket)} 的 ${pct(perOrder / ticket)}。常見的人力成本是營收的 25%–35%。` : '有了日結之後，可以和客單價比較每單人力成本合不合理（常見 25%–35%）。',
-        '這是排班的預估；實際成本以打卡時間計算，在「人員」的本月人力成本。', weekHasHoli(D, w) ? HOLI_WHY : ''].filter(Boolean),
+        '這是排班的預估；實際成本以打卡時間計算，在「人員」的本月人力成本。', weekHasHoli(D, w) ? HOLI_WHY : '', crew.some((s) => per[s.id].restH) ? REST_WHY : ''].filter(Boolean),
       todo: [{ text: '去排班', view: 'schedule', rank: 2 }],
     };
   });
@@ -222,10 +228,10 @@
     return {
       title: `${w ? '下週' : '本週'}勞基法檢查`,
       value: Lw.issues.length ? `${Lw.issues.filter((x) => x.lvl === 'bad').length} 違規・${Lw.issues.filter((x) => x.lvl === 'warn').length} 提醒` : '沒有問題',
-      calc: Lw.issues.length ? Lw.issues.slice(0, 10).map((x) => `${x.sid ? `${name(st, x.sid)}${x.d != null ? ` 週${OS.WEEK[x.d]}` : ''}：` : ''}${x.rule}${x.text ? `（${x.text}）` : ''}`) : ['每日工時、兩班間隔、每 7 天例假、加班、兼職時數、可上班時段、請假都符合'],
+      calc: Lw.issues.length ? Lw.issues.slice(0, 10).map((x) => `${x.sid ? `${name(st, x.sid)}${x.d != null ? ` 週${OS.WEEK[x.d]}` : ''}：` : ''}${x.rule}${x.text ? `（${x.text}）` : ''}`) : ['每日工時、兩班間隔、每 7 天例假和休息日、加班、兼職時數、可上班時段、請假都符合'],
       from: [ref('wkShifts', w, '排班', '')],
       to: [ref('wkCost', w, '人力成本（加班費）', '')],
-      why: ['簡化版規則：每日含加班 ≤ 12 小時、兩班間隔 ≥ 11 小時、每 7 天至少 1 天例假、每週超過 40 小時算加班。正式使用請依最新法規確認。'],
+      why: ['照勞基法檢查：每日含加班 ≤ 12 小時（第 32 條）、兩班間隔 ≥ 11 小時（第 34 條）、每 7 天 1 天例假和 1 天休息日（第 36 條）、每天超過 8 小時或每週超過 40 小時算加班（第 30、24 條）、每月加班含休息日上班 ≤ 46 小時（第 32、36 條）。', REST_WHY],
       todo: [],
     };
   });
@@ -886,16 +892,18 @@
     const wage = seeMoney(D, at.sid) && s && s.wage;
     return clean({
       title: `${s ? s.name : '（已離職）'} ${L.md(at.date)} 的打卡`,
-      value: forgot ? '沒有下班紀錄' : `有薪 ${h1(paidH(m))} 小時`,
+      value: forgot ? '沒有下班紀錄' : `有薪 ${h1(L.attH(at, D.now))} 小時`,
       calc: [sh ? `班表 ${hm(sh.s)}–${hm(sh.e)}` : '沒有排班：臨時打卡',
         `上班 ${hm(at.in)}${sh ? (at.late > 5 ? `：晚 ${at.late} 分鐘，算遲到` : '：準時') : ''}`,
         forgot ? '沒有打下班卡：補登之前工時先算 0' : at.out == null ? `還在上班，到現在 ${h1(m / 60)} 小時` : `下班 ${hm(at.out)}${at.fixedBy ? `（${name(st, at.fixedBy)} 補登）` : ''}`,
-        forgot ? '' : `在店 ${h1(m / 60)} 小時，扣休息後有薪 ${h1(paidH(m))} 小時`,
+        forgot ? '' : at.nb ? `在店 ${h1(m / 60)} 小時，標了「沒休到」：休息時間也算工時，有薪 ${h1(m / 60)} 小時` : `在店 ${h1(m / 60)} 小時，扣休息後有薪 ${h1(paidH(m))} 小時`,
         wage && !forgot ? payTxt(st, at, D.now) : ''],
       from: [sh ? ref('shift', sh.id, `${L.md(sh.date)} 的班`, `${hm(sh.s)}–${hm(sh.e)}`) : null],
       to: [D.mgr ? ref('staffM', at.sid, `${s ? s.name : ''}本月工時`, '') : null, D.mgr && at.date.startsWith(D.month.pre) ? ref('mLabor', '', '本月人力成本', '') : null],
       why: [forgot ? '忘記打下班卡：店長在「人員」補登下班時間後，工時和薪資才會算對。' : '', !sh ? '沒有排班的臨時打卡也會算工時；常常臨時支援的時段，代表排班可能少排了。' : '', BREAK],
-      todo: forgot && D.mgr ? [{ text: '去補登', view: 'team', rank: 2 }] : [],
+      // 休息時間沒休到（忙到沒辦法休）：標記後休息時間也算工時（勞基法第 35 條）；員工標自己 7 天內的
+      todo: [forgot && D.mgr ? { text: '去補登', view: 'team', rank: 2 } : null,
+        at.out != null && (D.mgr || at.date >= L.addDays(D.now.date, -7)) ? { text: at.nb ? '取消「沒休到」' : '標記沒休到', act: 'attNb', id: at.id, rank: 1 } : null].filter(Boolean),
     });
   });
 
@@ -1481,15 +1489,15 @@
     const iss = Lw.issues.filter((i) => i.sid === sid);
     return clean({
       title: `${s.name}${w ? '下週' : '本週'}的工時`,
-      value: `${p.hours} 小時${p.ot ? `・加班 ${p.ot} 小時` : ''}`,
-      calc: [...mine.map((x) => `${L.dayLabel(D.dates[w][x.d])} ${hm(x.s)}–${hm(x.e)}：有薪 ${OS.workH(x)} 小時${holTag(D.dates[w][x.d])}${x.draft ? '（草稿）' : ''}`), mine.length ? '' : '這週沒有排班',
-        `合計 ${p.hours} 小時${p.ot ? `，加班 ${p.ot} 小時（每天超過 8 小時或一週超過 40 小時，取多的）` : ''}`,
+      value: `${p.hours} 小時${p.ot ? `・加班 ${p.ot} 小時` : ''}${p.restH ? `・休息日 ${p.restH} 小時` : ''}`,
+      calc: [...mine.map((x) => `${L.dayLabel(D.dates[w][x.d])} ${hm(x.s)}–${hm(x.e)}：有薪 ${OS.workH(x)} 小時${x.d === p.restD ? '（第 6 個上班日，休息日上班）' : x.d === p.offD ? '（第 7 個上班日，例假上班）' : holTag(D.dates[w][x.d])}${x.draft ? '（草稿）' : ''}`), mine.length ? '' : '這週沒有排班',
+        `合計 ${p.hours} 小時${p.ot ? `，加班 ${p.ot} 小時（每天超過 8 小時或一週超過 40 小時，取多的）` : ''}${p.restH ? `，休息日上班 ${p.restH} 小時（算進每月 46 小時加班上限）` : ''}`,
         s.wage ? wkPayTxt(p, s.wage) : '',
         s.role === 'staff' && !s.ft ? `兼職每週最多 ${s.cap} 小時${p.hours > s.cap ? `：多排了 ${h1(p.hours - s.cap)} 小時` : ''}` : '',
         ...iss.map((i) => `${i.lvl === 'bad' ? '違規' : '提醒'}：${i.rule}（${i.text}）`)],
       from: [],
       to: [D.mgr ? ref('wkCost', w, `${w ? '下週' : '本週'}人力成本`, '') : null, iss.length ? ref('wkLaw', w, '勞基法檢查', '') : null],
-      why: [iss.some((i) => i.lvl === 'bad') ? '有違反勞基法的班：要先調整再發布。' : '', p.ot ? '加班費照勞基法第 24 條：每天加班的前 2 小時多給 1/3、再 2 小時多給 2/3（這裡用 0.34、0.67 估；排到休息日上班的更高）。可以把部分時段改給工時還不多的人。' : '', p.holH ? HOLI_WHY : '', BREAK],
+      why: [iss.some((i) => i.lvl === 'bad') ? '有違反勞基法的班：要先調整再發布。' : '', p.ot ? '加班費照勞基法第 24 條：每天加班的前 2 小時多給 1/3、再 2 小時多給 2/3（這裡用 0.34、0.67 估）。可以把部分時段改給工時還不多的人。' : '', p.restH ? REST_WHY : '', p.holH ? HOLI_WHY : '', BREAK],
       todo: D.mgr ? [{ text: '看排班', view: 'schedule', rank: 2 }] : [],
     });
   });
@@ -1749,10 +1757,12 @@
       value: t.done ? `${name(st, t.done.by)} ${hm(t.done.at)} 完成` : t.overdue ? '逾時' : `${hm(t.due)} 前`,
       calc: [`標準時間：${hm(t.due)} 前${ph ? `（${ph.name}）` : ''}`, `負責：${L.AREA[t.area] || '全員'}`, t.date ? '只有今天的任務（店長臨時加的）' : '每天的固定任務',
         t.done ? `${name(st, t.done.by)} ${hm(t.done.at)} 打勾${t.done.at > t.due ? `，比標準晚 ${t.done.at - t.due} 分鐘` : '，在時間內'}` : t.overdue ? `現在 ${hm(D.now.min)}，已經過了 ${D.now.min - t.due} 分鐘還沒勾` : `還有 ${t.due - D.now.min} 分鐘`,
-        t.sop ? `做法看 ${t.sop}` : ''],
+        t.sop ? `做法看 ${t.sop}` : '',
+        t.done && t.done.c != null ? `記錄的溫度：冷藏 ${t.done.c}°C（法定 ≤ ${L.T_COLD}°C，店內標準 ≤ ${L.T_COLD_IN}°C）、冷凍 ${t.done.f}°C（法定 ≤ ${L.T_FROZE}°C）${L.tempBad(t.done.c, t.done.f).length ? `：${L.tempBad(t.done.c, t.done.f).join('、')}` : '，合格'}` : ''],
       from: [],
       to: [ref('tasks', '', '今天的任務', '')],
-      why: ['每日任務來自設定，每天重新開始；打勾會記錄是誰、幾點完成，店長和總部巡店都看得到。', t.overdue ? '過了標準時間還沒勾，會出現在店長的「需要處理」。' : ''],
+      why: ['每日任務來自設定，每天重新開始；打勾會記錄是誰、幾點完成，店長和總部巡店都看得到。', t.overdue ? '過了標準時間還沒勾，會出現在店長的「需要處理」。' : '',
+        L.isTempTask && L.isTempTask(t) ? `溫度任務要填冷藏、冷凍溫度才能打勾：冷藏 7°C 以下、冷凍 -18°C 以下是法定標準（食品良好衛生規範準則），紀錄保存 5 年，可以在法規頁下載。` : ''],
       todo: [],
     });
   });
@@ -2307,6 +2317,197 @@
       to: [],
       why: ['臨時缺人時不用一個一個打電話：系統先挑出排進去也合法的人（請假、可上班時段、勞基法、時間重疊都檢查過），同時問，先回的人接。接之前會再檢查一次。'],
       todo: D.mgr ? (c.st === 'open' ? [{ text: '取消徵人', act: 'callOff', id: c.id, rank: 2 }] : []) : (c.st === 'open' && !replied ? [{ text: '我可以', act: 'callYes', id: c.id, rank: 1 }] : []),
+    });
+  });
+
+  /* ---------- 法規與申報（live-law.js） ---------- */
+  const LVL = { ok: '符合', warn: '要注意', bad: '要處理', todo: '還沒登記', info: '知道就好', na: '不適用' };
+  L.LAW_LVL = LVL;
+  const viewName = (v) => (OS.lv && OS.lv.NAME && OS.lv.NAME[v]) || '那一頁';
+  const profTxt = (p) => `${(L.KINDS[p.kind] || L.KINDS.other).n}・${p.area ? `${p.area} 平方公尺` : '面積未填'}・${p.seats ? `${p.seats} 座` : '座位未填'}・${p.inv === 'small' ? '小規模營業人（免用統一發票）' : '統一發票'}・${p.reg === 'co' ? '公司' : '行號'}・${L.CITY[p.city] || '縣市未選'}`;
+  L.lawProfTxt = profTxt;
+  def('law', 1, (st, D, a) => {
+    const x = L.lawOf(a);
+    if (!x || (!D.mgr && x.ag !== 0)) return null;
+    const r = D.mgr ? L.lawStatus(st, D).rows.find((y) => y.id === a) : null;
+    if (D.mgr && !r) return null;
+    const d = D.mgr ? L.lawDoneOf(st, a) : null;
+    const R = r && r.cal && L.calRtOf ? L.calRtOf(r.cal) : null;
+    return clean({
+      title: x.t,
+      value: r ? `${LVL[r.lvl]}${r.v ? `：${r.v}` : ''}` : x.law,
+      calc: [`主管機關：${L.LAW_AG[x.ag]}`, `法源：${x.law}`,
+        r && r.lvl === 'na' ? `這家店不適用：${r.v}（店家資料：${profTxt(L.lawProf(st))}）` : '',
+        R ? `行事曆固定事項「${R.t}」：下一次 ${r.due ? L.dayLabel(r.due) : '—'}` : '',
+        x.doc && D.mgr && r.lvl !== 'na' ? (d ? `${L.dayLabel(d.date)} ${name(st, d.by)}登記完成${d.exp ? `，${d.exp} 到期` : ''}${d.note ? `：${d.note}` : ''}` : '系統查不到的事：做完後按「登記完成」，有到期日的到期前 30 天提醒') : '',
+        x.chk && D.mgr && r.lvl !== 'na' ? '系統照店裡的資料自動檢查' : '',
+        ...(x.how || []).map((h, i) => `做法 ${i + 1}：${h}`)],
+      from: [],
+      to: D.mgr ? [ref('lawSum', '', '法規總覽', '')] : [],
+      why: [x.why, D.mgr ? '' : '這是店家要遵守的勞動法規；有問題可以問店長，或打 1955 勞工諮詢申訴專線。'],
+      todo: D.mgr ? [x.doc && r.lvl !== 'na' ? { text: d ? '更新登記' : '登記完成', act: 'lawDoneOpen', id: x.id, rank: 2 } : null,
+        x.go && x.go !== 'law' ? { text: `到${viewName(x.go)}`, view: x.go } : null].filter(Boolean) : [],
+    });
+  });
+  def('lawSum', 2, (st, D, a) => {
+    const S = L.lawStatus(st, D);
+    const k = LVL[a] ? a : '';
+    const xs = k ? S.rows.filter((r) => r.lvl === k) : S.rows.filter((r) => ['bad', 'warn', 'todo'].includes(r.lvl));
+    return clean({
+      title: k ? `法規：${LVL[k]}` : '法規總覽',
+      value: k ? `${xs.length} 項` : `${S.rows.length - S.na} 項適用，${S.bad + S.warn + S.todo} 項要處理或注意`,
+      calc: [`整理了 ${L.LAW_AG.length} 個機關、${S.rows.length} 項規定：要處理 ${S.bad}、要注意 ${S.warn}、還沒登記 ${S.todo}、符合 ${S.ok}、知道就好 ${S.info}、不適用 ${S.na}`,
+        `適不適用看店家資料：${profTxt(S.p)}；員工 ${S.n} 人（不含老闆）`,
+        ...xs.slice(0, 12).map((r) => `${LVL[r.lvl]}｜${r.t}${r.v ? `：${r.v}` : ''}`),
+        xs.length > 12 ? `還有 ${xs.length - 12} 項，在法規頁看` : ''],
+      from: xs.slice(0, 8).map((r) => ref('law', r.id, r.t, LVL[r.lvl])),
+      to: [],
+      why: ['每一項用三種方式判斷：系統照店裡資料自動檢查（打卡、班表、員工資料、溫度紀錄）、行事曆的法定期限上一次有沒有打勾、系統查不到的事有沒有「登記完成」（到期前 30 天提醒）。',
+        '這裡整理的是一般小餐廳常見的規定，實際以主管機關最新公告和各縣市自治條例為準；有疑問請問記帳士、勞工局、衛生局、消防局。'],
+      todo: [{ text: '到法規頁', view: 'law' }],
+    });
+  });
+  // 工資：關帳後用存下來的那份；還沒關帳照打卡算（只有店長、老闆看得到還沒關帳的）
+  L.payRowOf = (st, D, ym, sid) => {
+    const arc = st.payArc && st.payArc[ym];
+    const r = arc && (arc.rows || []).find((x) => x.sid === sid);
+    if (r) return { ...r, closed: true, at: arc.at };
+    return D.mgr && L.payCalc ? L.payCalc(st, sid, ym) : null;
+  };
+  const hh = (x) => Math.round((x || 0) * 100) / 100;
+  const payHow = (r, k) => {
+    const m = r.monthly;
+    if (k === 'base') return m ? '：月薪（月中到職、離職照在職天數 ÷ 30）' : `：${hh(r.hours - r.rest1 - r.rest2 - r.rest3)} 小時 × ${money(r.rate)}（休息日的時數另外算）`;
+    if (k === 'otPay') return `：前 2 小時 ${hh(r.ot1)} 小時 × ${money(r.rate)} × ${m ? '4/3' : '1/3'}${r.ot2 ? `、第 3 小時起 ${hh(r.ot2)} 小時 × ${m ? '5/3' : '2/3'}` : ''}${m ? '' : '（工時的工資已在本薪）'}`;
+    if (k === 'restPay') return `：前 2 小時 ${hh(r.rest1)} × 4/3${r.rest2 ? ` ＋ 第 3–8 小時 ${hh(r.rest2)} × 5/3` : ''}${r.rest3 ? ` ＋ 第 9 小時起 ${hh(r.rest3)} × 8/3` : ''}，× 每小時 ${money(r.rate)}`;
+    if (k === 'holPay') return `：國定假日上班 ${hh(r.holH)} 小時 × ${money(r.rate)}（多給一倍）`;
+    if (k === 'offPay') return `：例假上班 ${hh(r.offH)} 小時 × ${money(r.rate)}（多給一倍，只有天災、事變、突發事件才可以）`;
+    if (k === 'lvPay') return `：有薪假 ${hh(r.lvH)} 小時`;
+    if (k === 'lvDed') return `：請假 ${hh(r.lvH)} 小時中不給工資或給半薪的部分`;
+    if (k === 'dli') return '：勞保普通事故保險費，員工負擔 20%';
+    if (k === 'dei') return '：就業保險費，員工負擔 20%';
+    if (k === 'dnhi') return `：健保費，員工負擔 30%${r.dep ? ` × （本人＋眷屬 ${r.dep} 人）` : ''}`;
+    if (k === 'dpen') return `：勞退自願提繳 ${r.pen6}%（可以從個人所得扣除）`;
+    if (k === 'dnhi2') return `：沒有在店裡加健保，單次給付達最低工資扣 ${L.NHI2 * 100}%`;
+    if (k === 'tax') return '：薪資所得扣繳';
+    return '';
+  };
+  def('payRow', 1, (st, D, a) => {
+    const [ym, sid] = String(a).split('|');
+    if (!D.mgr && sid !== D.me.id) return null;
+    const r = L.payRowOf(st, D, ym, sid);
+    if (!r) return null;
+    return clean({
+      title: `${r.name} ${+ym.slice(5)} 月工資明細`,
+      value: `實發 ${money(r.net)}`,
+      calc: [r.monthly ? `月薪 ${money(r.salary)}；每小時工資 ＝ 月薪 ÷ 240 ＝ ${money(r.rate)}` : `時薪 ${money(r.rate)}`,
+        `出勤 ${r.days} 天、${hh(r.hours)} 小時（照打卡扣休息；標「沒休到」的那天休息時間也算工時）`,
+        ...L.PAY_ITEMS.filter(([k]) => r[k]).map(([k, n]) => `${n} ${money(r[k])}${payHow(r, k)}`),
+        `應發合計 ${money(r.gross)}`,
+        ...L.PAY_DED.filter(([k]) => r[k]).map(([k, n]) => `− ${n} ${money(r[k])}${payHow(r, k)}`),
+        `扣除合計 ${money(r.ded)} → 實發 ${money(r.net)}`,
+        r.taxNote || '',
+        r.closed ? `${L.dayLabel(r.at)} 關帳：工資清冊保存 5 年` : '還沒關帳：照目前的打卡算；關帳後才發薪資單給本人'],
+      from: [],
+      to: D.mgr ? [ref('payTotal', ym, `${+ym.slice(5)} 月工資清冊`, '')] : [],
+      why: ['工資清冊要記每個人每月工資的各項金額和總額，保存 5 年；發薪時要給工資明細：總額、各項目、扣了什麼、實發多少（勞基法第 23 條、施行細則第 14-1 條）。',
+        '每週（一到日）第 6 個上班日算休息日、第 7 個算例假：休息日前 2 小時 1⅓ 倍、第 3–8 小時 1⅔ 倍、第 9 小時起 2⅔ 倍；時薪已含休息日工資，所以休息日的時數不另算本薪（勞動部問答）。',
+        '勞健保自付額照當月工資對照投保級距估算，實際以申報的投保薪資為準；所得稅照起扣點粗算，正式扣繳請和記帳士確認。'],
+      todo: [],
+    });
+  });
+  def('payTotal', 2, (st, D, a) => {
+    const ym = String(a);
+    const arc = st.payArc && st.payArc[ym];
+    const P = arc ? { rows: arc.rows, er2: arc.er2, closed: true } : L.payroll(st, ym);
+    const t = (k) => P.rows.reduce((n, r) => n + (r[k] || 0), 0);
+    return clean({
+      title: `${ym.slice(0, 4)} 年 ${+ym.slice(5)} 月工資清冊`,
+      value: `應發 ${money(t('gross'))}、實發 ${money(t('net'))}`,
+      calc: [`${P.rows.length} 人有工資`, ...P.rows.map((r) => `${r.name}：應發 ${money(r.gross)} − 扣除 ${money(r.ded)} ＝ 實發 ${money(r.net)}`),
+        `合計：應發 ${money(t('gross'))}、扣除 ${money(t('ded'))}、實發 ${money(t('net'))}`,
+        P.er != null ? `店家另外負擔勞保、就保、職災、健保、勞退 ${money(P.er)}（照級距估算）` : '',
+        `店家要繳的二代健保補充保費：（薪資總額 − 在店裡加健保的人的投保金額）× ${L.NHI2 * 100}% ＝ ${money(P.er2 || 0)}`,
+        P.closed ? `${L.dayLabel(arc.at)} 已關帳，保存 5 年` : '還沒關帳'],
+      from: P.rows.map((r) => ref('payRow', `${ym}|${r.sid}`, r.name, money(r.net))),
+      to: [],
+      why: ['工資清冊保存 5 年（勞基法第 23 條）；勞動檢查會看出勤紀錄和工資清冊對不對得上。', '二代健保補充保費（雇主）：每月薪資總額超過在店裡加健保的人的投保金額總和，差額要繳 2.11%（健保法第 34 條），跟健保費一起繳。'],
+      todo: [],
+    });
+  });
+  const LV2 = { bad: '要處理', warn: '要注意', info: '要補資料' };
+  def('staffLaw', 1, (st, D, a) => {
+    if (!D.mgr && a !== D.me.id) return null;
+    const r = L.staffLaw(st, D.now, a);
+    if (!r) return null;
+    const s = L.staffOf(st, a);
+    const y = +D.now.date.slice(0, 4);
+    return clean({
+      title: `${r.name}的法定資料`,
+      value: r.items.length ? `${r.items.length} 項要補或到期` : '都齊了',
+      calc: [`出生日期：${s.birth || '還沒填'}${r.age != null ? `（${r.age} 歲）` : ''}`,
+        `到職日：${s.hire || '還沒填'}；勞保、就保、職災加保日：${s.insIn || '還沒填'}`,
+        `食品從業人員健康檢查：${s.hc ? `${s.hc} 檢查，${L.addMonths(s.hc, L.HC_MONTHS)} 到期` : '沒有紀錄'}`,
+        `勞工一般體格（健康）檢查：${s.pe ? `${s.pe}；${r.age != null ? `${r.age} 歲` : ''}每 ${L.peYears(r.age, D.now.date)} 年一次` : '沒有紀錄'}`,
+        `${y} 年食品衛生教育訓練 ${L.trainH(st, a, y, ['food', 'cert'])} 小時（每年至少 ${L.TRAIN_H} 小時）`,
+        s.cert ? `中餐烹調技術士證：有；${y} 年衛生講習 ${L.trainH(st, a, y, ['cert'])} 小時（每年至少 ${L.CERT_H} 小時）` : '',
+        ...r.items.map((x) => `${LV2[x.lvl] || '要注意'}：${x.t}（${x.sub}）`)],
+      from: [],
+      to: D.mgr ? [ref('lawSum', '', '法規總覽', '')] : [],
+      why: ['食品從業人員：新進要先健康檢查合格才能上工，之後每年至少一次；新進至少 3 小時、每年至少 3 小時衛生教育訓練（食品良好衛生規範準則）。',
+        '勞工名卡要有出生日期、到職日；未滿 18 歲要有法定代理人同意書，未滿 16 歲是童工，有工時限制（勞基法第 7、45–48 條）。勞保、就保、職災保險到職當天加保。',
+        '這些資料只有老闆、店長和本人看得到。'],
+      todo: D.mgr ? [{ text: '編輯資料', act: 'staffEdit', id: a, rank: 2 }] : [],
+    });
+  });
+  def('certNeed', 2, (st, D) => {
+    const C = L.certNeed(st);
+    const ks = st.staff.filter((s) => s.active && s.role !== 'owner' && s.area === 'kitchen');
+    return clean({
+      title: '烹調技術士證比例',
+      value: C.rate ? `要 ${C.need} 人，有 ${C.have} 人` : '這個業別不用',
+      calc: [`業別：${C.kind}${C.rate ? `，持證比例 ${Math.round(C.rate * 100)}%` : '，沒有規定比例'}`,
+        C.rate ? `廚房人員 ${C.n} 人 × ${Math.round(C.rate * 100)}% ＝ ${hh(C.n * C.rate)}，未滿一人以一人計 → 要 ${C.need} 人` : '',
+        `有證的：${ks.filter((s) => s.cert).map((s) => s.name).join('、') || '沒有'}`,
+        C.rate && !C.ok ? `還差 ${C.need - C.have} 人` : ''],
+      from: [],
+      to: [ref('law', 'cert', '持證廚師', '')],
+      why: ['餐飲業者要僱用一定比例持有中餐烹調技術士證的廚師：一般餐館 50%、中央廚房式 70%、自助餐 60%；麵店、小吃店、速食、早餐店不在比例範圍（食品業者專門職業或技術證照人員設置及管理辦法第 5 條及公告）。',
+        '持證廚師每年要上 8 小時衛生講習，並在食藥署平台登錄（同辦法第 9 條）。業別在法規頁「店家資料」改。'],
+      todo: [],
+    });
+  });
+  def('labels', 2, (st) => {
+    const B = L.labels(st);
+    return clean({
+      title: '菜單標示：肉品原產地、基因改造',
+      value: B.meat.length || B.gmo ? `${B.meat.length + (B.gmo ? 1 : 0)} 項要標${B.miss ? `，${B.miss} 項食材沒填原產地` : ''}` : '目前菜單沒有要標的',
+      calc: [...B.meat.map((x) => `${x.text}（${x.ing.map((i) => i.name).join('、')}；用在 ${x.dishes.map((m) => m.name).join('、')}）`),
+        ...B.meat.flatMap((x) => x.miss.map((i) => `${i.name}還沒填原產地`)),
+        B.gmo ? `${B.gmo.text}（用在 ${B.gmo.dishes.map((m) => m.name).join('、')}）` : '',
+        B.soy.length ? `${B.soy.map((i) => i.name).join('、')}可能是黃豆或玉米製品，請在食材設定填是不是基改` : ''],
+      from: [],
+      to: [ref('law', 'origin', '豬肉、牛肉原產地', ''), ref('law', 'gmo', '基因改造標示', '')],
+      why: ['供應豬肉、牛肉及其可食部位的餐廳，要在菜單、價目表或店內明顯處標示原產地（屠宰國），混用的全部列出（食品安全衛生管理法第 25 條及公告）。',
+        '直接用基因改造黃豆、玉米做的食物要標「基因改造」或「含基因改造」（同法第 22、25 條；直接供應飲食場所標示規定）。系統照菜單用到的食材整理，食材在「庫存叫貨」編輯。'],
+      todo: [],
+    });
+  });
+  def('tempMon', 2, (st, D, a) => {
+    const ym = String(a);
+    const rows = L.tempRows(st, `${ym}-01`, L.monthEnd(ym));
+    const bad = rows.filter((r) => L.tempBad(r.c, r.f).length);
+    const avg = (k) => (rows.length ? hh(rows.reduce((n, r) => n + r[k], 0) / rows.length) : null);
+    return clean({
+      title: `${+ym.slice(5)} 月溫度紀錄`,
+      value: `${rows.length} 筆${bad.length ? `，${bad.length} 筆異常` : ''}`,
+      calc: [rows.length ? `冷藏平均 ${avg('c')}°C、冷凍平均 ${avg('f')}°C` : '這個月還沒有紀錄',
+        ...bad.slice(0, 8).map((r) => `${L.dayLabel(r.date)} ${hm(r.at)} ${name(st, r.by)}：${L.tempBad(r.c, r.f).join('、')}`),
+        `法定：冷藏 ≤ ${L.T_COLD}°C、冷凍 ≤ ${L.T_FROZE}°C；店內標準冷藏 ≤ ${L.T_COLD_IN}°C`],
+      from: [],
+      to: [ref('law', 'temp', '溫度紀錄', '')],
+      why: ['冷藏、冷凍設備要維持溫度並作成紀錄（食品良好衛生規範準則），紀錄保存 5 年。每天開店和中午的溫度任務打勾時填，異常會立刻通知店長。'],
+      todo: [],
     });
   });
 

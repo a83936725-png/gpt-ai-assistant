@@ -124,6 +124,8 @@ svg .num{font-family:var(--num);font-size:14px}
 /* checklist */
 .chk{display:grid;grid-template-columns:24px minmax(0,1fr) auto auto;align-items:center;gap:6px 10px;padding:8px 0;border-top:1px solid var(--line)}
 .chk .cm{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.chk .tmpin{grid-column:2/-1;grid-row:2;display:flex;gap:10px;flex-wrap:wrap}.chk .tmpin label{display:flex;align-items:center;gap:4px;font-size:13px;color:var(--mute)}.chk .tmpin input{width:5.5em;padding:4px 6px;font:inherit;border:1px solid var(--line);border-radius:6px;background:var(--bg,#fff);color:inherit}
+.sflaw summary{cursor:pointer;font-weight:600;padding:6px 0}.lawag{margin-top:14px}.lawag h3{font-size:14px;margin:0 0 4px}.lawrow .chip{white-space:nowrap}.lawtbl td,.lawtbl th{vertical-align:top}.trs{display:flex;flex-wrap:wrap;gap:6px 14px}.trs label{display:inline-flex;gap:6px;align-items:center}.lawlbl{white-space:pre-wrap;border:1px dashed var(--line);border-radius:8px;padding:10px;margin:6px 0}
 .chk:first-child{border-top:0}
 .chk input{appearance:none;width:24px;height:24px;border:2px solid var(--mute);border-radius:6px;flex:none;cursor:pointer;display:grid;place-content:center;margin:0}
 .chk input:checked{background:var(--green);border-color:var(--green)}
@@ -239,7 +241,7 @@ to{background:transparent}
 .toast.on{opacity:1}
 .foot{margin-top:28px;font-size:13px;color:var(--mute);display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center}
 .empty{color:var(--mute);font-size:14px;padding:12px 0}
-@media(max-width:600px){.top{padding:8px 12px;gap:6px 10px}.brand small{display:none}.clock{margin-left:0;width:100%}.time{font-size:20px}table{font-size:13px}th,td{padding:6px 4px}.cov{grid-template-columns:repeat(5,minmax(0,1fr))}.chk{grid-template-columns:24px minmax(0,1fr) auto}.chk .cm{grid-column:2/4;grid-row:2;justify-content:flex-start}.row{grid-template-columns:minmax(4.5em,6.5em) minmax(0,1fr) auto}}
+@media(max-width:600px){.top{padding:8px 12px;gap:6px 10px}.brand small{display:none}.clock{margin-left:0;width:100%}.time{font-size:20px}table{font-size:13px}th,td{padding:6px 4px}.cov{grid-template-columns:repeat(5,minmax(0,1fr))}.chk{grid-template-columns:24px minmax(0,1fr) auto}.chk .cm{grid-column:2/4;grid-row:2;justify-content:flex-start}.chk .tmpin{grid-row:3}.row{grid-template-columns:minmax(4.5em,6.5em) minmax(0,1fr) auto}}
 /* live: login, my day, misc */
 .who-top{display:flex;gap:6px;align-items:center}
 .who-top:empty{display:none}

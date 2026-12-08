@@ -8,7 +8,7 @@ import vm from 'vm';
 const dir = path.join(process.cwd(), 'restaurant-os', 'js');
 const ctx = vm.createContext({ console, TextDecoder });
 ctx.window = ctx;
-['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-staffing.js', 'live-leave.js', 'live-reviews.js', 'live-plus.js', 'live-demo.js', 'live-why.js', 'live-plus-why.js', 'live-cal.js', 'live-advice.js', 'live-chain.js', 'live-chain-ops.js', 'live-views.js']
+['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-staffing.js', 'live-leave.js', 'live-law.js', 'live-reviews.js', 'live-plus.js', 'live-demo.js', 'live-why.js', 'live-plus-why.js', 'live-cal.js', 'live-advice.js', 'live-chain.js', 'live-chain-ops.js', 'live-views.js']
   .forEach((f) => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f }));
 const { OS } = ctx;
 const L = OS.live;
@@ -60,7 +60,12 @@ describe('固定事項', () => {
     expect(r('y-whs')).toEqual({ k: 'y', m: 2, d: 10 });
     expect(r('y-cit')).toEqual({ k: 'y', m: 5, d: 31 });
     expect(r('y-prepay')).toEqual({ k: 'y', m: 9, d: 30 });
-    expect(L.calRtOf('y-train').t).toMatch(/8 小時/);
+    expect(L.calRtOf('y-train').why).toMatch(/3 小時/);
+    expect(L.calRtOf('y-train').why).toMatch(/8 小時/);
+    expect(L.calRtOf('bi-blank').dl).toBe(2); // 空白字軌 10 日沒有順延
+    expect(L.calDue(L.calRtOf('bi-blank'), '2027-01-10')).toBe('2027-01-10'); // 週日也不順延
+    expect(L.calRtOf('q-vat').r).toEqual({ k: 'm', d: 10, ms: [2, 5, 8, 11] }); // 小規模營業人：國稅局查定，按季繳
+    expect(L.calRtOf('q-lm').r).toEqual({ k: 'm', d: 25, ms: [3, 6, 9, 12] }); // 勞資會議每 3 個月至少一次
   });
 
   test('日子：週幾、月底（2 月、閏年）、只有某些月份、每年', () => {
@@ -93,10 +98,20 @@ describe('固定事項', () => {
     const m = L.calRtFor(st, 'manager');
     expect(o.every((x) => x.who.includes('o'))).toBe(true);
     expect(m.every((x) => x.who.includes('m'))).toBe(true);
-    expect(o.length + m.length - L.CAL_RT.filter((x) => x.who === 'om').length).toBe(L.CAL_RT.length);
+    // 跟店的申報方式有關的才列：用統一發票的店沒有「小規模營業人按季繳稅」，行號不用暫繳
+    const mine = (s) => L.CAL_RT.filter((x) => !x.on || x.on(L.lawProf(s), s));
+    expect(mine(st).map((x) => x.id)).not.toContain('q-vat');
+    expect(mine(st).map((x) => x.id)).toContain('bi-vat');
+    expect(o.length + m.length - mine(st).filter((x) => x.who === 'om').length).toBe(mine(st).length);
     expect(L.calRtFor(st, 'staff')).toEqual([]);
     const solo = L.create({ store: '一人店', ownerName: '店主', ownerPin: 'x' }, TS);
-    expect(L.calRtFor(solo, 'owner').length).toBe(L.CAL_RT.length);
+    expect(L.calRtFor(solo, 'owner').length).toBe(mine(solo).length);
+    // 改成小規模營業人：不開統一發票，改按季繳、沒有營所稅結算
+    solo.law = { ...(solo.law || {}), p: { ...L.lawProf(solo), inv: 'small' } };
+    const ids = L.calRtFor(solo, 'owner').map((x) => x.id);
+    expect(ids).toContain('q-vat');
+    expect(ids).not.toContain('bi-vat');
+    expect(ids).not.toContain('bi-blank');
   });
 });
 

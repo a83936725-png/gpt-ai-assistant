@@ -204,7 +204,7 @@
     const count = () => {
       let ok = 0;
       R.need.forEach((row, d) => row.forEach((x, i) => { if (have[d][i] >= x) ok += 1; }));
-      const cost = sum(R.crew, (c) => (per[c[0]] ? Sch.payOf({ wage: c[2] }, per[c[0]], hol).pay : 0));
+      const cost = sum(R.crew, (c) => (per[c[0]] ? Sch.payOf({ wage: c[2], ft: !!c[1] }, per[c[0]], hol).pay : 0));
       q('[data-n=n]').textContent = n;
       q('[data-n=h]').textContent = h1(hours);
       q('[data-n=ok]').textContent = ok;

@@ -8,7 +8,7 @@ import vm from 'vm';
 const dir = path.join(process.cwd(), 'restaurant-os', 'js');
 const ctx = vm.createContext({ console, TextDecoder });
 ctx.window = ctx;
-['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-staffing.js', 'live-leave.js', 'live-reviews.js', 'live-plus.js', 'live-demo.js', 'live-why.js', 'live-plus-why.js', 'live-cal.js', 'live-advice.js', 'live-chain.js', 'live-chain-ops.js']
+['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-staffing.js', 'live-leave.js', 'live-law.js', 'live-reviews.js', 'live-plus.js', 'live-demo.js', 'live-why.js', 'live-plus-why.js', 'live-cal.js', 'live-advice.js', 'live-chain.js', 'live-chain-ops.js']
   .forEach((f) => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f }));
 const { OS } = ctx;
 const L = OS.live;
@@ -74,13 +74,19 @@ describe('薪資：國定假日上班工資加倍', () => {
   const five = [0, 1, 2, 3, 4].map((d) => sh(d, 600, 1110)); // 每天 8.5 小時、扣休息 8 小時
 
   test('8 小時內多給一倍；這些時數不算進一週 40 小時；超過 8 小時的照加班', () => {
+    // 週一到週六都上班：週六是第 6 個上班日＝休息日上班
+    const rest = 200 * (2 * 1.34 + 6 * 1.67);
     const p0 = Sch.payOf(W, [...five, sh(5, 600, 1110)]);
-    expect(p0).toMatchObject({ hours: 48, ot: 8, holH: 0 });
-    expect(p0.pay).toBeCloseTo(48 * 200 + 8 * 200 * 0.34);
+    expect(p0).toMatchObject({ hours: 48, ot: 0, holH: 0, restH: 8 });
+    expect(p0.pay).toBeCloseTo(40 * 200 + rest);
     const hol = [false, false, false, false, true, false, false];
     const p1 = Sch.payOf(W, [...five, sh(5, 600, 1110)], hol);
-    expect(p1).toMatchObject({ hours: 48, ot: 0, holH: 8 });
-    expect(p1.pay).toBe(48 * 200 + 8 * 200);
+    expect(p1).toMatchObject({ hours: 48, ot: 0, holH: 8, restH: 8 });
+    expect(p1.pay).toBeCloseTo(40 * 200 + 8 * 200 + rest);
+    // 國定假日只上 4 天班（週一到週四＋週五國定假日）：沒有休息日上班
+    const p3 = Sch.payOf(W, [...five.slice(0, 3), sh(4, 600, 1110)], hol);
+    expect(p3).toMatchObject({ holH: 8, restH: 0 });
+    expect(p3.pay).toBe(32 * 200 + 8 * 200);
     // 國定假日排 10.5 小時（有薪 9.5）：加倍 8 小時，多的 1.5 小時算加班
     const p2 = Sch.payOf(W, [sh(4, 600, 1230)], hol);
     expect(p2).toMatchObject({ hours: 9.5, holH: 8, ot: 1.5 });

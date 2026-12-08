@@ -56,6 +56,11 @@
   OS.offDay = (date) => dow(date) >= 5 || !!OS.HOLI[date];
   /* 期限遇到假日順延（行政程序法第 48 條）：最後一天是週六、日、國定假日或補假，延到下一個上班日。
      不知道那一年的假日時，只跳過週六、日 */
+  // 幾歲（到那一天為止的足歲）：出生日期 'YYYY-MM-DD'；沒填回 null
+  OS.ageAt = (birth, date) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(birth || '')) || !date) return null;
+    return +date.slice(0, 4) - +birth.slice(0, 4) - (date.slice(5) < birth.slice(5) ? 1 : 0);
+  };
   OS.dueShift = (date) => { let d = date; for (let k = 0; k < 15 && OS.offDay(d); k += 1) d = nextDate(d); return d; };
 
   /* ---------- 最低工資與雇主負擔的勞保、就保、職災、工資墊償、健保、勞退（每年 1 月 1 日換一份） ----------

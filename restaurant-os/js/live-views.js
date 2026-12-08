@@ -23,11 +23,11 @@
   const dot = { high: 'high', mid: 'mid', info: 'info' };
 
   V.NAV = {
-    staff: ['today', 'schedule', 'cal', 'stock', 'cmp', 'sop', 'guide'],
-    manager: ['today', 'schedule', 'cal', 'stock', 'sales', 'finance', 'advice', 'mkt', 'cmp', 'rev', 'team', 'sop', 'settings', 'guide'],
-    owner: ['today', 'cal', 'sales', 'finance', 'advice', 'mkt', 'cmp', 'rev', 'schedule', 'stock', 'team', 'sop', 'settings', 'guide'],
+    staff: ['today', 'schedule', 'cal', 'stock', 'cmp', 'law', 'sop', 'guide'],
+    manager: ['today', 'schedule', 'cal', 'stock', 'sales', 'finance', 'advice', 'mkt', 'cmp', 'rev', 'team', 'law', 'sop', 'settings', 'guide'],
+    owner: ['today', 'cal', 'sales', 'finance', 'advice', 'mkt', 'cmp', 'rev', 'schedule', 'stock', 'team', 'law', 'sop', 'settings', 'guide'],
   };
-  V.NAME = { today: '今天', schedule: '排班', cal: '行事曆', stock: '庫存叫貨', sales: '報表', finance: '財務', advice: '建議', mkt: '行銷', cmp: '客訴', rev: '評論', team: '人員', sop: '知識中心', settings: '設定', guide: '教學' };
+  V.NAME = { today: '今天', schedule: '排班', cal: '行事曆', stock: '庫存叫貨', sales: '報表', finance: '財務', advice: '建議', mkt: '行銷', cmp: '客訴', rev: '評論', team: '人員', law: '法規', sop: '知識中心', settings: '設定', guide: '教學' };
   // 員工被設成客服同事，才多一頁「評論」（在客訴後面）
   V.navFor = (st, D) => {
     const v = V.NAV[D.me.role].slice();
@@ -35,6 +35,8 @@
     return v;
   };
 
+  // 溫度任務：打勾前先填冷藏、冷凍溫度（食品良好衛生規範準則：作成紀錄、保存 5 年）
+  const tempIn = (t) => (L.isTempTask && L.isTempTask(t) && !t.done ? `<span class="tmpin" data-nowhy><label>冷藏<input id="tc-${t.id}" type="number" inputmode="decimal" step="0.1" min="-10" max="30" placeholder="°C" aria-label="${esc(t.title)}：冷藏溫度（°C）"></label><label>冷凍<input id="tf-${t.id}" type="number" inputmode="decimal" step="0.1" min="-45" max="15" placeholder="°C" aria-label="${esc(t.title)}：冷凍溫度（°C）"></label></span>` : '');
   function head(st, D, title, sub, right) {
     return `<div class="head"><div><h1>${title}</h1><p>${L.dayLabel(D.now.date)}・${esc(st.store.name)}・${esc(phaseOf(D.now.min).name)}${sub ? `・${sub}` : ''}</p></div>${right ? `<div class="r">${right}</div>` : ''}</div>`;
   }
@@ -101,7 +103,7 @@
     const groups = S.phases.map((p) => {
       const ts = D.myTasks.filter((t) => (p.id === S.phases[S.phases.length - 1].id ? t.due >= p.s : t.due >= p.s && t.due < p.e) || (p.id === S.phases[0].id && t.due < p.s));
       if (!ts.length) return '';
-      return `<div class="mt"><div class="phs"><b>${p.name}</b><span class="note">${hm(p.s)}–${hm(p.e)}</span>${D.now.min >= p.s && D.now.min < p.e ? '<span class="chip red">進行中</span>' : ''}</div>${ts.map((t) => `<div class="chk ${t.done ? 'done' : ''} ${t.overdue ? 'late' : ''}"><input type="checkbox" id="tk-${t.id}" data-task="${t.id}" ${t.done ? 'checked' : ''}><label for="tk-${t.id}" data-nowhy>${esc(t.title)}</label><span class="cm">${t.date ? '<span class="chip amber">今天</span>' : ''}${t.done ? `<span class="note" ${whyAttr('task', t.id)}>${nm(st, t.done.by)} ${hm(t.done.at)}</span>` : ''}<span class="chip">${S.areas[t.area] || '全員'}</span>${sopBtn(st, t.sop)}</span><button class="tm" ${whyAttr('task', t.id)}>${hm(t.due)}<span class="vh">：${esc(t.title)}，看標準時間和誰完成</span></button></div>`).join('')}</div>`;
+      return `<div class="mt"><div class="phs"><b>${p.name}</b><span class="note">${hm(p.s)}–${hm(p.e)}</span>${D.now.min >= p.s && D.now.min < p.e ? '<span class="chip red">進行中</span>' : ''}</div>${ts.map((t) => `<div class="chk ${t.done ? 'done' : ''} ${t.overdue ? 'late' : ''}"><input type="checkbox" id="tk-${t.id}" data-task="${t.id}" ${t.done ? 'checked' : ''}><label for="tk-${t.id}" data-nowhy>${esc(t.title)}</label>${tempIn(t)}<span class="cm">${t.date ? '<span class="chip amber">今天</span>' : ''}${t.done ? `<span class="note${t.done.c != null && L.tempBad(t.done.c, t.done.f).length ? ' dn' : ''}" ${whyAttr('task', t.id)}>${nm(st, t.done.by)} ${hm(t.done.at)}${t.done.c != null ? `・冷藏 ${t.done.c}°C、冷凍 ${t.done.f}°C` : ''}</span>` : ''}<span class="chip">${S.areas[t.area] || '全員'}</span>${sopBtn(st, t.sop)}</span><button class="tm" ${whyAttr('task', t.id)}>${hm(t.due)}<span class="vh">：${esc(t.title)}，看標準時間和誰完成</span></button></div>`).join('')}</div>`;
     }).join('');
     const doneN = D.myTasks.filter((t) => t.done).length;
     const floor = D.mgr ? `<section class="pn" id="floor"><h2>現場出勤<span class="r"><button class="lnk" ${whyAttr('onDuty', '')}>在班 ${D.onDuty.length} 人 ›</button></span></h2>
@@ -1018,7 +1020,7 @@
     <section class="pn mt" id="avail"><h2>可上班時段<span class="r">員工自己登記，店長也可以幫忙改</span></h2>
       <div class="scroll"><table class="sched"><thead><tr><th>員工</th>${OS.WEEK.map((w) => `<th>週${w}</th>`).join('')}</tr></thead><tbody>${L.crew(st).map((s) => `<tr><td><b>${esc(s.name)}</b></td>${OS.WEEK.map((w, d) => { const v = (st.avail[s.id] || [])[d] || 'all'; return `<td><select class="mini" data-avail="${d}" data-sid="${s.id}" aria-label="${esc(s.name)} 週${w}">${Object.entries(S.availName).map(([k, n]) => `<option value="${k}" ${v === k ? 'selected' : ''}>${n}</option>`).join('')}</select></td>`; }).join('')}</tr>`).join('')}</tbody></table></div></section>
     <section class="pn mt" id="att"><h2>本週打卡紀錄<span class="r" data-nowhy>${weekAtt.length} 筆</span></h2>
-      ${weekAtt.length ? `<div class="scroll"><table><thead><tr><th>日期</th><th>員工</th><th class="n">上班</th><th class="n">下班</th><th class="n">有薪工時</th><th>狀態</th></tr></thead><tbody>${weekAtt.map((a) => { const sh = st.shifts.find((x) => x.id === a.shift); return `<tr ${whyAttr('attRec', a.id)}><td><button class="lnk" ${whyAttr('attRec', a.id)}>${L.dayLabel(a.date)}</button></td><td>${nm(st, a.sid)}</td><td class="n">${hm(a.in)}</td><td class="n">${a.out != null ? hm(a.out) : '—'}</td><td class="n">${OS.workH({ s: 0, e: L.workMin(a, D.now) }).toFixed(1)}</td><td>${a.late > 5 ? `<span class="chip red">遲到 ${a.late} 分</span>` : ''}${!sh ? '<span class="chip amber">沒有排班</span>' : ''}${a.fixedBy ? '<span class="chip">補登</span>' : ''}${a.out == null && a.date === D.now.date ? '<span class="chip green">上班中</span>' : ''}</td></tr>`; }).join('')}</tbody></table></div>` : '<p class="empty">本週還沒有打卡紀錄。</p>'}</section>`;
+      ${weekAtt.length ? `<div class="scroll"><table><thead><tr><th>日期</th><th>員工</th><th class="n">上班</th><th class="n">下班</th><th class="n">有薪工時</th><th>狀態</th></tr></thead><tbody>${weekAtt.map((a) => { const sh = st.shifts.find((x) => x.id === a.shift); return `<tr ${whyAttr('attRec', a.id)}><td><button class="lnk" ${whyAttr('attRec', a.id)}>${L.dayLabel(a.date)}</button></td><td>${nm(st, a.sid)}</td><td class="n">${hm(a.in)}</td><td class="n">${a.out != null ? hm(a.out) : '—'}</td><td class="n">${L.attH(a, D.now).toFixed(1)}</td><td>${a.late > 5 ? `<span class="chip red">遲到 ${a.late} 分</span>` : ''}${!sh ? '<span class="chip amber">沒有排班</span>' : ''}${a.fixedBy ? '<span class="chip">補登</span>' : ''}${a.nb ? '<span class="chip amber">沒休到</span>' : ''}${a.out == null && a.date === D.now.date ? '<span class="chip green">上班中</span>' : ''}</td></tr>`; }).join('')}</tbody></table></div>` : '<p class="empty">本週還沒有打卡紀錄。</p>'}</section>`;
   };
 
   /* ================= 知識中心 ================= */
@@ -1128,7 +1130,14 @@
       <label class="field">兼職每週最多幾小時<input id="sf-cap" type="number" min="0" max="60" value="${s.cap || 24}"></label>
       <label class="field">${id ? '重設 PIN（不改就留空）' : '登入 PIN（4–8 位數字）'}<input id="sf-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password" placeholder="${id ? '留空＝不改' : '例如 2580'}"></label>
       <label class="field">信箱（選填：發布班表時寄給本人）<input id="sf-email" type="email" maxlength="120" autocomplete="off" value="${esc(s.email || '')}" placeholder="例如 name@example.com"></label>
-      ${s.role !== 'owner' ? `<label class="field">到職日（算年資、特休）<input id="sf-hire" type="date" max="${L.addDays(D.now.date, 60)}" value="${esc(s.hire || (id ? '' : D.now.date))}"></label>` : ''}
+      ${s.role !== 'owner' ? `<label class="field">到職日（算年資、特休）<input id="sf-hire" type="date" max="${L.addDays(D.now.date, 60)}" value="${esc(s.hire || (id ? '' : D.now.date))}"></label>
+      <details class="mt sflaw"${id && L.staffLaw && (L.staffLaw(st, D.now, id) || { items: [] }).items.length ? ' open' : ''}><summary>法定資料（勞工名卡、健康檢查、加保、薪資扣繳）</summary>
+        <div class="two"><label class="field">出生日期<input id="sf-birth" type="date" max="${L.addDays(D.now.date, -365 * 13)}" value="${esc(s.birth || '')}"></label><label class="field">加保日（勞保、就保、職災）<input id="sf-insIn" type="date" value="${esc(s.insIn || '')}"></label></div>
+        <div class="two"><label class="field">食品從業人員健康檢查日<input id="sf-hc" type="date" max="${D.now.date}" value="${esc(s.hc || '')}"></label><label class="field">勞工一般體格（健康）檢查日<input id="sf-pe" type="date" max="${D.now.date}" value="${esc(s.pe || '')}"></label></div>
+        <div class="two"><label class="field" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="sf-cert"${s.cert ? ' checked' : ''}> 有中餐烹調技術士證</label><label class="field" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="sf-guard"${s.guard ? ' checked' : ''}> 未滿 18 歲：已收法定代理人同意書、年齡證明</label></div>
+        <div class="three"><label class="field">月薪（全職，選填）<input id="sf-salary" type="number" min="0" value="${s.salary || ''}" placeholder="不填＝照時薪"></label><label class="field">健保眷屬人數<input id="sf-dep" type="number" min="0" max="3" value="${s.dep || 0}"></label><label class="field">勞退自提 %<input id="sf-pen6" type="number" min="0" max="6" value="${s.pen6 || 0}"></label></div>
+        <p class="note" data-nowhy>只有老闆、店長和本人看得到。健康檢查：新進要先合格才能上工，之後每年一次；勞保、就保、職災保險要在到職當天加保（健保 3 天、勞退 7 天內）。月薪的人工資清冊用月薪算，每小時工資＝月薪 ÷ 240。</p>
+      </details>` : ''}
       ${hs ? `<p class="warnbox info"><button class="lnk" ${whyAttr('hire', `${h.k}|${pre.w}`)}>存檔後照「${esc(h.name)}」設定可上班時段，一鍵配對${pre.w ? '下週' : '本週'}的缺口：試算可以排 ${hs.n} 個班、${hs.hrs} 小時，缺的人時少 ${hs.gain}</button></p>` : ''}
       <p class="note">${owner ? '' : '店長只能新增或修改員工。'}PIN 交給本人，第一次登入會請本人改成自己的。</p>
       <div class="acts">${id ? `<button class="btn" data-act="staffOff" data-id="${id}">停用</button>` : ''}<button class="btn" data-act="close">取消</button><button class="btn p" data-act="staffSave" data-id="${id || ''}"${h ? ` data-apply="${h.k}" data-w="${pre.w}"` : ''}>${h ? '新增並套用' : '存檔'}</button></div>`;
@@ -1140,7 +1149,8 @@
       <div class="three"><label class="field">安全量<input id="ig-safety" type="number" min="0" step="any" value="${i.safety}"></label><label class="field">標準量<input id="ig-par" type="number" min="0" step="any" value="${i.par}"></label><label class="field">叫貨單位<input id="ig-step" type="number" min="0.1" step="any" value="${i.step}"></label></div>
       <div class="three"><label class="field">單價（元）<input id="ig-cost" type="number" min="0" step="any" value="${i.cost}"></label><label class="field">供應商<input id="ig-sup" maxlength="16" value="${esc(i.sup)}"></label><label class="field">到貨要幾分鐘<input id="ig-lead" type="number" min="0" value="${i.lead}"></label></div>
       ${id ? '' : '<label class="field">目前庫存<input id="ig-stock" type="number" min="0" step="any" placeholder="0"></label>'}
-      <p class="note">低於安全量會提醒；叫貨建議會補到標準量。之後的庫存請用「盤點」更新。</p>
+      <div class="three"><label class="field">肉品（要標原產地）<select id="ig-meat"><option value="">不是豬肉、牛肉</option>${Object.entries(L.MEAT || {}).map(([k, n]) => `<option value="${k}" ${i.meat === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label><label class="field">原產地（屠宰國）<input id="ig-orig" maxlength="20" value="${esc(i.orig || '')}" placeholder="例如：台灣、澳洲"></label><label class="field">基因改造原料<select id="ig-gmo"><option value="">不是黃豆、玉米製品</option><option value="n" ${i.gmo === 'n' ? 'selected' : ''}>非基改</option><option value="y" ${i.gmo === 'y' ? 'selected' : ''}>基改</option></select></label></div>
+      <p class="note">低於安全量會提醒；叫貨建議會補到標準量。之後的庫存請用「盤點」更新。豬肉、牛肉要在菜單或店內明顯處標示原產地；用基因改造黃豆、玉米做的要標示（食品安全衛生管理法第 22、25 條），法規頁會整理出要貼的文字。</p>
       <div class="acts">${id ? `<button class="btn" data-act="ingDel" data-id="${id}">刪除</button>` : ''}<button class="btn" data-act="close">取消</button><button class="btn p" data-act="ingSave" data-id="${id || ''}">存檔</button></div>`;
   };
   V.orderModal = function orderModal(st, D, id) {

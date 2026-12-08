@@ -101,7 +101,7 @@ function flows(label, makeStore) {
       expect(c.status).toBe(200);
       expect(c.data.msg).toMatch(/上班/);
       expect((await act('mei', 'clockIn')).status).toBe(400); // 已經在上班
-      expect((await act('mei', 'task', { id: 't1', done: true })).status).toBe(200);
+      expect((await act('mei', 'task', { id: 't1', done: true, c: 4, f: -19 })).status).toBe(200);
       const lv = await act('mei', 'leaveReq', { date: '2026-12-10', why: '期末考' });
       expect(lv.status).toBe(200);
       const st = (await api.get(`${base}/state`, auth(tok.mgr))).data.state;

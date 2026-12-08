@@ -879,7 +879,7 @@
       case 'orderSend': run('order', { iid: d.id, qty: +val('#po-qty') }); break;
       case 'ingNew': m(V.ingModal(st, D, null)); break;
       case 'ingEdit': m(V.ingModal(st, D, d.id)); break;
-      case 'ingSave': run('ingSave', { id: d.id || null, name: val('#ig-name'), unit: val('#ig-unit'), safety: val('#ig-safety'), par: val('#ig-par'), step: val('#ig-step'), cost: val('#ig-cost'), sup: val('#ig-sup'), lead: val('#ig-lead'), stock: $('#ig-stock') ? val('#ig-stock') : null }); break;
+      case 'ingSave': run('ingSave', { id: d.id || null, name: val('#ig-name'), unit: val('#ig-unit'), safety: val('#ig-safety'), par: val('#ig-par'), step: val('#ig-step'), cost: val('#ig-cost'), sup: val('#ig-sup'), lead: val('#ig-lead'), stock: $('#ig-stock') ? val('#ig-stock') : null, ...($('#ig-meat') ? { meat: val('#ig-meat'), orig: val('#ig-orig'), gmo: val('#ig-gmo') } : {}) }); break;
       case 'ingDel': if (sure('確定刪除這項食材？')) run('ingRemove', { id: d.id }); break;
       case 'countOpen': m(V.countModal(st, D)); break;
       case 'count': {
@@ -900,6 +900,7 @@
       case 'staffEdit': m(V.staffModal(st, D, d.id)); break;
       case 'staffSave': run('staffSave', {
         id: d.id || null, name: val('#sf-name'), title: val('#sf-title'), role: val('#sf-role'), area: val('#sf-area'), wage: val('#sf-wage'), ft: val('#sf-ft') === '1', cap: val('#sf-cap'), pin: val('#sf-pin'), email: val('#sf-email'), ...($('#sf-hire') ? { hire: val('#sf-hire') } : {}), ...(d.apply ? { apply: d.apply, w: Number(d.w) } : {}),
+        ...($('#sf-birth') ? { birth: val('#sf-birth'), hc: val('#sf-hc'), pe: val('#sf-pe'), insIn: val('#sf-insIn'), cert: $('#sf-cert').checked, guard: $('#sf-guard').checked, salary: val('#sf-salary'), dep: val('#sf-dep'), pen6: val('#sf-pen6') } : {}),
       }); break;
       case 'staffOff': if (sure('停用後這個人就不能登入，之後的班也會移除（打卡紀錄保留）；沒休完的特休要折算工資。確定嗎？')) run('staffRemove', { id: d.id }); break;
       case 'pin': m(V.pinModal(st, D, false)); break;
@@ -1031,7 +1032,15 @@
   document.addEventListener('change', (e) => {
     const t = e.target;
     if (V.onChange && V.onChange(t, X)) return;
-    if (t.matches('[data-task]')) run('task', { id: t.dataset.task, done: t.checked });
+    if (t.matches('[data-task]')) {
+      // 溫度任務：要先填冷藏、冷凍溫度才能打勾
+      const tc = $(`#tc-${t.dataset.task}`);
+      if (t.checked && tc) {
+        const tf = $(`#tf-${t.dataset.task}`);
+        if (tc.value === '' || !tf || tf.value === '') { t.checked = false; toast('先填冷藏和冷凍溫度再打勾'); (tc.value === '' ? tc : tf).focus(); return; }
+        run('task', { id: t.dataset.task, done: true, c: tc.value, f: tf.value });
+      } else run('task', { id: t.dataset.task, done: t.checked });
+    }
     else if (t.matches('[data-oa]')) { const n = Array.from(document.querySelectorAll('#modal [data-oa]:checked')).reduce((a, el) => a + Number(el.dataset.cost), 0); const out = $('#oa-sum'); if (out) out.textContent = OS.money(n); }
     else if (t.matches('[data-avail]')) run('setAvail', { d: +t.dataset.avail, v: t.value, sid: t.dataset.sid || null });
     else if (t.id === 'dc-date') { ui.closeDate = t.value; render(); }

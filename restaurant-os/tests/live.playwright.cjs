@@ -398,6 +398,47 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   ok(!/NT\$60/.test(done), '員工看不到補償金額');
   ok(/\d/.test(await mei.locator('.bell').innerText()), '員工收到結案通知');
 
+  // 沒網路時打卡：先記下按的時間，連上網路自動補傳（伺服器標「離線補傳」）；
+  // 用過伺服器的手機連不上時顯示「連不上伺服器」，不會悄悄變成單機模式；第二次打開用手機裡存的程式（sw.js）
+  const offCtx = await browser.newContext({ ...devices['iPhone 13'] });
+  const off = await offCtx.newPage();
+  watch(off, '離線員工');
+  await login(off, url, '張家豪', '1234', '1357');
+  ok(await off.evaluate(() => navigator.serviceWorker.ready.then((r) => !!r.active)), '離線快取裝好了');
+  await offCtx.setOffline(true);
+  await off.locator('#flow [data-act=clockIn]').click();
+  await off.waitForTimeout(150);
+  const queued = await toast(off);
+  ok(/沒有網路：已記下 \d\d:\d\d 的上班打卡，連上網路會自動補傳/.test(queued), `沒網路打卡先記下（${queued}）`);
+  ok(/1 筆打卡等網路補傳：上班打卡 \d\d:\d\d/.test(await off.locator('main .banner').first().innerText()), '畫面上方寫等補傳的打卡');
+  await off.locator('#flow [data-act=clockIn]').click();
+  await off.waitForTimeout(150);
+  ok(/已經記下/.test(await toast(off)), '再按一次不會重複記');
+  await off.reload();
+  await off.waitForSelector('[data-act=retryNet]');
+  const offTxt = await off.locator('main').innerText();
+  ok(/連不上伺服器/.test(offTxt) && /1 筆打卡等網路補傳/.test(offTxt) && !/單機模式/.test(offTxt), '沒網路重新打開：用手機裡存的程式，顯示連不上、不是單機模式');
+  ok(await off.locator('[data-act=offPunch][data-v=clockOut]').count() === 1, '連不上時也按得到打卡');
+  await shot(off, '14-offline-phone');
+  const sent = off.waitForResponse((r) => /\/api\/action$/.test(r.url()) && r.request().method() === 'POST', { timeout: 15000 });
+  await offCtx.setOffline(false);
+  ok((await sent).status() === 200, '連上網路自動補傳');
+  await off.waitForSelector('#flow [data-act=clockOut]');
+  await off.waitForTimeout(150);
+  // 剛恢復連線時瀏覽器可能把同一個請求重送一次（網路不穩的手機也會）：伺服器第二次回「已經收到了」，紀錄只有一筆
+  const sentMsg = await toast(off);
+  ok(/上班打卡完成（離線補傳）|\d\d:\d\d 的上班打卡已經收到了/.test(sentMsg), `補傳成功的提示（${sentMsg}）`);
+  ok(!/等網路補傳/.test(await off.locator('main').innerText()), '補傳完，等補傳的提示不見');
+  ok(await off.evaluate(() => !localStorage.getItem('restaurant-os-live-outbox')), '手機裡的待補傳清空');
+  await offCtx.close();
+  await mgr.reload();
+  await mgr.waitForSelector('#nav a');
+  await mgr.locator('.bell').click();
+  const mgrNote = await mgr.locator('#modal').innerText();
+  ok(/張家豪 離線時 \d\d:\d\d 打卡上班，\d\d:\d\d 連上網路補傳/.test(mgrNote), '店長收到離線補傳的通知');
+  ok((mgrNote.match(/張家豪 離線時/g) || []).length === 1, '重送也只有一筆');
+  await mgr.keyboard.press('Escape');
+
   // 登出 → 回到選人畫面
   await mei.locator('[data-act=account]').click();
   await mei.locator('#modal [data-act=logout]').click();

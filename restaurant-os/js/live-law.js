@@ -19,13 +19,17 @@
   L.daysBetween = (a, b) => Math.round((utc(b) - utc(a)) / 864e5);
 
   // 打卡移到每月的出勤紀錄：[日, 上班分鐘, 下班分鐘或 null, 店長補登 1／0]；請假：[日, 假別, 時數, 狀態]
+  // 沒網路時打卡、連上網路才補傳的（live.js）：1 上班、2 下班、3 都是
+  L.offOf = (x) => (x.offIn ? 1 : 0) + (x.offOut ? 2 : 0);
+  L.offTxt = (off) => (off ? `${['', '上班', '下班', '上下班'][off]}離線補傳` : '');
   L.recArchive = (st, cut, lcut) => {
     const old = st.att.filter((x) => x.date < cut);
     if (old.length) {
       st.attArc = st.attArc || {};
       old.forEach((x) => {
         const p = (st.attArc[x.sid] = st.attArc[x.sid] || {});
-        (p[ymOf(x.date)] = p[ymOf(x.date)] || []).push([ddOf(x.date), x.in, x.out == null ? null : x.out, x.fixedBy ? 1 : 0, ...(x.nb ? [1] : [])]);
+        const off = L.offOf(x);
+        (p[ymOf(x.date)] = p[ymOf(x.date)] || []).push([ddOf(x.date), x.in, x.out == null ? null : x.out, x.fixedBy ? 1 : 0, ...(x.nb || off ? [x.nb ? 1 : 0] : []), ...(off ? [off] : [])]);
       });
     }
     const lold = (st.leaves || []).filter((x) => x.date < lcut);
@@ -77,11 +81,11 @@
   L.attRows = (st, sid, from, to) => {
     const rows = [];
     const arc = (st.attArc || {})[sid] || {};
-    Object.keys(arc).forEach((ym) => arc[ym].forEach(([d, i, o, f, nb]) => {
+    Object.keys(arc).forEach((ym) => arc[ym].forEach(([d, i, o, f, nb, off]) => {
       const date = `${ym}-${pad(d)}`;
-      if (date >= from && date <= to) rows.push({ date, in: i, out: o, fixed: !!f, nb: !!nb });
+      if (date >= from && date <= to) rows.push({ date, in: i, out: o, fixed: !!f, nb: !!nb, off: off || 0 });
     }));
-    st.att.filter((x) => x.sid === sid && x.date >= from && x.date <= to).forEach((x) => rows.push({ date: x.date, in: x.in, out: x.out, fixed: !!x.fixedBy, nb: !!x.nb }));
+    st.att.filter((x) => x.sid === sid && x.date >= from && x.date <= to).forEach((x) => rows.push({ date: x.date, in: x.in, out: x.out, fixed: !!x.fixedBy, nb: !!x.nb, off: L.offOf(x) }));
     const lv = [];
     const larc = (st.lvArc || {})[sid] || {};
     Object.keys(larc).forEach((ym) => larc[ym].forEach(([d, k, h, s]) => { const date = `${ym}-${pad(d)}`; if (date >= from && date <= to) lv.push({ date, kind: k, h, st: s }); }));
@@ -104,7 +108,7 @@
     L.attRows(st, sid, from, to).forEach((r) => {
       const wd = OS.WEEK[L.dowOf(r.date)];
       if (r.leave) lines.push([s ? s.name : sid, r.date, wd, '', '', '', `${L.lvName ? L.lvName(r.leave) : '請假'} ${r.leave.h || ''} 小時`.trim(), ''].map(q).join(','));
-      else lines.push([s ? s.name : sid, r.date, wd, OS.hm(r.in), r.out == null ? '' : OS.hm(r.out), r.h.toFixed(2), '', [r.fixed ? '店長補登' : (r.out == null ? '沒有打下班卡' : ''), r.nb ? '沒休到（休息時間算工時）' : ''].filter(Boolean).join('；')].map(q).join(','));
+      else lines.push([s ? s.name : sid, r.date, wd, OS.hm(r.in), r.out == null ? '' : OS.hm(r.out), r.h.toFixed(2), '', [r.fixed ? '店長補登' : (r.out == null ? '沒有打下班卡' : ''), r.nb ? '沒休到（休息時間算工時）' : '', L.offTxt(r.off)].filter(Boolean).join('；')].map(q).join(','));
     });
     return `﻿${lines.join('\n')}\n`;
   };

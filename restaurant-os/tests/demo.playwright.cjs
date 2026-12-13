@@ -5,6 +5,7 @@
 // 執行：node restaurant-os/tests/demo.playwright.cjs [截圖資料夾]
 const path = require('path');
 const { chromium, devices } = require('playwright');
+const { fixClocks } = require('./e2e-clock.cjs');
 
 const shots = process.argv[2];
 const errors = [];
@@ -34,7 +35,7 @@ const TIMES = ['09:35', '12:15', '15:00', '18:30', '21:05'];
 (async () => {
   const server = await startServer();
   const base = `http://127.0.0.1:${server.address().port}/restaurant-os/index.html`;
-  const browser = await chromium.launch();
+  const browser = fixClocks(await chromium.launch());
   const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 } });
   const page = await ctx.newPage();
   watch(page, '電腦');

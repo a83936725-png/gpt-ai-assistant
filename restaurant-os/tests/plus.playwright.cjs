@@ -9,6 +9,7 @@ const path = require('path');
 const zlib = require('zlib');
 const iconv = require('iconv-lite');
 const { chromium, devices } = require('playwright');
+const { fixClocks } = require('./e2e-clock.cjs');
 const makeXls = require('./xls-make.cjs');
 const L_addDays = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
@@ -76,7 +77,7 @@ const serial = (date) => Math.round((Date.parse(`${date}T00:00:00Z`) - Date.pars
 (async () => {
   const server = await startServer();
   const base = `http://127.0.0.1:${server.address().port}/restaurant-os/index.html`;
-  const browser = await chromium.launch();
+  const browser = fixClocks(await chromium.launch());
   const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, acceptDownloads: true });
   const page = await ctx.newPage();
   watch(page, '電腦');
@@ -546,7 +547,7 @@ const serial = (date) => Math.round((Date.parse(`${date}T00:00:00Z`) - Date.pars
     const res = await E(async () => {
       const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
       const main = document.querySelector('main');
-      const until = async (fn, ms = 3000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const v = fn(); if (v) return v; await sleep(25); } return null; };
+      const until = async (fn, ms = 3000) => { for (let k = 0; k < ms / 25; k += 1) { const v = fn(); if (v) return v; await sleep(25); } return null; }; // 測試時鐘固定，用次數算等多久
       const toGuide = async () => { location.hash = 'guide'; await until(() => main.dataset.v === 'guide' && document.querySelector('#feat')); };
       await toGuide();
       const n = document.querySelectorAll('#feat [data-feat]').length;

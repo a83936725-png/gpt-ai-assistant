@@ -6,7 +6,9 @@
     "dev": "nodemon api/index.js",
     "start": "node api/index.js",
     "test": "jest",
-    "ask": "node scripts/ask.js"
+    "ask": "node scripts/ask.js",
+    "ros:build": "node scripts/ros-build.cjs",
+    "ros:e2e": "node restaurant-os/tests/e2e-all.cjs"
   },
   "dependencies": {
     "@vercel/blob": "^2.8.2",
@@ -24,6 +26,7 @@
     "@babel/preset-env": "^7.20.2",
     "@jest/globals": "^29.3.1",
     "babel-jest": "^29.3.1",
+    "esbuild": "0.25.10",
     "eslint": "^8.29.0",
     "eslint-config-airbnb": "^19.0.4",
     "jest": "^29.3.1",

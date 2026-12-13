@@ -9,6 +9,7 @@
 //   正式網站：FLOW_BASE=https://…/restaurant-os/ node restaurant-os/tests/flow.playwright.cjs（只允許 GET，其他請求一律擋掉）
 const path = require('path');
 const { chromium, devices } = require('playwright');
+const { fixClocks } = require('./e2e-clock.cjs');
 
 const shots = process.argv[2];
 const BASE = process.env.FLOW_BASE || '';
@@ -80,7 +81,7 @@ const csv = (rows) => Buffer.from(`﻿${rows.map((r) => r.join(',')).join('\r\n'
   const server = BASE ? null : await startServer();
   const root = BASE || `http://127.0.0.1:${server.address().port}/restaurant-os/`;
   const url = `${root}index.html?local=1`;
-  const browser = await chromium.launch();
+  const browser = fixClocks(await chromium.launch());
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
   if (BASE) await guard(ctx);
   const page = await ctx.newPage();

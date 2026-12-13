@@ -19,6 +19,8 @@
   const TOKKEY = 'restaurant-os-live-token';
   const ATKEY = 'restaurant-os-live-at'; // 加盟連鎖：上次在哪裡登入（總部或哪一家店）
   const SEENKEY = 'restaurant-os-live-seen';
+  const SRVKEY = 'restaurant-os-live-srv'; // 這台裝置用過伺服器：連不上時顯示「連不上」，不要變成單機模式
+  const OUTKEY = 'restaurant-os-live-outbox'; // 沒網路時先記下的打卡，連上網路再補傳
   const DKEY = 'restaurant-os-demo-v1';
   const DMEKEY = 'restaurant-os-demo-me';
   const DOFFKEY = 'restaurant-os-demo-offset';
@@ -39,6 +41,8 @@
   let picked = null;
   let pickedAt = null; // 加盟連鎖登入：總部（hq）或哪一家店
   let busy = false;
+  let offline = false; // 用過伺服器的裝置現在連不上
+  let flushing = false;
   let toastT = 0;
   let lastFocus = null;
   let lastMin = -1;
@@ -309,9 +313,12 @@
       const r = await fetch('api/config', { cache: 'no-store', signal: ctl.signal });
       clearTimeout(t);
       const j = await r.json().catch(() => null);
-      if (r.ok && j && j.ok) { cfg = j; return server; }
+      if (r.ok && j && j.ok) { cfg = j; localStorage.setItem(SRVKEY, '1'); return server; }
       if (j && j.error === 'no_database') { noDb = true; dbWhere = j; }
-    } catch (e) { /* 沒有伺服器：用這台裝置 */ }
+    } catch (e) {
+      // 連不上（沒網路、太慢）：這台裝置用過伺服器的，顯示「連不上」並可以先記下打卡；不能悄悄改成單機模式（資料會只存在這支手機）
+      if (localStorage.getItem(SRVKEY) || localStorage.getItem(TOKKEY) || navigator.onLine === false) { offline = true; return server; }
+    }
     return local;
   }
 
@@ -326,6 +333,8 @@
   const seenKey = () => (api && api.mode === 'demo' ? demo.seenKey() : SEENKEY);
   const seen = () => { try { return JSON.parse(localStorage.getItem(seenKey())) || {}; } catch (e) { return {}; } };
   function storageNote() {
+    const q = api.mode === 'server' ? outbox().filter((x) => x.me === me) : [];
+    const pend = q.length ? `<p class="banner" data-nowhy>${q.length} 筆打卡等網路補傳：${q.map((x) => `${OFFQ[x.type]} ${hm(L.clock(x.at).min)}`).join('、')}。連上網路會自動送出。</p>` : '';
     if (api.mode === 'demo') return '';
     if (api.mode === 'local' && noDb) {
       const w = dbWhere || {};
@@ -333,8 +342,8 @@
       return `<p class="banner bad">伺服器還沒接資料庫（Vercel KV／Upstash），所以先用單機模式：資料只存在這台裝置。接好資料庫後重新整理，就會變成全店共用。${where}</p>`;
     }
     if (api.mode === 'local') return '<p class="banner">單機模式：資料只存在這台裝置的瀏覽器，換手機看不到。要讓全店手機共用，請把網站部署到伺服器（說明在 docs/LIVE.md）。</p>';
-    if (cfg.persistent === false) return '<p class="banner bad">伺服器還沒接資料庫（Vercel KV／Upstash）：資料可能在伺服器重啟後消失，請先完成設定再正式使用。</p>';
-    return '';
+    if (cfg.persistent === false) return `${pend}<p class="banner bad">伺服器還沒接資料庫（Vercel KV／Upstash）：資料可能在伺服器重啟後消失，請先完成設定再正式使用。</p>`;
+    return pend;
   }
   const curStore = () => (chainInfo ? chainInfo.stores.find((x) => x.id === chainInfo.at) : null);
   function renderTop() {
@@ -434,6 +443,62 @@
       if (box) box.innerHTML = j.places.length ? `<div class="people mt">${j.places.map((p) => `<button class="person" data-act="revPick" data-id="${esc(p.id)}" data-n="${esc(p.name)}"><b>${esc(p.name)}</b><span>${esc(p.addr)}${p.rating ? `・${p.rating} ★（${OS.group(p.count)} 則）` : ''}</span></button>`).join('')}</div>` : '<p class="note">找不到，換個關鍵字試試（店名＋地區）</p>';
     } catch (e) { toast(e.message || '沒有成功，請再試一次'); }
   }
+  /* ---------- 沒網路時的打卡：先記下按的時間，連上網路再補傳（伺服器收 8 小時內的，標「離線補傳」） ---------- */
+  const OFFQ = { clockIn: '上班打卡', clockOut: '下班打卡' };
+  const outbox = () => { try { return JSON.parse(localStorage.getItem(OUTKEY)) || []; } catch (e) { return []; } };
+  const saveOut = (q) => { if (q.length) localStorage.setItem(OUTKEY, JSON.stringify(q)); else localStorage.removeItem(OUTKEY); };
+  function queuePunch(type) {
+    const who = me || localStorage.getItem(MEKEY);
+    if (!who) { toast('沒有網路：連上網路後再登入打卡'); return; }
+    const q = outbox();
+    const last = q.filter((x) => x.me === who).pop();
+    if (last && last.type === type) { toast(`已經記下 ${hm(L.clock(last.at).min)} 的${OFFQ[type]}，連上網路會自動補傳`); return; }
+    const at = Date.now();
+    q.push({ type, at, me: who });
+    saveOut(q);
+    toast(`沒有網路：已記下 ${hm(L.clock(at).min)} 的${OFFQ[type]}，連上網路會自動補傳`);
+    if (offline) offlineScreen(); else if (st) render();
+  }
+  async function flushOut() {
+    if (!api || api.mode !== 'server' || offline || flushing || !me) return;
+    // 同一支手機可能同時有兩個畫面（重新整理的瞬間）：送出前先標「送出中」，15 秒內別的畫面不重送
+    const mine = outbox().filter((x) => x.me === me && !(x.lock > Date.now() - 15000));
+    if (!mine.length) return;
+    flushing = true;
+    const lock = (x, v) => saveOut(outbox().map((y) => (y.at === x.at && y.type === x.type && y.me === x.me ? { ...y, lock: v } : y)));
+    try {
+      for (const x of mine) {
+        let done = true;
+        lock(x, Date.now());
+        try {
+          const res = await api.act(x.type, { at: x.at });
+          take(res);
+          toast(res.msg);
+        } catch (e) {
+          if (!e.status) { done = false; lock(x, 0); break; } // 還是沒網路：下次再送
+          toast(`${OFFQ[x.type]}（${hm(L.clock(x.at).min)}）沒有補傳成功：${e.message}`);
+        }
+        if (done) saveOut(outbox().filter((y) => !(y.at === x.at && y.type === x.type && y.me === x.me)));
+      }
+    } finally { flushing = false; }
+    if (st) render();
+  }
+  function offlineScreen() {
+    st = null; D = null; hq = null;
+    nav.hidden = true;
+    renderTop();
+    const who = localStorage.getItem(MEKEY);
+    const q = outbox().filter((x) => x.me === who);
+    main.innerHTML = `<section class="login"><h1>連不上伺服器</h1><p class="note">現在沒有網路，或網路太慢。店裡的資料都在伺服器上，沒有不見；連上網路會自動重新整理。</p>
+      ${who && localStorage.getItem(TOKKEY) ? `<p class="note mt">急著打卡：先按下面的按鈕，系統記下現在的時間，連上網路後自動補傳（8 小時內有效，店長會看到「離線補傳」）。</p>
+      <div class="mt" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn p big" data-act="offPunch" data-v="clockIn">上班打卡</button><button class="btn big" data-act="offPunch" data-v="clockOut">下班打卡</button></div>` : ''}
+      ${q.length ? `<p class="banner mt" data-nowhy>${q.length} 筆打卡等網路補傳：${q.map((x) => `${OFFQ[x.type]} ${hm(L.clock(x.at).min)}`).join('、')}</p>` : ''}
+      <div class="mt"><button class="btn big" data-act="retryNet">重試</button></div></section>`;
+    // 網路有了但沒觸發 online 事件（例如伺服器剛恢復）：每 30 秒試一次
+    if (!offlineScreen.t) offlineScreen.t = setInterval(() => { fetch('api/config', { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (j && (j.ok || j.error) && !offlineScreen.going) { offlineScreen.going = 1; location.reload(); } }).catch(() => {}); }, 30000);
+  }
+  window.addEventListener('online', () => { if (!offline) sync(); else if (!offlineScreen.going) { offlineScreen.going = 1; location.reload(); } });
+
   function loginScreen() {
     st = null; D = null; me = null; hq = null;
     nav.hidden = true;
@@ -577,6 +642,8 @@
       if (ui.closing && CLOSE_ACT[type]) closeNext(res.msg); else ui.closing = false;
       return true;
     } catch (e) {
+      // 打卡時沒網路：先記下按的時間，連上網路再補傳
+      if (!e.status && api.mode === 'server' && OFFQ[type]) { busy = false; queuePunch(type); return false; }
       toast(e.message || '沒有成功，請再試一次');
       if (e.status === 401) { await refreshCfg(); loginScreen(); }
     } finally { busy = false; }
@@ -815,6 +882,8 @@
         break;
       }
       case 'clockIn': run('clockIn'); break;
+      case 'offPunch': if (d.v === 'clockIn' || sure('確定要打下班卡嗎？')) queuePunch(d.v); break;
+      case 'retryNet': location.reload(); break;
       case 'clockOut': if (sure('確定要打下班卡嗎？')) run('clockOut'); break;
       case 'readNote': run('readNote', { id: d.id }); break;
       case 'noteNew': m(V.noteModal(st, D)); break;
@@ -1092,6 +1161,7 @@
   const typing = () => { const a = document.activeElement; return !!a && main.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName); };
   async function sync() {
     if (!(st || hq) || busy || document.hidden || !modal.hidden || typing()) return;
+    if (outbox().length) await flushOut();
     try {
       const res = await api.session(st ? st.rev : hq ? hq.rev : null);
       if (!res) { await refreshCfg(); loginScreen(); return; }
@@ -1120,10 +1190,14 @@
       OS.lapp = { mode: api.mode, where: api.where };
       if (api === demo) { L.offset = Number(localStorage.getItem(DOFFKEY)) || 0; renderClock(); }
       if (api === local || api === demo) cfg = await api.config();
+      if (offline) { offlineScreen(); return; }
       const res = await api.session().catch(() => null);
       if (res && (res.state || res.hq)) { take(res); route(); } else loginScreen();
+      if (outbox().length) flushOut();
     } finally {
       document.body.classList.remove('booting'); // 就算出錯也要讓畫面顯示出來
+      // 離線快取（sw.js，scripts/ros-build.cjs 產生）：第二次打開用手機裡存的程式，沒網路也打得開
+      if ('serviceWorker' in navigator && (location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname))) navigator.serviceWorker.register('sw.js').catch(() => {});
     }
     setInterval(tick, 15000);
     setInterval(sync, api.mode === 'server' ? 20000 : 60000);

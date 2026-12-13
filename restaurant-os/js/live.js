@@ -565,27 +565,49 @@
   L.notify = notify;
   L.logIt = log;
 
+  /* 離線補傳的打卡（live-app.js：沒網路時先記下按的時間，連上網路再送）：a.at 是按下去的時間（毫秒）。
+     只收 8 小時內、不晚於伺服器現在的時間；紀錄標「離線補傳」，並通知店長按的時間和收到的時間（勞基法第 30 條：出勤要記到分鐘） */
+  L.OFF_MAX = 8 * 3600e3;
+  const punchAt = (a, c) => {
+    if (a.at == null || a.at === '') return { t: c.now, off: false };
+    const at = Math.round(Number(a.at));
+    if (!Number.isFinite(at) || at > c.now.ts + 5 * 60e3 || at < c.now.ts - L.OFF_MAX) no('離線打卡的時間超過 8 小時或不對，請找店長補登');
+    return { t: L.clock(Math.min(at, c.now.ts)), off: true };
+  };
+  const offNote = (st, c, t, name, what) => notify(st, c.now, 'manager', `【出勤】${name} 離線時 ${OS.hm(t.min)} ${what}，${OS.hm(c.now.min)} 連上網路補傳`);
   def('clockIn', 'staff', (st, a, c) => {
-    if (st.att.some((x) => x.sid === c.me && x.out == null && x.date === c.now.date)) no('你已經在上班中');
-    const sh = st.shifts.filter((x) => x.sid === c.me && x.date === c.now.date && !x.draft && x.e > c.now.min - 30).sort((x, y) => Math.abs(x.s - c.now.min) - Math.abs(y.s - c.now.min))[0];
+    const { t, off } = punchAt(a, c);
+    const open = st.att.find((x) => x.sid === c.me && x.out == null && x.date === t.date);
+    // 補傳時已經在上班（網路斷掉前其實已經送到、或手機送了兩次）：當作收到了，不要報錯
+    if (open && off) return `${OS.hm(open.in)} 的上班打卡已經收到了`;
+    if (open) no('你已經在上班中');
+    if (off && st.att.some((x) => x.sid === c.me && x.date === t.date && x.out != null && t.min < x.out)) no('這個時間已經有打卡紀錄，請找店長補登');
+    const sh = st.shifts.filter((x) => x.sid === c.me && x.date === t.date && !x.draft && x.e > t.min - 30).sort((x, y) => Math.abs(x.s - t.min) - Math.abs(y.s - t.min))[0];
     st.seq.att += 1;
-    const late = sh ? Math.max(0, c.now.min - sh.s) : 0;
-    st.att.push({ id: `a${st.seq.att}`, sid: c.me, date: c.now.date, shift: sh ? sh.id : null, in: c.now.min, out: null, late });
+    const late = sh ? Math.max(0, t.min - sh.s) : 0;
+    st.att.push({ id: `a${st.seq.att}`, sid: c.me, date: t.date, shift: sh ? sh.id : null, in: t.min, out: null, late, ...(off ? { offIn: 1 } : {}) });
     const name = c.who.name;
-    const chain = [sh ? `班表 ${OS.hm(sh.s)}–${OS.hm(sh.e)}${late > 5 ? `，遲到 ${late} 分鐘` : late === 0 && sh.s > c.now.min ? `，提早 ${sh.s - c.now.min} 分鐘` : ''}` : '今天沒有排班（臨時支援）'];
-    if (late > 5) notify(st, c.now, 'manager', `【出勤】${name} ${OS.hm(c.now.min)} 到班，遲到 ${late} 分鐘`);
-    if (!sh) notify(st, c.now, 'manager', `【出勤】${name} 沒有排班，${OS.hm(c.now.min)} 打卡上班`);
+    const chain = [sh ? `班表 ${OS.hm(sh.s)}–${OS.hm(sh.e)}${late > 5 ? `，遲到 ${late} 分鐘` : late === 0 && sh.s > t.min ? `，提早 ${sh.s - t.min} 分鐘` : ''}` : '今天沒有排班（臨時支援）'];
+    if (off) { chain.push(`離線補傳：${OS.hm(t.min)} 按的，${OS.hm(c.now.min)} 送到`); offNote(st, c, t, name, '打卡上班'); }
+    if (late > 5) notify(st, c.now, 'manager', `【出勤】${name} ${OS.hm(t.min)} 到班，遲到 ${late} 分鐘`);
+    if (!sh) notify(st, c.now, 'manager', `【出勤】${name} 沒有排班，${OS.hm(t.min)} 打卡上班`);
     log(st, c.now, name, `${name} 打卡上班`, chain);
-    return `${OS.hm(c.now.min)} 上班打卡完成`;
+    return `${OS.hm(t.min)} 上班打卡完成${off ? '（離線補傳）' : ''}`;
   });
   def('clockOut', 'staff', (st, a, c) => {
+    const { t, off } = punchAt(a, c);
     const x = st.att.filter((y) => y.sid === c.me && y.out == null).sort((p, q) => (p.date + p.in).localeCompare(q.date + q.in)).pop();
+    const done = !x && off && st.att.filter((y) => y.sid === c.me && y.date === t.date && y.out != null).sort((p, q) => p.in - q.in).pop();
+    if (done) return `${OS.hm(done.out)} 的下班打卡已經收到了`;
     if (!x) no('你還沒打卡上班');
-    if (x.date !== c.now.date) no(`${L.md(x.date)} 的上班沒有打下班卡，請店長補登`);
-    x.out = c.now.min;
+    if (x.date !== t.date) no(`${L.md(x.date)} 的上班沒有打下班卡，請店長補登`);
+    if (t.min < x.in) no('下班時間早於上班時間，請找店長補登');
+    x.out = t.min;
+    if (off) x.offOut = 1;
     const h = OS.workH({ s: x.in, e: x.out });
-    log(st, c.now, c.who.name, `${c.who.name} 打卡下班`, [`${OS.hm(x.in)}–${OS.hm(x.out)}，有薪工時 ${h.toFixed(1)} 小時`]);
-    return `下班打卡完成，今天 ${h.toFixed(1)} 小時`;
+    log(st, c.now, c.who.name, `${c.who.name} 打卡下班`, [`${OS.hm(x.in)}–${OS.hm(x.out)}，有薪工時 ${h.toFixed(1)} 小時`, ...(off ? [`離線補傳：${OS.hm(t.min)} 按的，${OS.hm(c.now.min)} 送到`] : [])]);
+    if (off) offNote(st, c, t, c.who.name, '打卡下班');
+    return `下班打卡完成，今天 ${h.toFixed(1)} 小時${off ? '（離線補傳）' : ''}`;
   });
   def('fixAtt', 'manager', (st, a, c) => {
     const x = st.att.find((y) => y.id === a.id) || no('找不到這筆打卡');

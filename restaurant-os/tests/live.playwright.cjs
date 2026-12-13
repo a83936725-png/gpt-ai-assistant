@@ -411,6 +411,8 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   const queued = await toast(off);
   ok(/沒有網路：已記下 \d\d:\d\d 的上班打卡，連上網路會自動補傳/.test(queued), `沒網路打卡先記下（${queued}）`);
   ok(/1 筆打卡等網路補傳：上班打卡 \d\d:\d\d/.test(await off.locator('main .banner').first().innerText()), '畫面上方寫等補傳的打卡');
+  // 截圖給總覽用：測試伺服器沒接資料庫的紅色提醒跟這個功能無關，拍照時藏起來
+  if (shots) { await off.evaluate(() => { window.scrollTo(0, 0); document.querySelectorAll('main .banner.bad').forEach((x) => { x.hidden = true; }); }); await off.waitForTimeout(500); await off.screenshot({ path: `${shots}/14a-offline-queued.png`, clip: { x: 0, y: 0, width: 390, height: 664 } }); }
   await off.locator('#flow [data-act=clockIn]').click();
   await off.waitForTimeout(150);
   ok(/已經記下/.test(await toast(off)), '再按一次不會重複記');
@@ -419,7 +421,7 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   const offTxt = await off.locator('main').innerText();
   ok(/連不上伺服器/.test(offTxt) && /1 筆打卡等網路補傳/.test(offTxt) && !/單機模式/.test(offTxt), '沒網路重新打開：用手機裡存的程式，顯示連不上、不是單機模式');
   ok(await off.locator('[data-act=offPunch][data-v=clockOut]').count() === 1, '連不上時也按得到打卡');
-  await shot(off, '14-offline-phone');
+  if (shots) { await off.waitForTimeout(500); await off.screenshot({ path: `${shots}/14b-offline-screen.png`, clip: { x: 0, y: 0, width: 390, height: 664 } }); }
   const sent = off.waitForResponse((r) => /\/api\/action$/.test(r.url()) && r.request().method() === 'POST', { timeout: 15000 });
   await offCtx.setOffline(false);
   ok((await sent).status() === 200, '連上網路自動補傳');

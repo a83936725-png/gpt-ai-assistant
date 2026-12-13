@@ -454,6 +454,20 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   const ndBanner = await nd.locator('.banner.bad').first().innerText();
   ok(/單機模式/.test(ndBanner) && /shop\.example\.app/.test(ndBanner) && /Production/.test(ndBanner) && /AbCd1234/.test(ndBanner), '沒接資料庫時提醒寫出專案、環境和部署');
   await shot(nd, '13-no-database-phone');
+  // 單機模式的資料就在這台裝置：沒網路照常用，不會顯示「連不上伺服器」
+  await nd.fill('#su-store', '單機測試店');
+  await nd.fill('#su-name', '單機老闆');
+  await nd.fill('#su-pin', '5678');
+  await nd.fill('#su-pin2', '5678');
+  await nd.locator('[data-form=setup] button[type=submit]').click();
+  await nd.waitForSelector('#nav a');
+  await nd.evaluate(() => navigator.serviceWorker.ready);
+  await ndCtx.unroute(/\/restaurant-os\/api\/config/);
+  await ndCtx.setOffline(true);
+  await nd.reload();
+  await nd.waitForSelector('#nav a, [data-act=retryNet], [data-act=pick]');
+  const ndOff = await nd.locator('main').innerText();
+  ok(!/連不上伺服器/.test(ndOff) && /單機模式/.test(ndOff), `單機模式沒網路照常用（${ndOff.slice(0, 40)}）`);
   await ndCtx.close();
 
   await browser.close();

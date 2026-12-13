@@ -317,7 +317,9 @@
       if (j && j.error === 'no_database') { noDb = true; dbWhere = j; }
     } catch (e) {
       // 連不上（沒網路、太慢）：這台裝置用過伺服器的，顯示「連不上」並可以先記下打卡；不能悄悄改成單機模式（資料會只存在這支手機）
-      if (localStorage.getItem(SRVKEY) || localStorage.getItem(TOKKEY) || navigator.onLine === false) { offline = true; return server; }
+      if (localStorage.getItem(SRVKEY) || localStorage.getItem(TOKKEY)) { offline = true; return server; }
+      // 單機模式的資料本來就在這台裝置：照常用；什麼都還沒有的新裝置沒網路，先說連不上
+      if (!localStorage.getItem(LKEY) && navigator.onLine === false) { offline = true; return server; }
     }
     return local;
   }

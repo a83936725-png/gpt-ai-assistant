@@ -10,3 +10,8 @@ restaurant-os/README.md
 restaurant-os/.eslintrc.cjs
 # 動畫範本（Manim）是在自己電腦上產生影片的工具，不上線
 restaurant-os/anim
+# 預約成交中樞: tests and internal docs are not deployed
+booking-os/tests
+booking-os/docs
+booking-os/README.md
+booking-os/.eslintrc.cjs

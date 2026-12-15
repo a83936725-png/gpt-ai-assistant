@@ -53,6 +53,13 @@ app.use('/restaurant-os', (req, res, next) => {
 });
 app.use('/restaurant-os', express.static(path.join(process.cwd(), 'restaurant-os')));
 
+// 預約成交中樞：課程／顧問預約與成交的試用版網站（資料存在瀏覽器），測試與文件不公開
+app.use('/booking-os', (req, res, next) => {
+  if (/^\/(tests|docs)(\/|$)|\.(md|cjs|mjs)$|(^|\/)\./i.test(req.path)) { res.sendStatus(404); return; }
+  next();
+});
+app.use('/booking-os', express.static(path.join(process.cwd(), 'booking-os')));
+
 // The customer service knowledge base, for the staff Q&A page on the expo SOP site. It holds only
 // what the bot already tells customers, so any site may read it.
 app.get('/knowledge.json', (req, res) => {

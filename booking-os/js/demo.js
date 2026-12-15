@@ -113,6 +113,14 @@
         // 預約完 4 分鐘，在 LINE 傳預約碼完成綁定（已經綁過的人不用再傳）
         if (extra.line !== false && !r.c.lineUid) BK.receive(st, uid(), `你好，我的預約碼是 ${r.b.code}`, name, now + 4 * MIN);
       });
+      // 高意願名單：COCO 通常 20–60 分鐘內打電話（extra.call 可以改時間，false 就是還沒聯絡）
+      if (extra.call !== false) {
+        at(createdAt + (extra.call || 20 + (name.charCodeAt(0) % 5) * 10) * MIN, (now) => {
+          const c = people[name];
+          const t = c && st.tasks.find((x) => x.kind === 'hot' && !x.done && x.customerId === c.id);
+          if (t) BK.note(st, c.id, '已打電話：確認預約時間和想談的重點', t.staffId, now);
+        });
+      }
       // 大部分人收到前一天提醒後會按「確認出席」；沒出席的人通常沒按
       if ((serviceId === 'eve' || serviceId === 'advisor') && extra.confirm !== false) say(name, startAt - DAY + 25 * MIN, '確認出席');
     };
@@ -170,7 +178,7 @@
     book('陳怡君', 'eve', 'coco', e9, e9 - 2 * DAY, { confirm: false });
     done('陳怡君', 'eve', e9, (b, now) => BK.noshow(st, b.id, now));
     const e10 = day(-1, '19:30');
-    book('鄭宇辰', 'eve', 'wayne', e10, e10 - DAY, { confirm: false });
+    book('鄭宇辰', 'eve', 'wayne', e10, e10 - DAY, { confirm: false, call: 190 });
     done('鄭宇辰', 'eve', e10, (b, now) => BK.noshow(st, b.id, now));
     say('鄭宇辰', day(-1, '21:30'), '抱歉剛剛臨時加班沒上線，可以再約一次嗎？');
 
@@ -181,7 +189,7 @@
     book('洪建宏', 'eve', 'coco', day(0, '19:30'), day(-1, '16:45'), { line: false, email: 'hong@example.com' });
 
     // —— 接下來幾天
-    book('曾若瑜', 'eve', 'coco', day(1, '11:30'), day(-1, '22:15'), { quiz: [2, 2, 1, 1, 1] });
+    book('曾若瑜', 'eve', 'coco', day(1, '11:30'), day(-1, '22:15'), { quiz: [2, 2, 1, 1, 1], call: false });
     at(day(0, '08:10'), (now) => { const b = bk('曾若瑜', 'eve', day(1, '11:30')); if (b && now < realNow) BK.submitForm(st, b.code, FORMS.曾若瑜, now); });
     book('邱俊傑', 'eve', 'wayne', day(1, '14:00'), day(-1, '07:40'), { quiz: [3, 3, 2, 2, 2] });
     // 蕭志偉先約明天，晚上自己點 LINE 裡的連結改到後天
@@ -229,9 +237,38 @@
     BK.tick(st, realNow); deliver();
     // 教練、客服的未完成待辦，留一件打勾的示範
     // 一天以前的待辦，客服都處理完了
-    st.tasks.forEach((x) => { if (x.at < realNow - DAY && x.kind) { x.done = true; x.doneAt = x.at + 2 * HOUR; x.doneBy = 'mei'; } });
+    st.tasks.forEach((x) => { if (x.at < realNow - DAY && x.kind && x.kind !== 'hot') { x.done = true; x.doneAt = x.at + 2 * HOUR; x.doneBy = 'mei'; } });
+    auditLog(st, realNow, day);
     st.demo = true;
     return st;
+  }
+
+  // 資安：過去一週的操作紀錄（上班時間看客戶資料、匯出、匯入、群發；還有一次深夜大量查看，示範異常提醒）
+  function auditLog(st, realNow, day) {
+    const list = st.customers.filter((c) => !c.erased);
+    const rows = [];
+    const add = (at, x) => { if (at < realNow) rows.push([at, x]); };
+    // 一筆測試資料建好又刪掉
+    const tc = BK.upsert(st, { name: '測試帳號', phone: '0900-000-111', source: '其他' }, day(-6, '10:00')).c;
+    BK.erase(st, tc.id, 'kim', '測試資料', day(-6, '10:30'));
+    const who = { kim: 3, coco: 7, wayne: 5, mei: 9 };
+    for (let d = -6; d <= 0; d += 1) {
+      Object.entries(who).forEach(([by, n], k) => {
+        for (let j = 0; j < n; j += 1) {
+          const c = list[(j * 5 + k * 3 + (d + 7) * 7) % list.length];
+          add(day(d, '10:00') + (k * 11 + j * 41) * MIN, { by, act: 'view', customerId: c.id });
+        }
+      });
+    }
+    add(day(-4, '15:12'), { by: 'wayne', act: 'reveal', customerId: list[3].id, text: '手機' });
+    add(day(-1, '11:05'), { by: 'wayne', act: 'reveal', customerId: list[8].id, text: '手機' });
+    add(day(-5, '11:20'), { by: 'mei', act: 'import', text: '名單 12 列（新增 9、合併 3）', n: 12 });
+    add(day(-3, '10:20'), { by: 'kim', act: 'export', text: '完整備份' });
+    add(day(-2, '20:05'), { by: 'coco', act: 'broadcast', text: '說明會邀請：諮詢完沒成交', n: 4 });
+    add(day(-1, '18:10'), { by: 'kim', act: 'export', text: '預約問卷回覆 24 份', n: 24 });
+    // 前天深夜，小美 45 分鐘內打開 22 位客戶
+    for (let j = 0; j < Math.min(22, list.length); j += 1) add(day(-2, '23:05') + j * 2 * MIN, { by: 'mei', act: 'view', customerId: list[j].id });
+    rows.sort((a, b) => a[0] - b[0]).forEach(([at, x]) => (x.act === 'view' ? BK.logView(st, x.by, x.customerId, at) : BK.log(st, x, at)));
   }
 
   root.BKDemo = { seed };

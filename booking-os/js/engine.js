@@ -285,6 +285,12 @@
       },
     ],
     hours: { days: [1, 2, 3, 4, 5, 6], slots: ['10:00', '11:30', '14:00', '15:30', '19:30'], seminar: [[3, '19:30'], [6, '14:00']] },
+    // 高意願名單自動派給成交師；其他名單照「約誰就誰負責」或輪流分配
+    routing: {
+      on: true, revenue: 'r3', budget: 'b2', match: 'any', to: 'coco', hours: 2, boss: true, rest: 'host', restTo: ['coco'],
+    },
+    // 資安：哪些身分看到遮蔽的手機和 Email（要按「顯示」才看得到，會留紀錄）、哪些身分可以匯出（老闆一定可以）
+    privacy: { mask: ['consultant'], export: [], burst: 20 },
     products: [
       { id: 'course', name: '創業大課', price: 39800 },
       { id: 'social', name: '社群課', price: 12800 },
@@ -294,7 +300,7 @@
 
   BK.blank = (now) => ({
     v: 1,
-    rev: 3,
+    rev: 4,
     seq: 0,
     createdAt: now,
     settings: BK.defaults(),
@@ -302,6 +308,7 @@
     scripts: SCRIPTS.map((s) => ({ ...s, lines: [...s.lines] })),
     replies: REPLIES.map((r) => ({ ...r })),
     forms: { book: BK.formDefaults('book'), pre: BK.formDefaults('pre') },
+    audit: [],
     customers: [],
     bookings: [],
     events: [],
@@ -497,7 +504,6 @@
     }
     if (problem) c.problem = problem; else if (quiz && quiz.problem) c.problem = quiz.problem;
     if (BK.REVENUE.some((r) => r.id === x.revenue)) c.revenue = x.revenue;
-    if (!c.owner && !sv.fixed) c.owner = staffId; // 第一次約誰，之後的 LINE 就先由誰負責
     const b = {
       id: nid(st, 'b'), code: newCode(st), customerId: c.id, serviceId: sv.id, staffId, startAt: at, createdAt: now, status: 'booked', result: '', goal: clean(x.goal, 300), group: clean(x.group, 20),
     };
@@ -509,6 +515,9 @@
       const brief = BK.questions(st, 'book', sv.id).filter((q) => q.type === 'single' && intake[q.id]).map((q) => intake[q.id]).slice(0, 4).join('・');
       event(st, c, now, 'intake', `填了預約問卷${brief ? `：${brief}` : ''}`, { bookingId: b.id });
     }
+    BK.route(st, c, now, b.id);
+    // 沒有自動分配的：第一次約誰，之後的 LINE 就先由誰負責
+    if (!c.owner && !sv.fixed) { c.owner = staffId; c.ownerAuto = true; }
     if (c.stage !== 'won') setStage(st, c, 'booked', now);
     return { b, c };
   };
@@ -656,7 +665,7 @@
     const c = BK.cust(st, cId) || oops('找不到這位客戶');
     const s = staffId ? BK.staff(st, staffId) || oops('找不到這位同事') : null;
     if ((c.owner || '') === (staffId || '')) return c;
-    c.owner = s ? s.id : '';
+    c.owner = s ? s.id : ''; c.ownerAuto = false;
     event(st, c, now, 'assign', s ? `負責人改成 ${s.name}` : '取消負責人');
     return c;
   };
@@ -664,7 +673,8 @@
     st.replies = (list || []).map((r, i) => ({ id: r.id || `q${Date.now().toString(36)}${i}`, title: clean(r.title, 20), text: clean(r.text, 1000) })).filter((r) => r.title && r.text).slice(0, 30);
     return st.replies;
   };
-  BK.sendLine = (st, cId, text, staffId, now) => {
+  // bulk：群發不算「聯絡過」高意願名單
+  BK.sendLine = (st, cId, text, staffId, now, bulk) => {
     const c = BK.cust(st, cId) || oops('找不到這位客戶');
     if (!c.lineUid || c.blocked) oops('這位客戶還沒綁定 LINE，請改用電話聯絡');
     const t = clean(text, 2000);
@@ -674,6 +684,7 @@
     };
     st.messages.push(m);
     c.lastAt = now;
+    if (!bulk) contacted(st, c.id, staffId, now);
     return m;
   };
 
@@ -775,6 +786,7 @@
       if (p) c.problem = p.id;
     }
     event(st, c, now, 'form', `${again ? '更新' : '填好'}課前表單（${BK.svc(st, b.serviceId).name}）`, { bookingId: b.id });
+    BK.route(st, c, now, b.id);
     if (again) delete st.fired[`r14:${b.id}`];
     return b;
   };
@@ -859,6 +871,7 @@
   BK.note = (st, cId, text, staffId, now) => {
     const c = BK.cust(st, cId) || oops('找不到這位客戶');
     const t = clean(text, 500) || oops('請輸入備註');
+    contacted(st, c.id, staffId, now);
     return event(st, c, now, 'note', `${(BK.staff(st, staffId) || {}).name || ''} 備註：${t}`);
   };
 
@@ -957,6 +970,15 @@
         }
         st.fired[key] = now;
       });
+    });
+    // 高意願名單超過時間還沒聯絡：通知老闆一次
+    st.tasks.forEach((t) => {
+      if (t.kind !== 'hot' || t.done || t.late || !t.due || now < t.due) return;
+      t.late = now;
+      const c = BK.cust(st, t.customerId); const boss = st.settings.staff.find((x) => x.role === 'boss');
+      if (c && boss && boss.id !== t.staffId) {
+        out.push(staffMsg(st, boss.id, `高意願名單 ${c.name} 派給 ${(BK.staff(st, t.staffId) || {}).name || ''} 已經超過 ${t.hours} 小時，還沒聯絡。`, { customerId: c.id, kind: 'late' }, now));
+      }
     });
     return out;
   };
@@ -1066,6 +1088,7 @@
     { id: 'open', name: '諮詢完沒成交', test: (c) => c.stage === 'consulted' || c.stage === 'nurture' },
     { id: 'big', name: '營業額千萬以上', test: (c) => c.revenue === 'r3' || c.revenue === 'r4' },
     { id: 'budget', name: '願意投資 15 萬以上', test: (c) => c.budget === 'b2' || c.budget === 'b3' },
+    { id: 'hot', name: '高意願名單', test: (c) => !!c.hot },
     { id: 'won', name: '已成交學員', test: (c) => c.stage === 'won' },
   ];
   // 先成交這些人：還沒成交的，照分數排
@@ -1122,6 +1145,7 @@
       noshow: done.length ? done.filter((b) => b.status === 'noshow').length / done.length : 0,
       lineRate: cs.length ? cs.filter((c) => c.lineUid).length / cs.length : 0,
       autoSent: st.messages.filter((m) => m.ruleId && m.at >= from && m.to === 'customer').length,
+      hot: hotStats(st, from, now),
       byStaff,
       bySource,
       lost,
@@ -1325,7 +1349,190 @@
       if (!st.forms) st.forms = { book: BK.formDefaults('book'), pre: BK.formDefaults('pre') };
       st.rev = 3;
     }
+    if (st.rev < 4) {
+      const d = BK.defaults();
+      if (!st.settings.routing) st.settings.routing = d.routing;
+      if (!st.settings.privacy) st.settings.privacy = d.privacy;
+      if (!st.audit) st.audit = [];
+      st.rev = 4;
+    }
     return st;
+  };
+
+  /* ---------- 名單分配：高意願名單自動派給成交師 ---------- */
+  const lvl = (list, id) => list.findIndex((x) => x.id === id);
+  // 照設定判斷是不是高意願名單，回傳原因（不是就回傳空陣列）
+  BK.hotWhy = (st, c) => {
+    const R = st.settings.routing;
+    if (!R || !c) return [];
+    const why = []; const checks = [];
+    if (R.revenue) {
+      const ok = !!c.revenue && lvl(BK.REVENUE, c.revenue) >= lvl(BK.REVENUE, R.revenue);
+      checks.push(ok); if (ok) why.push(`年營業額 ${BK.revenueName(c.revenue)}`);
+    }
+    if (R.budget) {
+      const ok = !!c.budget && c.budget !== 'bx' && lvl(BK.BUDGET, c.budget) >= lvl(BK.BUDGET, R.budget);
+      checks.push(ok); if (ok) why.push(`願意投資 ${BK.budgetName(c.budget)}`);
+    }
+    if (!checks.length) return [];
+    return (R.match === 'all' ? checks.every(Boolean) : checks.some(Boolean)) ? why : [];
+  };
+  const active = (st, id) => { const s = BK.staff(st, id); return s && s.active !== false ? s : null; };
+  // 新預約、填問卷之後呼叫：高意願的派給成交師並開限時待辦；其他照設定分配
+  BK.route = (st, c, now, bookingId) => {
+    const R = st.settings.routing;
+    if (!R || !R.on || !c || c.erased) return null;
+    const why = BK.hotWhy(st, c);
+    if (why.length && !c.hot) {
+      // 有人手動指派過就尊重那個人，不然派給設定的成交師
+      const s = (!c.ownerAuto && active(st, c.owner)) || active(st, R.to) || active(st, c.owner);
+      if (!s) return null;
+      if (c.owner !== s.id) { c.owner = s.id; c.ownerAuto = true; }
+      c.hot = { at: now, why, to: s.id };
+      const base = { customerId: c.id, bookingId: bookingId || '' };
+      event(st, c, now, 'hot', `高意願名單（${why.join('、')}），派給 ${s.name}，${R.hours} 小時內聯絡`, base);
+      task(st, {
+        ...base, role: s.role, staffId: s.id, kind: 'hot', due: now + R.hours * HOUR, hours: R.hours, title: `高意願名單：${c.name}（${why.join('、')}），${R.hours} 小時內打電話或傳 LINE`,
+      }, now);
+      staffMsg(st, s.id, `高意願名單：${c.name}（${why.join('、')}）剛預約，請在 ${R.hours} 小時內聯絡。`, { ...base, kind: 'hot' }, now);
+      const boss = st.settings.staff.find((x) => x.role === 'boss');
+      if (R.boss && boss && boss.id !== s.id) staffMsg(st, boss.id, `新的高意願名單：${c.name}（${why.join('、')}），已派給 ${s.name}。`, { ...base, kind: 'hot' }, now);
+      return { hot: true, to: s.id };
+    }
+    if (c.owner || R.rest !== 'round') return null;
+    const list = (R.restTo || []).map((id) => active(st, id)).filter(Boolean);
+    if (!list.length) return null;
+    st.rr = (st.rr || 0) + 1;
+    const s = list[(st.rr - 1) % list.length];
+    c.owner = s.id; c.ownerAuto = true;
+    event(st, c, now, 'assign', `自動分配：負責人 ${s.name}`);
+    return { hot: false, to: s.id };
+  };
+  // 傳 LINE 或寫備註，就算聯絡過了
+  function contacted(st, cId, staffId, now) {
+    st.tasks.forEach((t) => {
+      if (t.kind === 'hot' && !t.done && t.customerId === cId) { t.done = true; t.doneAt = now; t.doneBy = staffId || t.staffId; }
+    });
+  }
+  function hotStats(st, from, now) {
+    const ts = st.tasks.filter((t) => t.kind === 'hot' && t.at >= from);
+    const done = ts.filter((t) => t.done);
+    return {
+      n: ts.length,
+      done: done.length,
+      avgMin: done.length ? Math.round(done.reduce((sum, t) => sum + (t.doneAt - t.at), 0) / done.length / MIN) : 0,
+      late: ts.filter((t) => (t.done ? t.doneAt : now) > t.due).length,
+    };
+  }
+  BK.saveRouting = (st, x) => {
+    const ids = st.settings.staff.map((s) => s.id);
+    const R = {
+      on: !!x.on,
+      revenue: BK.REVENUE.some((r) => r.id === x.revenue) ? x.revenue : '',
+      budget: BK.BUDGET.some((r) => r.id === x.budget && r.id !== 'bx') ? x.budget : '',
+      match: x.match === 'all' ? 'all' : 'any',
+      to: ids.includes(x.to) ? x.to : oops('請選擇要派給誰'),
+      hours: Math.round(Number(x.hours)),
+      boss: !!x.boss,
+      rest: x.rest === 'round' ? 'round' : 'host',
+      restTo: [...new Set((x.restTo || []).filter((id) => ids.includes(id)))],
+    };
+    if (!(R.hours >= 1 && R.hours <= 72)) oops('聯絡時間請填 1 到 72 小時');
+    if (R.on && !R.revenue && !R.budget) oops('至少要設一個條件：年營業額或投資意願');
+    if (R.rest === 'round' && !R.restTo.length) oops('請勾選要輪流分配的人');
+    st.settings.routing = R;
+    return R;
+  };
+
+  /* ---------- 資安：操作紀錄、遮蔽、匯出權限、刪除個資 ---------- */
+  BK.AUDIT = {
+    view: '查看客戶資料', reveal: '看完整手機／Email', export: '匯出資料', import: '匯入資料', broadcast: '群發 LINE', erase: '刪除個資', perm: '改權限', restore: '還原備份',
+  };
+  const AUDIT_MAX = 5000;
+  BK.log = (st, x, now) => {
+    if (!st.audit) st.audit = [];
+    if (!BK.AUDIT[x.act]) oops('不認得的操作');
+    const e = {
+      id: nid(st, 'a'), at: now, by: x.by || '', act: x.act, customerId: x.customerId || '', text: clean(x.text, 200), n: Number(x.n) || 0,
+    };
+    st.audit.push(e);
+    if (st.audit.length > AUDIT_MAX) st.audit.splice(0, st.audit.length - AUDIT_MAX);
+    return e;
+  };
+  // 同一個人 30 分鐘內重複打開同一位客戶，只記一次
+  BK.logView = (st, by, cId, now) => {
+    const last = (st.audit || []).slice(-200).reverse().find((a) => a.act === 'view' && a.by === by && a.customerId === cId);
+    if (last && now - last.at < 30 * MIN) return null;
+    return BK.log(st, { by, act: 'view', customerId: cId }, now);
+  };
+  BK.masked = (st, role) => role !== 'boss' && ((st.settings.privacy || {}).mask || []).includes(role);
+  BK.canExport = (st, role) => role === 'boss' || ((st.settings.privacy || {}).export || []).includes(role);
+  BK.savePrivacy = (st, x) => {
+    const roles = ['closer', 'consultant', 'cs'];
+    const burst = Math.round(Number(x.burst));
+    if (!(burst >= 5 && burst <= 500)) oops('提醒門檻請填 5 到 500 位');
+    st.settings.privacy = { mask: roles.filter((r) => (x.mask || []).includes(r)), export: roles.filter((r) => (x.export || []).includes(r)), burst };
+    return st.settings.privacy;
+  };
+  // 異常：1 小時內看了很多位客戶、下班時間看或匯出客戶資料
+  BK.ALERT = { night: [23, 7] };
+  BK.alerts = (st, now, days = 7) => {
+    const from = now - days * DAY; const out = [];
+    const name = (id) => (BK.staff(st, id) || {}).name || id;
+    const log = (st.audit || []).filter((a) => a.at >= from && a.at <= now);
+    const people = [...new Set(log.map((a) => a.by))];
+    people.forEach((by) => {
+      const views = log.filter((a) => a.by === by && (a.act === 'view' || a.act === 'reveal')).sort((a, b) => a.at - b.at);
+      for (let i = 0; i < views.length; i += 1) {
+        const win = views.filter((a) => a.at >= views[i].at && a.at < views[i].at + HOUR);
+        const n = new Set(win.map((a) => a.customerId)).size;
+        if (n >= ((st.settings.privacy || {}).burst || 20)) {
+          out.push({
+            by, at: views[i].at, kind: 'burst', text: `${name(by)} 在 ${BK.fmt(views[i].at)} 起 1 小時內看了 ${n} 位客戶的資料`,
+          });
+          i = views.indexOf(win[win.length - 1]);
+        }
+      }
+      const night = log.filter((a) => a.by === by && ['view', 'reveal', 'export'].includes(a.act) && (new Date(a.at).getHours() >= BK.ALERT.night[0] || new Date(a.at).getHours() < BK.ALERT.night[1]));
+      const nights = {};
+      night.forEach((a) => { const k = BK.dayKey(a.at - BK.ALERT.night[1] * HOUR); (nights[k] = nights[k] || []).push(a); });
+      Object.values(nights).forEach((list) => out.push({
+        by, at: list[0].at, kind: 'night', text: `${name(by)} 在下班時間（${BK.fmt(list[0].at)}）查看或匯出客戶資料 ${list.length} 次`,
+      }));
+    });
+    return out.sort((a, b) => b.at - a.at);
+  };
+  // 刪除個資（個資法：當事人要求刪除）。成交金額、來源、階段留著給報表，能認出人的全部清掉
+  BK.ERASE = ['客戶要求刪除', '重複的資料', '測試資料', '其他'];
+  BK.erase = (st, cId, by, reason, now) => {
+    const c = BK.cust(st, cId) || oops('找不到這位客戶');
+    if (c.erased) oops('這位客戶的個資已經刪除了');
+    const why = BK.ERASE.includes(reason) ? reason : oops('請選擇刪除原因');
+    st.bookings.filter((b) => b.customerId === c.id).forEach((b) => {
+      if (b.status === 'booked' && b.startAt > now) { b.status = 'cancelled'; b.outcomeAt = now; }
+      delete b.intake; delete b.form; b.goal = ''; b.note = '';
+    });
+    st.messages = st.messages.filter((m) => !(m.customerId === c.id && m.status === 'queued'));
+    st.messages.forEach((m) => { if (m.customerId === c.id) { m.text = '（已刪除）'; delete m.quick; } });
+    st.meetings = st.meetings.filter((m) => m.customerId !== c.id);
+    st.events.forEach((e) => { if (e.customerId === c.id) e.text = '（個資已刪除）'; });
+    st.tasks.forEach((t) => {
+      if (t.customerId !== c.id) return;
+      if (!t.done) { t.done = true; t.doneAt = now; t.doneBy = by; }
+      t.title = '（已刪除）'; t.text = '';
+    });
+    const keep = {
+      id: c.id, createdAt: c.createdAt, lastAt: c.lastAt, stage: c.stage, source: c.source,
+    };
+    const no = st.customers.filter((x) => x.erased).length + 1;
+    Object.keys(c).forEach((k) => { delete c[k]; });
+    Object.assign(c, keep, {
+      name: `已刪除的客戶 #${no}`, phone: '', email: '', lineUid: '', tags: [], fields: {}, blocked: true, erased: { at: now, by, reason: why },
+    });
+    BK.log(st, {
+      by, act: 'erase', customerId: c.id, text: `原因：${why}`,
+    }, now);
+    return c;
   };
 
   /* ---------- 給工程師的資料檢查 ---------- */

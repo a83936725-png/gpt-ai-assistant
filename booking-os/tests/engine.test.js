@@ -319,6 +319,7 @@ describe('確認出席、改約、LINE 收件匣、診斷', () => {
     st.rev = 1;
     delete st.replies;
     delete st.forms;
+    delete st.audit; delete st.settings.routing; delete st.settings.privacy;
     st.rules = st.rules.filter((r) => r.id !== 'r18');
     const r3 = st.rules.find((r) => r.id === 'r3');
     delete r3.confirm; r3.text = '{姓名} 提醒你：明天 {時間}';
@@ -334,7 +335,10 @@ describe('確認出席、改約、LINE 收件匣、診斷', () => {
     expect(st.replies.length).toBeGreaterThan(0);
     expect(st.forms.book.questions.length).toBeGreaterThan(0);
     expect(st.forms.pre.questions.map((q) => q.id)).toContain('pain');
-    expect(st.rev).toBe(3);
+    expect(st.settings.routing).toMatchObject({ on: true, to: 'coco' });
+    expect(st.settings.privacy.mask).toEqual(['consultant']);
+    expect(st.audit).toEqual([]);
+    expect(st.rev).toBe(4);
   });
 });
 
@@ -417,6 +421,142 @@ describe('預約問卷與課前問卷', () => {
   });
 });
 
+describe('高意願名單自動分配', () => {
+  const hotIntake = {
+    revenue: '1000–2000 萬', role: '負責人', budget: '50 萬以上',
+  };
+  const smallIntake = { revenue: '100 萬以下', role: '負責人', budget: '5 萬以下' };
+
+  test('營業額千萬以上或願意投資 15 萬以上：派給 COCO、開限時待辦、通知 COCO 和 KIM', () => {
+    const st = fresh();
+    const { c, b } = book(st, { staffId: 'wayne', intake: hotIntake });
+    expect(c.owner).toBe('coco');
+    expect(c.hot.why).toEqual(['年營業額 1000–2000 萬', '願意投資 50 萬以上']);
+    const t = st.tasks.find((x) => x.kind === 'hot');
+    expect(t).toMatchObject({
+      staffId: 'coco', role: 'closer', customerId: c.id, bookingId: b.id, due: MON + 2 * HOUR,
+    });
+    expect(st.messages.filter((m) => m.kind === 'hot').map((m) => m.staffId).sort()).toEqual(['coco', 'kim']);
+    expect(BK.SEGMENTS.find((x) => x.id === 'hot').test(c)).toBe(true);
+    // 同一位再預約，不會再派一次
+    book(st, { staffId: 'wayne', startAt: at(2, '14:00'), intake: hotIntake });
+    expect(st.tasks.filter((x) => x.kind === 'hot')).toHaveLength(1);
+  });
+
+  test('不符合條件：照原本的做法，約誰就由誰負責；改成輪流分配就輪流', () => {
+    const st = fresh();
+    const a = book(st, { staffId: 'wayne', intake: smallIntake });
+    expect(a.c.owner).toBe('wayne');
+    expect(a.c.hot).toBeUndefined();
+    BK.saveRouting(st, { ...st.settings.routing, rest: 'round', restTo: ['mei', 'coco'] });
+    const owners = ['0912-555-801', '0912-555-802', '0912-555-803'].map((phone, i) => book(st, { phone, startAt: at(2 + i, '10:00'), intake: smallIntake }).c.owner);
+    expect(owners).toEqual(['mei', 'coco', 'mei']);
+  });
+
+  test('有人手動指派過就尊重；只要投資意願、兩個條件都要符合也可以設定', () => {
+    const st = fresh();
+    const a = book(st, { staffId: 'wayne', intake: smallIntake });
+    BK.assign(st, a.c.id, 'wayne', MON);
+    BK.assign(st, a.c.id, 'mei', MON);
+    a.c.budget = 'b3';
+    BK.route(st, a.c, MON + HOUR);
+    expect(a.c.owner).toBe('mei');
+    expect(st.tasks.find((x) => x.kind === 'hot').staffId).toBe('mei');
+    BK.saveRouting(st, { ...st.settings.routing, match: 'all' });
+    expect(BK.hotWhy(st, { revenue: 'r4', budget: 'b0' })).toEqual([]);
+    expect(BK.hotWhy(st, { revenue: 'r4', budget: 'bx' })).toEqual([]);
+    expect(BK.hotWhy(st, { revenue: 'r3', budget: 'b2' })).toHaveLength(2);
+    expect(() => BK.saveRouting(st, { ...st.settings.routing, revenue: '', budget: '' })).toThrow('至少要設一個條件');
+    expect(() => BK.saveRouting(st, { ...st.settings.routing, hours: 0 })).toThrow('1 到 72');
+    BK.saveRouting(st, { ...st.settings.routing, on: false });
+    const b = book(st, { phone: '0912-555-811', startAt: at(3, '10:00'), intake: hotIntake });
+    expect(b.c.hot).toBeUndefined();
+  });
+
+  test('傳 LINE 或寫備註就算聯絡了；超過時間沒聯絡，通知 KIM 一次；報表算平均多久聯絡', () => {
+    const st = fresh();
+    const a = book(st, { intake: hotIntake, lineUid: 'Uhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh1' });
+    const b = book(st, { phone: '0912-555-821', startAt: at(2, '10:00'), intake: hotIntake });
+    BK.sendLine(st, a.c.id, '你好，我是 COCO', 'coco', MON + 30 * MIN);
+    const out = run(st, MON, MON + 4 * HOUR);
+    const late = out.filter((m) => m.kind === 'late');
+    expect(late).toHaveLength(1);
+    expect(late[0]).toMatchObject({ staffId: 'kim', customerId: b.c.id });
+    BK.note(st, b.c.id, '打了電話，約好明天再聊', 'coco', MON + 5 * HOUR);
+    expect(st.tasks.filter((x) => x.kind === 'hot' && !x.done)).toHaveLength(0);
+    expect(BK.report(st, MON + 6 * HOUR, 30).hot).toEqual({
+      n: 2, done: 2, avgMin: 165, late: 1,
+    });
+  });
+});
+
+describe('資安', () => {
+  test('操作紀錄：30 分鐘內重複打開同一位只記一次；最多留 5000 筆', () => {
+    const st = fresh();
+    const { c } = book(st);
+    expect(BK.logView(st, 'mei', c.id, MON)).toBeTruthy();
+    expect(BK.logView(st, 'mei', c.id, MON + 10 * MIN)).toBeNull();
+    expect(BK.logView(st, 'coco', c.id, MON + 10 * MIN)).toBeTruthy();
+    expect(BK.logView(st, 'mei', c.id, MON + 40 * MIN)).toBeTruthy();
+    expect(() => BK.log(st, { by: 'mei', act: 'hack' }, MON)).toThrow('不認得');
+    for (let i = 0; i < 5010; i += 1) BK.log(st, { by: 'kim', act: 'export' }, MON + i);
+    expect(st.audit).toHaveLength(5000);
+  });
+
+  test('遮蔽和匯出權限：老闆一定看得到、一定能匯出', () => {
+    const st = fresh();
+    expect(BK.masked(st, 'consultant')).toBe(true);
+    expect(BK.masked(st, 'cs')).toBe(false);
+    expect(BK.canExport(st, 'cs')).toBe(false);
+    BK.savePrivacy(st, {
+      mask: ['closer', 'cs', 'boss'], export: ['cs'], burst: 15,
+    });
+    expect(BK.masked(st, 'boss')).toBe(false);
+    expect(BK.masked(st, 'closer')).toBe(true);
+    expect(BK.masked(st, 'consultant')).toBe(false);
+    expect(BK.canExport(st, 'cs')).toBe(true);
+    expect(BK.canExport(st, 'boss')).toBe(true);
+    expect(() => BK.savePrivacy(st, { burst: 1 })).toThrow('5 到 500');
+  });
+
+  test('異常提醒：1 小時內看太多位、下班時間看資料', () => {
+    const st = fresh();
+    for (let i = 0; i < 25; i += 1) {
+      const { c } = BK.upsert(st, { name: `客戶${i}`, phone: `0912-777-${String(i).padStart(3, '0')}` }, MON);
+      BK.logView(st, 'mei', c.id, MON + 6 * HOUR + i * MIN); // 15:00 起
+      if (i < 3) BK.logView(st, 'coco', c.id, MON + 15 * HOUR + i * MIN); // 半夜 00:00
+    }
+    const a = BK.alerts(st, MON + DAY);
+    expect(a.map((x) => [x.by, x.kind])).toEqual([['coco', 'night'], ['mei', 'burst']]);
+    expect(a[1].text).toMatch('看了 25 位');
+  });
+
+  test('刪除個資：能認出人的都清掉，成交金額和來源留給報表，未來的預約取消', () => {
+    const st = fresh();
+    const { c, b } = book(st, {
+      brand: '小店', email: 'a@b.co', lineUid: 'Ueeeeeeeeeeeeeeeeeeeeeeeeeeeeeee1', intake: { revenue: '100 萬以下', role: '負責人' }, source: 'IG 廣告',
+    });
+    BK.sendLine(st, c.id, '你好', 'coco', MON);
+    st.purchases.push({
+      id: 'p1', customerId: c.id, productId: 'course', amount: 39800, at: MON, by: 'coco',
+    });
+    expect(() => BK.erase(st, c.id, 'kim', '亂寫', MON + HOUR)).toThrow('原因');
+    BK.erase(st, c.id, 'kim', '客戶要求刪除', MON + HOUR);
+    expect(c).toMatchObject({
+      name: '已刪除的客戶 #1', phone: '', email: '', lineUid: '', source: 'IG 廣告', blocked: true, erased: { by: 'kim', reason: '客戶要求刪除' },
+    });
+    expect(c.brand).toBeUndefined();
+    expect(b.status).toBe('cancelled');
+    expect(b.intake).toBeUndefined();
+    expect(st.messages.filter((m) => m.customerId === c.id).every((m) => m.text === '（已刪除）')).toBe(true);
+    expect(st.events.filter((e) => e.customerId === c.id).every((e) => e.text === '（個資已刪除）')).toBe(true);
+    expect(st.purchases[0].amount).toBe(39800);
+    expect(st.audit.slice(-1)[0]).toMatchObject({ act: 'erase', by: 'kim', customerId: c.id });
+    expect(BK.findCustomer(st, { phone: '0912-555-900' })).toBeFalsy();
+    expect(() => BK.erase(st, c.id, 'kim', '客戶要求刪除', MON + HOUR)).toThrow('已經刪除');
+  });
+});
+
 describe('範例資料', () => {
   const realNow = new Date(2026, 11, 15, 13, 0).getTime();
   const st = BKDemo.seed(realNow);
@@ -424,7 +564,7 @@ describe('範例資料', () => {
   test('用真的規則跑出來，沒有任何一步失敗', () => {
     expect(BKDemo.errors).toEqual([]);
     expect(BK.validate(st)).toBe(true);
-    expect(st.customers).toHaveLength(24);
+    expect(st.customers.filter((c) => !c.erased)).toHaveLength(24);
   });
 
   test('今天有 1 對 1 諮詢和陪跑；沒 LINE 的洪建宏交給客服', () => {
@@ -448,6 +588,14 @@ describe('範例資料', () => {
     expect(st.events.some((e) => e.type === 'resched' && /客戶自己改約/.test(e.text))).toBe(true);
     expect(st.customers.filter((c) => c.quiz).length).toBeGreaterThan(0);
     expect(st.settings.staff[0]).toMatchObject({ id: 'kim', name: 'KIM', role: 'boss' });
+  });
+
+  test('高意願名單大多 1 小時內聯絡，有一位還沒聯絡；操作紀錄抓得到深夜大量查看', () => {
+    const open = st.tasks.filter((t) => t.kind === 'hot' && !t.done);
+    expect(open).toHaveLength(1);
+    expect(BK.report(st, realNow, 30).hot.n).toBeGreaterThan(8);
+    expect(BK.alerts(st, realNow).map((a) => a.kind).sort()).toEqual(['burst', 'night']);
+    expect(st.customers.filter((c) => c.erased)).toHaveLength(1);
   });
 
   test('多數預約都有預約問卷，願意投資 15 萬以上的客戶篩得出來', () => {

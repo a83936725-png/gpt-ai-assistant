@@ -32,6 +32,8 @@
       ib: { f: 'all', id: '' },
       qz: { i: 0, ans: [] },
       my: { code: '', at: 0 },
+      au: { by: '', act: '', n: 30 },
+      seen: new Set(),
       fm: {
         kind: 'book', tab: 'edit', filter: '', svc: '',
       },
@@ -97,7 +99,8 @@
   function undo() {
     const s = S.undo.pop();
     if (!s) { toast('沒有可以復原的動作'); return; }
-    const back = JSON.parse(s); S.st = back.st; S.shift = back.shift;
+    // 操作紀錄只會增加，復原也不會拿掉
+    const keep = S.st.audit; const back = JSON.parse(s); S.st = back.st; S.shift = back.shift; S.st.audit = keep;
     save(); render(); toast('已復原上一步');
   }
   function advance(ms) {
@@ -112,7 +115,7 @@
   }
 
   /* ---------- 身分 ---------- */
-  const NAV = [['today', '今日'], ['inbox', 'LINE 收件匣'], ['calendar', '週曆'], ['customers', '客戶'], ['pipeline', '成交看板'], ['bookings', '預約'], ['flows', '自動流程'], ['forms', '問卷'], ['scripts', '話術'], ['import', '匯入建檔'], ['reports', '報表'], ['setup', '設定']];
+  const NAV = [['today', '今日'], ['inbox', 'LINE 收件匣'], ['calendar', '週曆'], ['customers', '客戶'], ['pipeline', '成交看板'], ['bookings', '預約'], ['flows', '自動流程'], ['forms', '問卷'], ['scripts', '話術'], ['import', '匯入建檔'], ['reports', '報表'], ['security', '資安'], ['setup', '設定']];
   const ACCESS = {
     boss: NAV.map(([id]) => id),
     closer: ['today', 'inbox', 'calendar', 'customers', 'pipeline', 'bookings', 'scripts'],
@@ -126,7 +129,7 @@
   const role = () => (ACCESS[me().role] ? me().role : 'cs');
   const can = (v) => ACCESS[role()].includes(v);
   const sees = (b) => role() === 'boss' || role() === 'cs' || b.staffId === S.me;
-  const taskFor = (x) => role() === 'boss' || x.role === role();
+  const taskFor = (x) => role() === 'boss' || (x.staffId ? x.staffId === S.me : x.role === role());
 
   /* ---------- 小工具 ---------- */
   const SHORT = {
@@ -143,16 +146,20 @@
     return m ? `<a href="#${m[1]}">${u}</a>` : `<a href="${u}" target="_blank" rel="noopener">${u}</a>`;
   }).replace(/\n/g, '<br>');
   const fmtPhone = (p) => (p && p.length === 10 ? `${p.slice(0, 4)}-${p.slice(4, 7)}-${p.slice(7)}` : p || '');
-  // 資安：顧問只看得到遮住的電話和 Email
-  const showPhone = (p) => (!p ? '' : role() === 'consultant' ? `${p.slice(0, 4)}-***-${p.slice(-3)}` : fmtPhone(p));
-  const showEmail = (e) => (!e ? '' : role() === 'consultant' ? e.replace(/^(.).*(@.*)$/, '$1***$2') : e);
+  // 資安：設定裡勾選的身分只看得到遮住的電話和 Email，按「顯示」才看得到完整的（會留紀錄）
+  const masked = (c) => BK.masked(S.st, role()) && !(c && S.ui.seen.has(c.id));
+  const showPhone = (p, c) => (!p ? '' : masked(c) ? `${p.slice(0, 4)}-***-${p.slice(-3)}` : fmtPhone(p));
+  const showEmail = (e, c) => (!e ? '' : masked(c) ? e.replace(/^(.).*(@.*)$/, '$1***$2') : e);
+  const canExport = () => BK.canExport(S.st, role());
+  const audit = (x, t = now()) => BK.log(S.st, { by: S.me, ...x }, t);
+  const hotChip = (c) => (c && c.hot ? ` ${chip('高意願', 'hot')}` : '');
   const when = (t) => (BK.dayKey(t) === BK.dayKey(now()) ? `今天 ${BK.fmtTime(t)}` : BK.fmt(t));
   const span = (ms) => {
     const d = Math.floor(ms / DAY); const h = Math.round((ms % DAY) / HOUR);
     return [d && `${d} 天`, h && `${h} 小時`].filter(Boolean).join(' ') || '不到 1 小時';
   };
   const CLIP = [];
-  const cp = (text, label = '複製') => { CLIP.push(String(text)); if (CLIP.length > 3000) CLIP.splice(0, 1000); return `<button type="button" class="ghost sm" data-act="copy" data-k="${CLIP.length - 1}">${label}</button>`; };
+  const cp = (text, label = '複製', exp = '', n = 0) => { CLIP.push(String(text)); if (CLIP.length > 3000) CLIP.splice(0, 1000); return `<button type="button" class="ghost sm" data-act="copy" data-k="${CLIP.length - 1}"${exp ? ` data-exp="${esc(exp)}" data-n="${n}"` : ''}>${label}</button>`; };
   const clipText = (k) => CLIP[Number(k)] || '';
   async function copy(text) {
     try { await navigator.clipboard.writeText(text); toast('已複製'); } catch (e) {
@@ -313,12 +320,17 @@
     const stale = S.st.demo && Date.now() - S.seededAt > 2 * DAY;
     const unread = convos().filter((x) => x.n);
     const soon = S.st.bookings.filter((b) => b.status === 'booked' && b.startAt > t && b.startAt < t + 36 * HOUR && sees(b) && asked(b)).sort((a, b) => a.startAt - b.startAt);
+    const hotMine = S.st.tasks.filter((x) => x.kind === 'hot' && !x.done && x.staffId === S.me);
+    const hotLate = r === 'boss' ? S.st.tasks.filter((x) => x.kind === 'hot' && !x.done && x.staffId !== S.me && x.due < t) : [];
+    const hotLine = (x) => { const c = BK.cust(S.st, x.customerId); return c ? `${custLink(c)}（${x.due < t ? '已超過時間' : `${BK.fmtTime(x.due)} 前`}）` : ''; };
     const lead = mine.length
       ? `今天有 ${mine.length} 個預約${next ? `，下一個是 ${BK.fmtTime(next.startAt)} ${esc((BK.cust(S.st, next.customerId) || {}).name || '')}（${esc(short(next.serviceId))}）` : '，都結束了'}。`
       : '今天沒有你的預約。';
     return `<div class="wrap">
       ${stale ? `<p class="banner">範例資料是 ${span(Date.now() - S.seededAt)}前產生的，裡面的「今天」已經過了。<button data-act="reseed">重新產生範例資料</button></p>` : ''}
       <section class="head"><h1>${esc(me().name)}，今天 ${BK.fmtDay(t)}</h1><p>${lead}</p></section>
+      ${hotMine.length ? `<div class="banner hot"><b>有 ${hotMine.length} 位高意願名單等你聯絡：</b>${hotMine.map(hotLine).join('、')}。打完電話寫備註、或傳 LINE，待辦就會自動打勾。</div>` : ''}
+      ${hotLate.length ? `<div class="banner hot"><b>高意願名單超過時間還沒聯絡：</b>${hotLate.map((x) => `${hotLine(x)}，負責 ${esc(sname(x.staffId))}`).join('、')}</div>` : ''}
       ${tiles([
     ['今天的預約', String(mine.length), `${mine.filter((b) => b.form && b.form.doneAt).length} 位填好課前問卷`],
     ['待辦', String(open.length), `今天完成 ${doneToday.length} 件`],
@@ -347,8 +359,9 @@
   function taskList(open, done) {
     const row = (x) => {
       const c = x.customerId && BK.cust(S.st, x.customerId);
-      return `<li class="task${x.done ? ' done' : ''}"><label><input type="checkbox" data-on="task" data-id="${x.id}"${x.done ? ' checked' : ''}><span>${esc(x.title)}</span></label>
-        <div class="meta">${esc(x.role === 'closer' ? '成交師' : x.role === 'cs' ? '客服' : ROLE[x.role] || '')}・${when(x.at)}${c ? `・${custLink(c)}${c.phone ? `・${showPhone(c.phone)}` : ''}` : ''}${x.text && x.kind === 'nolink' ? ` ${cp(x.text, '複製要通知的內容')}` : ''}</div></li>`;
+      const due = x.due && !x.done ? ` ${now() > x.due ? chip('超過時間', 'bad') : chip(`${BK.fmtTime(x.due)} 前`, 'warn')}` : '';
+      return `<li class="task${x.done ? ' done' : ''}${x.kind === 'hot' && !x.done ? ' hot' : ''}"><label><input type="checkbox" data-on="task" data-id="${x.id}"${x.done ? ' checked' : ''}><span>${esc(x.title)}${due}</span></label>
+        <div class="meta">${esc(x.staffId ? sname(x.staffId) : x.role === 'closer' ? '成交師' : x.role === 'cs' ? '客服' : ROLE[x.role] || '')}・${when(x.at)}${c ? `・${custLink(c)}${c.phone ? `・${showPhone(c.phone, c)}` : ''}` : ''}${x.text && x.kind === 'nolink' ? ` ${cp(x.text, '複製要通知的內容')}` : ''}</div></li>`;
     };
     if (!open.length && !done.length) return '<p class="empty">沒有待辦。</p>';
     return `<ul class="tasks">${open.map(row).join('')}${done.map(row).join('')}</ul>`;
@@ -359,7 +372,7 @@
     const seg = BK.SEGMENTS.find((s) => s.id === S.ui.seg) || BK.SEGMENTS[0];
     const q = S.ui.q.trim().toLowerCase();
     const t = now();
-    return S.st.customers.filter((c) => seg.test(c)
+    return S.st.customers.filter((c) => !c.erased && seg.test(c)
       && (!S.ui.stage || c.stage === S.ui.stage)
       && (!q || [c.name, c.brand, c.phone, c.email, c.lineName, c.industry].some((v) => v && String(v).toLowerCase().includes(q.replace(/-/g, '')))))
       .map((c) => ({ c, s: BK.score(S.st, c, t) }))
@@ -370,13 +383,13 @@
     if (!list.length) return '<p class="empty">沒有符合的客戶。</p>';
     const t = now();
     return `<p class="mute">${list.length} 位</p><table class="stack ctab"><thead><tr><th>客戶</th><th>階段</th><th>成交分數</th><th>LINE</th><th>來源</th><th>年營業額</th><th>下一步</th></tr></thead><tbody>
-      ${list.map(({ c, s }) => `<tr data-act="cust" data-id="${c.id}"><td><b>${esc(c.name)}</b><small>${esc(c.brand || '')}</small></td><td>${esc(BK.stageName(c.stage))}</td><td>${scoreBar(s.n)}</td><td>${lineChip(c)}</td><td>${esc(c.source || '')}</td><td>${esc(c.revenue ? BK.revenueName(c.revenue) : '')}</td><td>${esc(BK.nextStep(S.st, c, t))}</td></tr>`).join('')}
+      ${list.map(({ c, s }) => `<tr data-act="cust" data-id="${c.id}"><td><b>${esc(c.name)}</b>${hotChip(c)}<small>${esc(c.brand || '')}</small></td><td>${esc(BK.stageName(c.stage))}</td><td>${scoreBar(s.n)}</td><td>${lineChip(c)}</td><td>${esc(c.source || '')}</td><td>${esc(c.revenue ? BK.revenueName(c.revenue) : '')}</td><td>${esc(BK.nextStep(S.st, c, t))}</td></tr>`).join('')}
     </tbody></table>`;
   }
   V.customers = () => `<div class="wrap">
     <section class="head row"><div><h1>客戶</h1><p>一位客戶一筆資料：LINE、手機或 Email 對得上就合併，預約、問卷、會議紀錄、購買都接在同一條旅程上。</p></div>
       <div class="acts"><button data-act="new-cust">新增客戶</button>${role() !== 'consultant' ? '<button data-act="broadcast">傳 LINE 給這群人</button>' : ''}</div></section>
-    <div class="segs scroll" role="group" aria-label="分眾">${BK.SEGMENTS.map((s) => `<button class="seg${S.ui.seg === s.id ? ' on' : ''}" data-act="seg" data-id="${s.id}" aria-pressed="${S.ui.seg === s.id}">${esc(s.name)} <b>${S.st.customers.filter(s.test).length}</b></button>`).join('')}</div>
+    <div class="segs scroll" role="group" aria-label="分眾">${BK.SEGMENTS.map((s) => `<button class="seg${S.ui.seg === s.id ? ' on' : ''}" data-act="seg" data-id="${s.id}" aria-pressed="${S.ui.seg === s.id}">${esc(s.name)} <b>${S.st.customers.filter((c) => !c.erased && s.test(c)).length}</b></button>`).join('')}</div>
     <div class="filters"><input type="search" data-in="q" value="${esc(S.ui.q)}" placeholder="搜尋姓名、品牌、手機" aria-label="搜尋客戶">
       <select data-on="cstage" aria-label="階段">${opts([['', '所有階段'], ...BK.STAGES.map((s) => [s.id, s.name])], S.ui.stage)}</select>
       <select data-on="sort" aria-label="排序">${opts([['score', '成交分數高到低'], ['recent', '最近有互動']], S.ui.sort)}</select></div>
@@ -384,7 +397,7 @@
 
   /* ---------- 客戶抽屜：旅程 ---------- */
   const KIND = {
-    created: '第一次接觸', booked: '預約', stage: '階段', msg: 'LINE', 'msg-in': '客戶回覆', line: 'LINE', form: '問卷', meeting: '會議紀錄', attended: '出席', noshow: '沒出席', won: '成交', lost: '還沒成交', thinking: '考慮中', note: '備註', task: '待辦', cancel: '取消', resched: '改約', import: '匯入', confirm: '確認出席', quiz: '卡關診斷', assign: '負責人', intake: '預約問卷',
+    created: '第一次接觸', booked: '預約', stage: '階段', msg: 'LINE', 'msg-in': '客戶回覆', line: 'LINE', form: '問卷', meeting: '會議紀錄', attended: '出席', noshow: '沒出席', won: '成交', lost: '還沒成交', thinking: '考慮中', note: '備註', task: '待辦', cancel: '取消', resched: '改約', import: '匯入', confirm: '確認出席', quiz: '卡關診斷', assign: '負責人', intake: '預約問卷', hot: '高意願',
   };
   function journeyRow(x) {
     const rule = x.rule && S.st.rules.find((r) => r.id === x.rule);
@@ -430,6 +443,10 @@
       <p class="mute">試用：提醒訊息下面的按鈕可以直接按，模擬客戶在 LINE 按下去。</p></form>`;
   }
   function drawerHtml(c) {
+    if (c.erased) {
+      return `<aside class="dr" role="dialog" aria-modal="true" aria-label="${esc(c.name)}"><header><div><h2>${esc(c.name)}</h2><p>個資已刪除</p></div><button class="x" data-act="close-dr" aria-label="關閉">×</button></header>
+        <div class="dr-body"><p class="banner">${BK.fmt(c.erased.at)} 由 ${esc(sname(c.erased.by))} 刪除（${esc(c.erased.reason)}）。能認出這個人的資料都清掉了，只留下來源「${esc(c.source || '—')}」、階段和成交金額給報表。</p></div></aside>`;
+    }
     const t = now(); const sc = BK.score(S.st, c, t); const r = role();
     const bs = S.st.bookings.filter((b) => b.customerId === c.id).sort((a, b) => b.startAt - a.startAt);
     const ms = S.st.meetings.filter((m) => m.customerId === c.id).sort((a, b) => b.at - a.at);
@@ -440,7 +457,7 @@
     const last = bs.find((b) => b.status !== 'cancelled');
     const oa = S.st.settings.oaId;
     const invite = `${c.name} 你好！請加入我們的 LINE 官方帳號${last ? `，並傳送預約碼「${last.code}」` : ''}，之後的預約確認和提醒都會在 LINE 通知你：${oa ? `https://line.me/R/ti/p/${oa}` : '（LINE 官方帳號連結）'}`;
-    const facts = [['手機', showPhone(c.phone)], ['Email', showEmail(c.email)], ['來源', c.source], ['卡關', BK.problemName(c)], ['年營業額', BK.revenueName(c.revenue)], ['第一次接觸', BK.fmtDay(c.createdAt)], ['投資意願', BK.budgetName(c.budget)], ['LINE 負責人', c.owner ? sname(c.owner) : ''], c.quiz && ['卡關診斷', `${BK.problemName({ problem: c.quiz.problem })}（${BK.fmtDay(c.quiz.at)}）`], ...Object.entries(c.fields || {}).slice(0, 8)].filter(Boolean);
+    const facts = [['手機', showPhone(c.phone, c)], ['Email', showEmail(c.email, c)], ['來源', c.source], ['卡關', BK.problemName(c)], ['年營業額', BK.revenueName(c.revenue)], ['第一次接觸', BK.fmtDay(c.createdAt)], ['投資意願', BK.budgetName(c.budget)], ['LINE 負責人', c.owner ? sname(c.owner) : ''], c.quiz && ['卡關診斷', `${BK.problemName({ problem: c.quiz.problem })}（${BK.fmtDay(c.quiz.at)}）`], ...Object.entries(c.fields || {}).slice(0, 8)].filter(Boolean);
     const TABS = [['journey', '旅程'], ['bookings', `預約 ${bs.length}`], ['meetings', `會議紀錄 ${ms.length}`], ['forms', `問卷 ${forms.length + intakes.length}`], ['line', `LINE ${chat.length}`]];
     let body = '';
     if (tab === 'journey') {
@@ -467,19 +484,21 @@
       body = `${chatHtml(c)}${replyBox(c)}`;
     }
     return `<aside class="dr" role="dialog" aria-modal="true" aria-label="${esc(c.name)}">
-      <header><div><h2>${esc(c.name)}${c.lineName && c.lineName !== c.name ? ` <small>LINE：${esc(c.lineName)}</small>` : ''}</h2><p>${[c.brand, c.industry, c.role].filter(Boolean).map(esc).join('・') || '還沒有品牌資料'}</p></div><button class="x" data-act="close-dr" aria-label="關閉">×</button></header>
+      <header><div><h2>${esc(c.name)}${hotChip(c)}${c.lineName && c.lineName !== c.name ? ` <small>LINE：${esc(c.lineName)}</small>` : ''}</h2><p>${[c.brand, c.industry, c.role].filter(Boolean).map(esc).join('・') || '還沒有品牌資料'}</p></div><button class="x" data-act="close-dr" aria-label="關閉">×</button></header>
       <div class="dr-body">
         <div class="dr-top"><div class="big"><b>${sc.n}</b><span>成交分數</span></div>
           <div><label>階段<select data-on="stage" data-id="${c.id}">${opts(BK.STAGES.map((s) => [s.id, s.name]), c.stage)}</select></label><p class="next"><b>下一步：</b>${esc(BK.nextStep(S.st, c, t))}</p></div></div>
         <ul class="why">${sc.why.map(([n, w]) => `<li><b>${n > 0 ? '+' : ''}${n}</b> ${esc(w)}</li>`).join('')}</ul>
         <dl class="facts"><div><dt>LINE</dt><dd>${c.lineUid ? `已綁定${c.boundAt ? `（${BK.fmtDay(c.boundAt)}）` : ''}${c.blocked ? '，已封鎖' : ''}` : '還沒綁定'}</dd></div>${facts.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v || '—')}</dd></div>`).join('')}</dl>
-        ${r === 'consultant' ? '<p class="mute">資安：顧問看不到完整的電話和 Email。</p>' : ''}
+        ${masked(c) && (c.phone || c.email) ? `<p class="mute">資安：你的身分看到的手機和 Email 有遮住。<button class="sm ghost" data-act="reveal" data-id="${c.id}">顯示完整的（會留紀錄）</button></p>` : ''}
+        ${c.hot ? `<p class="banner hot"><b>高意願名單</b>（${esc(c.hot.why.join('、'))}）・${BK.fmt(c.hot.at)} 派給 ${esc(sname(c.hot.to))}</p>` : ''}
         ${c.tags && c.tags.length ? `<p class="chips">${c.tags.map((x) => chip(x, 'info')).join('')}</p>` : ''}
         ${c.quiz ? `<details class="tv"><summary>看他做創業卡關診斷的回答</summary><dl class="sum">${c.quiz.answers.map((a) => `<div><dt>${esc(a.q)}</dt><dd>${esc(a.a)}</dd></div>`).join('')}</dl></details>` : ''}
         <div class="acts">${r !== 'consultant' ? `<button data-act="sb-open" data-cid="${c.id}">幫他預約</button>` : ''}
           ${r === 'boss' || r === 'closer' ? `<button data-act="buy" data-id="${c.id}">記錄成交</button>` : ''}
           ${!c.lineUid ? cp(invite, '複製加 LINE 邀請') : ''}
-          ${!c.lineUid && last ? `<button class="ghost" data-act="sim-bind" data-code="${last.code}">試用：模擬他傳了預約碼</button>` : ''}</div>
+          ${!c.lineUid && last ? `<button class="ghost" data-act="sim-bind" data-code="${last.code}">試用：模擬他傳了預約碼</button>` : ''}
+          ${r === 'boss' ? `<button class="ghost" data-act="erase" data-id="${c.id}">刪除個資</button>` : ''}</div>
         <nav class="tabs" aria-label="客戶資料">${TABS.map(([k, l]) => `<button class="tab${tab === k ? ' on' : ''}" data-act="dtab" data-id="${k}" aria-pressed="${tab === k}">${esc(l)}</button>`).join('')}</nav>
         <div class="tabbody">${body}</div>
       </div></aside>`;
@@ -494,17 +513,19 @@
     const body = $('.dr-body', el); if (body) body.scrollTop = top;
     const ch = $('[data-chat]', el); if (ch) ch.scrollTop = ch.scrollHeight;
   }
-  function openCust(id) { S.ui.drawer = id; S.ui.dtab = 'journey'; renderDrawer(); const b = $('#drawer .dr-body'); if (b) b.scrollTop = 0; const x = $('#drawer .x'); if (x) x.focus(); }
+  function openCust(id) {
+    if (BK.logView(S.st, S.me, id, now())) save();
+    S.ui.drawer = id; S.ui.dtab = 'journey'; renderDrawer(); const b = $('#drawer .dr-body'); if (b) b.scrollTop = 0; const x = $('#drawer .x'); if (x) x.focus(); }
 
   /* ---------- 成交看板 ---------- */
   V.pipeline = () => {
     const t = now();
     const col = (s) => {
-      const list = S.st.customers.filter((c) => c.stage === s.id && !c.blocked).map((c) => ({ c, s: BK.score(S.st, c, t) })).sort((a, b) => b.s.n - a.s.n);
+      const list = S.st.customers.filter((c) => c.stage === s.id && !c.blocked && !c.erased).map((c) => ({ c, s: BK.score(S.st, c, t) })).sort((a, b) => b.s.n - a.s.n);
       return `<section class="col" data-drop="stage:${s.id}"><header><b>${esc(s.name)}</b><span>${list.length}</span></header><p class="hint">${esc(s.hint)}</p>
         <div class="cards">${list.slice(0, 40).map(({ c, s: sc }) => {
     const nb = BK.nextBooking(S.st, c.id, t);
-    return `<article class="card" draggable="true" data-drag="c:${c.id}">${custLink(c)}<small>${esc(c.brand || c.source || '')}</small>${scoreBar(sc.n)}
+    return `<article class="card" draggable="true" data-drag="c:${c.id}">${custLink(c)}${hotChip(c)}<small>${esc(c.brand || c.source || '')}</small>${scoreBar(sc.n)}
             <p>${nb ? `${esc(short(nb.serviceId))} ${when(nb.startAt)}` : `最後互動 ${BK.fmtDay(c.lastAt || c.createdAt)}`}</p>
             <select class="sm" data-on="move" data-id="${c.id}" aria-label="把 ${esc(c.name)} 移到">${opts(BK.STAGES.map((x) => [x.id, x.id === c.stage ? `移到…（現在：${x.name}）` : x.name]), c.stage)}</select></article>`;
   }).join('')}${list.length > 40 ? `<p class="mute">還有 ${list.length - 40} 位，請到「客戶」看。</p>` : ''}</div></section>`;
@@ -614,7 +635,7 @@
       by.set(m.customerId, x);
     });
     return [...by.entries()].map(([id, x]) => ({ c: BK.cust(S.st, id), ...x }))
-      .filter((x) => x.c && (r !== 'consultant' || x.c.owner === S.me))
+      .filter((x) => x.c && !x.c.erased && (r !== 'consultant' || x.c.owner === S.me))
       .sort((a, b) => b.last.at - a.last.at);
   }
   V.inbox = () => {
@@ -635,7 +656,7 @@
     return `<div class="wrap"><section class="head"><h1>LINE 收件匣</h1><p>客戶在 LINE 傳來的訊息都在這裡。回「確認出席」「我要改時間」的，系統已經自動處理；其他的指派給負責人回覆，用常用回覆一鍵帶入連結。${r === 'consultant' ? '你看到的是你負責的客戶。' : ''}</p></section>
       <div class="segs scroll" role="group" aria-label="篩選">${FL.map(([k, l]) => `<button class="seg${u.f === k ? ' on' : ''}" data-act="ib-f" data-id="${k}" aria-pressed="${u.f === k}">${esc(l)}</button>`).join('')}</div>
       <div class="ib${cur ? ' open' : ''}"><ul class="ib-list">${list.map((x) => `<li><a href="#" class="ib-row${cur && x.c.id === cur.c.id ? ' on' : ''}${x.n ? ' new' : ''}" data-act="ib-open" data-id="${x.c.id}">
-          <span class="l"><b>${esc(x.c.name)}</b><time>${when(x.last.at)}</time></span>
+          <span class="l"><b>${esc(x.c.name)}${hotChip(x.c)}</b><time>${when(x.last.at)}</time></span>
           <span class="l"><span class="prv">${x.last.dir === 'in' ? '' : x.last.auto || x.last.ruleId ? '自動：' : '你們：'}${esc(firstLine(x.last.text))}</span>${x.n ? `<i class="badge">${x.n}</i>` : ''}</span>
           <small>${x.c.owner ? `負責：${esc(sname(x.c.owner))}` : '沒有負責人'}</small></a></li>`).join('') || '<li class="empty">沒有對話。</li>'}</ul>
         <section class="ib-pane" aria-label="對話">${pane}</section></div></div>`;
@@ -646,6 +667,7 @@
     const b = BK.booking(S.st, id);
     if (!b) return '<div class="wrap"><section class="head"><h1>找不到這筆預約</h1><p><a href="#today">回今日</a></p></section></div>';
     const c = BK.cust(S.st, b.customerId); const t = now();
+    if (BK.logView(S.st, S.me, c.id, t)) save();
     const ctx = BK.ctx(S.st, c, b, t); const sc = BK.score(S.st, c, t);
     const withForm = S.st.bookings.filter((x) => x.customerId === c.id && x.form && x.form.doneAt).sort((x, y) => y.form.doneAt - x.form.doneAt)[0];
     const form = (b.form && b.form.answers) || (withForm && withForm.form.answers);
@@ -700,11 +722,31 @@
       <div class="m"><b>${esc(r.name)}</b> ${COND[r.cond] ? chip(COND[r.cond], 'warn') : ''}${r.confirm ? chip('附確認出席按鈕', 'info') : ''}${r.services.length ? chip(r.services.map(short).join('、')) : ''}<p>${hiVars(r.text.split('\n').slice(0, 2).join(' '))}</p></div>
       <div class="do"><label class="sw"><input type="checkbox" data-on="rule-on" data-id="${r.id}"${r.enabled ? ' checked' : ''}><span>${r.enabled ? '開' : '關'}</span></label><button class="sm" data-act="rule-edit" data-id="${r.id}">編輯</button></div></li>`;
     return `<div class="wrap"><section class="head"><h1>自動流程</h1><p>每一步什麼時候送、送給誰、說什麼都可以改。客戶綁定 LINE 後用 LINE 送；沒有 LINE 的人，系統開一件客服待辦，請客服用電話或 Email 通知。</p></section>
+      ${routingPanel()}
       <div class="flows">${BK.FLOWS.map((f) => `<section class="panel flow"><header><div><h2>${esc(f.name)}</h2><p class="mute">${esc(f.desc)}</p></div>
         <div class="acts"><button class="sm" data-act="rule-new" data-flow="${f.id}">新增步驟</button><button class="sm ghost" data-act="flow-reset" data-flow="${f.id}">恢復預設</button></div></header>
         <ol class="steps">${S.st.rules.filter((r) => r.flow === f.id).sort((a, b) => (ORDER[a.when] - ORDER[b.when]) || (a.offset - b.offset)).map(step).join('') || '<li class="empty">這個流程沒有步驟。</li>'}</ol></section>`).join('')}</div>
       <section class="panel"><h2>接下來 48 小時會自動送出</h2>${upList(up)}</section></div>`;
   };
+  function routingPanel() {
+    const R = S.st.settings.routing; const staff = S.st.settings.staff.filter((x) => x.active !== false);
+    const n = S.st.customers.filter((c) => !c.erased && BK.hotWhy(S.st, c).length).length;
+    const h = BK.report(S.st, now(), 30).hot;
+    return `<section class="panel"><div class="phead"><h2>名單自動分配</h2>${chip(R.on ? '開啟中' : '已關閉', R.on ? 'ok' : '')}</div>
+      <p class="mute">客戶預約或填問卷後，符合條件的「高意願名單」自動派給成交師，開一件限時待辦，並用 LINE 通知他；超過時間還沒聯絡就通知老闆。傳 LINE 或寫備註就算聯絡過，待辦自動打勾。</p>
+      <form data-form="routing" class="stackform">
+        <label class="check"><input type="checkbox" name="on"${R.on ? ' checked' : ''}> 開啟自動分配</label>
+        <div class="row2"><label>年營業額至少<select name="revenue">${opts([['', '不看營業額'], ...BK.REVENUE.map((x) => [x.id, x.name])], R.revenue)}</select></label>
+          <label>投資意願至少<select name="budget">${opts([['', '不看投資意願'], ...BK.BUDGET.filter((x) => x.id !== 'bx').map((x) => [x.id, x.name])], R.budget)}</select></label>
+          <label>兩個條件<select name="match">${opts([['any', '符合其中一個就算'], ['all', '兩個都要符合']], R.match)}</select></label></div>
+        <div class="row2"><label>派給<select name="to">${opts(staff.filter((x) => x.role !== 'cs').map((x) => [x.id, `${x.name}（${ROLE[x.role]}）`]), R.to)}</select></label>
+          <label>幾小時內要聯絡<input name="hours" type="number" min="1" max="72" value="${R.hours}"></label></div>
+        <label class="check"><input type="checkbox" name="boss"${R.boss ? ' checked' : ''}> 有新的高意願名單時，也通知老闆</label>
+        <fieldset class="pick"><legend>其他名單的 LINE 負責人</legend><label><input type="radio" name="rest" value="host"${R.rest !== 'round' ? ' checked' : ''}><span>約誰就由誰負責</span></label><label><input type="radio" name="rest" value="round"${R.rest === 'round' ? ' checked' : ''}><span>輪流分配</span></label></fieldset>
+        <fieldset class="pick"><legend>輪流分配給（選「輪流分配」時才用到）</legend>${staff.map((x) => `<label><input type="checkbox" name="restTo" value="${x.id}"${R.restTo.includes(x.id) ? ' checked' : ''}><span>${esc(x.name)}</span></label>`).join('')}</fieldset>
+        <p class="mute">照目前的條件，現有客戶裡有 ${n} 位算高意願。近 30 天派出 ${h.n} 位，${h.done ? `平均 ${h.avgMin} 分鐘聯絡，` : ''}${h.late} 位超過時間。改設定只影響之後的預約和問卷。</p>
+        <button class="primary">儲存分配規則</button></form></section>`;
+  }
   function ruleModal(r, flow) {
     const x = r || {
       id: '', flow, name: '', when: 'booked', offset: 0, to: 'customer', services: [], cond: '', text: '{姓名} 你好！', enabled: true,
@@ -780,7 +822,7 @@
       ...list.map((r) => [BK.fmt(r.at), r.c.name, fmtPhone(r.c.phone || ''), r.c.email || '', svname(r.b.serviceId), BK.fmt(r.b.startAt), ...qs.map((q) => BK.answerText(r.answers[q.id]))])]);
     return `<div class="fmgrid">${dist}</div>
       <section class="panel"><div class="phead"><h2>${fq ? `篩選後 ${list.length} 份` : `全部 ${resp.length} 份`}</h2>
-        <div class="acts"><select class="sm" data-on="fm-filter" aria-label="只看選了某個答案的人">${opts([['', '全部回覆'], ...choice.flatMap((q) => BK.qOpts(q).map((o) => [`${q.id}|${o}`, `${q.q}：${o}`]))], u.filter)}</select>${cp(csv, '複製成 CSV（貼到 Google 試算表）')}</div></div>
+        <div class="acts"><select class="sm" data-on="fm-filter" aria-label="只看選了某個答案的人">${opts([['', '全部回覆'], ...choice.flatMap((q) => BK.qOpts(q).map((o) => [`${q.id}|${o}`, `${q.q}：${o}`]))], u.filter)}</select>${canExport() ? cp(csv, '複製成 CSV（貼到 Google 試算表）', `${FM().title}回覆 ${list.length} 份`, list.length) : '<span class="mute">匯出要老闆開權限（資安設定）</span>'}</div></div>
         <div class="tscroll"><table class="stack resp"><thead><tr><th>填寫時間</th><th>客戶</th><th>服務</th>${qs.map((q) => `<th>${esc(q.q)}</th>`).join('')}</tr></thead>
         <tbody>${list.slice(0, 200).map((r) => `<tr><td>${BK.fmt(r.at)}</td><td>${custLink(r.c)}</td><td>${esc(short(r.b.serviceId))}</td>${qs.map((q) => `<td>${esc(BK.answerText(r.answers[q.id]))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
         ${list.length > 200 ? `<p class="mute">只列出最新 200 份；CSV 有全部 ${list.length} 份。</p>` : ''}</section>`;
@@ -841,7 +883,7 @@
           ${mapping}${rep}</section>
         <section class="panel"><h2>匯入會議逐字稿</h2><p class="mute">Google Meet、Zoom 的逐字稿或錄音轉文字，貼上就會整理出現況、卡關、顧慮、下一步，歸檔到客戶旅程。</p>
           <form data-form="meeting" class="stackform">
-            <label>客戶<select name="cid" required>${opts([['', '選擇客戶'], ...S.st.customers.slice().sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant')).map((c) => [c.id, `${c.name}${c.brand ? `（${c.brand}）` : ''}`])], '')}</select></label>
+            <label>客戶<select name="cid" required>${opts([['', '選擇客戶'], ...S.st.customers.filter((c) => !c.erased).sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant')).map((c) => [c.id, `${c.name}${c.brand ? `（${c.brand}）` : ''}`])], '')}</select></label>
             <label>來源<select name="source">${opts(['Google Meet', 'Zoom', '錄音筆', '貼上'].map((x) => [x, x]), 'Google Meet')}</select></label>
             <label>逐字稿<textarea name="text" rows="9" data-in="tr" placeholder="客戶：目前一個月營收大概……&#10;顧問：……"></textarea></label>
             <div id="tr-prev" class="prev"><p class="mute">貼上後，這裡會即時顯示整理出的重點。</p></div>
@@ -864,7 +906,7 @@
     const tbl = (head, rows) => `<details class="tv"><summary>看表格</summary><table class="stack"><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((row) => `<tr>${row.map((v) => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></details>`;
     return `<div class="wrap"><section class="head row"><div><h1>${days ? `近 ${days} 天` : '到目前為止'}成交 ${r.deals} 筆，營收 ${BK.money(r.revenue)}</h1><p>名單到成交 ${pct(f[0].n ? f[4].n / f[0].n : 0)}；${f[0].n} 位新名單裡，${f[1].n} 位加了 LINE。</p></div>
       <div class="segs" role="group" aria-label="期間">${R.map(([k, l]) => `<button class="seg${days === k ? ' on' : ''}" data-act="range" data-id="${k}" aria-pressed="${days === k}">${l}</button>`).join('')}</div></section>
-      ${tiles([['營收', BK.money(r.revenue), `${r.deals} 筆成交`], ['名單 → 成交', pct(f[0].n ? f[4].n / f[0].n : 0), `${f[4].n} / ${f[0].n} 位`], ['沒出席率', pct(r.noshow), '1 對 1 諮詢'], ['LINE 綁定率', pct(r.lineRate), '新名單裡加了 LINE 的'], ['自動送出', String(r.autoSent), '則 LINE 給客戶']])}
+      ${tiles([['營收', BK.money(r.revenue), `${r.deals} 筆成交`], ['名單 → 成交', pct(f[0].n ? f[4].n / f[0].n : 0), `${f[4].n} / ${f[0].n} 位`], ['沒出席率', pct(r.noshow), '1 對 1 諮詢'], ['LINE 綁定率', pct(r.lineRate), '新名單裡加了 LINE 的'], ['自動送出', String(r.autoSent), '則 LINE 給客戶'], ['高意願名單', `${r.hot.n} 位`, r.hot.done ? `平均 ${r.hot.avgMin} 分鐘聯絡・${r.hot.late} 位超時` : '還沒有']])}
       <div class="cols">
         <section class="panel"><h2>成交漏斗</h2><p class="mute">括號是從上一步走到這一步的比例。</p>${bars(fun, '成交漏斗')}${tbl(['步驟', '人數'], f.map((x) => [x.name, x.n]))}</section>
         <section class="panel"><h2>名單來源</h2><p class="mute">每個來源帶進幾位名單、成交幾位。</p>${bars(r.bySource.map((x) => ({ name: x.name, n: x.leads, label: `${x.leads}（成交 ${x.won}）` })), '名單來源')}${tbl(['來源', '名單', '成交'], r.bySource.map((x) => [x.name, x.leads, x.won]))}</section>
@@ -873,6 +915,40 @@
         <section class="panel"><h2>顧問與成交師</h2><table class="stack"><thead><tr><th>人</th><th>預約</th><th>出席</th><th>成交</th><th>成交率</th><th>營收</th></tr></thead><tbody>${r.byStaff.map((x) => `<tr><td><b>${esc(x.name)}</b><small>${esc(x.title)}</small></td><td>${x.booked}</td><td>${x.attended}</td><td>${x.won}</td><td>${pct(x.rate)}</td><td>${BK.money(x.revenue)}</td></tr>`).join('') || '<tr><td colspan="6">這段期間沒有諮詢。</td></tr>'}</tbody></table></section>
         <section class="panel"><h2>還沒成交的原因</h2>${r.lost.length ? bars(r.lost.map((x) => ({ name: x.reason, n: x.n })), '還沒成交的原因') + tbl(['原因', '人數'], r.lost.map((x) => [x.reason, x.n])) : '<p class="empty">這段期間沒有記錄。</p>'}</section>
       </div></div>`;
+  };
+
+  /* ---------- 資安 ---------- */
+  V.security = () => {
+    const t = now(); const P = S.st.settings.privacy; const u = S.ui.au;
+    const log = (S.st.audit || []).slice().reverse();
+    const week = log.filter((a) => a.at >= t - 7 * DAY);
+    const cnt = (k) => week.filter((a) => a.act === k).length;
+    const alerts = BK.alerts(S.st, t);
+    const list = log.filter((a) => (!u.by || a.by === u.by) && (!u.act || a.act === u.act));
+    const roles = [['closer', '成交師'], ['consultant', '顧問'], ['cs', '客服']];
+    const erased = S.st.customers.filter((c) => c.erased).sort((a, b) => b.erased.at - a.erased.at);
+    const who = (a) => esc(sname(a.by) || a.by || '—');
+    const csv = toCSV([['時間', '誰', '做了什麼', '客戶', '細節', '筆數'], ...list.map((a) => [BK.fmt(a.at), sname(a.by), BK.AUDIT[a.act], a.customerId ? (BK.cust(S.st, a.customerId) || {}).name || '' : '', a.text, a.n || ''])]);
+    return `<div class="wrap"><section class="head"><h1>資安</h1><p>誰看了哪位客戶、誰看了完整電話、誰匯出或匯入名單、誰刪了個資，都會留下紀錄，而且復原也拿不掉。有遮蔽的身分要按「顯示」才看得到完整的手機和 Email。</p></section>
+      ${tiles([['7 天查看客戶資料', String(cnt('view')), `${new Set(week.filter((a) => a.act === 'view').map((a) => a.customerId)).size} 位客戶`], ['看完整手機／Email', String(cnt('reveal')), '有遮蔽的身分按了顯示'], ['匯出', String(cnt('export')), '7 天內'], ['刪除個資', String(erased.length), '位（全部）']])}
+      ${alerts.length ? `<section class="panel alert"><h2>要注意（過去 7 天）</h2><ul class="plain">${alerts.map((a) => `<li>${chip(a.kind === 'burst' ? '大量查看' : '下班時間', 'bad')} ${esc(a.text)} <button class="sm ghost" data-act="au-who" data-id="${esc(a.by)}">看他的紀錄</button></li>`).join('')}</ul></section>` : '<p class="banner ok">過去 7 天沒有異常的查看或匯出。</p>'}
+      <div class="cols">
+        <section class="panel"><h2>權限</h2><form data-form="privacy" class="stackform">
+          <fieldset class="pick"><legend>這些身分看到遮住的手機和 Email（老闆一定看得到）</legend>${roles.map(([k, l]) => `<label><input type="checkbox" name="mask" value="${k}"${P.mask.includes(k) ? ' checked' : ''}><span>${l}</span></label>`).join('')}</fieldset>
+          <fieldset class="pick"><legend>這些身分可以匯出名單、問卷回覆（老闆一定可以）</legend>${roles.map(([k, l]) => `<label><input type="checkbox" name="export" value="${k}"${P.export.includes(k) ? ' checked' : ''}><span>${l}</span></label>`).join('')}</fieldset>
+          <label>1 小時內看超過幾位客戶就提醒<input name="burst" type="number" min="5" max="500" value="${P.burst || 20}"></label>
+          <p class="mute">另外，晚上 11 點到早上 7 點查看或匯出客戶資料也會提醒。</p>
+          <button class="primary">儲存</button></form></section>
+        <section class="panel"><h2>已刪除個資的客戶</h2><p class="mute">客戶要求刪除個資時，老闆在客戶資料按「刪除個資」：姓名、手機、Email、LINE、問卷、會議紀錄、對話內容都清掉，成交金額和來源留給報表。</p>
+          ${erased.length ? `<table class="stack"><thead><tr><th>時間</th><th>誰刪的</th><th>原因</th><th>留下的</th></tr></thead><tbody>${erased.map((c) => `<tr><td>${BK.fmt(c.erased.at)}</td><td>${esc(sname(c.erased.by))}</td><td>${esc(c.erased.reason)}</td><td>${esc(c.name)}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">還沒有。</p>'}</section>
+      </div>
+      <section class="panel"><div class="phead"><h2>操作紀錄 <small class="mute">${list.length} 筆</small></h2><div class="acts">
+        <select class="sm" data-on="au-by" aria-label="誰">${opts([['', '所有人'], ...S.st.settings.staff.map((x) => [x.id, x.name])], u.by)}</select>
+        <select class="sm" data-on="au-act" aria-label="做了什麼">${opts([['', '所有操作'], ...Object.entries(BK.AUDIT)], u.act)}</select>
+        ${cp(csv, '複製成 CSV', '操作紀錄', list.length)}</div></div>
+        <div class="tscroll"><table class="stack audit"><thead><tr><th>時間</th><th>誰</th><th>做了什麼</th><th>客戶</th><th>細節</th></tr></thead><tbody>
+        ${list.slice(0, u.n).map((a) => { const c = a.customerId && BK.cust(S.st, a.customerId); return `<tr><td>${BK.fmt(a.at)}</td><td>${who(a)}</td><td>${['export', 'erase', 'reveal'].includes(a.act) ? chip(BK.AUDIT[a.act], a.act === 'erase' ? 'bad' : 'warn') : esc(BK.AUDIT[a.act] || a.act)}</td><td>${c ? custLink(c) : ''}</td><td>${esc(a.text)}${a.n ? `（${a.n}）` : ''}</td></tr>`; }).join('') || '<tr><td colspan="5">沒有紀錄。</td></tr>'}</tbody></table></div>
+        ${list.length > u.n ? `<div class="acts more"><button class="ghost" data-act="au-more">顯示更多（還有 ${list.length - u.n} 筆）</button><span class="mute">CSV 有全部 ${list.length} 筆。</span></div>` : ''}</section></div>`;
   };
 
   /* ---------- 設定 ---------- */
@@ -895,7 +971,7 @@
           <label>說明會場次<input name="seminar" value="${esc(s.hours.seminar.map(([w, t]) => `${WD[w]} ${t}`).join(', '))}" placeholder="三 19:30, 六 14:00"></label><button class="primary">儲存</button></form></section>
       </div>
       <section class="panel"><h2>服務項目</h2><form data-form="set-svc"><div class="scroll"><table><thead><tr><th>名稱</th><th>分鐘</th><th>價格</th><th>名額</th><th>課前問卷</th></tr></thead><tbody>${svcRows}</tbody></table></div><button class="primary">儲存</button></form></section>
-      <section class="panel"><h2>團隊與權限</h2><p class="mute">老闆看全部（含營收）；成交師看自己的預約、看板和話術；顧問看自己的預約，電話會遮住；客服看全部預約、待辦和匯入。填了 LINE UID 的人，通知會直接傳到他的 LINE。</p>
+      <section class="panel"><h2>團隊與權限</h2><p class="mute">老闆看全部（含營收）；成交師看自己的預約、看板和話術；顧問看自己的預約；客服看全部預約、待辦、問卷和匯入。誰的電話要遮住、誰能匯出，在「資安」設定。填了 LINE UID 的人，通知會直接傳到他的 LINE。</p>
         <form data-form="set-staff"><div class="scroll"><table><thead><tr><th>名字</th><th>職稱</th><th>權限</th><th>負責的服務</th><th>LINE UID</th></tr></thead><tbody>${staffRows}</tbody></table></div><button class="primary">儲存</button></form></section>
       <section class="panel"><h2>商品</h2><form data-form="set-prod"><table class="narrow"><thead><tr><th>名稱</th><th>定價</th></tr></thead><tbody>${prodRows}</tbody></table><button class="primary">儲存</button></form></section>
       <div class="cols">
@@ -1146,7 +1222,10 @@
   const B = (id) => BK.booking(S.st, id);
   const nm = (b) => (BK.cust(S.st, b.customerId) || {}).name || '';
 
-  A.copy = (d) => copy(clipText(d.k));
+  A.copy = (d) => {
+    if (d.exp) { audit({ act: 'export', text: d.exp, n: d.n }); save(); }
+    copy(clipText(d.k));
+  };
   A.undo = () => undo();
   A.adv = (d) => advance(Number(d.ms));
   A.reseed = (d, el) => { if (!armed(el, '再按一次：重新產生')) return; reseed(); save(); closeModal(); render(); toast('已重新產生範例資料'); };
@@ -1154,7 +1233,11 @@
     if (!armed(el, '再按一次：清空')) return;
     act((t) => { const x = BK.blank(t); x.settings = S.st.settings; x.rules = S.st.rules; x.scripts = S.st.scripts; S.st = x; }, '已清空客戶資料，設定、流程、話術都保留');
   };
-  A.export = () => copy(JSON.stringify(S.st));
+  A.export = () => {
+    if (!canExport()) { toast('你的身分不能匯出資料', 'bad'); return; }
+    audit({ act: 'export', text: '完整備份（JSON）', n: S.st.customers.length }); save();
+    copy(JSON.stringify(S.st));
+  };
   A['close-modal'] = closeModal;
   A['close-dr'] = () => { S.ui.drawer = ''; renderDrawer(); };
   A.cust = (d) => openCust(d.id);
@@ -1218,7 +1301,7 @@
       ${[...(S.st.replies || []), { id: '', title: '', text: '' }, { id: '', title: '', text: '' }].map((q, i) => `<fieldset class="rq"><input type="hidden" name="id" value="${esc(q.id)}"><label>標題<input name="title" value="${esc(q.title)}" placeholder="${q.id ? '' : '新增一個'}" data-i="${i}"></label><label>內容<textarea name="text" rows="2">${esc(q.text)}</textarea></label></fieldset>`).join('')}
       <button class="primary">儲存</button></form>`);
   // 收件匣
-  A['ib-open'] = (d) => { S.ui.ib.id = d.id; render(); const p = $('.ib-pane'); if (p && window.innerWidth < 820) window.scrollTo(0, 0); };
+  A['ib-open'] = (d) => { if (BK.logView(S.st, S.me, d.id, now())) save(); S.ui.ib.id = d.id; render(); const p = $('.ib-pane'); if (p && window.innerWidth < 820) window.scrollTo(0, 0); };
   A['ib-back'] = () => { S.ui.ib.id = ''; render(); };
   A['ib-f'] = (d) => { S.ui.ib.f = d.id; render(); };
   A['ib-go'] = (d) => { S.ui.ib.id = d.id; S.ui.ib.f = 'all'; if (window.location.hash === '#inbox') render(); else window.location.hash = '#inbox'; };
@@ -1281,6 +1364,40 @@
     act(() => { const l = S.st.scripts.slice(); [l[i], l[j]] = [l[j], l[i]]; BK.saveScripts(S.st, l); });
   };
   const saveQs = (qs, ok) => act(() => BK.saveForm(S.st, S.ui.fm.kind, { ...FM(), questions: qs }), ok, true);
+  F.routing = (fd) => act(() => BK.saveRouting(S.st, {
+    on: fd.get('on') === 'on', revenue: fd.get('revenue'), budget: fd.get('budget'), match: fd.get('match'), to: fd.get('to'), hours: fd.get('hours'), boss: fd.get('boss') === 'on', rest: fd.get('rest'), restTo: fd.getAll('restTo'),
+  }), '已儲存分配規則', true);
+  F.privacy = (fd) => act((t) => {
+    const p = BK.savePrivacy(S.st, { mask: fd.getAll('mask'), export: fd.getAll('export'), burst: fd.get('burst') });
+    audit({ act: 'perm', text: `遮住電話：${p.mask.map((x) => ROLE[x]).join('、') || '沒有'}；可匯出：老闆${p.export.map((x) => `、${ROLE[x]}`).join('')}；提醒門檻 ${p.burst} 位` }, t);
+  }, '已儲存資安設定', true);
+  C['au-by'] = (v) => { Object.assign(S.ui.au, { by: v, n: 30 }); render(); };
+  C['au-act'] = (v) => { Object.assign(S.ui.au, { act: v, n: 30 }); render(); };
+  A['au-more'] = () => { S.ui.au.n += 100; render(); };
+  A['au-who'] = (d) => { Object.assign(S.ui.au, { by: d.id, act: '', n: 30 }); render(); const l = $('table.audit'); if (l) l.scrollIntoView({ block: 'start' }); };
+  A.reveal = (d) => {
+    const c = BK.cust(S.st, d.id); if (!c) return;
+    S.ui.seen.add(c.id); audit({ act: 'reveal', customerId: c.id, text: '手機和 Email' }); save(); renderDrawer();
+    toast(`已顯示 ${c.name} 的完整資料，這次查看有留紀錄`);
+  };
+  A.erase = (d) => {
+    const c = BK.cust(S.st, d.id); if (!c) return;
+    modal(`刪除 ${c.name} 的個資`, `<form data-form="erase" data-id="${c.id}" class="stackform">
+      <p>會清掉姓名、手機、Email、LINE、品牌、問卷回答、會議紀錄和 LINE 對話內容；還沒開始的預約會取消。成交金額、來源和階段會留著，報表數字不變。</p>
+      <p class="banner"><b>刪除後不能復原。</b>這次操作會記在資安的操作紀錄。</p>
+      <label>原因<select name="reason">${opts(BK.ERASE.map((x) => [x, x]), BK.ERASE[0])}</select></label>
+      <label>輸入客戶姓名「${esc(c.name)}」確認<input name="confirm" autocomplete="off" required></label>
+      <div class="acts"><button class="primary danger">刪除個資</button><button type="button" class="ghost" data-act="close-modal">取消</button></div></form>`);
+  };
+  F.erase = (fd, f, d) => {
+    const c = BK.cust(S.st, d.id); if (!c) return;
+    if (String(fd.get('confirm')).trim() !== c.name) { toast('姓名不對，沒有刪除', 'bad'); return; }
+    const name = c.name;
+    try { BK.erase(S.st, d.id, S.me, fd.get('reason'), now()); } catch (e) { toast(e instanceof BK.Oops ? e.message : '發生錯誤', 'bad'); return; }
+    S.undo.length = 0; // 不能復原：連復原用的備份也清掉
+    run(now()); save(); closeModal(); S.ui.drawer = ''; render();
+    toast(`已刪除 ${name} 的個資，操作已記錄`, 'ok');
+  };
   A['fm-kind'] = (d) => { Object.assign(S.ui.fm, { kind: d.id, filter: '', svc: '' }); render(); };
   A['fm-tab'] = (d) => { S.ui.fm.tab = d.id; render(); };
   C['fm-svc'] = (v) => { S.ui.fm.svc = v; render(); };
@@ -1327,7 +1444,10 @@
   };
   A['imp-go'] = () => {
     const m = S.ui.imp; let rep = null;
-    if (act((t) => { rep = BK.importRows(S.st, m.kind, m.headers, m.rows, m.map, t); }, null, true)) {
+    if (act((t) => {
+      rep = BK.importRows(S.st, m.kind, m.headers, m.rows, m.map, t);
+      audit({ act: 'import', text: `${BK.IMPORT[m.kind].name} ${m.rows.length} 列（新增 ${rep.created}、合併 ${rep.merged}）`, n: m.rows.length }, t);
+    }, null, true)) {
       Object.assign(m, {
         report: rep, text: '', headers: [], rows: [], map: [],
       });
@@ -1438,7 +1558,11 @@
   F.broadcast = (fd) => {
     const list = custList().map((x) => x.c).filter((c) => c.lineUid && !c.blocked);
     const text = fd.get('text');
-    if (act((t) => list.forEach((c) => BK.sendLine(S.st, c.id, BK.fill(text, BK.ctx(S.st, c, BK.nextBooking(S.st, c.id, t), t)), S.me, t)), `已傳給 ${list.length} 位`, true)) closeModal();
+    const seg = (BK.SEGMENTS.find((s) => s.id === S.ui.seg) || {}).name;
+    if (act((t) => {
+      list.forEach((c) => BK.sendLine(S.st, c.id, BK.fill(text, BK.ctx(S.st, c, BK.nextBooking(S.st, c.id, t), t)), S.me, t, true));
+      audit({ act: 'broadcast', text: `分眾「${seg}」`, n: list.length }, t);
+    }, `已傳給 ${list.length} 位`, true)) closeModal();
   };
   F.rule = (fd, f, d) => {
     const n = Math.max(0, Number(fd.get('n')) || 0) * Number(fd.get('unit'));
@@ -1512,7 +1636,7 @@
     const uid = BK.clean(fd.get(`p${i}-uid`), 64);
     if (uid && !/^U[0-9a-f]{32}$/i.test(uid) && !/^Udemo/.test(uid)) throw new BK.Oops(`${x.name} 的 LINE UID 格式不對（U 開頭、33 碼）`);
     x.lineUid = uid;
-  }), '已儲存團隊', true);
+  }) || audit({ act: 'perm', text: `團隊與權限：${S.st.settings.staff.map((x) => `${x.name}＝${ROLE[x.role]}`).join('、')}` }), '已儲存團隊', true);
   F['set-prod'] = (fd) => act(() => {
     const s = S.st.settings; const list = [];
     for (let i = 0; i <= s.products.length; i += 1) {
@@ -1526,7 +1650,7 @@
     let x = null;
     try { x = JSON.parse(fd.get('json')); } catch (e) { x = null; }
     if (!BK.validate(x)) { toast('這不是預約成交中樞的資料', 'bad'); return; }
-    act(() => { S.st = BK.migrate(x); }, '已還原資料', true);
+    act((t) => { const keep = S.st.audit; S.st = BK.migrate(x); S.st.audit = keep; audit({ act: 'restore', text: `${S.st.customers.length} 位客戶` }, t); }, '已還原資料', true);
   };
 
   /* ---------- 綁事件 ---------- */

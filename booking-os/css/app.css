@@ -450,4 +450,16 @@ table.resp td{min-width:7em;vertical-align:top}
 table.resp td:first-child{white-space:nowrap}
 @media(max-width:600px){.qcard .chips,.qo-list{margin-left:0}.qcard header{flex-wrap:wrap}.qcard header .acts{width:100%;justify-content:flex-end}table.resp td{min-width:0}}
 
+/* 名單分配、資安 */
+.chip.hot{background:var(--on);color:#fff;font-weight:600}
+.banner.hot{background:var(--infobg);border-left:4px solid var(--on);display:block}
+.banner.hot a{font-weight:600}
+.task.hot{border-left:3px solid var(--on);padding-left:10px}
+button.primary.danger{background:var(--bad);border-color:var(--bad);color:#fff}
+.panel.alert{border-color:var(--bad);background:var(--badbg)}
+.panel.alert li{padding:6px 0;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.phead h2 small{font-family:Inter,"Noto Sans TC",sans-serif;font-size:14px;font-weight:400}
+table.audit td:first-child{white-space:nowrap}
+.acts.more{margin-top:12px}
+
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}

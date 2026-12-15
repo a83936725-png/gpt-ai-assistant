@@ -15,7 +15,7 @@
     st: null,
     shift: 0,
     seededAt: 0,
-    me: 'king',
+    me: 'kim',
     undo: [],
     drag: '',
     ui: {
@@ -25,9 +25,13 @@
       },
       drawer: '', dtab: 'journey', present: null, sb: null,
       pb: {
-        problem: '', serviceId: 'eve', staffId: '', day: '', at: 0, done: '',
+        problem: '', serviceId: 'eve', staffId: '', day: '', at: 0, done: '', quiz: null,
       },
       formDone: '',
+      cal: { w: 0, staff: '' },
+      ib: { f: 'all', id: '' },
+      qz: { i: 0, ans: [] },
+      my: { code: '', at: 0 },
     },
   };
   const now = () => Date.now() + S.shift;
@@ -42,11 +46,12 @@
     let saved = null;
     try { saved = JSON.parse(window.localStorage.getItem(KEY) || 'null'); } catch (e) { saved = null; }
     if (saved && BK.validate(saved.st)) {
-      S.st = saved.st; S.shift = saved.shift || 0; S.seededAt = saved.seededAt || Date.now();
+      S.st = BK.migrate(saved.st); S.shift = saved.shift || 0; S.seededAt = saved.seededAt || Date.now();
     } else reseed();
     try {
       const p = JSON.parse(window.localStorage.getItem(PREF) || '{}');
-      if (p.me && BK.staff(S.st, p.me)) S.me = p.me;
+      const id = p.me === 'king' ? 'kim' : p.me;
+      if (id && BK.staff(S.st, id)) S.me = id;
     } catch (e) { /* 沒有偏好設定就用老闆 */ }
   }
   function save() {
@@ -104,12 +109,12 @@
   }
 
   /* ---------- 身分 ---------- */
-  const NAV = [['today', '今日'], ['customers', '客戶'], ['pipeline', '成交看板'], ['bookings', '預約'], ['flows', '自動流程'], ['scripts', '話術'], ['import', '匯入建檔'], ['reports', '報表'], ['setup', '設定']];
+  const NAV = [['today', '今日'], ['inbox', 'LINE 收件匣'], ['calendar', '週曆'], ['customers', '客戶'], ['pipeline', '成交看板'], ['bookings', '預約'], ['flows', '自動流程'], ['scripts', '話術'], ['import', '匯入建檔'], ['reports', '報表'], ['setup', '設定']];
   const ACCESS = {
     boss: NAV.map(([id]) => id),
-    closer: ['today', 'customers', 'pipeline', 'bookings', 'scripts'],
-    consultant: ['today', 'customers', 'bookings', 'scripts'],
-    cs: ['today', 'customers', 'bookings', 'import'],
+    closer: ['today', 'inbox', 'calendar', 'customers', 'pipeline', 'bookings', 'scripts'],
+    consultant: ['today', 'inbox', 'calendar', 'customers', 'bookings', 'scripts'],
+    cs: ['today', 'inbox', 'calendar', 'customers', 'bookings', 'import'],
   };
   const ROLE = {
     boss: '老闆', closer: '成交師', consultant: '顧問', cs: '客服',
@@ -130,8 +135,8 @@
   const opts = (list, val) => list.map(([v, l]) => `<option value="${esc(v)}"${String(v) === String(val) ? ' selected' : ''}>${esc(l)}</option>`).join('');
   const pct = (x) => `${Math.round((x || 0) * 100)}%`;
   const hiVars = (t) => esc(t).replace(/\{([^{}]{1,8})\}/g, '<em class="var">{$1}</em>');
-  const linkify = (t) => esc(t).replace(/(https?:\/\/[^\s<]+|[\w:/.?=&;%~+-]*#(?:form-[A-Z0-9]{6}|book)(?![\w-]))/g, (u) => {
-    const m = /#(form-[A-Z0-9]{6}|book)$/.exec(u);
+  const linkify = (t) => esc(t).replace(/(https?:\/\/[^\s<]+|[\w:/.?=&;%~+-]*#(?:(?:form|my)-[A-Z0-9]{6}|book|quiz)(?![\w-]))/g, (u) => {
+    const m = /#((?:form|my)-[A-Z0-9]{6}|book|quiz)$/.exec(u);
     return m ? `<a href="#${m[1]}">${u}</a>` : `<a href="${u}" target="_blank" rel="noopener">${u}</a>`;
   }).replace(/\n/g, '<br>');
   const fmtPhone = (p) => (p && p.length === 10 ? `${p.slice(0, 4)}-${p.slice(4, 7)}-${p.slice(7)}` : p || '');
@@ -168,6 +173,13 @@
     if (!sv || !sv.form || b.status === 'cancelled') return '';
     return b.form && b.form.doneAt ? chip('問卷已填', 'ok') : chip('問卷未填', 'warn');
   };
+  // 確認出席：提醒訊息附了按鈕（asked）之後，客戶按「確認出席」或客服打電話確認
+  const asked = (b) => S.st.messages.some((m) => m.bookingId === b.id && m.quick);
+  const confirmChip = (b) => {
+    if (b.status !== 'booked' || b.startAt < now()) return '';
+    if (b.confirmedAt) return chip('已確認出席', 'ok');
+    return asked(b) ? chip('還沒確認出席', 'warn') : '';
+  };
   const RESULT = { won: ['成交', 'ok'], lost: ['還沒成交', 'bad'], thinking: ['考慮中', 'warn'] };
   const statusChip = (b) => {
     if (b.status === 'booked') return b.startAt < now() ? chip('待標記出席', 'warn') : '';
@@ -196,6 +208,8 @@
       if (due) out.push(mark);
       out.push(`<details class="more"><summary>更多</summary><div>${due ? '' : mark}
         <button data-act="resched" data-id="${b.id}">改約</button>
+        ${b.confirmedAt ? '' : `<button data-act="confirm" data-id="${b.id}">標記已確認出席</button>`}
+        ${cp(`${BK.siteUrl}#my-${b.code}`, '複製客戶改約連結')}
         ${BK.svc(S.st, b.serviceId) && BK.svc(S.st, b.serviceId).form ? cp(`${BK.siteUrl}#form-${b.code}`, '複製問卷連結') : ''}
         <button data-act="cancel" data-id="${b.id}">取消預約</button></div></details>`);
     } else if (b.status === 'attended' && !b.result && oneOnOne(b)) {
@@ -209,7 +223,7 @@
       <div class="when"><b>${BK.fmtTime(b.startAt)}</b>${showDay ? `<span>${BK.fmtDay(b.startAt)}</span>` : ''}</div>
       <div class="who">${custLink(c.id ? c : null)} <span class="mute">${esc(c.brand || '')}</span>
         <div class="meta">${esc(short(b.serviceId))}・${esc(sname(b.staffId))}${b.imported ? '・匯入' : ''}</div>
-        <div class="chips">${c.id ? lineChip(c) : ''}${formChip(b)}${statusChip(b)}</div></div>
+        <div class="chips">${c.id ? lineChip(c) : ''}${formChip(b)}${confirmChip(b)}${statusChip(b)}</div></div>
       <div class="do">${bookingActions(b)}</div></li>`;
   }
   function groupRow(g, showDay) {
@@ -220,7 +234,7 @@
       <div class="who"><b>${esc(short(g.svc))}${b0.group ? `・${esc(b0.group)}` : ''}</b> <span class="mute">${esc(sname(g.staff))}・${live.length} 人</span>
         <ul class="members">${g.list.map((b) => {
     const c = BK.cust(S.st, b.customerId);
-    return `<li>${custLink(c)} ${formChip(b)}${statusChip(b)}${b.status === 'booked' ? `<span class="mini"><button class="sm" data-act="attend" data-id="${b.id}">出席</button><button class="sm ghost" data-act="noshow" data-id="${b.id}">沒來</button></span>` : ''}</li>`;
+    return `<li>${custLink(c)} ${formChip(b)}${confirmChip(b)}${statusChip(b)}${b.status === 'booked' ? `<span class="mini"><button class="sm" data-act="attend" data-id="${b.id}">出席</button><button class="sm ghost" data-act="noshow" data-id="${b.id}">沒來</button></span>` : ''}</li>`;
   }).join('')}</ul></div>
       <div class="do">${g.svc === 'coach' ? `<button class="primary" data-act="present" data-ids="${live.map((b) => b.id).join(',')}">投影表單</button>` : ''}</div></li>`;
   }
@@ -262,6 +276,8 @@
     const noLine = S.st.customers.filter((c) => !c.lineUid && BK.nextBooking(S.st, c.id, t));
     const inbox = S.st.messages.filter((m) => m.to === 'staff' && m.staffId === S.me).slice(-5).reverse();
     const stale = S.st.demo && Date.now() - S.seededAt > 2 * DAY;
+    const unread = convos().filter((x) => x.n);
+    const soon = S.st.bookings.filter((b) => b.status === 'booked' && b.startAt > t && b.startAt < t + 36 * HOUR && sees(b) && asked(b)).sort((a, b) => a.startAt - b.startAt);
     const lead = mine.length
       ? `今天有 ${mine.length} 個預約${next ? `，下一個是 ${BK.fmtTime(next.startAt)} ${esc((BK.cust(S.st, next.customerId) || {}).name || '')}（${esc(short(next.serviceId))}）` : '，都結束了'}。`
       : '今天沒有你的預約。';
@@ -277,10 +293,15 @@
       <div class="cols">
         <div>
           <section class="panel"><h2>今天的時程</h2>${schedule(mine)}</section>
+          ${soon.length ? `<section class="panel"><h2>確認出席：${soon.filter((b) => b.confirmedAt).length} / ${soon.length} 位已確認</h2><p class="mute">36 小時內的預約。前一天的提醒附了「確認出席／我要改時間」按鈕；開始前 3 小時還沒確認，客服會收到一件打電話的待辦。</p>
+            <ol class="up">${soon.map((b) => `<li><time>${when(b.startAt)}</time><div>${custLink(BK.cust(S.st, b.customerId))} ${confirmChip(b)}<span>${esc(short(b.serviceId))}・${esc(sname(b.staffId))}</span>${b.confirmedAt ? '' : `<button class="sm ghost" data-act="confirm" data-id="${b.id}">已用電話確認</button>`}</div></li>`).join('')}</ol></section>` : ''}
           ${r === 'boss' || r === 'closer' ? `<section class="panel"><h2>先成交這些人</h2><p class="mute">還沒成交的客戶，照成交分數排。分數看營業額、階段、有沒有 LINE、多久沒互動。</p>
             <ol class="prio">${BK.priority(S.st, t, 6).map(({ c, s }) => `<li>${custLink(c)} ${chip(BK.stageName(c.stage))}${scoreBar(s.n)}<p>${esc(BK.nextStep(S.st, c, t))}</p></li>`).join('')}</ol></section>` : ''}
         </div>
         <div>
+          ${unread.length ? `<section class="panel"><h2>LINE 未讀 <i class="badge">${unread.length}</i></h2><p class="mute">「確認出席」和「我要改時間」系統會自動回，這裡只剩要人回的。</p>
+            <ol class="inbox">${unread.slice(0, 5).map((x) => `<li><time>${when(x.lastIn.at)}</time><p><a href="#" data-act="ib-go" data-id="${x.c.id}">${esc(x.c.name)}</a>：${esc(firstLine(x.lastIn.text))}</p></li>`).join('')}</ol>
+            <p><a class="btn sm" href="#inbox">到收件匣回覆</a></p></section>` : ''}
           <section class="panel"><h2>待辦</h2>${taskList(open, doneToday)}
             ${r !== 'consultant' ? `<form data-form="task" class="inline"><input name="title" placeholder="新增待辦，例如：打給洪建宏確認時間" aria-label="新增待辦"><button>新增</button></form>` : ''}</section>
           ${inbox.length ? `<section class="panel"><h2>給你的通知</h2><p class="mute">正式上線後會直接傳到你的 LINE。</p><ol class="inbox">${inbox.map((m) => `<li><time>${when(m.at)}</time><p>${linkify(m.text)}</p></li>`).join('')}</ol></section>` : ''}
@@ -328,16 +349,50 @@
 
   /* ---------- 客戶抽屜：旅程 ---------- */
   const KIND = {
-    created: '第一次接觸', booked: '預約', stage: '階段', msg: 'LINE', 'msg-in': '客戶回覆', line: 'LINE', form: '問卷', meeting: '會議紀錄', attended: '出席', noshow: '沒出席', won: '成交', lost: '還沒成交', thinking: '考慮中', note: '備註', task: '待辦', cancel: '取消', resched: '改約', import: '匯入',
+    created: '第一次接觸', booked: '預約', stage: '階段', msg: 'LINE', 'msg-in': '客戶回覆', line: 'LINE', form: '問卷', meeting: '會議紀錄', attended: '出席', noshow: '沒出席', won: '成交', lost: '還沒成交', thinking: '考慮中', note: '備註', task: '待辦', cancel: '取消', resched: '改約', import: '匯入', confirm: '確認出席', quiz: '卡關診斷', assign: '負責人',
   };
   function journeyRow(x) {
     const rule = x.rule && S.st.rules.find((r) => r.id === x.rule);
     if (x.kind === 'msg' || x.kind === 'msg-in') {
       const [first, ...rest] = x.text.split('\n');
-      return `<li class="k-${x.kind}"><time>${BK.fmt(x.at)}</time><div><b>${x.kind === 'msg-in' ? '客戶在 LINE 回覆' : rule ? `LINE 自動送出：${esc(rule.name)}` : 'LINE 訊息'}</b>
+      const head = x.kind === 'msg-in' ? '客戶在 LINE 回覆' : rule ? `LINE 自動送出：${esc(rule.name)}` : x.auto ? 'LINE 自動回覆' : `LINE 訊息${x.staffId ? `（${esc(sname(x.staffId))}）` : ''}`;
+      return `<li class="k-${x.kind}"><time>${BK.fmt(x.at)}</time><div><b>${head}</b>
         ${rest.length ? `<details><summary>${linkify(first)}</summary><p>${linkify(rest.join('\n'))}</p></details>` : `<p>${linkify(first)}</p>`}</div></li>`;
     }
     return `<li class="k-${x.kind}${x.done ? ' done' : ''}"><time>${BK.fmt(x.at)}</time><div><b>${esc(KIND[x.kind] || x.kind)}</b><p>${esc(x.text)}</p></div></li>`;
+  }
+  /* ---------- LINE 對話（收件匣、客戶抽屜、客戶手機示意共用） ---------- */
+  const firstLine = (t) => String(t || '').split('\n')[0];
+  const lastBooking = (c) => S.st.bookings.filter((b) => b.customerId === c.id && b.status !== 'cancelled').sort((a, b) => b.startAt - a.startAt)[0];
+  // cust=true：客戶自己的手機畫面（客戶的訊息在右邊）；否則是後台（客戶在左邊）
+  function chatHtml(c, cust = false, since = 0) {
+    const t = now();
+    const list = S.st.messages.filter((m) => m.customerId === c.id && m.to !== 'staff' && m.at >= since).sort((a, b) => a.at - b.at);
+    if (!list.length) return `<div class="chat${cust ? '' : ' staff'}"><p class="empty">${cust ? '傳出預約碼之後，確認訊息會出現在這裡。' : '還沒有對話。'}</p></div>`;
+    return `<div class="chat${cust ? '' : ' staff'}" data-chat>${list.map((m) => {
+      const mine = (m.dir === 'in') === cust;
+      const b = m.quick && m.bookingId && BK.booking(S.st, m.bookingId);
+      const live = b && b.status === 'booked' && b.startAt > t && c.lineUid && !c.blocked;
+      const who = cust ? BK.fmtTime(m.at) : `${BK.fmt(m.at)}${m.dir === 'in' ? '' : m.auto || m.ruleId ? '・自動' : m.staffId ? `・${esc(sname(m.staffId))}` : ''}`;
+      const qr = m.quick ? `<span class="qr">${m.quick.map((q) => `<button type="button" class="sm" ${live ? `data-act="tap" data-id="${c.id}" data-t="${esc(q)}" title="試用：模擬客戶按下「${esc(q)}」"` : 'disabled'}>${esc(q)}</button>`).join('')}</span>` : '';
+      return `<div class="bub${mine ? ' me' : ''}${m.dir === 'in' && m.status === 'unread' ? ' new' : ''}"><p>${linkify(m.text)}</p>${qr}<small>${who}</small></div>`;
+    }).join('')}</div>`;
+  }
+  function replyBox(c) {
+    if (!c.lineUid || c.blocked) return `<p class="banner">${c.blocked ? '這位客戶封鎖了 LINE，請改用電話。' : '這位客戶還沒綁定 LINE，請先邀請他加入。'}</p>`;
+    const t = now();
+    const ctx = BK.ctx(S.st, c, BK.nextBooking(S.st, c.id, t) || lastBooking(c), t);
+    const edit = role() === 'boss' || role() === 'cs';
+    // 帶不出資料的回覆（例如沒有預約就沒有 {時間}）先關掉，免得送出半句話
+    const lacks = (text) => (String(text).match(/\{([^{}]{1,8})\}/g) || []).map((x) => x.slice(1, -1)).filter((k) => k in ctx && !ctx[k]);
+    return `<form data-form="line" data-id="${c.id}" class="stackform reply">
+      <div class="chips" role="group" aria-label="常用回覆">${(S.st.replies || []).map((q) => {
+    const miss = lacks(q.text);
+    return miss.length ? `<button type="button" class="ghost sm" disabled title="這位客戶沒有預約，帶不出 ${miss.map((k) => `{${k}}`).join('、')}">${esc(q.title)}</button>` : `<button type="button" class="ghost sm" data-act="quick" data-k="${CLIP.push(BK.fill(q.text, ctx)) - 1}">${esc(q.title)}</button>`;
+  }).join('')}${edit ? '<button type="button" class="ghost sm" data-act="replies-edit">編輯常用回覆</button>' : ''}</div>
+      <textarea name="text" rows="3" placeholder="輸入要傳給 ${esc(c.name)} 的 LINE 訊息" aria-label="LINE 訊息"></textarea>
+      <div class="acts"><button class="primary">用 LINE 傳送</button><button type="button" class="ghost" data-act="sim-reply" data-id="${c.id}">試用：當成客戶傳來的訊息</button></div>
+      <p class="mute">試用：提醒訊息下面的按鈕可以直接按，模擬客戶在 LINE 按下去。</p></form>`;
   }
   function drawerHtml(c) {
     const t = now(); const sc = BK.score(S.st, c, t); const r = role();
@@ -349,7 +404,7 @@
     const last = bs.find((b) => b.status !== 'cancelled');
     const oa = S.st.settings.oaId;
     const invite = `${c.name} 你好！請加入我們的 LINE 官方帳號${last ? `，並傳送預約碼「${last.code}」` : ''}，之後的預約確認和提醒都會在 LINE 通知你：${oa ? `https://line.me/R/ti/p/${oa}` : '（LINE 官方帳號連結）'}`;
-    const facts = [['手機', showPhone(c.phone)], ['Email', showEmail(c.email)], ['來源', c.source], ['卡關', BK.problemName(c)], ['年營業額', BK.revenueName(c.revenue)], ['第一次接觸', BK.fmtDay(c.createdAt)], ...Object.entries(c.fields || {}).slice(0, 8)];
+    const facts = [['手機', showPhone(c.phone)], ['Email', showEmail(c.email)], ['來源', c.source], ['卡關', BK.problemName(c)], ['年營業額', BK.revenueName(c.revenue)], ['第一次接觸', BK.fmtDay(c.createdAt)], ['LINE 負責人', c.owner ? sname(c.owner) : ''], c.quiz && ['卡關診斷', `${BK.problemName({ problem: c.quiz.problem })}（${BK.fmtDay(c.quiz.at)}）`], ...Object.entries(c.fields || {}).slice(0, 8)].filter(Boolean);
     const TABS = [['journey', '旅程'], ['bookings', `預約 ${bs.length}`], ['meetings', `會議紀錄 ${ms.length}`], ['forms', `問卷 ${forms.length}`], ['line', `LINE ${chat.length}`]];
     let body = '';
     if (tab === 'journey') {
@@ -371,13 +426,8 @@
       body = `${need.map((b) => `<p class="banner">${esc(short(b.serviceId))} ${BK.fmt(b.startAt)} 的課前問卷還沒填。${cp(`${BK.siteUrl}#form-${b.code}`, '複製問卷連結')}</p>`).join('')}
         ${forms.map((b) => `<article class="mt"><header><b>${esc(short(b.serviceId))}｜${BK.fmt(b.startAt)}</b><span class="mute">填寫：${BK.fmt(b.form.doneAt)}</span></header><dl class="sum">${BK.FORM.filter((q) => b.form.answers[q.id]).map((q) => `<div><dt>${esc(q.q)}</dt><dd>${linkify(b.form.answers[q.id])}</dd></div>`).join('')}</dl></article>`).join('') || (need.length ? '' : '<p class="empty">還沒有課前問卷。</p>')}`;
     } else {
-      const ctx = BK.ctx(S.st, c, BK.nextBooking(S.st, c.id, t) || last, t);
-      const quick = [['提醒填問卷', '{姓名} 你好，諮詢前麻煩花 3 分鐘填一下課前問卷，顧問會先看過：\n{表單連結}'], ['送改約連結', '{姓名} 你好，想換時間的話，直接在這裡選就可以：\n{改約連結}'], ['送會議連結', '{姓名} 提醒你 {時間} 的會議連結：{會議連結}']];
-      body = `<div class="chat">${chat.map((m) => `<div class="bub ${m.dir === 'in' ? 'in' : 'out'}"><p>${linkify(m.text)}</p><small>${BK.fmt(m.at)}${m.ruleId ? '・自動' : m.dir === 'out' ? `・${esc(sname(m.staffId))}` : ''}</small></div>`).join('') || '<p class="empty">還沒有對話。</p>'}</div>
-        ${c.lineUid && !c.blocked ? `<form data-form="line" data-id="${c.id}" class="stackform"><div class="chips">${quick.map(([k, v]) => `<button type="button" class="ghost sm" data-act="quick" data-k="${CLIP.push(BK.fill(v, ctx)) - 1}">${esc(k)}</button>`).join('')}</div>
-          <textarea name="text" id="line-text" rows="3" placeholder="輸入要傳給 ${esc(c.name)} 的 LINE 訊息" aria-label="LINE 訊息"></textarea>
-          <div class="acts"><button class="primary">用 LINE 傳送</button><button type="button" class="ghost" data-act="sim-reply" data-id="${c.id}">試用：模擬客戶回覆這段文字</button></div></form>`
-    : `<p class="banner">${c.blocked ? '這位客戶封鎖了 LINE，請改用電話。' : '這位客戶還沒綁定 LINE，請先邀請他加入。'}</p>`}`;
+      if (BK.unread(S.st, c.id)) { BK.readAll(S.st, c.id); save(); }
+      body = `${chatHtml(c)}${replyBox(c)}`;
     }
     return `<aside class="dr" role="dialog" aria-modal="true" aria-label="${esc(c.name)}">
       <header><div><h2>${esc(c.name)}${c.lineName && c.lineName !== c.name ? ` <small>LINE：${esc(c.lineName)}</small>` : ''}</h2><p>${[c.brand, c.industry, c.role].filter(Boolean).map(esc).join('・') || '還沒有品牌資料'}</p></div><button class="x" data-act="close-dr" aria-label="關閉">×</button></header>
@@ -388,6 +438,7 @@
         <dl class="facts"><div><dt>LINE</dt><dd>${c.lineUid ? `已綁定${c.boundAt ? `（${BK.fmtDay(c.boundAt)}）` : ''}${c.blocked ? '，已封鎖' : ''}` : '還沒綁定'}</dd></div>${facts.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v || '—')}</dd></div>`).join('')}</dl>
         ${r === 'consultant' ? '<p class="mute">資安：顧問看不到完整的電話和 Email。</p>' : ''}
         ${c.tags && c.tags.length ? `<p class="chips">${c.tags.map((x) => chip(x, 'info')).join('')}</p>` : ''}
+        ${c.quiz ? `<details class="tv"><summary>看他做創業卡關診斷的回答</summary><dl class="sum">${c.quiz.answers.map((a) => `<div><dt>${esc(a.q)}</dt><dd>${esc(a.a)}</dd></div>`).join('')}</dl></details>` : ''}
         <div class="acts">${r !== 'consultant' ? `<button data-act="sb-open" data-cid="${c.id}">幫他預約</button>` : ''}
           ${r === 'boss' || r === 'closer' ? `<button data-act="buy" data-id="${c.id}">記錄成交</button>` : ''}
           ${!c.lineUid ? cp(invite, '複製加 LINE 邀請') : ''}
@@ -404,6 +455,7 @@
     el.innerHTML = drawerHtml(c);
     el.hidden = false;
     const body = $('.dr-body', el); if (body) body.scrollTop = top;
+    const ch = $('[data-chat]', el); if (ch) ch.scrollTop = ch.scrollHeight;
   }
   function openCust(id) { S.ui.drawer = id; S.ui.dtab = 'journey'; renderDrawer(); const b = $('#drawer .dr-body'); if (b) b.scrollTop = 0; const x = $('#drawer .x'); if (x) x.focus(); }
 
@@ -463,6 +515,95 @@
       ${days.map((d) => `<section class="panel"><h2>${BK.dayKey(d.at) === BK.dayKey(t) ? '今天 ' : ''}${BK.fmtDay(d.at)}</h2>${schedule(d.list)}</section>`).join('') || '<p class="empty">沒有符合的預約。</p>'}</div>`;
   };
 
+  /* ---------- 週曆：拖曳改約 ---------- */
+  function weekStart(t) { const d = new Date(BK.dayStart(t)); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getTime(); }
+  function evState(b, t) {
+    if (b.status === 'booked') {
+      if (b.startAt < t) return '<em class="w">待標記出席</em>';
+      if (b.confirmedAt) return '<em class="y">✓ 已確認</em>';
+      return asked(b) ? '<em class="w">還沒確認</em>' : '';
+    }
+    if (b.status === 'noshow') return '<em class="n">沒出席</em>';
+    return `<em class="y">${RESULT[b.result] ? RESULT[b.result][0] : '已出席'}</em>`;
+  }
+  V.calendar = () => {
+    const t = now(); const u = S.ui.cal; const r = role();
+    const w0 = new Date(weekStart(t)); w0.setDate(w0.getDate() + u.w * 7);
+    const days = [...Array(7)].map((x, i) => { const d = new Date(w0); d.setDate(d.getDate() + i); return d.getTime(); });
+    const end = new Date(days[6]); end.setDate(end.getDate() + 1);
+    const list = S.st.bookings.filter((b) => b.status !== 'cancelled' && b.startAt >= days[0] && b.startAt < end.getTime() && sees(b) && (!u.staff || b.staffId === u.staff));
+    const h = S.st.settings.hours;
+    const times = [...new Set([...h.slots, ...h.seminar.map(([, x]) => x), ...list.map((b) => BK.fmtTime(b.startAt))])].sort();
+    const today = BK.dayKey(t);
+    const card = (b) => {
+      const c = BK.cust(S.st, b.customerId) || { name: '（已刪除）' };
+      const move = b.status === 'booked' && b.startAt > t;
+      return `<a href="#" class="ev s-${b.status}${b.confirmedAt ? ' cf' : ''}"${move ? ` draggable="true" data-drag="b:${b.id}"` : ''} data-act="ev" data-id="${b.id}"><b>${esc(c.name)}</b><span>${esc(short(b.serviceId))}・${esc(sname(b.staffId))}</span>${evState(b, t)}</a>`;
+    };
+    const cell = (day, tm) => {
+      const at = BK.at(day, tm);
+      const here = list.filter((b) => b.startAt === at);
+      const groups = []; const singles = [];
+      here.forEach((b) => {
+        const sv = BK.svc(S.st, b.serviceId);
+        if (sv && sv.cap > 1) { const g = groups.find((x) => x.svc === b.serviceId && x.staff === b.staffId); if (g) g.n += 1; else groups.push({ svc: b.serviceId, staff: b.staffId, n: 1 }); } else singles.push(b);
+      });
+      const open = h.days.includes(new Date(day).getDay()) && h.slots.includes(tm);
+      const add = open && at > t + HOUR && r !== 'consultant';
+      return `<div class="cell${at < t ? ' past' : ''}${BK.dayKey(day) === today ? ' now' : ''}${open || here.length ? '' : ' closed'}" data-drop="slot:${at}"${open ? ' data-open="1"' : ''}>
+        ${groups.map((g) => `<a href="#" class="ev grp" data-act="ev-grp" data-svc="${g.svc}" data-at="${at}"><b>${esc(short(g.svc))}・${g.n} 人</b><span>${esc(sname(g.staff))}</span></a>`).join('')}${singles.map(card).join('')}
+        ${add ? `<button type="button" class="add" data-act="cal-new" data-at="${at}" aria-label="${BK.fmt(at)} 新增預約">＋</button>` : ''}</div>`;
+    };
+    const n = list.filter((b) => b.serviceId !== 'seminar' && b.serviceId !== 'coach');
+    const staffOpts = S.st.settings.staff.filter((x) => x.services.length);
+    return `<div class="wrap"><section class="head row"><div><h1>週曆</h1><p>把預約卡片拖到綠色的格子就改好了，客戶會自動收到 LINE 通知，提醒也照新時間重排。手機上點卡片改約；點空格的「＋」直接幫客戶預約。</p></div></section>
+      <div class="calbar"><h2>${BK.fmtDay(days[0])} – ${BK.fmtDay(days[6])}</h2>
+        <button class="sm" data-act="cal-w" data-d="-1" aria-label="上一週">← 上週</button><button class="sm${u.w ? '' : ' primary'}" data-act="cal-w" data-d="0">本週</button><button class="sm" data-act="cal-w" data-d="1" aria-label="下一週">下週 →</button>
+        ${r === 'boss' || r === 'cs' ? `<select data-on="cal-staff" aria-label="顧問">${opts([['', '所有顧問'], ...staffOpts.map((x) => [x.id, x.name])], u.staff)}</select>` : ''}
+        <span class="mute">這週有 ${n.length} 個 1 對 1 諮詢，${n.filter((b) => b.confirmedAt).length} 個已確認出席</span></div>
+      <div class="calwrap"><div class="cal"><div class="ch corner"></div>${days.map((d) => `<div class="ch${BK.dayKey(d) === today ? ' today' : ''}">${BK.fmtDay(d)}</div>`).join('')}
+        ${times.map((tm) => `<div class="tm">${tm}</div>${days.map((d) => cell(d, tm)).join('')}`).join('')}</div></div></div>`;
+  };
+
+  /* ---------- LINE 收件匣 ---------- */
+  // 每位客戶一個對話；顧問只看自己負責的客戶
+  function convos() {
+    const r = role(); const by = new Map();
+    S.st.messages.forEach((m) => {
+      if (m.to === 'staff' || m.channel !== 'line' || !m.customerId) return;
+      const x = by.get(m.customerId) || { last: m, lastIn: null, n: 0 };
+      if (m.at >= x.last.at) x.last = m;
+      if (m.dir === 'in') { if (!x.lastIn || m.at >= x.lastIn.at) x.lastIn = m; if (m.status === 'unread') x.n += 1; }
+      by.set(m.customerId, x);
+    });
+    return [...by.entries()].map(([id, x]) => ({ c: BK.cust(S.st, id), ...x }))
+      .filter((x) => x.c && (r !== 'consultant' || x.c.owner === S.me))
+      .sort((a, b) => b.last.at - a.last.at);
+  }
+  V.inbox = () => {
+    const u = S.ui.ib; const all = convos(); const r = role(); const t = now();
+    const cur = u.id && all.find((x) => x.c.id === u.id);
+    if (cur && cur.n) { BK.readAll(S.st, cur.c.id); cur.n = 0; save(); }
+    const FL = [['all', '全部'], ['unread', `未讀 ${all.filter((x) => x.n).length}`], ['mine', '我負責的'], ['none', '沒有負責人']];
+    const list = all.filter((x) => (u.f === 'unread' ? x.n : u.f === 'mine' ? x.c.owner === S.me : u.f === 'none' ? !x.c.owner : true));
+    let pane = '<p class="empty">從左邊選一個對話。</p>';
+    if (cur) {
+      const { c } = cur; const nb = BK.nextBooking(S.st, c.id, t);
+      const owners = S.st.settings.staff.filter((x) => x.role !== 'cs');
+      pane = `<header class="ib-head"><button class="ghost sm ib-back" data-act="ib-back">← 對話列表</button>
+        <div><h2>${custLink(c)}</h2><p class="chips">${chip(BK.stageName(c.stage))}${chip(`成交分數 ${BK.score(S.st, c, t).n}`, 'info')}${nb ? `${chip(`${short(nb.serviceId)} ${when(nb.startAt)}`)}${confirmChip(nb)}` : ''}</p></div>
+        <label class="own">負責人<select data-on="assign" data-id="${c.id}"${r === 'consultant' ? ' disabled' : ''}>${opts([['', '還沒指定'], ...owners.map((x) => [x.id, `${x.name}（${ROLE[x.role]}）`])], c.owner || '')}</select></label></header>
+        ${chatHtml(c)}${replyBox(c)}`;
+    }
+    return `<div class="wrap"><section class="head"><h1>LINE 收件匣</h1><p>客戶在 LINE 傳來的訊息都在這裡。回「確認出席」「我要改時間」的，系統已經自動處理；其他的指派給負責人回覆，用常用回覆一鍵帶入連結。${r === 'consultant' ? '你看到的是你負責的客戶。' : ''}</p></section>
+      <div class="segs scroll" role="group" aria-label="篩選">${FL.map(([k, l]) => `<button class="seg${u.f === k ? ' on' : ''}" data-act="ib-f" data-id="${k}" aria-pressed="${u.f === k}">${esc(l)}</button>`).join('')}</div>
+      <div class="ib${cur ? ' open' : ''}"><ul class="ib-list">${list.map((x) => `<li><a href="#" class="ib-row${cur && x.c.id === cur.c.id ? ' on' : ''}${x.n ? ' new' : ''}" data-act="ib-open" data-id="${x.c.id}">
+          <span class="l"><b>${esc(x.c.name)}</b><time>${when(x.last.at)}</time></span>
+          <span class="l"><span class="prv">${x.last.dir === 'in' ? '' : x.last.auto || x.last.ruleId ? '自動：' : '你們：'}${esc(firstLine(x.last.text))}</span>${x.n ? `<i class="badge">${x.n}</i>` : ''}</span>
+          <small>${x.c.owner ? `負責：${esc(sname(x.c.owner))}` : '沒有負責人'}</small></a></li>`).join('') || '<li class="empty">沒有對話。</li>'}</ul>
+        <section class="ib-pane" aria-label="對話">${pane}</section></div></div>`;
+  };
+
   /* ---------- 諮詢工作台 ---------- */
   V.consult = (id) => {
     const b = BK.booking(S.st, id);
@@ -481,6 +622,7 @@
       <section class="panel"><h2>客戶簡報</h2>
         <div class="dr-top"><div class="big"><b>${sc.n}</b><span>成交分數</span></div><ul class="why">${sc.why.slice(0, 5).map(([n, w]) => `<li><b>${n > 0 ? '+' : ''}${n}</b> ${esc(w)}</li>`).join('')}</ul></div>
         <dl class="facts"><div><dt>卡關</dt><dd>${esc(BK.problemName(c))}</dd></div><div><dt>年營業額</dt><dd>${esc(BK.revenueName(c.revenue))}</dd></div><div><dt>身分</dt><dd>${esc(c.role || '—')}</dd></div><div><dt>來源</dt><dd>${esc(c.source || '—')}</dd></div></dl>
+        ${c.quiz ? `<h3>創業卡關診斷</h3><dl class="sum">${c.quiz.answers.map((a) => `<div><dt>${esc(a.q)}</dt><dd>${esc(a.a)}</dd></div>`).join('')}</dl>` : ''}
         <h3>課前問卷</h3>${form ? `<dl class="sum">${BK.FORM.filter((q) => form[q.id]).map((q) => `<div><dt>${esc(q.q)}</dt><dd>${linkify(form[q.id])}</dd></div>`).join('')}</dl>` : '<p class="empty">還沒填。開場先問現況。</p>'}
         ${ms.length ? `<h3>上次會議重點</h3>${summaryHtml(ms[0].summary)}` : ''}
         <h3>最近的旅程</h3><ol class="tl small">${recent.map(journeyRow).join('')}</ol></section>
@@ -511,11 +653,12 @@
     const c = b ? BK.cust(S.st, b.customerId) : S.st.customers[0];
     return c ? BK.ctx(S.st, c, b, t) : {};
   }
+  const COND = { formMissing: '只在還沒填問卷時', unconfirmed: '只在還沒確認出席時' };
   V.flows = () => {
     const t = now();
     const up = BK.upcoming(S.st, t).filter((u) => u.at < t + 2 * DAY).slice(0, 10);
     const step = (r) => `<li class="rule${r.enabled ? '' : ' off'}"><div class="t"><b>${esc(BK.ruleWhen(r))}</b><span>${esc(BK.TO[r.to])}</span></div>
-      <div class="m"><b>${esc(r.name)}</b> ${r.cond ? chip('只在還沒填問卷時', 'warn') : ''}${r.services.length ? chip(r.services.map(short).join('、')) : ''}<p>${hiVars(r.text.split('\n').slice(0, 2).join(' '))}</p></div>
+      <div class="m"><b>${esc(r.name)}</b> ${COND[r.cond] ? chip(COND[r.cond], 'warn') : ''}${r.confirm ? chip('附確認出席按鈕', 'info') : ''}${r.services.length ? chip(r.services.map(short).join('、')) : ''}<p>${hiVars(r.text.split('\n').slice(0, 2).join(' '))}</p></div>
       <div class="do"><label class="sw"><input type="checkbox" data-on="rule-on" data-id="${r.id}"${r.enabled ? ' checked' : ''}><span>${r.enabled ? '開' : '關'}</span></label><button class="sm" data-act="rule-edit" data-id="${r.id}">編輯</button></div></li>`;
     return `<div class="wrap"><section class="head"><h1>自動流程</h1><p>每一步什麼時候送、送給誰、說什麼都可以改。客戶綁定 LINE 後用 LINE 送；沒有 LINE 的人，系統開一件客服待辦，請客服用電話或 Email 通知。</p></section>
       <div class="flows">${BK.FLOWS.map((f) => `<section class="panel flow"><header><div><h2>${esc(f.name)}</h2><p class="mute">${esc(f.desc)}</p></div>
@@ -534,7 +677,8 @@
       <div class="row2"><label>什麼時候<select name="when">${opts(Object.entries(BK.WHEN), x.when)}</select></label>
         <label>差多久（開始前／之後）<span class="pair"><input name="n" type="number" min="0" value="${o / unit}" aria-label="數字"><select name="unit" aria-label="單位">${opts([[1, '分鐘'], [60, '小時'], [1440, '天']], unit)}</select></span></label></div>
       <div class="row2"><label>送給<select name="to">${opts(Object.entries(BK.TO), x.to)}</select></label>
-        <label class="check"><input type="checkbox" name="cond" value="formMissing"${x.cond ? ' checked' : ''}> 只在還沒填課前問卷時送</label></div>
+        <label>條件<select name="cond">${opts([['', '每次都送'], ['formMissing', '只在還沒填課前問卷時'], ['unconfirmed', '只在客戶還沒確認出席時']], x.cond || '')}</select></label></div>
+      <label class="check"><input type="checkbox" name="confirm"${x.confirm ? ' checked' : ''}> 訊息下面附「確認出席／我要改時間」按鈕（用在開始前的提醒，客戶一按系統就自動處理）</label>
       <fieldset class="pick"><legend>哪些服務（都不勾＝全部）</legend>${S.st.settings.services.map((s) => `<label><input type="checkbox" name="services" value="${s.id}"${x.services.includes(s.id) ? ' checked' : ''}><span>${esc(short(s.id))}</span></label>`).join('')}</fieldset>
       <label>訊息內容<textarea name="text" id="rule-text" rows="6" data-in="rule-prev">${esc(x.text)}</textarea></label>
       <p class="chips">${BK.VARS.map((v) => `<button type="button" class="ghost sm" data-act="ins" data-v="${v}">{${v}}</button>`).join('')}</p>
@@ -642,8 +786,9 @@
           <form data-form="restore" class="stackform"><label>貼上資料還原<textarea name="json" rows="3" placeholder="{&quot;v&quot;:1,…}"></textarea></label><button>還原</button></form></section>
         <section class="panel"><h2>LINE 串接（給工程師）</h2><ol class="plain">
           <li>LINE Developers 開 Messaging API channel，Webhook 指到伺服器的 <code>/booking-os/api/line</code>，用 Channel secret 驗證 <code>x-line-signature</code>。</li>
-          <li>客戶傳來的訊息裡有 6 碼預約碼 → <code>BK.bindLine()</code> 綁定 LINE UID；加好友 → <code>BK.follow()</code>；封鎖 → <code>BK.unfollow()</code>。</li>
-          <li>每 5 分鐘跑一次 <code>BK.tick()</code>，把 <code>status: queued</code> 的訊息用 Push API 送出。</li>
+          <li>客戶傳來的文字都交給 <code>BK.receive()</code>：有 6 碼預約碼就綁定 LINE UID；「確認出席」自動確認；「我要改時間」自動回改約連結；其他的進 LINE 收件匣。加好友 → <code>BK.follow()</code>；封鎖 → <code>BK.unfollow()</code>。</li>
+          <li>每 5 分鐘跑一次 <code>BK.tick()</code>，把 <code>status: queued</code> 的訊息用 Push API 送出；有 <code>quick</code> 的訊息用 Quick Reply 按鈕送。</li>
+          <li>客戶改約、取消的頁面是 <code>#my-預約碼</code>，開始前 3 小時鎖住（<code>BK.LOCK</code>）。</li>
           <li>之後可以改成 LIFF 預約頁：打開就拿到 UID，客戶不用傳預約碼。</li></ol></section>
       </div></div>`;
   };
@@ -659,7 +804,8 @@
     const hosts = BK.hosts(S.st, sv.id);
     return `<section class="hero"><div class="wrap"><p class="kicker">${esc(s.brand)}・免費創業診斷</p><h1>你的創業卡在哪裡？</h1>
       <p>選一個最像你的狀況，先看免費的學習資源；想直接聊，就預約 60 分鐘的 EVE 1 對 1 諮詢。</p>
-      <div class="probs" role="group" aria-label="卡關">${BK.PROBLEMS.map((x) => `<button class="prob${p.problem === x.id ? ' on' : ''}" data-act="pb-prob" data-id="${x.id}" aria-pressed="${p.problem === x.id}">${esc(x.name)}</button>`).join('')}</div></div></section>
+      <div class="probs" role="group" aria-label="卡關">${BK.PROBLEMS.map((x) => `<button class="prob${p.problem === x.id ? ' on' : ''}" data-act="pb-prob" data-id="${x.id}" aria-pressed="${p.problem === x.id}">${esc(x.name)}</button>`).join('')}</div>
+      <p class="hero-act">${p.quiz ? `已帶入你的診斷結果：最卡「${esc(BK.problemName({ problem: p.problem }))}」，顧問會先看過你的回答。<a href="#quiz">重新診斷</a>` : '<a class="btn" href="#quiz">不確定卡在哪？做 1 分鐘診斷</a>'}</p></div></section>
     ${res.length ? `<section class="wrap res"><h2>先看這幾個：「${esc(BK.PROBLEMS.find((x) => x.id === p.problem).name)}」</h2><div class="rescards">${res.map((r) => `<article><span>${esc(r.type)}・${r.mins} 分鐘</span><b>${esc(r.title)}</b></article>`).join('')}</div>
       <p class="mute">學習資源是示意，正式版會連到課程平台。</p><button class="primary" data-act="pb-go">看完還是卡？預約 EVE 1 對 1</button></section>` : ''}
     <section class="wrap pbk" id="pb-form"><h2>預約時間</h2>
@@ -681,7 +827,6 @@
     const b = BK.booking(S.st, S.ui.pb.done);
     if (!b) { S.ui.pb.done = ''; return V.book(); }
     const c = BK.cust(S.st, b.customerId); const s = S.st.settings;
-    const msgs = c.lineUid ? S.st.messages.filter((m) => m.customerId === c.id && m.to === 'customer' && m.at >= (c.boundAt || 0)) : [];
     const sv = BK.svc(S.st, b.serviceId);
     return `<section class="hero done"><div class="wrap"><p class="kicker">預約成功</p><h1>${esc(c.name)}，我們 ${BK.fmt(b.startAt)} 見！</h1><p>${esc(sv.name)}・${esc(sname(b.staffId))}</p></div></section>
     <section class="wrap pbk"><div class="cols">
@@ -690,10 +835,10 @@
         ${s.oaId && !c.lineUid ? `<p><a class="btn primary big" href="https://line.me/R/oaMessage/${encodeURIComponent(s.oaId)}/?${encodeURIComponent(`預約碼 ${b.code}`)}" target="_blank" rel="noopener">打開 LINE 傳送預約碼</a></p>` : ''}
         ${c.lineUid ? '<p class="banner ok">LINE 綁定好了，之後的通知都會在 LINE 收到。</p>' : `${s.oaId ? '' : '<p class="banner">LINE 官方帳號還沒設定。後台「設定」填好之後，上面會變成一鍵打開 LINE 的按鈕。</p>'}<button class="ghost" data-act="pb-sim">試用：模擬在 LINE 傳出預約碼</button>`}
         ${sv.form ? `<p><a class="btn" href="#form-${b.code}">先填課前問卷（3 分鐘）</a></p>` : ''}
+        <p><a class="btn ghost" href="#my-${b.code}">查看、改時間或取消這個預約</a></p>
         <p><button class="ghost sm" data-act="pb-again">再預約一個時段</button></p></div>
-      <div class="phone" aria-label="LINE 畫面示意"><header>${esc(s.brand)}</header><div class="chat">
-        ${c.lineUid ? `<div class="bub in"><p>預約碼 ${esc(b.code)}</p></div><div class="bub out"><p>綁定成功！之後的預約提醒都會在這裡通知你。</p></div>${msgs.map((m) => `<div class="bub out"><p>${linkify(m.text)}</p></div>`).join('')}` : '<p class="empty">傳出預約碼之後，確認訊息會出現在這裡。</p>'}
-      </div></div></div></section>`;
+      <div><div class="phone" aria-label="LINE 畫面示意"><header>${esc(s.brand)}</header>${chatHtml(c, true, c.lineUid ? (c.boundAt || 0) - MIN : Infinity)}</div>
+        ${c.lineUid ? '<p class="mute ph-note">試用：回後台按「+1 天」，前一天的提醒會附「確認出席／我要改時間」按鈕，在這裡可以直接按。</p>' : ''}</div></div></section>`;
   }
   V.form = (code) => {
     const b = BK.byCode(S.st, code);
@@ -709,6 +854,54 @@
     };
     return `<section class="hero"><div class="wrap"><p class="kicker">課前問卷</p><h1>${esc(c.name)} 你好！</h1><p>${esc(svname(b.serviceId))}・${BK.fmt(b.startAt)}・${esc(sname(b.staffId))}。先讓顧問了解你的狀況，當天可以直接討論。</p></div></section>
       <section class="wrap pbk narrow"><form data-form="pre" data-code="${b.code}" class="stackform">${BK.FORM.map(field).join('')}<button class="primary big">送出</button></form></section>`;
+  };
+
+  /* ---------- 客戶看到的：我的預約（確認出席、自己改約、取消） ---------- */
+  V.my = (code) => {
+    const b = BK.byCode(S.st, code);
+    if (!b) return '<section class="hero"><div class="wrap"><h1>找不到這個預約</h1><p>連結可能打錯了。</p><p><a class="btn" href="#book">重新預約</a></p></div></section>';
+    const c = BK.cust(S.st, b.customerId); const sv = BK.svc(S.st, b.serviceId); const t = now();
+    const head = (h, done) => `<section class="hero${done ? ' done' : ''}"><div class="wrap"><p class="kicker">我的預約・${esc(b.code)}</p><h1>${h}</h1><p>${esc(sv.name)}・${BK.fmt(b.startAt)}・${esc(sname(b.staffId))}</p></div></section>`;
+    const again = '<section class="wrap pbk narrow"><p>想再找時間聊，隨時可以重新預約。</p><p><a class="btn primary big" href="#book">重新預約</a></p></section>';
+    if (b.status === 'cancelled') return head('這個預約已經取消了') + again;
+    if (b.status !== 'booked' || b.startAt < t) return head('這個預約已經結束了') + again;
+    const locked = b.startAt - t < BK.LOCK;
+    const sel = S.ui.my.code === b.code ? S.ui.my.at : 0;
+    const days = locked ? [] : BK.slots(S.st, b.serviceId, b.staffId, t, 6).map((d) => ({ ...d, times: d.times.filter((x) => x.at !== b.startAt) })).filter((d) => d.times.length);
+    const form = sv.form ? (b.form && b.form.doneAt ? `<p>課前問卷已經填好了。<a href="#form-${b.code}">修改回答</a></p>` : `<p><a class="btn" href="#form-${b.code}">先填課前問卷（3 分鐘）</a></p>`) : '';
+    return `${head(`${esc(c.name)}，${esc(when(b.startAt))} 見`, b.confirmedAt)}<section class="wrap pbk narrow">
+      <div class="panel"><h2>會準時出席嗎？</h2>${b.confirmedAt ? '<p class="banner ok">已確認出席，謝謝！開始前 1 小時會再用 LINE 提醒你。</p>' : `<p>按一下讓顧問知道你會到。</p><p><button class="primary big" data-act="my-confirm" data-code="${b.code}">我會出席</button></p>`}${form}</div>
+      ${locked ? '<p class="banner">開始前 3 小時內不能線上改時間或取消，請直接在 LINE 告訴我們，顧問會馬上跟你聯絡。</p>' : `
+      <div class="panel"><h2>改時間</h2><p class="mute">選一個新的時間，按「改到這個時間」就完成，不用等客服回覆。</p>
+        ${days.map((d) => `<div class="myday"><h3>${esc(d.label)}</h3><div class="chips">${d.times.map((x) => `<button class="seg${sel === x.at ? ' on' : ''}" data-act="my-pick" data-code="${b.code}" data-at="${x.at}" aria-pressed="${sel === x.at}">${x.t}</button>`).join('')}</div></div>`).join('') || '<p class="empty">最近沒有其他空的時段，請在 LINE 告訴我們。</p>'}
+        <p class="myact"><button class="primary" data-act="my-move" data-code="${b.code}"${sel ? '' : ' disabled'}>${sel ? `改到 ${BK.fmt(sel)}` : '請先選時間'}</button></p></div>
+      <details class="panel cancelbox"><summary>沒辦法來了？取消預約</summary>
+        <label>原因（選填）<select id="my-reason">${opts([['', '不想說'], ...['時間不方便', '問題已經解決了', '想先看免費資源', '費用考量', '其他'].map((x) => [x, x])], '')}</select></label>
+        <p><button class="ghost" data-act="my-cancel" data-code="${b.code}">取消這個預約</button></p></details>`}</section>`;
+  };
+
+  /* ---------- 客戶看到的：創業卡關診斷 ---------- */
+  V.quiz = () => {
+    const q = S.ui.qz; const n = BK.QUIZ.length;
+    if (q.i < n) {
+      const x = BK.QUIZ[q.i];
+      return `<section class="hero quiz"><div class="wrap"><p class="kicker">創業卡關診斷・第 ${q.i + 1} / ${n} 題</p>
+        <div class="prog" role="progressbar" aria-label="進度" aria-valuemin="0" aria-valuemax="${n}" aria-valuenow="${q.i}"><i style="width:${(q.i / n) * 100}%"></i></div>
+        <h1>${esc(x.q)}</h1>
+        <div class="qopts" role="group" aria-label="選項">${x.opts.map(([l], j) => `<button class="qo${q.ans[q.i] === j ? ' on' : ''}" data-act="qz-pick" data-j="${j}">${esc(l)}</button>`).join('')}</div>
+        ${q.i ? '<button class="ghost light sm" data-act="qz-back">← 上一題</button>' : '<p>5 題、大約 1 分鐘。做完會告訴你最卡的地方，和接下來可以先看什麼。</p>'}</div></section>`;
+    }
+    const r = BK.diagnose(q.ans);
+    const p = BK.PROBLEMS.find((x) => x.id === r.problem) || BK.PROBLEMS[0];
+    return `<section class="hero done"><div class="wrap"><p class="kicker">診斷結果</p><h1>你現在最卡的是「${esc(p.name)}」</h1><p>${esc(p.advice)}</p></div></section>
+      <section class="wrap pbk"><div class="cols">
+        <div class="panel"><h2>六個方向的分數</h2><p class="mute">分數越高，你的回答越常指向這個問題。</p>
+          ${bars(r.scores.slice().sort((a, b) => b.n - a.n).map((x) => ({ name: x.name, n: x.n, label: `${x.n} 分` })), '卡關分數')}
+          <details class="tv"><summary>看你的回答</summary><dl class="sum">${r.answers.map((a) => `<div><dt>${esc(a.q)}</dt><dd>${esc(a.a)}</dd></div>`).join('')}</dl></details></div>
+        <div class="panel"><h2>先看這幾個</h2><div class="rescards one">${BK.resources(p.id).map((x) => `<article><span>${esc(x.type)}・${x.mins} 分鐘</span><b>${esc(x.title)}</b></article>`).join('')}</div>
+          <p>想有人陪你一起拆解？預約 60 分鐘的 EVE 1 對 1，顧問會先看過你的診斷結果。</p>
+          <div class="acts"><button class="primary big" data-act="qz-book">預約 EVE 1 對 1</button><button class="ghost" data-act="qz-restart">重新做一次</button></div></div>
+      </div></section>`;
   };
 
   /* ---------- 投影（陪跑當天） ---------- */
@@ -736,22 +929,25 @@
   function staffBookModal() {
     const x = S.ui.sb;
     const sv = BK.svc(S.st, x.serviceId) || S.st.settings.services[0];
-    const days = BK.slots(S.st, sv.id, x.staffId, now(), 14).filter((d) => d.times.length);
+    const days = BK.slots(S.st, sv.id, x.staffId, now(), 21).filter((d) => d.times.length);
     const hosts = BK.hosts(S.st, sv.id);
+    const has = x.at && days.some((d) => d.times.some((t) => t.at === x.at));
     modal(x.cId ? `幫 ${x.name} 預約` : '新增預約', `<form data-form="sb" class="stackform">
+      ${x.at && !has ? `<p class="banner">${BK.fmt(x.at)} ${x.staffId ? `${esc(sname(x.staffId))}` : '顧問'}沒空或不開放這個服務，請選別的時間。</p>` : ''}
       <div class="row2"><label>姓名<input name="name" value="${esc(x.name)}" required></label><label>手機<input name="phone" type="tel" value="${esc(fmtPhone(x.phone))}"></label></div>
       <div class="row2"><label>服務<select name="serviceId" data-on="sb-refresh">${opts(S.st.settings.services.map((s) => [s.id, s.name]), sv.id)}</select></label>
         <label>顧問<select name="staffId" data-on="sb-refresh">${opts([['', '不指定'], ...hosts.map((h) => [h.id, h.name])], x.staffId)}</select></label></div>
-      <label>時間<select name="at" required>${days.map((d) => `<optgroup label="${esc(d.label)}">${d.times.map((t) => `<option value="${t.at}">${esc(d.label)} ${t.t}${sv.cap > 1 ? `（剩 ${t.left} 位）` : ''}</option>`).join('')}</optgroup>`).join('') || '<option value="">最近沒有空檔</option>'}</select></label>
+      <label>時間<select name="at" required>${days.map((d) => `<optgroup label="${esc(d.label)}">${d.times.map((t) => `<option value="${t.at}"${t.at === x.at ? ' selected' : ''}>${esc(d.label)} ${t.t}${sv.cap > 1 ? `（剩 ${t.left} 位）` : ''}</option>`).join('')}</optgroup>`).join('') || '<option value="">最近沒有空檔</option>'}</select></label>
       ${x.cId ? '' : `<label>來源<select name="source">${opts(BK.SOURCES.filter((s) => s !== '匯入').map((s) => [s, s]), '官網')}</select></label>`}
       <p class="mute">預約好之後，有 LINE 的客戶會自動收到確認；沒有 LINE 的，客服會收到一件待辦。</p><button class="primary">預約</button></form>`);
   }
   function reschedModal(b) {
     const days = BK.slots(S.st, b.serviceId, b.staffId, now(), 14).map((d) => ({ ...d, times: d.times.filter((t) => t.at !== b.startAt) })).filter((d) => d.times.length);
     const c = BK.cust(S.st, b.customerId);
-    modal(`${c.name}：改約`, `<form data-form="resched" data-id="${b.id}" class="stackform"><p>現在：${BK.fmt(b.startAt)}・${esc(sname(b.staffId))}</p>
+    modal(`${c.name}：${short(b.serviceId)}`, `<form data-form="resched" data-id="${b.id}" class="stackform"><p>現在：${BK.fmt(b.startAt)}・${esc(sname(b.staffId))} <span class="chips">${lineChip(c)}${formChip(b)}${confirmChip(b)}</span></p>
       <label>改到<select name="at" required>${days.map((d) => `<optgroup label="${esc(d.label)}">${d.times.map((t) => `<option value="${t.at}">${esc(d.label)} ${t.t}</option>`).join('')}</optgroup>`).join('')}</select></label>
-      <p class="mute">前一天、前一小時的提醒會照新時間重新排。</p><button class="primary">改約</button></form>`);
+      <p class="mute">改好會自動通知客戶（有 LINE 用 LINE，沒有就交給客服）；前一天、前一小時的提醒照新時間重排。</p>
+      <div class="acts"><button class="primary">改約</button><button type="button" class="ghost" data-act="modal-cust" data-id="${c.id}">看客戶資料</button>${b.confirmedAt ? '' : `<button type="button" class="ghost" data-act="confirm" data-id="${b.id}">標記已確認出席</button>`}${oneOnOne(b) ? `<a class="btn ghost" href="#consult-${b.id}">諮詢工作台</a>` : ''}</div></form>`);
   }
   function outcomeModal(b) {
     const c = BK.cust(S.st, b.customerId);
@@ -776,7 +972,7 @@
   function toast(msg, kind = '', withUndo = false) {
     const el = $('#toast');
     el.className = `show ${kind}`;
-    el.innerHTML = `<span>${esc(msg)}</span>${withUndo && S.undo.length ? '<button class="sm light" data-act="undo">復原</button>' : ''}`;
+    el.innerHTML = `<span>${esc(msg)}</span>${withUndo && S.undo.length && !document.body.classList.contains('pub') ? '<button class="sm light" data-act="undo">復原</button>' : ''}`;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { el.className = ''; }, 6000);
   }
@@ -793,22 +989,28 @@
   function where() {
     let h = window.location.hash.slice(1);
     try { h = decodeURIComponent(h); } catch (e) { h = ''; }
-    const m = /^(consult|form)-([A-Za-z0-9]+)$/.exec(h);
+    const m = /^(consult|form|my)-([A-Za-z0-9]+)$/.exec(h);
     if (m) return { v: m[1], arg: m[2] };
-    if (h === 'book') return { v: 'book' };
+    if (h === 'book' || h === 'quiz') return { v: h };
     return { v: NAV.some(([id]) => id === h) ? h : 'today' };
   }
   function render() {
     const w = where();
-    const pub = w.v === 'book' || w.v === 'form';
+    const pub = ['book', 'form', 'my', 'quiz'].includes(w.v);
     document.body.classList.toggle('pub', pub);
     renderTop(pub);
     let v = w.v;
     if (!pub && v !== 'consult' && !can(v)) v = 'today';
-    $('#nav').innerHTML = pub ? '' : NAV.filter(([id]) => can(id)).map(([id, l]) => `<a href="#${id}"${id === v ? ' aria-current="page"' : ''}>${l}</a>`).join('');
-    $('#main').innerHTML = pub ? (v === 'book' ? V.book() : V.form(w.arg)) : v === 'consult' ? V.consult(w.arg) : V[v]();
+    // 先畫內容（收件匣打開對話會標成已讀），再畫導覽的未讀數字
+    let html = '';
+    if (pub) html = v === 'book' ? V.book() : v === 'quiz' ? V.quiz() : v === 'my' ? V.my(w.arg) : V.form(w.arg);
+    else html = v === 'consult' ? V.consult(w.arg) : V[v]();
+    const unread = pub ? 0 : convos().reduce((n, x) => n + x.n, 0);
+    $('#nav').innerHTML = pub ? '' : NAV.filter(([id]) => can(id)).map(([id, l]) => `<a href="#${id}"${id === v ? ' aria-current="page"' : ''}>${l}${id === 'inbox' && unread ? ` <i class="badge" aria-label="${unread} 則未讀">${unread}</i>` : ''}</a>`).join('');
+    $('#main').innerHTML = html;
     if (!pub) renderDrawer(); else { $('#drawer').hidden = true; }
     renderPresent();
+    document.querySelectorAll('[data-chat]').forEach((el) => { el.scrollTop = el.scrollHeight; });
   }
 
   /* ---------- 事件 ---------- */
@@ -859,18 +1061,77 @@
       <label>訊息<textarea name="text" rows="5" required>{姓名} 你好！下週三晚上有一場開課說明會，會分享更多跟你一樣在「{卡關}」的創業者怎麼突破，想參加的話直接在這裡報名：\n{改約連結}</textarea></label>
       <p class="mute">{姓名}、{卡關} 會換成每個人自己的資料。</p><button class="primary"${ok.length ? '' : ' disabled'}>傳給 ${ok.length} 位</button></form>`);
   };
-  A.quick = (d) => { const tx = $('#line-text'); if (tx) { tx.value = clipText(d.k); tx.focus(); } };
-  A['sim-reply'] = (d) => {
-    const tx = $('#line-text'); const v = tx ? tx.value.trim() : '';
-    if (!v) { toast('先在上面打一段客戶會回的話', 'bad'); return; }
-    const c = BK.cust(S.st, d.id);
-    act((t) => BK.inbound(S.st, c.lineUid, v, t), '已收到客戶回覆，存進對話紀錄', true);
+  // LINE：常用回覆帶進輸入框；試用時可以模擬客戶傳訊息、按提醒下面的按鈕
+  const demoUid = () => `Udemo${Math.floor(Math.random() * 1e12).toString(16)}`;
+  const heard = (r) => {
+    if (!r) return '';
+    if (r.kind === 'confirm') return `${r.c.name} 確認出席了，系統已自動回覆`;
+    if (r.kind === 'change') return `${r.c.name} 想改時間，系統已自動回改約連結`;
+    if (r.kind === 'bind') return 'LINE 綁定成功，之後的通知會自動用 LINE 送';
+    if (r.reply) return `${r.c.name} 想改時間，但開始前不到 3 小時，系統請他等顧問聯絡；訊息放進收件匣`;
+    return `收到 ${r.c.name} 的訊息，放進 LINE 收件匣`;
+  };
+  A.quick = (d, el) => { const tx = el.closest('form') && el.closest('form').elements.text; if (tx) { tx.value = clipText(d.k); tx.focus(); } };
+  A['sim-reply'] = (d, el) => {
+    const tx = el.form && el.form.elements.text; const v = tx ? tx.value.trim() : '';
+    if (!v) { toast('先在輸入框打一段客戶會傳的話，例如：確認出席', 'bad'); return; }
+    const c = BK.cust(S.st, d.id); let r = null;
+    act((t) => { r = BK.receive(S.st, c.lineUid, v, '', t); }, () => heard(r), true);
+  };
+  A.tap = (d) => {
+    const c = BK.cust(S.st, d.id); let r = null;
+    act((t) => { r = BK.receive(S.st, c.lineUid, d.t, '', t); }, () => heard(r), true);
   };
   A['sim-bind'] = (d) => act((t) => {
-    const r = BK.bindLine(S.st, `預約碼 ${d.code}`, `Udemo${Math.floor(Math.random() * 1e12).toString(16)}`, '', t);
-    if (!r) throw new BK.Oops('找不到這個預約碼');
+    const r = BK.receive(S.st, demoUid(), `預約碼 ${d.code}`, '', t);
+    if (!r || r.kind !== 'bind') throw new BK.Oops('找不到這個預約碼');
     return r;
-  }, 'LINE 綁定成功，之後的通知會自動用 LINE 送');
+  }, heard({ kind: 'bind' }));
+  A.confirm = (d) => { const b = B(d.id); if (act((t) => BK.confirm(S.st, d.id, t, '後台標記'), `${nm(b)} 已確認出席`, true)) closeModal(); };
+  A['modal-cust'] = (d) => { closeModal(); openCust(d.id); };
+  A['replies-edit'] = () => modal('常用回覆', `<form data-form="replies" class="stackform"><p class="mute">收件匣和客戶抽屜的回覆按鈕。可以用 ${BK.VARS.map((v) => `{${v}}`).join('、')}，送出前會換成客戶的資料。標題留空就刪掉。</p>
+      ${[...(S.st.replies || []), { id: '', title: '', text: '' }, { id: '', title: '', text: '' }].map((q, i) => `<fieldset class="rq"><input type="hidden" name="id" value="${esc(q.id)}"><label>標題<input name="title" value="${esc(q.title)}" placeholder="${q.id ? '' : '新增一個'}" data-i="${i}"></label><label>內容<textarea name="text" rows="2">${esc(q.text)}</textarea></label></fieldset>`).join('')}
+      <button class="primary">儲存</button></form>`);
+  // 收件匣
+  A['ib-open'] = (d) => { S.ui.ib.id = d.id; render(); const p = $('.ib-pane'); if (p && window.innerWidth < 820) window.scrollTo(0, 0); };
+  A['ib-back'] = () => { S.ui.ib.id = ''; render(); };
+  A['ib-f'] = (d) => { S.ui.ib.f = d.id; render(); };
+  A['ib-go'] = (d) => { S.ui.ib.id = d.id; S.ui.ib.f = 'all'; if (window.location.hash === '#inbox') render(); else window.location.hash = '#inbox'; };
+  // 週曆
+  A['cal-w'] = (d) => { S.ui.cal.w = Number(d.d) ? S.ui.cal.w + Number(d.d) : 0; render(); };
+  A.ev = (d) => { const b = B(d.id); if (!b) return; if (b.status === 'booked' && b.startAt > now()) reschedModal(b); else openCust(b.customerId); };
+  A['ev-grp'] = (d) => { S.ui.bf = { when: Number(d.at) < BK.dayStart(now()) ? 'past' : 'upcoming', svc: d.svc, staff: '' }; window.location.hash = '#bookings'; };
+  A['cal-new'] = (d) => {
+    const st0 = S.ui.cal.staff || (role() === 'closer' ? S.me : '');
+    S.ui.sb = {
+      cId: '', name: '', phone: '', email: '', serviceId: 'eve', staffId: BK.hosts(S.st, 'eve').some((h) => h.id === st0) ? st0 : '', at: Number(d.at),
+    };
+    staffBookModal();
+  };
+  // 客戶的「我的預約」頁
+  A['my-confirm'] = (d) => { const b = BK.byCode(S.st, d.code); act((t) => BK.confirm(S.st, b.id, t, '客戶在預約頁確認'), '謝謝！已確認出席', true); };
+  A['my-pick'] = (d) => { S.ui.my = { code: d.code, at: Number(d.at) }; render(); const el = $('.myact'); if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
+  A['my-move'] = (d) => {
+    const at = S.ui.my.code === d.code ? S.ui.my.at : 0;
+    if (!at) return;
+    if (act((t) => BK.selfReschedule(S.st, d.code, at, t), `改好了！新的時間是 ${BK.fmt(at)}`, true)) { S.ui.my.at = 0; window.scrollTo(0, 0); }
+  };
+  A['my-cancel'] = (d, el) => {
+    if (!armed(el, '再按一次確定取消')) return;
+    const why = ($('#my-reason') || {}).value || '';
+    act((t) => BK.selfCancel(S.st, d.code, why, t), '已取消預約', true);
+  };
+  // 診斷測驗
+  A['qz-pick'] = (d) => { const q = S.ui.qz; q.ans[q.i] = Number(d.j); q.ans.length = q.i + 1; q.i += 1; render(); window.scrollTo(0, 0); };
+  A['qz-back'] = () => { S.ui.qz.i = Math.max(0, S.ui.qz.i - 1); render(); };
+  A['qz-restart'] = () => { S.ui.qz = { i: 0, ans: [] }; render(); window.scrollTo(0, 0); };
+  A['qz-book'] = () => {
+    const r = BK.diagnose(S.ui.qz.ans);
+    Object.assign(S.ui.pb, {
+      problem: r.problem, quiz: S.ui.qz.ans.slice(), serviceId: 'eve', staffId: '', day: '', at: 0, done: '',
+    });
+    window.location.hash = '#book';
+  };
   A['sb-open'] = (d) => {
     const c = d.cid && BK.cust(S.st, d.cid);
     S.ui.sb = {
@@ -925,8 +1186,8 @@
     Object.entries(keep).forEach(([k, v]) => { if (f.elements[k]) f.elements[k].value = v; });
   };
   A['pb-sim'] = () => {
-    const b = B(S.ui.pb.done);
-    act((t) => BK.bindLine(S.st, `預約碼 ${b.code}`, `Udemo${Math.floor(Math.random() * 1e12).toString(16)}`, '', t), null, true);
+    const b = B(S.ui.pb.done); const c = BK.cust(S.st, b.customerId);
+    act((t) => BK.receive(S.st, demoUid(), `你好，我的預約碼是 ${b.code}`, c.name, t), null, true);
   };
   A['pb-again'] = () => { Object.assign(S.ui.pb, { done: '', at: 0, day: '' }); render(); window.scrollTo(0, 0); };
   A['form-again'] = () => { S.ui.formDone = ''; render(); };
@@ -952,6 +1213,8 @@
     });
     staffBookModal();
   };
+  C.assign = (v, d) => act((t) => BK.assign(S.st, d.id, v, t), v ? `已交給 ${sname(v)} 回覆` : '已取消負責人', true);
+  C['cal-staff'] = (v) => { S.ui.cal.staff = v; render(); };
   C.cstage = (v) => { S.ui.stage = v; $('#cust-rows').innerHTML = custTable(); };
   I.q = (v) => { S.ui.q = v; $('#cust-rows').innerHTML = custTable(); };
   I['imp-text'] = (v) => { S.ui.imp.text = v; };
@@ -996,7 +1259,10 @@
   };
   F.buy = (fd, f, d) => { if (act((t) => BK.buy(S.st, d.id, fd.get('productId'), fd.get('amount'), t), '成交！已送出歡迎訊息')) closeModal(); };
   F.reason = (fd, f, d) => { if (act((t) => BK.move(S.st, d.id, 'nurture', { reason: fd.get('reason'), note: fd.get('note') }, t), '已移到培育中')) closeModal(); };
-  F.resched = (fd, f, d) => { if (act((t) => BK.reschedule(S.st, d.id, Number(fd.get('at')), t), '已改約')) closeModal(); };
+  F.resched = (fd, f, d) => {
+    const c = BK.cust(S.st, B(d.id).customerId);
+    if (act((t) => BK.reschedule(S.st, d.id, Number(fd.get('at')), t, 'staff'), `已改約，${c.lineUid && !c.blocked ? '已用 LINE 通知客戶' : '客戶沒有 LINE，已交給客服通知'}`, true)) closeModal();
+  };
   F.sb = (fd) => {
     const x = S.ui.sb; const c = x.cId && BK.cust(S.st, x.cId);
     let r = null;
@@ -1020,8 +1286,13 @@
   F.rule = (fd, f, d) => {
     const n = Math.max(0, Number(fd.get('n')) || 0) * Number(fd.get('unit'));
     if (act(() => BK.saveRule(S.st, {
-      id: d.id, flow: d.flow, name: fd.get('name'), when: fd.get('when'), offset: fd.get('when') === 'before' ? -n : n, to: fd.get('to'), services: fd.getAll('services'), cond: fd.get('cond') || '', text: fd.get('text'), enabled: d.id ? S.st.rules.find((r) => r.id === d.id).enabled : true,
+      id: d.id, flow: d.flow, name: fd.get('name'), when: fd.get('when'), offset: fd.get('when') === 'before' ? -n : n, to: fd.get('to'), services: fd.getAll('services'), cond: fd.get('cond') || '', confirm: fd.get('confirm') === 'on', text: fd.get('text'), enabled: d.id ? S.st.rules.find((r) => r.id === d.id).enabled : true,
     }), '已儲存這一步', true)) closeModal();
+  };
+  F.replies = (fd) => {
+    const ids = fd.getAll('id'); const texts = fd.getAll('text');
+    const list = fd.getAll('title').map((title, i) => ({ id: ids[i], title, text: texts[i] }));
+    if (act(() => BK.saveReplies(S.st, list), '已儲存常用回覆', true)) closeModal();
   };
   F.script = (fd, f, d) => {
     const x = { id: d.id, title: fd.get('title'), lines: String(fd.get('lines') || '').split('\n') };
@@ -1033,8 +1304,9 @@
     if (act((t) => {
       r = BK.book(S.st, {
         ...Object.fromEntries(fd), serviceId: p.serviceId, staffId: p.staffId, startAt: p.at, problem: p.problem,
+        quiz: p.quiz || undefined,
       }, t);
-    }, null, true)) { p.done = r.b.id; p.at = 0; render(); window.scrollTo(0, 0); }
+    }, null, true)) { p.done = r.b.id; p.at = 0; p.quiz = null; render(); window.scrollTo(0, 0); }
   };
   F.pre = (fd, f, d) => { if (act((t) => BK.submitForm(S.st, d.code, Object.fromEntries(fd), t), null, true)) { S.ui.formDone = d.code; render(); window.scrollTo(0, 0); } };
   F['set-basic'] = (fd) => act(() => {
@@ -1093,7 +1365,7 @@
     let x = null;
     try { x = JSON.parse(fd.get('json')); } catch (e) { x = null; }
     if (!BK.validate(x)) { toast('這不是預約成交中樞的資料', 'bad'); return; }
-    act(() => { S.st = x; }, '已還原資料', true);
+    act(() => { S.st = BK.migrate(x); }, '已還原資料', true);
   };
 
   /* ---------- 綁事件 ---------- */
@@ -1138,12 +1410,17 @@
     e.dataTransfer.setData('text/plain', S.drag);
     e.dataTransfer.effectAllowed = 'move';
     el.classList.add('dragging');
+    // 週曆：標出這筆預約可以改到的格子
+    if (S.drag.startsWith('b:')) {
+      const id = S.drag.slice(2); const t = now();
+      document.querySelectorAll('[data-drop^="slot:"][data-open]').forEach((z) => { if (BK.canMove(S.st, id, Number(z.dataset.drop.slice(5)), t)) z.classList.add('can'); });
+    }
   });
   const zoneOf = (e) => {
     const z = e.target.closest && e.target.closest('[data-drop]');
     if (!z || !S.drag) return null;
     const [k] = S.drag.split(':'); const [zk] = z.dataset.drop.split(':');
-    return (k === 'c' && zk === 'stage') || (k === 's' && zk === 's') ? z : null;
+    return (k === 'c' && zk === 'stage') || (k === 's' && zk === 's') || (k === 'b' && zk === 'slot' && z.classList.contains('can')) ? z : null;
   };
   document.addEventListener('dragover', (e) => { const z = zoneOf(e); if (!z) return; e.preventDefault(); z.classList.add('over'); });
   document.addEventListener('dragleave', (e) => { const z = zoneOf(e); if (z && !z.contains(e.relatedTarget)) z.classList.remove('over'); });
@@ -1153,7 +1430,10 @@
     const [k, id] = S.drag.split(':'); const [, target] = z.dataset.drop.split(':');
     S.drag = '';
     if (k === 'c') moveTo(id, target);
-    else if (id !== target) {
+    else if (k === 'b') {
+      const c = BK.cust(S.st, B(id).customerId); const at = Number(target);
+      act((t) => BK.reschedule(S.st, id, at, t, 'staff'), `已改到 ${BK.fmt(at)}，${c.lineUid && !c.blocked ? '已用 LINE 通知客戶' : '客戶沒有 LINE，已交給客服通知'}`, true);
+    } else if (id !== target) {
       act(() => {
         const l = S.st.scripts.slice(); const from = l.findIndex((s) => s.id === id);
         const [x] = l.splice(from, 1); l.splice(l.findIndex((s) => s.id === target), 0, x);
@@ -1161,7 +1441,7 @@
       }, '已調整順序', true);
     }
   });
-  document.addEventListener('dragend', () => { S.drag = ''; document.querySelectorAll('.dragging,.over').forEach((x) => x.classList.remove('dragging', 'over')); });
+  document.addEventListener('dragend', () => { S.drag = ''; document.querySelectorAll('.dragging,.over,.can').forEach((x) => x.classList.remove('dragging', 'over', 'can')); });
   window.addEventListener('hashchange', () => { S.ui.drawer = ''; closeModal(); render(); window.scrollTo(0, 0); });
 
   // 每分鐘跑一次自動化（真的時間在走）

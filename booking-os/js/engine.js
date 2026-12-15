@@ -21,12 +21,24 @@
     { id: 'won', name: '已成交', hint: '學員：接著陪跑、回購' },
   ];
   BK.PROBLEMS = [
-    { id: 'start', name: '不知道從哪開始', kw: /開始|起步|想創業|方向|還在想/ },
-    { id: 'customers', name: '找不到客人', kw: /客人|客戶|曝光|行銷|流量|廣告|名單/ },
-    { id: 'price', name: '不會定價、賺不到錢', kw: /定價|價格|利潤|毛利|賺不到|成本/ },
-    { id: 'growth', name: '營收卡關、想放大', kw: /營收|業績|放大|成長|卡關|回購/ },
-    { id: 'team', name: '團隊和管理', kw: /團隊|員工|管理|人事|SOP|招募/i },
-    { id: 'funding', name: '募資、展店、加盟', kw: /募資|展店|加盟|分店|投資/ },
+    {
+      id: 'start', name: '不知道從哪開始', kw: /開始|起步|想創業|方向|還在想/, advice: '先別急著投入大錢。用最小的方式賣出第一份，確認真的有人願意買單。',
+    },
+    {
+      id: 'customers', name: '找不到客人', kw: /客人|客戶|曝光|行銷|流量|廣告|名單/, advice: '問題通常不在產品，而是客人不知道你。先把一個管道做深，再開第二個。',
+    },
+    {
+      id: 'price', name: '不會定價、賺不到錢', kw: /定價|價格|利潤|毛利|賺不到|成本/, advice: '定價決定你能不能撐下去。先算清楚每一筆的毛利，再決定漲價還是換客群。',
+    },
+    {
+      id: 'growth', name: '營收卡關、想放大', kw: /營收|業績|放大|成長|卡關|回購/, advice: '卡在同一個數字，多半是回購和客單價的問題，不是再多拉新客人。',
+    },
+    {
+      id: 'team', name: '團隊和管理', kw: /團隊|員工|管理|人事|SOP|招募/i, advice: '老闆什麼都自己做，生意就只能這麼大。先把最常做的事寫成 SOP 交出去。',
+    },
+    {
+      id: 'funding', name: '募資、展店、加盟', kw: /募資|展店|加盟|分店|投資/, advice: '展店、加盟之前，先確定第一間的模式能被複製，數字要能說服別人。',
+    },
   ];
   BK.REVENUE = [
     { id: 'r0', name: '還沒有營收', pts: 0 },
@@ -38,16 +50,18 @@
   BK.SOURCES = ['FB 廣告', 'IG 廣告', '朋友介紹', '說明會', '官網', 'LINE 官方帳號', '匯入'];
   BK.REASONS = ['價格', '時機還沒到', '要跟合夥人或家人討論', '需求不符', '想先自己試試', '其他'];
   BK.FLOWS = [
-    { id: 'eve', name: 'EVE 諮詢預約', desc: '預約成功、前一天、前一小時、沒出席' },
+    { id: 'eve', name: 'EVE 諮詢預約', desc: '預約成功、前一天請客戶確認出席、3 小時前還沒確認就打電話、前一小時、沒出席' },
     { id: 'after', name: '諮詢後', desc: '成交送歡迎；還沒成交隔天、第 3 天、第 7 天各一次' },
-    { id: 'coach', name: '陪跑', desc: '預約＋課前表單、沒填自動提醒、交給客服、摘要給 KING' },
+    { id: 'coach', name: '陪跑', desc: '預約＋課前表單、沒填自動提醒、交給客服、摘要給 KIM' },
     { id: 'seminar', name: '說明會', desc: '報名確認、前一天提醒、出席後邀約 1 對 1' },
   ];
   BK.WHEN = {
     booked: '預約成功', before: '開始前', noshow: '標記沒出席', attended: '出席後', won: '成交後', lost: '還沒成交後', form: '填好表單後',
   };
   BK.TO = { customer: 'LINE 給客戶', staff: '通知顧問', task: '客服待辦' };
-  BK.VARS = ['姓名', '服務', '時間', '顧問', '會議連結', '表單連結', '改約連結', '卡關', '卡關資源', '營業額', '品牌', '分數', '會議重點', '原因', '商品'];
+  BK.VARS = ['姓名', '服務', '時間', '顧問', '會議連結', '表單連結', '改約連結', '預約連結', '卡關', '卡關資源', '營業額', '品牌', '分數', '會議重點', '原因', '商品'];
+  BK.QUICK = ['確認出席', '我要改時間']; // 附在提醒訊息下面的 LINE 快速回覆按鈕
+  const CONFIRM_LINE = '\n\n會出席的話請按下面的「確認出席」；需要換時間請按「我要改時間」。';
 
   const RESOURCES = {
     start: [['創業第一步：先驗證，再投入', '文章', 6], ['一頁商業模式畫布', '工具', 10], ['3 個問題找出你的第一批客人', '影片', 12]],
@@ -62,7 +76,8 @@
   const RULES = [
     ['r1', 'eve', '預約成功：確認＋課前問卷', 'booked', 0, 'customer', ['eve', 'advisor'], '', '{姓名} 你好！已幫你預約「{服務}」\n時間：{時間}\n顧問：{顧問}\n會議連結：{會議連結}\n\n先花 3 分鐘填課前問卷，諮詢會更有收穫：\n{表單連結}'],
     ['r2', 'eve', '通知顧問：新預約', 'booked', 0, 'staff', ['eve', 'advisor'], '', '新預約：{姓名}（{品牌}）\n{時間}｜卡關：{卡關}｜營業額：{營業額}\n成交分數 {分數}'],
-    ['r3', 'eve', '前一天提醒', 'before', -1440, 'customer', ['eve', 'advisor'], '', '{姓名} 提醒你：明天 {時間} 是你的「{服務}」。\n會議連結：{會議連結}\n還沒填課前問卷的話：{表單連結}'],
+    ['r3', 'eve', '前一天提醒＋確認出席', 'before', -1440, 'customer', ['eve', 'advisor'], '', `{姓名} 提醒你：明天 {時間} 是你的「{服務}」。\n會議連結：{會議連結}\n還沒填課前問卷的話：{表單連結}${CONFIRM_LINE}`],
+    ['r18', 'eve', '3 小時前還沒確認：客服打電話', 'before', -180, 'task', ['eve', 'advisor'], 'unconfirmed', '{姓名} 還沒確認 {時間} 的諮詢（{顧問}），請客服打電話確認'],
     ['r4', 'eve', '前一小時提醒', 'before', -60, 'customer', ['eve', 'advisor'], '', '再一小時就開始囉！\n{時間}｜{顧問}\n會議連結：{會議連結}'],
     ['r5', 'eve', '沒出席：送改約連結', 'noshow', 0, 'customer', ['eve', 'advisor'], '', '{姓名} 今天沒等到你，是不是臨時有事？\n幫你保留改約名額，選一個方便的時間就好：\n{改約連結}'],
     ['r6', 'after', '成交：歡迎＋陪跑預約', 'won', 0, 'customer', [], '', '恭喜 {姓名} 正式加入「{商品}」！\n接下來請先預約你的陪跑時段：\n{改約連結}\n有任何問題直接在這裡問我們。'],
@@ -73,13 +88,22 @@
     ['r11', 'coach', '陪跑預約成功＋課前表單', 'booked', 0, 'customer', ['coach'], '', '{姓名} 陪跑時段預約好了！\n時間：{時間}\n請在前 3 天填好課前表單，當天會直接投影討論：\n{表單連結}'],
     ['r12', 'coach', '前 3 天：表單沒填自動提醒', 'before', -4320, 'customer', ['coach'], 'formMissing', '{姓名} 你的陪跑在 {時間}，課前表單還沒填喔！\n填好當天才能直接討論你的狀況：\n{表單連結}'],
     ['r13', 'coach', '前 1 天：還是沒填，交給客服', 'before', -1440, 'task', ['coach'], 'formMissing', '{姓名} 明天 {時間} 陪跑，課前表單還沒填，請客服電話提醒'],
-    ['r14', 'coach', '表單填好：摘要給 KING', 'form', 0, 'staff', ['coach'], '', '{姓名}（{品牌}）填好陪跑表單了，{時間}。\n卡關：{卡關}\n營業額：{營業額}'],
+    ['r14', 'coach', '表單填好：摘要給 KIM', 'form', 0, 'staff', ['coach'], '', '{姓名}（{品牌}）填好陪跑表單了，{時間}。\n卡關：{卡關}\n營業額：{營業額}'],
     ['r15', 'seminar', '說明會報名確認', 'booked', 0, 'customer', ['seminar'], '', '{姓名} 報名成功！\n開課說明會：{時間}\n地點／連結：{會議連結}'],
     ['r16', 'seminar', '說明會前一天提醒', 'before', -1440, 'customer', ['seminar'], '', '明天 {時間} 開課說明會，記得準時參加！\n{會議連結}'],
     ['r17', 'seminar', '出席後：邀請 1 對 1', 'attended', 60, 'customer', ['seminar'], '', '{姓名} 謝謝你今天來說明會！\n想針對你的「{卡關}」聊更深，可以預約一次免費的 EVE 1 對 1：\n{改約連結}'],
   ].map(([id, flow, name, when, offset, to, services, cond, text]) => ({
-    id, flow, name, when, offset, to, services, cond, text, enabled: true,
+    id, flow, name, when, offset, to, services, cond, text, enabled: true, confirm: id === 'r3',
   }));
+  // LINE 收件匣的常用回覆
+  const REPLIES = [
+    ['會議連結', '{姓名} 你好，{時間} 的會議連結在這裡：{會議連結}'],
+    ['改約連結', '{姓名} 想換時間的話，直接在這裡選就可以：{改約連結}'],
+    ['提醒填問卷', '{姓名} 你好，麻煩花 3 分鐘填一下課前問卷，顧問會先看過：{表單連結}'],
+    ['說明會資訊', '開課說明會是免費的，線上進行，也可以帶合夥人一起參加。報名在這裡：{預約連結}'],
+    ['付款方式', '可以刷卡（可分 3 期）或轉帳，確認後我們會在 LINE 傳付款連結給你。'],
+    ['先回覆收到', '收到！我請負責的顧問回覆你，稍等一下喔。'],
+  ].map(([title, text], i) => ({ id: `q${i + 1}`, title, text }));
 
   const SCRIPTS = [
     ['開場', ['{姓名} 你好，我是 {顧問}。今天大概 60 分鐘，我們先了解你現在的狀況，再一起找出最卡的地方，最後給你具體的下一步，這樣可以嗎？', '我先看了你填的資料：你在做 {品牌}，現在最卡的是「{卡關}」，對嗎？']],
@@ -91,6 +115,30 @@
     ['處理顧慮', ['你現在最擔心的是什麼？價格、時間，還是效果？', '如果要跟合夥人討論，要不要約一個三方的時間，我直接幫你們說明？']],
     ['收尾成交', ['那今天先幫你保留名額，付款可以刷卡或轉帳，你習慣哪一種？', '付款完成後，你會在 LINE 收到陪跑預約連結和學員群組。']],
   ].map(([title, lines], i) => ({ id: `s${i + 1}`, title, lines }));
+
+  // 創業卡關診斷：5 題，每個選項替各種卡關加分，最高的就是「最卡的地方」
+  BK.QUIZ = [
+    { q: '你現在在哪個階段？', opts: [['還在想要不要創業', { start: 3 }], ['剛開始，一年內', { start: 1, customers: 2 }], ['經營 1–3 年', { growth: 1, price: 1 }], ['經營 3 年以上', { team: 1, funding: 1, growth: 1 }]] },
+    { q: '一個月有多少新客人主動找上門？', opts: [['幾乎沒有', { customers: 3 }], ['大多靠朋友介紹', { customers: 2, growth: 1 }], ['穩定，但卡在同一個數字', { growth: 3 }], ['多到忙不過來', { team: 2, funding: 1 }]] },
+    { q: '賣出一筆，扣掉成本後你清楚賺多少嗎？', opts: [['不太清楚', { price: 3 }], ['知道，但利潤很薄', { price: 2, growth: 1 }], ['清楚，利潤不錯', { growth: 1, funding: 1 }]] },
+    { q: '你不在的時候，生意能照常運作嗎？', opts: [['不行，什麼都要我', { team: 3 }], ['有些可以', { team: 1, growth: 1 }], ['可以，有人扛得起來', { funding: 2 }]] },
+    { q: '接下來一年，你最想做到哪一件事？', opts: [['做出第一筆穩定收入', { start: 2, customers: 1 }], ['營收翻倍', { growth: 3 }], ['開分店或加盟', { funding: 3 }], ['帶出不用我盯的團隊', { team: 3 }], ['把價格調到合理', { price: 3 }]] },
+  ];
+  BK.diagnose = (ans) => {
+    const sc = Object.fromEntries(BK.PROBLEMS.map((p) => [p.id, 0]));
+    const answers = [];
+    (ans || []).forEach((a, i) => {
+      const o = BK.QUIZ[i] && BK.QUIZ[i].opts[a];
+      if (!o) return;
+      Object.entries(o[1]).forEach(([k, v]) => { sc[k] += v; });
+      answers.push({ q: BK.QUIZ[i].q, a: o[0] });
+    });
+    const scores = BK.PROBLEMS.map((p) => ({ id: p.id, name: p.name, n: sc[p.id] }));
+    const top = scores.reduce((m, x) => (x.n > m.n ? x : m), scores[0]);
+    return {
+      problem: top.n ? top.id : '', scores, answers, done: answers.length === BK.QUIZ.length,
+    };
+  };
 
   BK.FORM = [
     { id: 'brand', q: '你的品牌或公司', type: 'text' },
@@ -122,7 +170,7 @@
     ],
     staff: [
       {
-        id: 'king', name: 'KING', role: 'boss', title: '創辦人・講師', services: ['seminar', 'coach', 'advisor'],
+        id: 'kim', name: 'KIM', role: 'boss', title: '創辦人・講師', services: ['seminar', 'coach', 'advisor'],
       },
       {
         id: 'wayne', name: '韋恩', role: 'consultant', title: '顧問', services: ['eve', 'coach', 'advisor'],
@@ -144,11 +192,13 @@
 
   BK.blank = (now) => ({
     v: 1,
+    rev: 2,
     seq: 0,
     createdAt: now,
     settings: BK.defaults(),
     rules: RULES.map((r) => ({ ...r, services: [...r.services] })),
     scripts: SCRIPTS.map((s) => ({ ...s, lines: [...s.lines] })),
+    replies: REPLIES.map((r) => ({ ...r })),
     customers: [],
     bookings: [],
     events: [],
@@ -334,8 +384,14 @@
       name, phone: x.phone, email: x.email, lineUid: x.lineUid, brand: x.brand, industry: x.industry, role: x.role, source: x.source, problem, revenue: BK.REVENUE.some((r) => r.id === x.revenue) ? x.revenue : '',
     }, now);
     // 新的預約資料比舊的準：卡關、營業額用這次填的
-    if (problem) c.problem = problem;
+    const quiz = Array.isArray(x.quiz) ? BK.diagnose(x.quiz) : null;
+    if (quiz && quiz.done) {
+      c.quiz = { answers: quiz.answers, problem: quiz.problem, at: now };
+      event(st, c, now, 'quiz', `完成創業卡關診斷：最卡「${BK.problemName({ problem: quiz.problem })}」`);
+    }
+    if (problem) c.problem = problem; else if (quiz && quiz.problem) c.problem = quiz.problem;
     if (BK.REVENUE.some((r) => r.id === x.revenue)) c.revenue = x.revenue;
+    if (!c.owner && !sv.fixed) c.owner = staffId; // 第一次約誰，之後的 LINE 就先由誰負責
     const b = {
       id: nid(st, 'b'), code: newCode(st), customerId: c.id, serviceId: sv.id, staffId, startAt: at, createdAt: now, status: 'booked', result: '', goal: clean(x.goal, 300), group: clean(x.group, 20),
     };
@@ -353,19 +409,60 @@
     if (c.stage === 'booked' && !st.bookings.some((o) => o.customerId === c.id && o.status === 'booked')) setStage(st, c, c.lineUid ? 'friend' : 'lead', now);
     return b;
   };
-  BK.reschedule = (st, bId, at, now) => {
+  // 不算這筆預約自己，新時間顧問有沒有空
+  function freeFor(st, b, at) {
+    const keep = b.status; b.status = 'cancelled';
+    const ok = hostFree(st, b.staffId, BK.svc(st, b.serviceId), at);
+    b.status = keep;
+    return ok;
+  }
+  BK.canMove = (st, bId, at, now) => {
+    const b = BK.booking(st, bId);
+    return !!b && b.status === 'booked' && at > now && at !== b.startAt && freeFor(st, b, at);
+  };
+  // 改約。by: 'staff' 後台改（通知客戶）、'customer' 客戶自己改（通知顧問）
+  BK.reschedule = (st, bId, at, now, by = 'staff') => {
     const b = BK.booking(st, bId) || oops('找不到這筆預約');
     if (b.status !== 'booked') oops('這筆預約已經結束');
-    const sv = BK.svc(st, b.serviceId);
-    const keep = b.status; b.status = 'cancelled';
-    const ok = at > now && hostFree(st, b.staffId, sv, at);
-    b.status = keep;
-    if (!ok) oops('這個時間顧問沒空，請換一個');
+    if (!(at > now) || !freeFor(st, b, at)) oops('這個時間顧問沒空，請換一個');
     const from = b.startAt;
     b.startAt = at;
-    // 重新排提醒（前一天、前一小時）
+    b.confirmedAt = 0;
+    // 重新排提醒（前一天、前一小時、確認出席）
     Object.keys(st.fired).forEach((k) => { if (k.endsWith(`:${b.id}`) && st.rules.some((r) => r.when === 'before' && k === `${r.id}:${b.id}`)) delete st.fired[k]; });
-    event(st, BK.cust(st, b.customerId), now, 'resched', `改約：${BK.fmt(from)} → ${BK.fmt(at)}`, { bookingId: b.id });
+    const c = BK.cust(st, b.customerId);
+    const sv = BK.svc(st, b.serviceId);
+    event(st, c, now, 'resched', `${by === 'customer' ? '客戶自己改約' : '改約'}：${BK.fmt(from)} → ${BK.fmt(at)}`, { bookingId: b.id });
+    const base = { customerId: c.id, bookingId: b.id };
+    if (by === 'customer') staffMsg(st, b.staffId, `${c.name} 自己把「${sv.name}」從 ${BK.fmt(from)} 改到 ${BK.fmt(at)}`, base, now);
+    else custMsg(st, c, `${c.name} 你好，你的「${sv.name}」改到 ${BK.fmt(at)}（${(BK.staff(st, b.staffId) || {}).name || ''}）。\n要再調整的話：${BK.siteUrl}#my-${b.code}`, base, now, '改約通知');
+    return b;
+  };
+  const LOCK = 3 * HOUR; // 開始前 3 小時內不能線上改約、取消
+  BK.LOCK = LOCK;
+  BK.selfReschedule = (st, code, at, now) => {
+    const b = BK.byCode(st, code) || oops('找不到這筆預約，請確認連結');
+    if (b.status !== 'booked') oops('這筆預約已經不能改了');
+    if (b.startAt - now < LOCK) oops('開始前 3 小時內不能線上改約，請直接在 LINE 告訴我們');
+    const ok = BK.slots(st, b.serviceId, b.staffId, at - 3 * HOUR, 1).flatMap((d) => d.times).some((t) => t.at === at);
+    if (!ok || at < now + 2 * HOUR) oops('這個時段沒有空了，請換一個時間');
+    return BK.reschedule(st, b.id, at, now, 'customer');
+  };
+  BK.selfCancel = (st, code, reason, now) => {
+    const b = BK.byCode(st, code) || oops('找不到這筆預約，請確認連結');
+    if (b.status !== 'booked') oops('這筆預約已經不能取消了');
+    if (b.startAt < now) oops('預約時間已經過了');
+    const c = BK.cust(st, b.customerId);
+    BK.cancel(st, b.id, now, `客戶自己取消${reason ? `：${clean(reason, 60)}` : ''}`);
+    staffMsg(st, b.staffId, `${c.name} 取消了 ${BK.fmt(b.startAt)} 的「${BK.svc(st, b.serviceId).name}」${reason ? `（${clean(reason, 60)}）` : ''}`, { customerId: c.id, bookingId: b.id }, now);
+    return b;
+  };
+  BK.confirm = (st, bId, now, via = '後台') => {
+    const b = BK.booking(st, bId) || oops('找不到這筆預約');
+    if (b.status !== 'booked') oops('這筆預約不是「已預約」');
+    if (b.confirmedAt) return b;
+    b.confirmedAt = now;
+    event(st, BK.cust(st, b.customerId), now, 'confirm', `確認出席 ${BK.fmt(b.startAt)}（${via}）`, { bookingId: b.id });
     return b;
   };
 
@@ -401,15 +498,59 @@
     event(st, c, now, 'line', '封鎖 LINE（之後改用電話聯絡）');
     return c;
   };
-  // 客戶傳來的一般訊息：存進對話紀錄
-  BK.inbound = (st, uid, text, now) => {
-    const c = st.customers.find((x) => x.lineUid === uid);
-    if (!c) return null;
-    st.messages.push({
-      id: nid(st, 'm'), at: now, customerId: c.id, dir: 'in', to: 'us', channel: 'line', text: clean(text, 2000), status: 'read',
-    });
+  // LINE webhook 收到文字訊息的入口：預約碼 → 綁定；「確認出席」「我要改時間」→ 自動處理；其他 → 進收件匣等人回
+  const SAID_YES = /^(確認出席|確認|會出席|會準時|會到|ok|好|好的|1)$/i;
+  const SAID_CHANGE = /我要改時間|改時間|改約|換時間|不能去|沒辦法去|^2$/;
+  BK.receive = (st, uid, text, lineName, now) => {
+    const t = clean(text, 2000);
+    if (!uid || !t) return null;
+    const bound = BK.findCode(t) ? BK.bindLine(st, t, uid, lineName, now) : null;
+    let c = bound ? bound.c : st.customers.find((x) => x.lineUid === uid);
+    if (!c) c = BK.follow(st, uid, lineName, now);
+    const m = {
+      id: nid(st, 'm'), at: now, customerId: c.id, dir: 'in', to: 'us', channel: 'line', text: t, status: 'unread',
+    };
+    st.messages.push(m);
     c.lastAt = now;
+    let kind = 'msg'; let reply = '';
+    const short = t.replace(/[\s!！。.，,~～]/g, '');
+    const b = BK.nextBooking(st, c.id, now);
+    if (bound) {
+      kind = 'bind';
+      reply = bound.first ? '綁定成功！之後的預約確認和提醒都會在這裡通知你。' : '收到預約碼了，之後的提醒都會在這裡通知你。';
+    } else if (b && b.startAt > now && SAID_YES.test(short)) {
+      kind = 'confirm';
+      BK.confirm(st, b.id, now, 'LINE 回覆');
+      reply = `收到！${BK.fmt(b.startAt)} 的「${BK.svc(st, b.serviceId).name}」等你。`;
+    } else if (b && b.startAt > now && SAID_CHANGE.test(short)) {
+      kind = 'change';
+      reply = b.startAt - now < LOCK
+        ? '快要開始了，沒辦法線上改。我們請負責的顧問馬上跟你聯絡。'
+        : `沒問題！從這裡選新的時間，選好就改好了：\n${BK.siteUrl}#my-${b.code}`;
+      if (b.startAt - now < LOCK) kind = 'msg';
+    }
+    if (kind !== 'msg') m.status = 'read'; // 系統自動處理掉了，不用人回
+    if (reply) {
+      st.messages.push({
+        id: nid(st, 'm'), at: now, customerId: c.id, bookingId: b ? b.id : '', dir: 'out', to: 'customer', channel: 'line', text: reply, status: 'queued', auto: true,
+      });
+    }
+    return { c, kind, reply };
+  };
+  BK.inbound = (st, uid, text, now) => { const r = BK.receive(st, uid, text, '', now); return r ? r.c : null; };
+  BK.unread = (st, cId) => st.messages.filter((m) => m.dir === 'in' && m.status === 'unread' && (!cId || m.customerId === cId)).length;
+  BK.readAll = (st, cId) => { let n = 0; st.messages.forEach((m) => { if (m.customerId === cId && m.dir === 'in' && m.status === 'unread') { m.status = 'read'; n += 1; } }); return n; };
+  BK.assign = (st, cId, staffId, now) => {
+    const c = BK.cust(st, cId) || oops('找不到這位客戶');
+    const s = staffId ? BK.staff(st, staffId) || oops('找不到這位同事') : null;
+    if ((c.owner || '') === (staffId || '')) return c;
+    c.owner = s ? s.id : '';
+    event(st, c, now, 'assign', s ? `負責人改成 ${s.name}` : '取消負責人');
     return c;
+  };
+  BK.saveReplies = (st, list) => {
+    st.replies = (list || []).map((r, i) => ({ id: r.id || `q${Date.now().toString(36)}${i}`, title: clean(r.title, 20), text: clean(r.text, 1000) })).filter((r) => r.title && r.text).slice(0, 30);
+    return st.replies;
   };
   BK.sendLine = (st, cId, text, staffId, now) => {
     const c = BK.cust(st, cId) || oops('找不到這位客戶');
@@ -540,7 +681,7 @@
     lines.forEach((raw) => {
       const who = /^(客戶|學員|來賓|[^：:]{1,6})[：:]/.exec(raw);
       const s = raw.replace(/^[^：:]{1,6}[：:]\s*/, '');
-      const fromStaff = who && /顧問|成交師|老師|KING|韋恩|COCO|我們/.test(who[1]);
+      const fromStaff = who && /顧問|成交師|老師|KIM|韋恩|COCO|我們/.test(who[1]);
       const hit = BUCKETS.find(([, re]) => re.test(s));
       if (!hit) return;
       const k = fromStaff && hit[0] !== '下一步' ? null : hit[0];
@@ -575,6 +716,26 @@
     st.tasks.push(t);
     return t;
   }
+  function staffMsg(st, staffId, text, base, now) {
+    const s = BK.staff(st, staffId);
+    const m = {
+      id: nid(st, 'm'), ...base, at: now, staffId: s ? s.id : '', dir: 'out', to: 'staff', channel: s && s.lineUid ? 'line' : 'inbox', text, status: s && s.lineUid ? 'queued' : 'sent',
+    };
+    st.messages.push(m);
+    return m;
+  }
+  function custMsg(st, c, text, base, now, why) {
+    if (c.lineUid && !c.blocked) {
+      const m = {
+        id: nid(st, 'm'), ...base, at: now, customerId: c.id, dir: 'out', to: 'customer', channel: 'line', text, status: 'queued', auto: true,
+      };
+      st.messages.push(m);
+      return m;
+    }
+    return task(st, {
+      ...base, customerId: c.id, role: 'cs', kind: 'nolink', title: `${c.name} 沒有 LINE：請改用電話或 Email 通知（${why}）`, text,
+    }, now);
+  }
   BK.addTask = (st, x, now) => task(st, { title: clean(x.title, 120) || oops('請寫待辦內容'), customerId: x.customerId || '', role: x.role || 'cs' }, now);
   BK.doneTask = (st, tId, staffId, now) => {
     const t = st.tasks.find((x) => x.id === tId) || oops('找不到這個待辦');
@@ -601,7 +762,8 @@
       顧問: s ? s.name : '',
       會議連結: st.settings.meetUrl || '（顧問會在 LINE 傳給你）',
       表單連結: b ? `${BK.siteUrl}#form-${b.code}` : '',
-      改約連結: `${BK.siteUrl}#book`,
+      改約連結: b && b.status === 'booked' ? `${BK.siteUrl}#my-${b.code}` : `${BK.siteUrl}#book`,
+      預約連結: `${BK.siteUrl}#book`,
       卡關: BK.problemName(c),
       卡關資源: res,
       營業額: BK.revenueName(c.revenue),
@@ -646,6 +808,7 @@
         const off = !c || b.status === 'cancelled'
           || (r.when === 'before' && b.status !== 'booked')
           || (r.cond === 'formMissing' && b.form && b.form.doneAt)
+          || (r.cond === 'unconfirmed' && (b.confirmedAt || !st.messages.some((m) => m.bookingId === b.id && m.quick)))
           || (r.when === 'lost' && (c.stage === 'won' || b.result !== 'lost'));
         if (stale || off) { st.fired[key] = -1; return; }
         const ctx = BK.ctx(st, c, b, now);
@@ -658,6 +821,7 @@
             const m = {
               id: nid(st, 'm'), ...base, dir: 'out', to: 'customer', channel: 'line', text, status: 'queued',
             };
+            if (r.confirm && r.when === 'before') m.quick = [...BK.QUICK];
             st.messages.push(m); out.push(m);
           } else if (r.when === 'booked' && now - due < WAIT_LINE) {
             return; // 再等一下，客戶可能正在加 LINE
@@ -667,7 +831,7 @@
             }, now));
           }
         } else if (r.to === 'staff') {
-          const s = BK.staff(st, r.staffId || (r.flow === 'coach' && r.when === 'form' ? 'king' : b.staffId)) || BK.staff(st, b.staffId);
+          const s = BK.staff(st, r.staffId || (r.flow === 'coach' && r.when === 'form' ? (st.settings.staff.find((x) => x.role === 'boss') || {}).id : b.staffId)) || BK.staff(st, b.staffId);
           const m = {
             id: nid(st, 'm'), ...base, staffId: s ? s.id : '', dir: 'out', to: 'staff', channel: s && s.lineUid ? 'line' : 'inbox', text, status: s && s.lineUid ? 'queued' : 'sent',
           };
@@ -695,6 +859,11 @@
         const due = a + (r.offset || 0) * MIN;
         if (due <= now || b.status === 'cancelled' || (r.when === 'before' && (b.status !== 'booked' || due < b.createdAt))) return;
         if (r.cond === 'formMissing' && b.form && b.form.doneAt) return;
+        if (r.cond === 'unconfirmed') {
+          // 沒有 LINE 的客戶不會收到確認按鈕（客服本來就會打電話），不會有這一步
+          const c = BK.cust(st, b.customerId);
+          if (b.confirmedAt || !c || !c.lineUid || c.blocked) return;
+        }
         out.push({ at: due, rule: r, booking: b });
       });
     });
@@ -711,9 +880,10 @@
       offset: Math.max(-43200, Math.min(43200, Math.round(Number(x.offset) || 0))),
       to: BK.TO[x.to] ? x.to : 'customer',
       services: (x.services || []).filter((id) => BK.svc(st, id)),
-      cond: x.cond === 'formMissing' ? 'formMissing' : '',
+      cond: ['formMissing', 'unconfirmed'].includes(x.cond) ? x.cond : '',
       text: clean(x.text, 1500) || oops('請寫訊息內容'),
       enabled: x.enabled !== false,
+      confirm: !!x.confirm,
     };
     if (r.when === 'before' && r.offset > 0) r.offset = -r.offset;
     if (r.when !== 'before' && r.offset < 0) r.offset = -r.offset;
@@ -752,6 +922,7 @@
     if (days <= 3) add(10, '3 天內有互動'); else if (days <= 7) add(5, '7 天內有互動'); else if (days > 30) add(-10, '超過 30 天沒互動');
     if (st.bookings.some((b) => b.customerId === c.id && b.form && b.form.doneAt)) add(5, '填了課前表單');
     if ((c.tags || []).includes('高意願')) add(10, '諮詢時表現高意願');
+    if (c.quiz) add(5, '做了創業卡關診斷');
     const n = Math.max(0, Math.min(100, why.reduce((s, [v]) => s + v, 0)));
     return { n, why };
   };
@@ -790,7 +961,7 @@
       at: e.at, kind: e.type, text: e.text, ref: e.ref,
     }));
     st.messages.filter((m) => m.customerId === cId && m.to !== 'staff').forEach((m) => rows.push({
-      at: m.at, kind: m.dir === 'in' ? 'msg-in' : 'msg', text: m.text, rule: m.ruleId,
+      at: m.at, kind: m.dir === 'in' ? 'msg-in' : 'msg', text: m.text, rule: m.ruleId, auto: m.auto, staffId: m.staffId,
     }));
     st.tasks.filter((t) => t.customerId === cId).forEach((t) => rows.push({ at: t.at, kind: 'task', text: t.title, done: t.done }));
     return rows.sort((a, b) => a.at - b.at);
@@ -1006,9 +1177,34 @@
   };
   BK.SAMPLES = {
     leads: '姓名,手機,Email,來源,年營業額,品牌,產業,卡關,建立時間\n蘇郁婷,0955-555-101,yuting@example.com,IG 廣告,300萬,小日子甜點,烘焙,不會定價,2026/12/01\n高振宇,0955-555-102,,FB 廣告,1500萬,宇宙健身,健身房,想開第二間店,2026/12/03\n范書瑜,0955-555-103,shuyu@example.com,朋友介紹,還沒有,,,還在想要做什麼,2026/12/05',
-    bookings: '姓名,手機,預約項目,預約時間,顧問,出席狀態,結果\n蘇郁婷,0955-555-101,EVE 1 對 1 創業諮詢,2026/12/08 14:00,COCO,已出席,未成交\n高振宇,0955-555-102,EVE 1 對 1 創業諮詢,2026/12/09 19:30,韋恩,已出席,成交\n范書瑜,0955-555-103,開課說明會,2026/12/10 19:30,KING,未出席,',
+    bookings: '姓名,手機,預約項目,預約時間,顧問,出席狀態,結果\n蘇郁婷,0955-555-101,EVE 1 對 1 創業諮詢,2026/12/08 14:00,COCO,已出席,未成交\n高振宇,0955-555-102,EVE 1 對 1 創業諮詢,2026/12/09 19:30,韋恩,已出席,成交\n范書瑜,0955-555-103,開課說明會,2026/12/10 19:30,KIM,未出席,',
     forms: '時間戳記,姓名,手機,品牌名稱,年營業額,目前最大的卡關,想解決的一件事,團隊人數\n2026/12/12 下午 3:21:08,高振宇,0955-555-102,宇宙健身,1500萬,第二間店找不到店長,建立店長培訓制度,12\n2026/12/12 下午 9:02:44,蘇郁婷,0955-555-101,小日子甜點,300萬,毛利太低,重新定價,2',
     purchases: '姓名,手機,商品,金額,付款日期\n高振宇,0955-555-102,創業大課,39800,2026/12/09',
+  };
+
+  /* ---------- 舊資料升級：之前存的資料打開時補上新欄位 ---------- */
+  BK.migrate = (st) => {
+    // 老闆是 KIM（之前誤植成 KING）
+    const k = st.settings.staff.find((s) => s.id === 'king');
+    if (k) {
+      k.id = 'kim';
+      if (k.name === 'KING') k.name = 'KIM';
+      const fix = (o, f) => { if (o && o[f] === 'king') o[f] = 'kim'; };
+      st.bookings.forEach((b) => fix(b, 'staffId'));
+      st.messages.forEach((m) => fix(m, 'staffId'));
+      st.purchases.forEach((p) => fix(p, 'by'));
+      st.tasks.forEach((t) => { fix(t, 'doneBy'); t.title = String(t.title).replace(/KING/g, 'KIM'); });
+      st.customers.forEach((c) => fix(c, 'owner'));
+      st.rules.forEach((r) => { fix(r, 'staffId'); r.name = r.name.replace(/KING/g, 'KIM'); r.text = String(r.text).replace(/KING/g, 'KIM'); });
+    }
+    if ((st.rev || 1) < 2) {
+      const r3 = st.rules.find((r) => r.id === 'r3');
+      if (r3 && r3.confirm === undefined) { r3.confirm = true; if (!/確認出席/.test(r3.text)) r3.text += CONFIRM_LINE; }
+      if (!st.rules.some((r) => r.id === 'r18')) st.rules.push({ ...RULES.find((r) => r.id === 'r18'), services: ['eve', 'advisor'] });
+      if (!st.replies) st.replies = REPLIES.map((r) => ({ ...r }));
+      st.rev = 2;
+    }
+    return st;
   };
 
   /* ---------- 給工程師的資料檢查 ---------- */

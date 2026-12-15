@@ -82,6 +82,9 @@
       }
       return day(n, '19:30');
     };
+    const deliver = () => st.messages.forEach((m) => { if (m.status === 'queued') m.status = 'sent'; });
+    // 客戶在 LINE 傳訊息（先把到這個時間該送的提醒送完）
+    const say = (name, when, text) => at(when, (now) => { BK.tick(st, now); deliver(); const c = people[name]; if (c && c.lineUid) BK.receive(st, c.lineUid, text, '', now); });
     const book = (name, serviceId, staffId, startAt, createdAt, extra = {}) => {
       at(createdAt, (now) => {
         const x = { ...P(name), serviceId, staffId, startAt, ...extra };
@@ -89,21 +92,21 @@
         try { r = BK.book(st, x, now); } catch (e) { errors.push(`${name}：${e.message}`); return; }
         people[name] = r.c;
         people[`${name}:${serviceId}:${startAt}`] = r.b;
-        if (extra.line !== false) {
-          const ok = BK.bindLine(st, `你好，我的預約碼是 ${r.b.code}`, r.c.lineUid || uid(), name, now + 4 * MIN);
-          if (ok) r.c.lineName = name;
-        }
+        // 預約完 4 分鐘，在 LINE 傳預約碼完成綁定（已經綁過的人不用再傳）
+        if (extra.line !== false && !r.c.lineUid) BK.receive(st, uid(), `你好，我的預約碼是 ${r.b.code}`, name, now + 4 * MIN);
       });
+      // 大部分人收到前一天提醒後會按「確認出席」；沒出席的人通常沒按
+      if ((serviceId === 'eve' || serviceId === 'advisor') && extra.confirm !== false) say(name, startAt - DAY + 25 * MIN, '確認出席');
     };
     const bk = (name, serviceId, startAt) => people[`${name}:${serviceId}:${startAt}`];
     const done = (name, serviceId, startAt, fn) => at(startAt + 70 * MIN, (now) => { const b = bk(name, serviceId, startAt); if (b) fn(b, now); });
 
     // —— 已成交：黃柏翰（韋恩）、張雅婷（說明會 → COCO）、劉家豪（COCO）、王志明（韋恩，付費顧問）
     const s1 = seminar(-16);
-    book('張雅婷', 'seminar', 'king', s1, s1 - 4 * DAY);
-    book('許書豪', 'seminar', 'king', s1, s1 - 3 * DAY);
-    book('蕭志偉', 'seminar', 'king', s1, s1 - 2 * DAY);
-    book('楊淑芬', 'seminar', 'king', s1, s1 - 2 * DAY, { line: true });
+    book('張雅婷', 'seminar', 'kim', s1, s1 - 4 * DAY);
+    book('許書豪', 'seminar', 'kim', s1, s1 - 3 * DAY);
+    book('蕭志偉', 'seminar', 'kim', s1, s1 - 2 * DAY);
+    book('楊淑芬', 'seminar', 'kim', s1, s1 - 2 * DAY, { line: true });
     ['張雅婷', '許書豪', '蕭志偉'].forEach((n) => done(n, 'seminar', s1, (b, now) => BK.attend(st, b.id, now)));
     done('楊淑芬', 'seminar', s1, (b, now) => BK.noshow(st, b.id, now));
 
@@ -120,11 +123,11 @@
     book('王志明', 'advisor', 'wayne', e4, e4 - 5 * DAY);
     done('王志明', 'advisor', e4, (b, now) => { BK.addMeeting(st, { bookingId: b.id, text: TALK.王志明, source: 'Google Meet' }, now); BK.outcome(st, b.id, { result: 'won', productId: 'advisor3' }, now); });
 
-    // 陪跑（第 3 組）：今天 19:30，KING 帶。張雅婷沒填表單 → 前 3 天自動提醒、前 1 天交給客服
+    // 陪跑（第 3 組）：今天 19:30，KIM 帶。張雅婷沒填表單 → 前 3 天自動提醒、前 1 天交給客服
     const c1 = day(0, '19:30');
-    book('黃柏翰', 'coach', 'king', c1, day(-10, '10:00'), { group: '第 3 組' });
-    book('張雅婷', 'coach', 'king', c1, day(-8, '21:00'), { group: '第 3 組' });
-    book('劉家豪', 'coach', 'king', c1, day(-7, '20:00'), { group: '第 3 組' });
+    book('黃柏翰', 'coach', 'kim', c1, day(-10, '10:00'), { group: '第 3 組' });
+    book('張雅婷', 'coach', 'kim', c1, day(-8, '21:00'), { group: '第 3 組' });
+    book('劉家豪', 'coach', 'kim', c1, day(-7, '20:00'), { group: '第 3 組' });
     at(day(-6, '22:00'), (now) => { const b = bk('黃柏翰', 'coach', c1); if (b) BK.submitForm(st, b.code, FORMS.黃柏翰, now); });
     at(day(-2, '13:00'), (now) => { const b = bk('劉家豪', 'coach', c1); if (b) BK.submitForm(st, b.code, FORMS.劉家豪, now); });
 
@@ -132,7 +135,8 @@
     const e5 = day(-5, '19:30');
     book('吳承恩', 'eve', 'coco', e5, e5 - 2 * DAY);
     done('吳承恩', 'eve', e5, (b, now) => { BK.addMeeting(st, { bookingId: b.id, text: TALK.吳承恩, source: 'Zoom' }, now); BK.outcome(st, b.id, { result: 'lost', reason: '要跟合夥人或家人討論' }, now); });
-    at(day(-3, '21:40'), (now) => { const c = people.吳承恩; if (c) BK.inbound(st, c.lineUid, '謝謝整理！我跟合夥人討論完再跟你說', now); });
+    say('吳承恩', day(-3, '21:40'), '謝謝整理！我跟合夥人討論完再跟你說');
+    at(day(-3, '22:05'), (now) => { const c = people.吳承恩; if (c) { BK.readAll(st, c.id); BK.sendLine(st, c.id, '好的！討論完隨時跟我說，也可以約三方時間，我直接跟你們兩位說明。', 'coco', now); } });
     const e6 = day(-3, '14:00');
     book('林子翔', 'eve', 'coco', e6, e6 - 2 * DAY);
     done('林子翔', 'eve', e6, (b, now) => { BK.addMeeting(st, { bookingId: b.id, text: TALK.林子翔, source: '錄音筆' }, now); BK.outcome(st, b.id, { result: 'lost', reason: '價格' }, now); });
@@ -145,30 +149,33 @@
 
     // —— 約了沒來：陳怡君、鄭宇辰
     const e9 = day(-4, '11:30');
-    book('陳怡君', 'eve', 'coco', e9, e9 - 2 * DAY);
+    book('陳怡君', 'eve', 'coco', e9, e9 - 2 * DAY, { confirm: false });
     done('陳怡君', 'eve', e9, (b, now) => BK.noshow(st, b.id, now));
     const e10 = day(-1, '19:30');
-    book('鄭宇辰', 'eve', 'wayne', e10, e10 - DAY);
+    book('鄭宇辰', 'eve', 'wayne', e10, e10 - DAY, { confirm: false });
     done('鄭宇辰', 'eve', e10, (b, now) => BK.noshow(st, b.id, now));
+    say('鄭宇辰', day(-1, '21:30'), '抱歉剛剛臨時加班沒上線，可以再約一次嗎？');
 
     // —— 今天：許書豪 14:00（COCO，表單已填）、周佳穎 15:30（韋恩，表單沒填）、洪建宏 19:30（COCO，沒有 LINE）
     book('許書豪', 'eve', 'coco', day(0, '14:00'), day(-2, '20:10'));
     at(day(-1, '09:30'), (now) => { const b = bk('許書豪', 'eve', day(0, '14:00')); if (b) BK.submitForm(st, b.code, FORMS.許書豪, now); });
-    book('周佳穎', 'eve', 'wayne', day(0, '15:30'), day(-1, '12:20'));
+    book('周佳穎', 'eve', 'wayne', day(0, '15:30'), day(-1, '12:20'), { confirm: false });
     book('洪建宏', 'eve', 'coco', day(0, '19:30'), day(-1, '16:45'), { line: false, email: 'hong@example.com' });
 
     // —— 接下來幾天
-    book('曾若瑜', 'eve', 'coco', day(1, '11:30'), day(-1, '22:15'));
+    book('曾若瑜', 'eve', 'coco', day(1, '11:30'), day(-1, '22:15'), { quiz: [2, 2, 1, 1, 1] });
     at(day(0, '08:10'), (now) => { const b = bk('曾若瑜', 'eve', day(1, '11:30')); if (b && now < realNow) BK.submitForm(st, b.code, FORMS.曾若瑜, now); });
-    book('邱俊傑', 'eve', 'wayne', day(1, '14:00'), day(0, '07:40'));
-    book('蕭志偉', 'eve', 'wayne', day(2, '10:00'), day(-1, '10:05'));
+    book('邱俊傑', 'eve', 'wayne', day(1, '14:00'), day(-1, '07:40'), { quiz: [3, 3, 2, 2, 2] });
+    // 蕭志偉先約明天，晚上自己點 LINE 裡的連結改到後天
+    book('蕭志偉', 'eve', 'wayne', day(1, '15:30'), day(-1, '10:05'));
+    at(day(-1, '21:15'), (now) => { const b = bk('蕭志偉', 'eve', day(1, '15:30')); if (b) BK.selfReschedule(st, b.code, day(2, '10:00'), now); });
     const s2 = seminar(2);
-    book('李佩珊', 'seminar', 'king', s2, day(-2, '23:10'));
-    book('楊淑芬', 'seminar', 'king', s2, day(-1, '11:00'));
+    book('李佩珊', 'seminar', 'kim', s2, day(-2, '23:10'));
+    book('楊淑芬', 'seminar', 'kim', s2, day(-1, '11:00'));
 
     // —— 說明會出席過、還沒約：郭品妤；只加了 LINE：賴怡安、葉思妤、潘冠廷；廣告名單還沒加 LINE：羅芷晴、簡宏文
     const s0 = seminar(-9);
-    book('郭品妤', 'seminar', 'king', s0, s0 - 3 * DAY);
+    book('郭品妤', 'seminar', 'kim', s0, s0 - 3 * DAY);
     done('郭品妤', 'seminar', s0, (b, now) => BK.attend(st, b.id, now));
     [['賴怡安', -12], ['葉思妤', -6], ['潘冠廷', -2]].forEach(([n, d]) => at(day(d, '21:00'), (now) => {
       const c = BK.follow(st, uid(), n, now);
@@ -178,17 +185,18 @@
       });
       people[n] = c;
     }));
+    say('葉思妤', day(-1, '22:40'), '請問說明會要收費嗎？可以帶合夥人一起去嗎？');
+    say('潘冠廷', day(-1, '23:05'), 'EVE 1 對 1 是線上還是實體？大概要準備什麼？');
     [['羅芷晴', -8], ['簡宏文', -1]].forEach(([n, d]) => at(day(d, '13:00'), (now) => {
       const p = P(n);
       const { c } = BK.upsert(st, { ...p, phone: p.phone }, now);
       people[n] = c;
     }));
-    at(day(-1, '17:00'), (now) => BK.addTask(st, { title: '整理本週說明會的報名名單給 KING', role: 'cs' }, now));
+    at(day(-1, '17:00'), (now) => BK.addTask(st, { title: '整理本週說明會的報名名單給 KIM', role: 'cs' }, now));
 
     // 照時間順序跑：每小時跑一次自動化，模擬一個月
     jobs.sort((a, b) => a[0] - b[0]);
     let t = jobs.length ? Math.min(jobs[0][0], realNow) - HOUR : realNow;
-    const deliver = () => st.messages.forEach((m) => { if (m.status === 'queued') m.status = 'sent'; });
     const step = (to) => {
       while (t + HOUR <= to) { t += HOUR; BK.tick(st, t); deliver(); }
     };
@@ -202,8 +210,8 @@
     step(realNow);
     BK.tick(st, realNow); deliver();
     // 教練、客服的未完成待辦，留一件打勾的示範
-    const firstTask = st.tasks.find((x) => x.kind === 'rule' && x.role === 'cs');
-    if (firstTask && firstTask.at < realNow - 6 * HOUR) { firstTask.done = true; firstTask.doneAt = firstTask.at + 2 * HOUR; firstTask.doneBy = 'mei'; }
+    // 一天以前的待辦，客服都處理完了
+    st.tasks.forEach((x) => { if (x.at < realNow - DAY && x.kind) { x.done = true; x.doneAt = x.at + 2 * HOUR; x.doneBy = 'mei'; } });
     st.demo = true;
     return st;
   }

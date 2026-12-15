@@ -1169,16 +1169,54 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { el.className = ''; }, 6000);
   }
+  // 頂端：高度固定、只在身分名單或前後台切換時重畫，其他時候只更新時間和選到的人，不會跳動
   function renderTop(pub) {
-    const s = S.st.settings;
-    $('#top').innerHTML = pub
-      ? `<div class="wrap bar"><b class="logo">${esc(s.brand)}</b><span class="sub">客戶看到的頁面（試用）</span><a class="btn light sm" href="#today">回後台</a></div>`
-      : `<div class="wrap bar"><div class="id"><b class="logo">預約成交中樞</b><span class="sub">${esc(s.brand)}・試用版，範例資料都是虛構的</span></div>
-        <div class="ctl"><label class="role">身分<select data-on="me">${S.st.settings.staff.map((x) => `<option value="${x.id}"${x.id === S.me ? ' selected' : ''}>${esc(x.name)}（${ROLE[x.role] || x.role}）</option>`).join('')}</select></label>
-        <span class="clock" id="clock">${clockText()}</span><button class="light sm" data-act="adv" data-ms="${HOUR}">+1 小時</button><button class="light sm" data-act="adv" data-ms="${DAY}">+1 天</button>
-        <a class="btn light sm" href="#book">客戶預約頁</a></div></div>`;
+    const s = S.st.settings; const top = $('#top');
+    const key = JSON.stringify([pub, s.brand, s.staff.map((x) => [x.id, x.name, x.role])]);
+    if (top.dataset.key !== key) {
+      top.dataset.key = key;
+      const tools = (cls) => `<div class="${cls}"><span class="clock" aria-live="off"></span><button class="light sm" data-act="adv" data-ms="${HOUR}">+1 小時</button><button class="light sm" data-act="adv" data-ms="${DAY}">+1 天</button><a class="btn light sm" href="#book">客戶預約頁</a></div>`;
+      top.innerHTML = pub
+        ? `<div class="wrap bar"><div class="id"><b class="logo">${esc(s.brand)}</b><span class="sub">客戶看到的頁面（試用）</span></div><a class="btn light sm" href="#today">回後台</a></div>`
+        : `<div class="wrap bar"><a class="id" href="#today"><b class="logo">預約成交中樞</b><span class="sub">${esc(s.brand)}・試用版，範例資料都是虛構的</span></a>
+          <div class="ctl"><label class="role"><span>身分</span><select data-on="me" aria-label="切換身分">${s.staff.map((x) => `<option value="${x.id}">${esc(x.name)}（${ROLE[x.role] || x.role}）</option>`).join('')}</select></label>
+            ${tools('tools')}
+            <details class="tmore"><summary class="btn light sm">試用工具</summary>${tools('menu')}</details></div></div>`;
+    }
+    const sel = $('select[data-on=me]', top);
+    if (sel && sel.value !== S.me) sel.value = S.me;
+    tickClock();
   }
-  const clockText = () => `${BK.fmt(now())}${S.shift ? `<small>已快轉 ${span(S.shift)}</small>` : ''}`;
+  const clockText = () => `<b>${BK.fmt(now())}</b><small>${S.shift ? `已快轉 ${span(S.shift)}` : '現在時間'}</small>`;
+  const tickClock = () => document.querySelectorAll('#top .clock').forEach((c) => { c.innerHTML = clockText(); });
+  // 導覽：頁籤只在身分改變時重畫；目前的頁籤不在畫面上才捲過去，未讀數字不改變寬度
+  function renderNav(pub, v, unread) {
+    const nav = $('#nav');
+    if (pub) { nav.innerHTML = ''; nav.dataset.key = ''; return; }
+    const items = NAV.filter(([id]) => can(id));
+    const key = items.map(([id]) => id).join();
+    if (nav.dataset.key !== key) {
+      nav.dataset.key = key;
+      nav.innerHTML = `<div class="nav-in">${items.map(([id, l]) => `<a href="#${id}" data-nav="${id}"${id === 'inbox' ? ' class="has-badge"' : ''}>${l}${id === 'inbox' ? '<i class="badge" hidden></i>' : ''}</a>`).join('')}</div>`;
+      $('.nav-in', nav).addEventListener('scroll', navFade, { passive: true });
+    }
+    nav.querySelectorAll('a[data-nav]').forEach((a) => { if (a.dataset.nav === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    const b = $('.badge', nav);
+    if (b) { b.hidden = !unread; b.textContent = unread > 99 ? '99+' : String(unread); b.setAttribute('aria-label', `${unread} 則未讀`); }
+    const box = $('.nav-in', nav); const cur = $('[aria-current]', nav);
+    if (box && cur && box.scrollWidth > box.clientWidth) {
+      if (cur.offsetLeft < box.scrollLeft) box.scrollLeft = cur.offsetLeft - 12;
+      else if (cur.offsetLeft + cur.offsetWidth > box.scrollLeft + box.clientWidth) box.scrollLeft = cur.offsetLeft + cur.offsetWidth - box.clientWidth + 12;
+    }
+    navFade();
+  }
+  // 頁籤還有往左／往右可以滑的，邊緣淡出提示
+  function navFade() {
+    const box = $('#nav .nav-in'); if (!box) return;
+    box.classList.toggle('more-l', box.scrollLeft > 2);
+    box.classList.toggle('more-r', box.scrollLeft + box.clientWidth < box.scrollWidth - 2);
+  }
+  window.addEventListener('resize', navFade);
   function where() {
     let h = window.location.hash.slice(1);
     try { h = decodeURIComponent(h); } catch (e) { h = ''; }
@@ -1206,7 +1244,7 @@
     if (pub) html = v === 'book' ? V.book() : v === 'quiz' ? V.quiz() : v === 'my' ? V.my(w.arg) : V.form(w.arg);
     else html = v === 'consult' ? V.consult(w.arg) : V[v]();
     const unread = pub ? 0 : convos().reduce((n, x) => n + x.n, 0);
-    $('#nav').innerHTML = pub ? '' : NAV.filter(([id]) => can(id)).map(([id, l]) => `<a href="#${id}"${id === v ? ' aria-current="page"' : ''}>${l}${id === 'inbox' && unread ? ` <i class="badge" aria-label="${unread} 則未讀">${unread}</i>` : ''}</a>`).join('');
+    renderNav(pub, v, unread);
     $('#main').innerHTML = html;
     labelTables($('#main'));
     if (!pub) renderDrawer(); else { $('#drawer').hidden = true; }
@@ -1227,7 +1265,7 @@
     copy(clipText(d.k));
   };
   A.undo = () => undo();
-  A.adv = (d) => advance(Number(d.ms));
+  A.adv = (d) => { const m = $('#top details.tmore'); if (m) m.open = false; advance(Number(d.ms)); };
   A.reseed = (d, el) => { if (!armed(el, '再按一次：重新產生')) return; reseed(); save(); closeModal(); render(); toast('已重新產生範例資料'); };
   A.wipe = (d, el) => {
     if (!armed(el, '再按一次：清空')) return;
@@ -1655,6 +1693,8 @@
 
   /* ---------- 綁事件 ---------- */
   document.addEventListener('click', (e) => {
+    const more = $('#top details.tmore');
+    if (more && more.open && !e.target.closest('details.tmore')) more.open = false;
     const el = e.target.closest('[data-act]');
     if (!el) { if (e.target.id === 'modal') closeModal(); if (e.target.id === 'drawer') A['close-dr'](); return; }
     const f = A[el.dataset.act];
@@ -1740,7 +1780,7 @@
     if (out.length) save();
     const typing = /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '');
     if (out.length && $('#modal').hidden && !typing) render();
-    else { const c = $('#clock'); if (c) c.innerHTML = clockText(); }
+    else tickClock();
   }, 60000);
 
   load();

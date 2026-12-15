@@ -530,7 +530,7 @@
             <select class="sm" data-on="move" data-id="${c.id}" aria-label="把 ${esc(c.name)} 移到">${opts(BK.STAGES.map((x) => [x.id, x.id === c.stage ? `移到…（現在：${x.name}）` : x.name]), c.stage)}</select></article>`;
   }).join('')}${list.length > 40 ? `<p class="mute">還有 ${list.length - 40} 位，請到「客戶」看。</p>` : ''}</div></section>`;
     };
-    return `<div class="wrap"><section class="head"><h1>成交看板</h1><p>把客戶卡片拖到下一個階段（手機用卡片下面的選單）。拖到「已成交」會問商品和金額，拖到「培育中」會問原因，之後的 LINE 追蹤自動接手。</p></section></div>
+    return `<div class="wrap"><section class="head"><h1>成交看板</h1><p>把客戶卡片拖到下一個階段（手機上按住卡片一下再拖，或用卡片下面的選單）。拖到「已成交」會問商品和金額，拖到「培育中」會問原因，之後的 LINE 追蹤自動接手。</p></section></div>
       <div class="board scroll">${BK.STAGES.map(col).join('')}</div>`;
   };
   function moveTo(cId, stage) {
@@ -614,7 +614,7 @@
     };
     const n = list.filter((b) => b.serviceId !== 'seminar' && b.serviceId !== 'coach');
     const staffOpts = S.st.settings.staff.filter((x) => x.services.length);
-    return `<div class="wrap"><section class="head row"><div><h1>週曆</h1><p>把預約卡片拖到綠色的格子就改好了，客戶會自動收到 LINE 通知，提醒也照新時間重排。手機上點卡片改約；點空格的「＋」直接幫客戶預約。</p></div></section>
+    return `<div class="wrap"><section class="head row"><div><h1>週曆</h1><p>把預約卡片拖到綠色的格子就改好了，客戶會自動收到 LINE 通知，提醒也照新時間重排。手機上按住卡片一下再拖，或點卡片改約；點空格的「＋」直接幫客戶預約。</p></div></section>
       <div class="calbar"><h2>${BK.fmtDay(days[0])} – ${BK.fmtDay(days[6])}</h2>
         <button class="sm" data-act="cal-w" data-d="-1" aria-label="上一週">← 上週</button><button class="sm${u.w ? '' : ' primary'}" data-act="cal-w" data-d="0">本週</button><button class="sm" data-act="cal-w" data-d="1" aria-label="下一週">下週 →</button>
         ${r === 'boss' || r === 'cs' ? `<select data-on="cal-staff" aria-label="顧問">${opts([['', '所有顧問'], ...staffOpts.map((x) => [x.id, x.name])], u.staff)}</select>` : ''}
@@ -1175,19 +1175,17 @@
     const key = JSON.stringify([pub, s.brand, s.staff.map((x) => [x.id, x.name, x.role])]);
     if (top.dataset.key !== key) {
       top.dataset.key = key;
-      const tools = (cls) => `<div class="${cls}"><span class="clock" aria-live="off"></span><button class="light sm" data-act="adv" data-ms="${HOUR}">+1 小時</button><button class="light sm" data-act="adv" data-ms="${DAY}">+1 天</button><a class="btn light sm" href="#book">客戶預約頁</a></div>`;
       top.innerHTML = pub
         ? `<div class="wrap bar"><div class="id"><b class="logo">${esc(s.brand)}</b><span class="sub">客戶看到的頁面（試用）</span></div><a class="btn light sm" href="#today">回後台</a></div>`
         : `<div class="wrap bar"><a class="id" href="#today"><b class="logo">預約成交中樞</b><span class="sub">${esc(s.brand)}・試用版，範例資料都是虛構的</span></a>
           <div class="ctl"><label class="role"><span>身分</span><select data-on="me" aria-label="切換身分">${s.staff.map((x) => `<option value="${x.id}">${esc(x.name)}（${ROLE[x.role] || x.role}）</option>`).join('')}</select></label>
-            ${tools('tools')}
-            <details class="tmore"><summary class="btn light sm">試用工具</summary>${tools('menu')}</details></div></div>`;
+            <div class="tools" aria-label="試用工具"><span class="clock" aria-live="off"></span><button class="light sm" data-act="adv" data-ms="${HOUR}">+1 小時</button><button class="light sm" data-act="adv" data-ms="${DAY}">+1 天</button><a class="btn light sm" href="#book"><span class="lg">客戶預約頁</span><span class="sh">預約頁</span></a></div></div></div>`;
     }
     const sel = $('select[data-on=me]', top);
     if (sel && sel.value !== S.me) sel.value = S.me;
     tickClock();
   }
-  const clockText = () => `<b>${BK.fmt(now())}</b><small>${S.shift ? `已快轉 ${span(S.shift)}` : '現在時間'}</small>`;
+  const clockText = () => `<b>${BK.fmtDay(now()).replace(/（.）/, '<span class="wd">$&</span>')} ${BK.fmtTime(now())}</b><small>${S.shift ? `已快轉 ${span(S.shift)}` : '現在時間'}</small>`;
   const tickClock = () => document.querySelectorAll('#top .clock').forEach((c) => { c.innerHTML = clockText(); });
   // 導覽：頁籤只在身分改變時重畫；目前的頁籤不在畫面上才捲過去，未讀數字不改變寬度
   function renderNav(pub, v, unread) {
@@ -1265,7 +1263,7 @@
     copy(clipText(d.k));
   };
   A.undo = () => undo();
-  A.adv = (d) => { const m = $('#top details.tmore'); if (m) m.open = false; advance(Number(d.ms)); };
+  A.adv = (d) => advance(Number(d.ms));
   A.reseed = (d, el) => { if (!armed(el, '再按一次：重新產生')) return; reseed(); save(); closeModal(); render(); toast('已重新產生範例資料'); };
   A.wipe = (d, el) => {
     if (!armed(el, '再按一次：清空')) return;
@@ -1693,8 +1691,6 @@
 
   /* ---------- 綁事件 ---------- */
   document.addEventListener('click', (e) => {
-    const more = $('#top details.tmore');
-    if (more && more.open && !e.target.closest('details.tmore')) more.open = false;
     const el = e.target.closest('[data-act]');
     if (!el) { if (e.target.id === 'modal') closeModal(); if (e.target.id === 'drawer') A['close-dr'](); return; }
     const f = A[el.dataset.act];
@@ -1727,31 +1723,25 @@
     if (!$('#modal').hidden) closeModal();
     else if (S.ui.drawer) A['close-dr']();
   });
-  // 拖曳：成交看板換階段、話術排順序
-  document.addEventListener('dragstart', (e) => {
-    const el = e.target.closest && e.target.closest('[data-drag]');
-    if (!el) return;
+  // 拖曳：成交看板換階段、週曆改約、問卷和話術排順序。滑鼠用瀏覽器內建的拖曳，手機用下面的觸控拖曳，放下後做的事一樣
+  const dragBegin = (el) => {
     S.drag = el.dataset.drag;
-    e.dataTransfer.setData('text/plain', S.drag);
-    e.dataTransfer.effectAllowed = 'move';
     el.classList.add('dragging');
     // 週曆：標出這筆預約可以改到的格子
     if (S.drag.startsWith('b:')) {
       const id = S.drag.slice(2); const t = now();
       document.querySelectorAll('[data-drop^="slot:"][data-open]').forEach((z) => { if (BK.canMove(S.st, id, Number(z.dataset.drop.slice(5)), t)) z.classList.add('can'); });
     }
-  });
-  const zoneOf = (e) => {
-    const z = e.target.closest && e.target.closest('[data-drop]');
+  };
+  const dragDone = () => { S.drag = ''; document.querySelectorAll('.dragging,.over,.can').forEach((x) => x.classList.remove('dragging', 'over', 'can')); };
+  const zoneFor = (el) => {
+    const z = el && el.closest && el.closest('[data-drop]');
     if (!z || !S.drag) return null;
     const [k] = S.drag.split(':'); const [zk] = z.dataset.drop.split(':');
     return (k === 'c' && zk === 'stage') || (k === 's' && zk === 's') || (k === 'q' && zk === 'q') || (k === 'b' && zk === 'slot' && z.classList.contains('can')) ? z : null;
   };
-  document.addEventListener('dragover', (e) => { const z = zoneOf(e); if (!z) return; e.preventDefault(); z.classList.add('over'); });
-  document.addEventListener('dragleave', (e) => { const z = zoneOf(e); if (z && !z.contains(e.relatedTarget)) z.classList.remove('over'); });
-  document.addEventListener('drop', (e) => {
-    const z = zoneOf(e); if (!z) return;
-    e.preventDefault(); z.classList.remove('over');
+  const dropOn = (z) => {
+    z.classList.remove('over');
     const [k, id] = S.drag.split(':'); const [, target] = z.dataset.drop.split(':');
     S.drag = '';
     if (k === 'c') moveTo(id, target);
@@ -1770,8 +1760,96 @@
         BK.saveScripts(S.st, l);
       }, '已調整順序', true);
     }
+  };
+  document.addEventListener('dragstart', (e) => {
+    const el = e.target.closest && e.target.closest('[data-drag]');
+    if (!el) return;
+    if (TD.el) { e.preventDefault(); return; } // 手機已經在觸控拖曳
+    dragBegin(el);
+    e.dataTransfer.setData('text/plain', S.drag);
+    e.dataTransfer.effectAllowed = 'move';
   });
-  document.addEventListener('dragend', () => { S.drag = ''; document.querySelectorAll('.dragging,.over,.can').forEach((x) => x.classList.remove('dragging', 'over', 'can')); });
+  document.addEventListener('dragover', (e) => { const z = zoneFor(e.target); if (!z) return; e.preventDefault(); z.classList.add('over'); });
+  document.addEventListener('dragleave', (e) => { const z = zoneFor(e.target); if (z && !z.contains(e.relatedTarget)) z.classList.remove('over'); });
+  document.addEventListener('drop', (e) => { const z = zoneFor(e.target); if (!z) return; e.preventDefault(); dropOn(z); });
+  document.addEventListener('dragend', dragDone);
+
+  // 手機：按住卡片 0.3 秒，卡片浮起來就可以拖；手指一開始就滑動是捲動畫面，不會拖到
+  const TD = { el: null, on: false, timer: 0, x0: 0, y0: 0, x: 0, y: 0, dx: 0, dy: 0, ghost: null, zone: null, box: null, raf: 0 };
+  const xScroller = (el) => {
+    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+      if (p.scrollWidth > p.clientWidth + 1 && /(auto|scroll)/.test(getComputedStyle(p).overflowX)) return p;
+    }
+    return null;
+  };
+  const touchReset = () => {
+    clearTimeout(TD.timer); cancelAnimationFrame(TD.raf);
+    if (TD.ghost) TD.ghost.remove();
+    if (TD.on) { dragDone(); document.body.classList.remove('touch-drag'); }
+    Object.assign(TD, { el: null, on: false, ghost: null, zone: null, box: null });
+  };
+  const touchMoveTo = (x, y) => {
+    TD.x = x; TD.y = y;
+    TD.ghost.style.transform = `translate(${x - TD.dx}px,${y - TD.dy}px) rotate(1.5deg)`;
+    const z = zoneFor(document.elementFromPoint(x, y));
+    if (z !== TD.zone) { if (TD.zone) TD.zone.classList.remove('over'); if (z) z.classList.add('over'); TD.zone = z; }
+  };
+  // 手指靠近畫面上下緣、或橫向捲動區的左右緣，就自動捲過去
+  const touchScroll = () => {
+    if (!TD.on) return;
+    const navB = $('#nav').getBoundingClientRect().bottom; const H = window.innerHeight;
+    const vy = TD.y < navB + 56 ? -Math.ceil((navB + 56 - TD.y) / 4) : TD.y > H - 64 ? Math.ceil((TD.y - H + 64) / 4) : 0;
+    if (vy) window.scrollBy(0, vy);
+    if (TD.box) {
+      const r = TD.box.getBoundingClientRect();
+      const vx = TD.x < r.left + 48 ? -Math.ceil((r.left + 48 - TD.x) / 3) : TD.x > r.right - 48 ? Math.ceil((TD.x - r.right + 48) / 3) : 0;
+      if (vx) TD.box.scrollLeft += vx;
+    }
+    if (vy || (TD.box && TD.box.scrollLeft)) touchMoveTo(TD.x, TD.y);
+    TD.raf = requestAnimationFrame(touchScroll);
+  };
+  document.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1) { touchReset(); return; }
+    const el = e.target.closest && e.target.closest('[data-drag]');
+    if (!el || e.target.closest('select,input,textarea,button')) return;
+    const p = e.touches[0];
+    Object.assign(TD, { el, x0: p.clientX, y0: p.clientY, x: p.clientX, y: p.clientY });
+    TD.timer = setTimeout(() => {
+      const r = el.getBoundingClientRect();
+      TD.on = true; TD.dx = TD.x - r.left; TD.dy = TD.y - r.top; TD.box = xScroller(el);
+      const g = el.cloneNode(true);
+      g.removeAttribute('id'); g.removeAttribute('data-drop'); g.classList.add('drag-ghost');
+      g.style.width = `${r.width}px`;
+      document.body.appendChild(g); TD.ghost = g;
+      dragBegin(el);
+      document.body.classList.add('touch-drag');
+      if (navigator.vibrate) navigator.vibrate(12);
+      touchMoveTo(TD.x, TD.y);
+      TD.raf = requestAnimationFrame(touchScroll);
+    }, 300);
+  }, { passive: true });
+  document.addEventListener('touchmove', (e) => {
+    if (!TD.el) return;
+    const p = e.touches[0];
+    if (!TD.on) {
+      if (Math.abs(p.clientX - TD.x0) > 8 || Math.abs(p.clientY - TD.y0) > 8) touchReset(); // 在捲動
+      else { TD.x = p.clientX; TD.y = p.clientY; }
+      return;
+    }
+    e.preventDefault();
+    touchMoveTo(p.clientX, p.clientY);
+  }, { passive: false });
+  document.addEventListener('touchend', (e) => {
+    if (!TD.el) return;
+    if (TD.on) {
+      e.preventDefault(); // 放開後不要再觸發點擊
+      const z = TD.zone; TD.zone = null;
+      if (z) dropOn(z);
+    }
+    touchReset();
+  }, { passive: false });
+  document.addEventListener('touchcancel', touchReset);
+  document.addEventListener('contextmenu', (e) => { if (TD.el) e.preventDefault(); });
   window.addEventListener('hashchange', () => { S.ui.drawer = ''; closeModal(); render(); window.scrollTo(0, 0); });
 
   // 每分鐘跑一次自動化（真的時間在走）

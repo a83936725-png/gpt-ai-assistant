@@ -85,9 +85,27 @@
     const deliver = () => st.messages.forEach((m) => { if (m.status === 'queued') m.status = 'sent'; });
     // 客戶在 LINE 傳訊息（先把到這個時間該送的提醒送完）
     const say = (name, when, text) => at(when, (now) => { BK.tick(st, now); deliver(); const c = people[name]; if (c && c.lineUid) BK.receive(st, c.lineUid, text, '', now); });
+    // 預約問卷：照每個人的資料填（營業額越高，願意投資的越多）
+    const CHANNEL = {
+      customers: ['朋友介紹'], growth: ['朋友介紹', 'IG／FB'], price: ['IG／FB', '實體店面'], team: ['朋友介紹', 'Google 搜尋'], funding: ['實體店面', 'Google 搜尋'], start: ['還沒有客人'],
+    };
+    const GOAL = {
+      customers: '想知道怎麼穩定接到新客人', growth: '營收卡在同一個數字，想找出下一步', price: '想把價格調到合理、利潤拉高', team: '想讓團隊不用我盯也能運作', funding: '想評估展店和加盟', start: '想知道第一步該做什麼',
+    };
+    const intakeFor = (p) => ({
+      revenue: BK.revenueName(p.revenue),
+      role: ['負責人', '合夥人', '員工', '還沒創業'].includes(p.role) ? p.role : (p.role ? '員工' : '還沒創業'),
+      industry: p.industry,
+      channel: CHANNEL[p.problem] || [],
+      budget: { r0: '5 萬以下', r1: '5–15 萬', r2: p.problem === 'price' ? '還不確定' : '15–50 萬', r3: '50 萬以上', r4: '50 萬以上' }[p.revenue],
+      goal: GOAL[p.problem] || '',
+    });
     const book = (name, serviceId, staffId, startAt, createdAt, extra = {}) => {
       at(createdAt, (now) => {
-        const x = { ...P(name), serviceId, staffId, startAt, ...extra };
+        const p0 = P(name);
+        const x = {
+          ...p0, serviceId, staffId, startAt, intake: intakeFor(p0), ...extra,
+        };
         let r;
         try { r = BK.book(st, x, now); } catch (e) { errors.push(`${name}：${e.message}`); return; }
         people[name] = r.c;

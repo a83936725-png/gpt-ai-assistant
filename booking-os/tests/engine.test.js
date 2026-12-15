@@ -309,7 +309,7 @@ describe('確認出席、改約、LINE 收件匣、診斷', () => {
     expect(st.replies.map((x) => x.title)).toEqual(['營業時間']);
   });
 
-  test('舊資料升級：KING 改成 KIM、補上確認出席步驟和常用回覆，跑兩次不重複', () => {
+  test('舊資料升級：KING 改成 KIM、補上確認出席步驟、常用回覆和問卷，跑兩次不重複', () => {
     const st = fresh();
     const { b } = book(st);
     const k = st.settings.staff.find((x) => x.id === 'kim');
@@ -318,6 +318,7 @@ describe('確認出席、改約、LINE 收件匣、診斷', () => {
     st.tasks.push({ id: 't0', title: '整理名單給 KING', at: MON, done: false });
     st.rev = 1;
     delete st.replies;
+    delete st.forms;
     st.rules = st.rules.filter((r) => r.id !== 'r18');
     const r3 = st.rules.find((r) => r.id === 'r3');
     delete r3.confirm; r3.text = '{姓名} 提醒你：明天 {時間}';
@@ -331,7 +332,88 @@ describe('確認出席、改約、LINE 收件匣、診斷', () => {
     expect(r3.text).toMatch('確認出席');
     expect(st.rules.filter((r) => r.id === 'r18')).toHaveLength(1);
     expect(st.replies.length).toBeGreaterThan(0);
-    expect(st.rev).toBe(2);
+    expect(st.forms.book.questions.length).toBeGreaterThan(0);
+    expect(st.forms.pre.questions.map((q) => q.id)).toContain('pain');
+    expect(st.rev).toBe(3);
+  });
+});
+
+describe('預約問卷與課前問卷', () => {
+  const seg = (id) => BK.SEGMENTS.find((x) => x.id === id).test;
+  const intake = {
+    revenue: '100–1000 萬', role: '負責人', industry: '選物店', channel: ['IG／FB', '亂填的選項'], budget: '15–50 萬', goal: '想把回購做起來',
+  };
+
+  test('預約時填問卷：答案寫進客戶資料，留下回覆和旅程紀錄', () => {
+    const st = fresh();
+    const { b, c } = book(st, { intake });
+    expect(c).toMatchObject({
+      revenue: 'r2', role: '負責人', industry: '選物店', budget: 'b2',
+    });
+    expect(b.goal).toBe('想把回購做起來');
+    expect(b.intake.answers.channel).toEqual(['IG／FB']); // 不在選項裡的多選答案丟掉
+    expect(st.events.some((e) => e.type === 'intake' && /100–1000 萬/.test(e.text))).toBe(true);
+    expect(seg('budget')(c)).toBe(true);
+    expect(BK.score(st, c, MON).why.join()).toMatch(/願意投資 15–50 萬/);
+    const r = BK.responses(st, 'book');
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ at: MON, answers: { role: '負責人' } });
+  });
+
+  test('必填沒填、單選亂填都會擋下來；只問特定服務的題目，其他服務不用填', () => {
+    const st = fresh();
+    expect(() => book(st, { intake: { ...intake, revenue: '' } })).toThrow('請回答「目前年營業額」');
+    expect(() => book(st, { intake: { ...intake, role: '老闆娘' } })).toThrow('的選項不對');
+    expect(st.bookings).toHaveLength(0);
+    const sem = BK.slots(st, 'seminar', '', MON, 3)[0].times[0].at;
+    const { b } = book(st, {
+      serviceId: 'seminar', staffId: 'kim', startAt: sem, intake: { revenue: '100 萬以下', role: '還沒創業', budget: '50 萬以上' },
+    });
+    expect(b.intake.answers.budget).toBeUndefined(); // 投資意願只在 1 對 1、顧問方案問
+    expect(BK.questions(st, 'book', 'seminar').map((q) => q.id)).not.toContain('budget');
+  });
+
+  test('後台改題目：檢查選項、對應欄位不重複；固定選項的題目一定是單選', () => {
+    const st = fresh();
+    const qs = st.forms.book.questions;
+    expect(() => BK.saveForm(st, 'book', { ...st.forms.book, questions: [] })).toThrow('至少要有一題');
+    expect(() => BK.saveForm(st, 'book', { ...st.forms.book, questions: [...qs, { q: '想上哪一堂？', type: 'single', opts: ['大課'] }] })).toThrow('至少要有 2 個選項');
+    expect(() => BK.saveForm(st, 'book', { ...st.forms.book, questions: [...qs, { q: '再問一次營業額', type: 'text', map: 'revenue' }] })).toThrow('只能對應一題');
+    const f = BK.saveForm(st, 'book', {
+      title: '預約前的 3 個問題',
+      intro: '',
+      questions: [
+        { ...qs[0], type: 'text' },
+        { id: 'size', q: '團隊幾個人？', type: 'single', opts: ['1 人', '2–5 人', '1 人'], required: true },
+        { q: '<b>想上的課</b>', type: 'multi', opts: ['行銷', '財務'], services: ['eve', 'nope'] },
+      ],
+    });
+    expect(f.title).toBe('預約前的 3 個問題');
+    expect(f.questions[0]).toMatchObject({ id: 'revenue', type: 'single', opts: [] });
+    expect(f.questions[1].opts).toEqual(['1 人', '2–5 人']);
+    expect(f.questions[2].services).toEqual(['eve']);
+    expect(f.questions[2].id).toMatch(/^q/);
+    const { c, b } = book(st, { intake: { revenue: '1000–2000 萬', size: '2–5 人', [f.questions[2].id]: ['財務'] } });
+    expect(c.revenue).toBe('r3');
+    expect(b.intake.answers.size).toBe('2–5 人');
+    BK.resetForm(st, 'book');
+    expect(st.forms.book.questions.map((q) => q.id)).toEqual(BK.formDefaults('book').questions.map((q) => q.id));
+  });
+
+  test('課前問卷照後台的題目收；至少要答一題，品牌和營業額寫回客戶', () => {
+    const st = fresh();
+    const { b, c } = book(st, { serviceId: 'coach', staffId: 'kim', startAt: at(5, '19:30') });
+    expect(() => BK.submitForm(st, b.code, {}, MON + HOUR)).toThrow('請回答「目前最大的卡關是什麼？」');
+    BK.saveForm(st, 'pre', {
+      ...st.forms.pre,
+      questions: [...st.forms.pre.questions.map((q) => ({ ...q, required: false })), {
+        id: 'cash', q: '現金流撐得過 6 個月嗎？', type: 'single', opts: ['可以', '有點緊', '不行'],
+      }],
+    });
+    expect(() => BK.submitForm(st, b.code, {}, MON + HOUR)).toThrow('請至少回答一題');
+    BK.submitForm(st, b.code, { brand: '小日子', revenue: '100 萬以下', cash: '有點緊' }, MON + HOUR);
+    expect(c).toMatchObject({ brand: '小日子', revenue: 'r1' });
+    expect(BK.responses(st, 'pre')[0].answers).toMatchObject({ cash: '有點緊' });
   });
 });
 
@@ -366,5 +448,10 @@ describe('範例資料', () => {
     expect(st.events.some((e) => e.type === 'resched' && /客戶自己改約/.test(e.text))).toBe(true);
     expect(st.customers.filter((c) => c.quiz).length).toBeGreaterThan(0);
     expect(st.settings.staff[0]).toMatchObject({ id: 'kim', name: 'KIM', role: 'boss' });
+  });
+
+  test('多數預約都有預約問卷，願意投資 15 萬以上的客戶篩得出來', () => {
+    expect(BK.responses(st, 'book').length).toBeGreaterThan(20);
+    expect(st.customers.filter((c) => c.budget === 'b2' || c.budget === 'b3').length).toBeGreaterThan(5);
   });
 });

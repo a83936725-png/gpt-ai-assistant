@@ -32,6 +32,9 @@
       ib: { f: 'all', id: '' },
       qz: { i: 0, ans: [] },
       my: { code: '', at: 0 },
+      fm: {
+        kind: 'book', tab: 'edit', filter: '', svc: '',
+      },
     },
   };
   const now = () => Date.now() + S.shift;
@@ -109,12 +112,12 @@
   }
 
   /* ---------- 身分 ---------- */
-  const NAV = [['today', '今日'], ['inbox', 'LINE 收件匣'], ['calendar', '週曆'], ['customers', '客戶'], ['pipeline', '成交看板'], ['bookings', '預約'], ['flows', '自動流程'], ['scripts', '話術'], ['import', '匯入建檔'], ['reports', '報表'], ['setup', '設定']];
+  const NAV = [['today', '今日'], ['inbox', 'LINE 收件匣'], ['calendar', '週曆'], ['customers', '客戶'], ['pipeline', '成交看板'], ['bookings', '預約'], ['flows', '自動流程'], ['forms', '問卷'], ['scripts', '話術'], ['import', '匯入建檔'], ['reports', '報表'], ['setup', '設定']];
   const ACCESS = {
     boss: NAV.map(([id]) => id),
     closer: ['today', 'inbox', 'calendar', 'customers', 'pipeline', 'bookings', 'scripts'],
     consultant: ['today', 'inbox', 'calendar', 'customers', 'bookings', 'scripts'],
-    cs: ['today', 'inbox', 'calendar', 'customers', 'bookings', 'import'],
+    cs: ['today', 'inbox', 'calendar', 'customers', 'bookings', 'forms', 'import'],
   };
   const ROLE = {
     boss: '老闆', closer: '成交師', consultant: '顧問', cs: '客服',
@@ -163,6 +166,38 @@
     el.dataset.armed = '1'; const old = el.textContent; el.textContent = label; el.classList.add('danger');
     setTimeout(() => { if (el.isConnected) { delete el.dataset.armed; el.textContent = old; el.classList.remove('danger'); } }, 4000);
     return false;
+  }
+
+  /* ---------- 問卷欄位（預約頁、課前問卷、後台預覽共用） ---------- */
+  const reqMark = (q) => (q.required ? ' <b class="req" title="必填">＊</b>' : '');
+  function qField(q, v, i) {
+    const n = `q_${q.id}`; const num = i != null ? `${i + 1}. ` : '';
+    if (q.type === 'single' || q.type === 'multi') {
+      const multi = q.type === 'multi'; const vals = Array.isArray(v) ? v : v ? [v] : [];
+      return `<fieldset class="pick qf"><legend>${num}${esc(q.q)}${reqMark(q)}${multi ? ' <small>可複選</small>' : ''}</legend>${BK.qOpts(q).map((o, j) => `<label><input type="${multi ? 'checkbox' : 'radio'}" name="${n}" value="${esc(o)}"${vals.includes(o) ? ' checked' : ''}${!multi && q.required && j === 0 ? ' required' : ''}><span>${esc(o)}</span></label>`).join('')}</fieldset>`;
+    }
+    if (q.type === 'area') return `<label>${num}${esc(q.q)}${reqMark(q)}<textarea name="${n}" rows="3"${q.required ? ' required' : ''}>${esc(v || '')}</textarea></label>`;
+    return `<label>${num}${esc(q.q)}${reqMark(q)}<input name="${n}" value="${esc(v || '')}"${q.required ? ' required' : ''}></label>`;
+  }
+  const collect = (fd, qs) => Object.fromEntries(qs.map((q) => [q.id, q.type === 'multi' ? fd.getAll(`q_${q.id}`) : fd.get(`q_${q.id}`) || '']));
+  // 回答列表；題目後來被刪掉的，舊答案也照樣顯示
+  function answersHtml(kind, answers) {
+    const qs = BK.questions(S.st, kind);
+    const rows = qs.filter((q) => answers[q.id] != null && answers[q.id] !== '').map((q) => [q.q, BK.answerText(answers[q.id])]);
+    Object.keys(answers).filter((k) => !qs.some((q) => q.id === k)).forEach((k) => rows.push([`（已刪除的題目）${k}`, BK.answerText(answers[k])]));
+    return rows.length ? `<dl class="sum">${rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${linkify(v)}</dd></div>`).join('')}</dl>` : '<p class="empty">沒有回答。</p>';
+  }
+  // 重畫表單時，保留客戶已經填的東西
+  function keepForm(sel, fn) {
+    const f0 = $(sel); const keep = f0 ? [...new FormData(f0)] : [];
+    fn();
+    const f = $(sel);
+    if (!f || !keep.length) return;
+    [...f.elements].forEach((el) => {
+      if (!el.name || el.type === 'file') return;
+      if (el.type === 'radio' || el.type === 'checkbox') el.checked = keep.some(([k, v]) => k === el.name && v === el.value);
+      else { const e = keep.find(([k]) => k === el.name); if (e) el.value = e[1]; }
+    });
   }
 
   /* ---------- 小元件 ---------- */
@@ -349,7 +384,7 @@
 
   /* ---------- 客戶抽屜：旅程 ---------- */
   const KIND = {
-    created: '第一次接觸', booked: '預約', stage: '階段', msg: 'LINE', 'msg-in': '客戶回覆', line: 'LINE', form: '問卷', meeting: '會議紀錄', attended: '出席', noshow: '沒出席', won: '成交', lost: '還沒成交', thinking: '考慮中', note: '備註', task: '待辦', cancel: '取消', resched: '改約', import: '匯入', confirm: '確認出席', quiz: '卡關診斷', assign: '負責人',
+    created: '第一次接觸', booked: '預約', stage: '階段', msg: 'LINE', 'msg-in': '客戶回覆', line: 'LINE', form: '問卷', meeting: '會議紀錄', attended: '出席', noshow: '沒出席', won: '成交', lost: '還沒成交', thinking: '考慮中', note: '備註', task: '待辦', cancel: '取消', resched: '改約', import: '匯入', confirm: '確認出席', quiz: '卡關診斷', assign: '負責人', intake: '預約問卷',
   };
   function journeyRow(x) {
     const rule = x.rule && S.st.rules.find((r) => r.id === x.rule);
@@ -399,13 +434,14 @@
     const bs = S.st.bookings.filter((b) => b.customerId === c.id).sort((a, b) => b.startAt - a.startAt);
     const ms = S.st.meetings.filter((m) => m.customerId === c.id).sort((a, b) => b.at - a.at);
     const forms = bs.filter((b) => b.form && b.form.doneAt);
+    const intakes = bs.filter((b) => b.intake);
     const chat = S.st.messages.filter((m) => m.customerId === c.id && m.to !== 'staff');
     const tab = S.ui.dtab;
     const last = bs.find((b) => b.status !== 'cancelled');
     const oa = S.st.settings.oaId;
     const invite = `${c.name} 你好！請加入我們的 LINE 官方帳號${last ? `，並傳送預約碼「${last.code}」` : ''}，之後的預約確認和提醒都會在 LINE 通知你：${oa ? `https://line.me/R/ti/p/${oa}` : '（LINE 官方帳號連結）'}`;
-    const facts = [['手機', showPhone(c.phone)], ['Email', showEmail(c.email)], ['來源', c.source], ['卡關', BK.problemName(c)], ['年營業額', BK.revenueName(c.revenue)], ['第一次接觸', BK.fmtDay(c.createdAt)], ['LINE 負責人', c.owner ? sname(c.owner) : ''], c.quiz && ['卡關診斷', `${BK.problemName({ problem: c.quiz.problem })}（${BK.fmtDay(c.quiz.at)}）`], ...Object.entries(c.fields || {}).slice(0, 8)].filter(Boolean);
-    const TABS = [['journey', '旅程'], ['bookings', `預約 ${bs.length}`], ['meetings', `會議紀錄 ${ms.length}`], ['forms', `問卷 ${forms.length}`], ['line', `LINE ${chat.length}`]];
+    const facts = [['手機', showPhone(c.phone)], ['Email', showEmail(c.email)], ['來源', c.source], ['卡關', BK.problemName(c)], ['年營業額', BK.revenueName(c.revenue)], ['第一次接觸', BK.fmtDay(c.createdAt)], ['投資意願', BK.budgetName(c.budget)], ['LINE 負責人', c.owner ? sname(c.owner) : ''], c.quiz && ['卡關診斷', `${BK.problemName({ problem: c.quiz.problem })}（${BK.fmtDay(c.quiz.at)}）`], ...Object.entries(c.fields || {}).slice(0, 8)].filter(Boolean);
+    const TABS = [['journey', '旅程'], ['bookings', `預約 ${bs.length}`], ['meetings', `會議紀錄 ${ms.length}`], ['forms', `問卷 ${forms.length + intakes.length}`], ['line', `LINE ${chat.length}`]];
     let body = '';
     if (tab === 'journey') {
       body = `<ol class="tl">${BK.journey(S.st, c.id).map(journeyRow).join('')}</ol>
@@ -424,7 +460,8 @@
     } else if (tab === 'forms') {
       const need = bs.filter((b) => b.status === 'booked' && !(b.form && b.form.doneAt) && (BK.svc(S.st, b.serviceId) || {}).form);
       body = `${need.map((b) => `<p class="banner">${esc(short(b.serviceId))} ${BK.fmt(b.startAt)} 的課前問卷還沒填。${cp(`${BK.siteUrl}#form-${b.code}`, '複製問卷連結')}</p>`).join('')}
-        ${forms.map((b) => `<article class="mt"><header><b>${esc(short(b.serviceId))}｜${BK.fmt(b.startAt)}</b><span class="mute">填寫：${BK.fmt(b.form.doneAt)}</span></header><dl class="sum">${BK.FORM.filter((q) => b.form.answers[q.id]).map((q) => `<div><dt>${esc(q.q)}</dt><dd>${linkify(b.form.answers[q.id])}</dd></div>`).join('')}</dl></article>`).join('') || (need.length ? '' : '<p class="empty">還沒有課前問卷。</p>')}`;
+        ${[...forms.map((b) => ({ b, kind: 'pre', at: b.form.doneAt, a: b.form.answers })), ...intakes.map((b) => ({ b, kind: 'book', at: b.intake.at, a: b.intake.answers }))].sort((x, y) => y.at - x.at)
+    .map((x) => `<article class="mt"><header><b>${x.kind === 'book' ? '預約問卷' : '課前問卷'}｜${esc(short(x.b.serviceId))} ${BK.fmt(x.b.startAt)}</b><span class="mute">填寫：${BK.fmt(x.at)}</span></header>${answersHtml(x.kind, x.a)}</article>`).join('') || (need.length ? '' : '<p class="empty">還沒有問卷。</p>')}`;
     } else {
       if (BK.unread(S.st, c.id)) { BK.readAll(S.st, c.id); save(); }
       body = `${chatHtml(c)}${replyBox(c)}`;
@@ -612,6 +649,7 @@
     const ctx = BK.ctx(S.st, c, b, t); const sc = BK.score(S.st, c, t);
     const withForm = S.st.bookings.filter((x) => x.customerId === c.id && x.form && x.form.doneAt).sort((x, y) => y.form.doneAt - x.form.doneAt)[0];
     const form = (b.form && b.form.answers) || (withForm && withForm.form.answers);
+    const intakeB = b.intake ? b : S.st.bookings.filter((x) => x.customerId === c.id && x.intake).sort((x, y) => y.intake.at - x.intake.at)[0];
     const ms = S.st.meetings.filter((m) => m.customerId === c.id).sort((x, y) => y.at - x.at);
     const recent = BK.journey(S.st, c.id).filter((x) => !['msg', 'task'].includes(x.kind)).slice(-6).reverse();
     const done = !!b.result;
@@ -621,9 +659,10 @@
     <div class="work">
       <section class="panel"><h2>客戶簡報</h2>
         <div class="dr-top"><div class="big"><b>${sc.n}</b><span>成交分數</span></div><ul class="why">${sc.why.slice(0, 5).map(([n, w]) => `<li><b>${n > 0 ? '+' : ''}${n}</b> ${esc(w)}</li>`).join('')}</ul></div>
-        <dl class="facts"><div><dt>卡關</dt><dd>${esc(BK.problemName(c))}</dd></div><div><dt>年營業額</dt><dd>${esc(BK.revenueName(c.revenue))}</dd></div><div><dt>身分</dt><dd>${esc(c.role || '—')}</dd></div><div><dt>來源</dt><dd>${esc(c.source || '—')}</dd></div></dl>
+        <dl class="facts"><div><dt>卡關</dt><dd>${esc(BK.problemName(c))}</dd></div><div><dt>年營業額</dt><dd>${esc(BK.revenueName(c.revenue))}</dd></div>${c.budget ? `<div><dt>投資意願</dt><dd>${esc(BK.budgetName(c.budget))}</dd></div>` : ''}<div><dt>身分</dt><dd>${esc(c.role || '—')}</dd></div><div><dt>來源</dt><dd>${esc(c.source || '—')}</dd></div></dl>
         ${c.quiz ? `<h3>創業卡關診斷</h3><dl class="sum">${c.quiz.answers.map((a) => `<div><dt>${esc(a.q)}</dt><dd>${esc(a.a)}</dd></div>`).join('')}</dl>` : ''}
-        <h3>課前問卷</h3>${form ? `<dl class="sum">${BK.FORM.filter((q) => form[q.id]).map((q) => `<div><dt>${esc(q.q)}</dt><dd>${linkify(form[q.id])}</dd></div>`).join('')}</dl>` : '<p class="empty">還沒填。開場先問現況。</p>'}
+        ${intakeB ? `<h3>預約問卷</h3>${answersHtml('book', intakeB.intake.answers)}` : ''}
+        <h3>課前問卷</h3>${form ? answersHtml('pre', form) : '<p class="empty">還沒填。開場先問現況。</p>'}
         ${ms.length ? `<h3>上次會議重點</h3>${summaryHtml(ms[0].summary)}` : ''}
         <h3>最近的旅程</h3><ol class="tl small">${recent.map(journeyRow).join('')}</ol></section>
       <section class="panel"><h2>成交 SOP</h2><p class="mute">已經帶入 ${esc(c.name)} 的資料，照著問，或按複製貼到聊天。</p>
@@ -684,6 +723,85 @@
       <p class="chips">${BK.VARS.map((v) => `<button type="button" class="ghost sm" data-act="ins" data-v="${v}">{${v}}</button>`).join('')}</p>
       <h3>預覽（用一位範例客戶帶入）</h3><div class="bub out" id="rule-prev"><p>${linkify(BK.fill(x.text, sampleCtx(x)))}</p></div>
       <div class="acts"><button class="primary">儲存</button>${r ? `<button type="button" class="ghost" data-act="rule-del" data-id="${x.id}">刪除這一步</button>` : ''}</div></form>`);
+  }
+
+  /* ---------- 問卷 ---------- */
+  const FKIND = { book: '預約問卷（預約時填）', pre: '課前問卷（預約後填）' };
+  const isChoice = (q) => q.type === 'single' || q.type === 'multi';
+  const FM = () => S.st.forms[S.ui.fm.kind];
+  const csvCell = (v) => { const t = String(v == null ? '' : v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+  const toCSV = (rows) => rows.map((r) => r.map(csvCell).join(',')).join('\n');
+  V.forms = () => {
+    const u = S.ui.fm; const f = FM(); const resp = BK.responses(S.st, u.kind);
+    return `<div class="wrap"><section class="head"><h1>問卷</h1><p>預約問卷在客戶預約時一起填，課前問卷在預約後用 LINE 送連結。題目有「寫進客戶的…」的，答案會直接存到客戶資料，分眾和成交分數跟著更新，用來篩出有資源的客戶。</p></section>
+      <div class="fmbar"><div class="segs" role="group" aria-label="哪一份問卷">${Object.entries(FKIND).map(([k, l]) => `<button class="seg${u.kind === k ? ' on' : ''}" data-act="fm-kind" data-id="${k}" aria-pressed="${u.kind === k}">${l}</button>`).join('')}</div>
+        <div class="segs" role="group" aria-label="看什麼">${[['edit', '題目', f.questions.length], ['resp', '回覆', resp.length]].map(([k, l, n]) => `<button class="seg${u.tab === k ? ' on' : ''}" data-act="fm-tab" data-id="${k}" aria-pressed="${u.tab === k}">${l} <b>${n}</b></button>`).join('')}</div></div>
+      ${u.tab === 'resp' ? formResp(u, f.questions, resp) : formEdit(u, f)}</div>`;
+  };
+  function formEdit(u, f) {
+    const qs = f.questions; const n = qs.length;
+    const card = (q, i) => `<li class="qcard" draggable="true" data-drag="q:${q.id}" data-drop="q:${q.id}">
+      <header><span class="grip" aria-hidden="true">⠿</span><b class="qn">${i + 1}</b><h3>${esc(q.q)}${reqMark(q)}</h3><div class="acts">
+        <button class="sm ghost" data-act="fq-move" data-i="${i}" data-d="-1" aria-label="往上"${i === 0 ? ' disabled' : ''}>↑</button>
+        <button class="sm ghost" data-act="fq-move" data-i="${i}" data-d="1" aria-label="往下"${i === n - 1 ? ' disabled' : ''}>↓</button>
+        <button class="sm ghost" data-act="fq-dup" data-id="${q.id}">複製</button><button class="sm" data-act="fq-edit" data-id="${q.id}">編輯</button></div></header>
+      <p class="chips">${chip(BK.QTYPES[q.type])}${q.map ? chip(`寫進客戶的${BK.QMAP[q.map]}`, 'info') : ''}${q.services.length ? chip(`只在預約 ${q.services.map(short).join('、')} 時問`, 'warn') : ''}</p>
+      ${isChoice(q) ? `<p class="qo-list">${BK.qOpts(q).map(esc).join('<i>／</i>')}</p>` : ''}</li>`;
+    const svs = S.st.settings.services.filter((s) => u.kind === 'book' || s.form);
+    const prev = BK.questions(S.st, u.kind, u.svc);
+    return `<div class="cols">
+      <section class="panel"><form data-form="fm-meta" class="stackform">
+        <label>問卷名稱<input name="title" value="${esc(f.title)}" required maxlength="40"></label>
+        <label>開頭說明（客戶會看到）<textarea name="intro" rows="2" maxlength="200">${esc(f.intro)}</textarea></label><button class="sm">儲存名稱和說明</button></form>
+        <h2>題目</h2><p class="mute">拖曳或用箭頭調整順序。寫進年營業額、投資意願、卡關的題目，選項跟分眾、成交分數連在一起，所以固定不能改。</p>
+        <ol class="qlist">${qs.map(card).join('')}</ol>
+        <div class="acts"><button class="primary" data-act="fq-new">新增題目</button><button class="ghost" data-act="fm-reset">恢復預設</button></div></section>
+      <section class="panel"><div class="phead"><h2>預覽：客戶看到的樣子</h2><select class="sm" data-on="fm-svc" aria-label="用哪個服務預覽">${opts([['', '全部題目'], ...svs.map((s) => [s.id, `預約 ${short(s.id)} 時`])], u.svc)}</select></div>
+        <div class="qprev"><h3>${esc(f.title)}</h3>${f.intro ? `<p class="mute">${esc(f.intro)}</p>` : ''}<div class="stackform">${prev.map((q, i) => qField(q, '', i)).join('') || '<p class="empty">這個服務不會問任何題目。</p>'}</div></div></section></div>`;
+  }
+  function formResp(u, qs, resp) {
+    if (!resp.length) return '<section class="panel"><p class="empty">還沒有人填這份問卷。</p></section>';
+    const has = (r, id, v) => { const a = r.answers[id]; return Array.isArray(a) ? a.includes(v) : a === v; };
+    const answered = (r, id) => BK.answerText(r.answers[id]) !== '';
+    const cut = u.filter.indexOf('|'); const fq = cut > 0 ? u.filter.slice(0, cut) : ''; const fv = cut > 0 ? u.filter.slice(cut + 1) : '';
+    const list = fq ? resp.filter((r) => has(r, fq, fv)) : resp;
+    const choice = qs.filter(isChoice);
+    const dist = choice.map((q) => {
+      const base = resp.filter((r) => answered(r, q.id)).length;
+      const rows = BK.qOpts(q).map((o) => {
+        const n = resp.filter((r) => has(r, q.id, o)).length; const p = pct(base ? n / base : 0);
+        return {
+          name: o, n, label: `${n}（${p}）`, tip: `${o}：${n} 人，回答這題的 ${p}`,
+        };
+      });
+      return `<section class="panel"><h3>${esc(q.q)}</h3><p class="mute">${base} 人回答${q.type === 'multi' ? '・可複選，加起來會超過 100%' : ''}</p>${bars(rows, q.q)}</section>`;
+    }).join('');
+    const csv = toCSV([['填寫時間', '姓名', '手機', 'Email', '服務', '預約時間', ...qs.map((q) => q.q)],
+      ...list.map((r) => [BK.fmt(r.at), r.c.name, fmtPhone(r.c.phone || ''), r.c.email || '', svname(r.b.serviceId), BK.fmt(r.b.startAt), ...qs.map((q) => BK.answerText(r.answers[q.id]))])]);
+    return `<div class="fmgrid">${dist}</div>
+      <section class="panel"><div class="phead"><h2>${fq ? `篩選後 ${list.length} 份` : `全部 ${resp.length} 份`}</h2>
+        <div class="acts"><select class="sm" data-on="fm-filter" aria-label="只看選了某個答案的人">${opts([['', '全部回覆'], ...choice.flatMap((q) => BK.qOpts(q).map((o) => [`${q.id}|${o}`, `${q.q}：${o}`]))], u.filter)}</select>${cp(csv, '複製成 CSV（貼到 Google 試算表）')}</div></div>
+        <div class="tscroll"><table class="stack resp"><thead><tr><th>填寫時間</th><th>客戶</th><th>服務</th>${qs.map((q) => `<th>${esc(q.q)}</th>`).join('')}</tr></thead>
+        <tbody>${list.slice(0, 200).map((r) => `<tr><td>${BK.fmt(r.at)}</td><td>${custLink(r.c)}</td><td>${esc(short(r.b.serviceId))}</td>${qs.map((q) => `<td>${esc(BK.answerText(r.answers[q.id]))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+        ${list.length > 200 ? `<p class="mute">只列出最新 200 份；CSV 有全部 ${list.length} 份。</p>` : ''}</section>`;
+  }
+  function qModal(q) {
+    const qs = FM().questions;
+    const x = q || {
+      id: '', q: '', type: 'single', opts: [], required: false, map: '', services: [],
+    };
+    const used = qs.filter((y) => y.id !== x.id && y.map).map((y) => y.map);
+    const lock = BK.LOCKED.includes(x.map);
+    const svs = S.st.settings.services.filter((s) => S.ui.fm.kind === 'book' || s.form);
+    modal(q ? `編輯第 ${qs.indexOf(q) + 1} 題` : '新增題目', `<form data-form="fq" data-id="${esc(x.id)}" id="fq" class="stackform">
+      <label>題目<input name="q" value="${esc(x.q)}" required maxlength="120"></label>
+      <div class="row2"><label>題型<select name="type" data-on="fq-sync"${lock ? ' disabled' : ''}>${opts(Object.entries(BK.QTYPES), lock ? 'single' : x.type)}</select></label>
+        <label>答案寫進客戶的<select name="map" data-on="fq-sync">${opts(Object.entries(BK.QMAP).map(([k, v]) => [k, used.includes(k) ? `${v}（別題已用）` : v]), x.map)}</select></label></div>
+      <p class="banner info" id="fq-lock"${lock ? '' : ' hidden'}>選項固定，跟分眾和成交分數連在一起：<b id="fq-lockopts">${esc(lock ? BK.qOpts(x).join('、') : '')}</b></p>
+      <label id="fq-opts"${lock || !isChoice(x) ? ' hidden' : ''}>選項（一行一個，至少 2 個）<textarea name="opts" rows="5">${esc((x.opts || []).join('\n'))}</textarea></label>
+      <label class="check"><input type="checkbox" name="required"${x.required ? ' checked' : ''}> 必填</label>
+      <fieldset class="pick"><legend>只在預約這些服務時問（都不勾＝全部都問）</legend>${svs.map((s) => `<label><input type="checkbox" name="services" value="${s.id}"${x.services.includes(s.id) ? ' checked' : ''}><span>${esc(short(s.id))}</span></label>`).join('')}</fieldset>
+      <div class="acts"><button class="primary">儲存</button>${q ? `<button type="button" class="ghost" data-act="fq-del" data-id="${x.id}">刪除這題</button>` : ''}</div></form>`);
   }
 
   /* ---------- 話術 ---------- */
@@ -802,6 +920,8 @@
     const day = days.find((d) => d.day === p.day) || days[0];
     const res = p.problem ? BK.resources(p.problem) : [];
     const hosts = BK.hosts(S.st, sv.id);
+    const bf = S.st.forms.book; const bq = BK.questions(S.st, 'book', sv.id);
+    const pre = (q) => (q.map === 'problem' && p.problem ? BK.problemName({ problem: p.problem }) : '');
     return `<section class="hero"><div class="wrap"><p class="kicker">${esc(s.brand)}・免費創業診斷</p><h1>你的創業卡在哪裡？</h1>
       <p>選一個最像你的狀況，先看免費的學習資源；想直接聊，就預約 60 分鐘的 EVE 1 對 1 諮詢。</p>
       <div class="probs" role="group" aria-label="卡關">${BK.PROBLEMS.map((x) => `<button class="prob${p.problem === x.id ? ' on' : ''}" data-act="pb-prob" data-id="${x.id}" aria-pressed="${p.problem === x.id}">${esc(x.name)}</button>`).join('')}</div>
@@ -815,11 +935,9 @@
       ${day ? `<div class="step"><h3>時間</h3><div class="chips">${day.times.map((x) => `<button class="seg${p.at === x.at ? ' on' : ''}" data-act="pb-time" data-at="${x.at}" aria-pressed="${p.at === x.at}">${x.t}${sv.cap > 1 ? `<small>剩 ${x.left} 位</small>` : ''}</button>`).join('')}</div></div>` : ''}
       <form data-form="pb" class="step stackform"><h3>你的資料</h3>
         <div class="row2"><label>姓名<input name="name" autocomplete="name" required></label><label>手機<input name="phone" type="tel" autocomplete="tel" placeholder="0912-345-678" required></label></div>
-        <div class="row2"><label>Email（選填）<input name="email" type="email" autocomplete="email"></label><label>品牌或公司（選填）<input name="brand"></label></div>
-        <div class="row2"><label>年營業額<select name="revenue">${opts([['', '請選擇'], ...BK.REVENUE.map((r) => [r.id, r.name])], '')}</select></label>
-          <label>你的身分<select name="role">${opts([['', '請選擇'], ...['負責人', '合夥人', '員工', '還沒創業'].map((x) => [x, x])], '')}</select></label></div>
+        <div class="row2"><label>Email（選填）<input name="email" type="email" autocomplete="email"></label>${bq.some((q) => q.map === 'brand') ? '' : '<label>品牌或公司（選填）<input name="brand"></label>'}</div>
         <label>從哪裡知道我們<select name="source">${opts(BK.SOURCES.filter((x) => x !== '匯入').map((x) => [x, x]), 'IG 廣告')}</select></label>
-        <label>這次最想解決的一件事（選填）<textarea name="goal" rows="2"></textarea></label>
+        ${bq.length ? `<fieldset class="qs"><legend>${esc(bf.title)}</legend>${bf.intro ? `<p class="mute">${esc(bf.intro)}</p>` : ''}${bq.map((q, i) => qField(q, pre(q), i)).join('')}</fieldset>` : ''}
         <button class="primary big"${p.at ? '' : ' disabled'}>${p.at ? `確認預約 ${BK.fmt(p.at)}` : '請先選時間'}</button>
         <p class="mute">送出代表同意我們用 LINE、電話或 Email 通知你預約相關的事。</p></form></section>`;
   };
@@ -845,15 +963,14 @@
     if (!b) return '<section class="hero"><div class="wrap"><h1>找不到這筆預約</h1><p>連結可能打錯了，或預約已經取消。</p><p><a class="btn" href="#book">重新預約</a></p></div></section>';
     const c = BK.cust(S.st, b.customerId);
     if (S.ui.formDone === b.code) return `<section class="hero done"><div class="wrap"><p class="kicker">已送出</p><h1>謝謝 ${esc(c.name)}！</h1><p>顧問會在 ${BK.fmt(b.startAt)} 之前先看過你的回答。要修改的話，再打開這個連結就可以。</p><p><button class="btn" data-act="form-again">修改回答</button></p></div></section>`;
-    const a = (b.form && b.form.answers) || { brand: c.brand || '', revenue: c.revenue ? BK.revenueName(c.revenue) : '' };
-    const field = (q) => {
-      const v = a[q.id] || '';
-      if (q.type === 'select') return `<label>${esc(q.q)}<select name="${q.id}">${opts([['', '請選擇'], ...q.opts.map((x) => [x, x])], v)}</select></label>`;
-      if (q.type === 'area') return `<label>${esc(q.q)}<textarea name="${q.id}" rows="3">${esc(v)}</textarea></label>`;
-      return `<label>${esc(q.q)}<input name="${q.id}" value="${esc(v)}"></label>`;
+    const pf = S.st.forms.pre; const qs = BK.questions(S.st, 'pre', b.serviceId);
+    // 已經知道的先帶入（預約問卷填過的營業額、品牌…）
+    const known = {
+      brand: c.brand, revenue: c.revenue ? BK.revenueName(c.revenue) : '', budget: BK.budgetName(c.budget), problem: c.problem ? BK.problemName(c) : '', role: c.role, industry: c.industry, goal: b.goal,
     };
-    return `<section class="hero"><div class="wrap"><p class="kicker">課前問卷</p><h1>${esc(c.name)} 你好！</h1><p>${esc(svname(b.serviceId))}・${BK.fmt(b.startAt)}・${esc(sname(b.staffId))}。先讓顧問了解你的狀況，當天可以直接討論。</p></div></section>
-      <section class="wrap pbk narrow"><form data-form="pre" data-code="${b.code}" class="stackform">${BK.FORM.map(field).join('')}<button class="primary big">送出</button></form></section>`;
+    const a = (b.form && b.form.answers) || Object.fromEntries(qs.filter((q) => q.map && known[q.map]).map((q) => [q.id, known[q.map]]));
+    return `<section class="hero"><div class="wrap"><p class="kicker">${esc(pf.title)}</p><h1>${esc(c.name)} 你好！</h1><p>${esc(svname(b.serviceId))}・${BK.fmt(b.startAt)}・${esc(sname(b.staffId))}。${esc(pf.intro)}</p></div></section>
+      <section class="wrap pbk narrow"><form data-form="pre" data-code="${b.code}" class="stackform">${qs.map((q, i) => qField(q, a[q.id], i)).join('')}<button class="primary big">送出</button></form></section>`;
   };
 
   /* ---------- 客戶看到的：我的預約（確認出席、自己改約、取消） ---------- */
@@ -994,6 +1111,13 @@
     if (h === 'book' || h === 'quiz') return { v: h };
     return { v: NAV.some(([id]) => id === h) ? h : 'today' };
   }
+  // 手機版表格變成一張張卡片時，每格前面要有欄位名稱
+  function labelTables(root) {
+    root.querySelectorAll('table.stack').forEach((t) => {
+      const h = [...t.querySelectorAll('thead th')].map((th) => th.textContent.trim());
+      t.querySelectorAll('tbody tr').forEach((tr) => [...tr.children].forEach((td, i) => { if (h[i] && !td.dataset.l) td.dataset.l = h[i]; }));
+    });
+  }
   function render() {
     const w = where();
     const pub = ['book', 'form', 'my', 'quiz'].includes(w.v);
@@ -1008,6 +1132,7 @@
     const unread = pub ? 0 : convos().reduce((n, x) => n + x.n, 0);
     $('#nav').innerHTML = pub ? '' : NAV.filter(([id]) => can(id)).map(([id, l]) => `<a href="#${id}"${id === v ? ' aria-current="page"' : ''}>${l}${id === 'inbox' && unread ? ` <i class="badge" aria-label="${unread} 則未讀">${unread}</i>` : ''}</a>`).join('');
     $('#main').innerHTML = html;
+    labelTables($('#main'));
     if (!pub) renderDrawer(); else { $('#drawer').hidden = true; }
     renderPresent();
     document.querySelectorAll('[data-chat]').forEach((el) => { el.scrollTop = el.scrollHeight; });
@@ -1155,6 +1280,43 @@
     const i = Number(d.i); const j = i + Number(d.d);
     act(() => { const l = S.st.scripts.slice(); [l[i], l[j]] = [l[j], l[i]]; BK.saveScripts(S.st, l); });
   };
+  const saveQs = (qs, ok) => act(() => BK.saveForm(S.st, S.ui.fm.kind, { ...FM(), questions: qs }), ok, true);
+  A['fm-kind'] = (d) => { Object.assign(S.ui.fm, { kind: d.id, filter: '', svc: '' }); render(); };
+  A['fm-tab'] = (d) => { S.ui.fm.tab = d.id; render(); };
+  C['fm-svc'] = (v) => { S.ui.fm.svc = v; render(); };
+  C['fm-filter'] = (v) => { S.ui.fm.filter = v; render(); };
+  F['fm-meta'] = (fd) => act(() => BK.saveForm(S.st, S.ui.fm.kind, { ...FM(), title: fd.get('title'), intro: fd.get('intro') }), '已儲存', true);
+  A['fm-reset'] = (d, el) => { if (!armed(el, '再按一次：恢復預設題目')) return; act(() => BK.resetForm(S.st, S.ui.fm.kind), '已恢復預設題目，可以按復原', true); };
+  A['fq-new'] = () => qModal(null);
+  A['fq-edit'] = (d) => qModal(FM().questions.find((q) => q.id === d.id));
+  A['fq-move'] = (d) => {
+    const i = Number(d.i); const j = i + Number(d.d); const l = FM().questions.slice();
+    [l[i], l[j]] = [l[j], l[i]]; saveQs(l);
+  };
+  A['fq-dup'] = (d) => {
+    const l = FM().questions.slice(); const i = l.findIndex((q) => q.id === d.id);
+    l.splice(i + 1, 0, {
+      ...l[i], id: '', q: `${l[i].q}（複製）`, map: '', opts: BK.qOpts(l[i]),
+    });
+    saveQs(l, '已複製，複製的題目不會寫進客戶資料');
+  };
+  A['fq-del'] = (d, el) => { if (!armed(el)) return; if (saveQs(FM().questions.filter((q) => q.id !== d.id), '已刪除這題；以前的回答還留著')) closeModal(); };
+  C['fq-sync'] = () => {
+    const f = $('#fq'); if (!f) return;
+    const map = f.elements.map.value; const lock = BK.LOCKED.includes(map);
+    if (lock) f.elements.type.value = 'single';
+    f.elements.type.disabled = lock;
+    $('#fq-lock').hidden = !lock; $('#fq-lockopts').textContent = lock ? BK.qOpts({ map }).join('、') : '';
+    $('#fq-opts').hidden = lock || !['single', 'multi'].includes(f.elements.type.value);
+  };
+  F.fq = (fd, f, d) => {
+    const x = {
+      id: d.id, q: fd.get('q'), type: fd.get('type') || 'single', map: fd.get('map'), opts: String(fd.get('opts') || '').split('\n'), required: fd.get('required') === 'on', services: fd.getAll('services'),
+    };
+    const l = FM().questions.slice(); const i = l.findIndex((q) => q.id === d.id);
+    if (i >= 0) l[i] = x; else l.push(x);
+    if (saveQs(l, i >= 0 ? '已儲存這題' : '已新增題目')) closeModal();
+  };
   A['imp-kind'] = (d) => { const m = S.ui.imp; m.kind = d.id; if (m.headers.length) m.map = BK.guessMap(m.headers, m.kind); m.report = null; render(); };
   A['imp-sample'] = () => { const m = S.ui.imp; m.text = BK.SAMPLES[m.kind]; m.report = null; A['imp-read'](); };
   A['imp-read'] = () => {
@@ -1173,18 +1335,13 @@
       toast(`匯入完成：新增 ${rep.created} 位、合併 ${rep.merged} 位`, 'ok', true);
     }
   };
-  A['pb-prob'] = (d) => { S.ui.pb.problem = d.id; render(); };
+  const PBF = 'form[data-form="pb"]';
+  A['pb-prob'] = (d) => keepForm(PBF, () => { S.ui.pb.problem = d.id; render(); });
   A['pb-go'] = () => { const el = $('#pb-form'); if (el) el.scrollIntoView({ behavior: 'smooth' }); };
-  A['pb-svc'] = (d) => { Object.assign(S.ui.pb, { serviceId: d.id, staffId: '', day: '', at: 0 }); render(); };
-  A['pb-staff'] = (d) => { Object.assign(S.ui.pb, { staffId: d.id, day: '', at: 0 }); render(); };
-  A['pb-day'] = (d) => { Object.assign(S.ui.pb, { day: d.id, at: 0 }); render(); };
-  A['pb-time'] = (d) => {
-    S.ui.pb.at = Number(d.at); S.ui.pb.day = BK.dayKey(S.ui.pb.at);
-    const keep = Object.fromEntries(new FormData($('form[data-form="pb"]')));
-    render();
-    const f = $('form[data-form="pb"]');
-    Object.entries(keep).forEach(([k, v]) => { if (f.elements[k]) f.elements[k].value = v; });
-  };
+  A['pb-svc'] = (d) => keepForm(PBF, () => { Object.assign(S.ui.pb, { serviceId: d.id, staffId: '', day: '', at: 0 }); render(); });
+  A['pb-staff'] = (d) => keepForm(PBF, () => { Object.assign(S.ui.pb, { staffId: d.id, day: '', at: 0 }); render(); });
+  A['pb-day'] = (d) => keepForm(PBF, () => { Object.assign(S.ui.pb, { day: d.id, at: 0 }); render(); });
+  A['pb-time'] = (d) => keepForm(PBF, () => { S.ui.pb.at = Number(d.at); S.ui.pb.day = BK.dayKey(S.ui.pb.at); render(); });
   A['pb-sim'] = () => {
     const b = B(S.ui.pb.done); const c = BK.cust(S.st, b.customerId);
     act((t) => BK.receive(S.st, demoUid(), `你好，我的預約碼是 ${b.code}`, c.name, t), null, true);
@@ -1303,12 +1460,16 @@
     const p = S.ui.pb; let r = null;
     if (act((t) => {
       r = BK.book(S.st, {
-        ...Object.fromEntries(fd), serviceId: p.serviceId, staffId: p.staffId, startAt: p.at, problem: p.problem,
+        ...Object.fromEntries(fd), serviceId: p.serviceId, staffId: p.staffId, startAt: p.at, problem: p.problem, intake: collect(fd, BK.questions(S.st, 'book', p.serviceId)),
         quiz: p.quiz || undefined,
       }, t);
     }, null, true)) { p.done = r.b.id; p.at = 0; p.quiz = null; render(); window.scrollTo(0, 0); }
   };
-  F.pre = (fd, f, d) => { if (act((t) => BK.submitForm(S.st, d.code, Object.fromEntries(fd), t), null, true)) { S.ui.formDone = d.code; render(); window.scrollTo(0, 0); } };
+  F.pre = (fd, f, d) => {
+    const b = BK.byCode(S.st, d.code);
+    const answers = collect(fd, BK.questions(S.st, 'pre', b ? b.serviceId : ''));
+    if (act((t) => BK.submitForm(S.st, d.code, answers, t), null, true)) { S.ui.formDone = d.code; render(); window.scrollTo(0, 0); }
+  };
   F['set-basic'] = (fd) => act(() => {
     const s = S.st.settings;
     s.brand = BK.clean(fd.get('brand'), 40) || s.brand;
@@ -1420,7 +1581,7 @@
     const z = e.target.closest && e.target.closest('[data-drop]');
     if (!z || !S.drag) return null;
     const [k] = S.drag.split(':'); const [zk] = z.dataset.drop.split(':');
-    return (k === 'c' && zk === 'stage') || (k === 's' && zk === 's') || (k === 'b' && zk === 'slot' && z.classList.contains('can')) ? z : null;
+    return (k === 'c' && zk === 'stage') || (k === 's' && zk === 's') || (k === 'q' && zk === 'q') || (k === 'b' && zk === 'slot' && z.classList.contains('can')) ? z : null;
   };
   document.addEventListener('dragover', (e) => { const z = zoneOf(e); if (!z) return; e.preventDefault(); z.classList.add('over'); });
   document.addEventListener('dragleave', (e) => { const z = zoneOf(e); if (z && !z.contains(e.relatedTarget)) z.classList.remove('over'); });
@@ -1433,6 +1594,11 @@
     else if (k === 'b') {
       const c = BK.cust(S.st, B(id).customerId); const at = Number(target);
       act((t) => BK.reschedule(S.st, id, at, t, 'staff'), `已改到 ${BK.fmt(at)}，${c.lineUid && !c.blocked ? '已用 LINE 通知客戶' : '客戶沒有 LINE，已交給客服通知'}`, true);
+    } else if (k === 'q') {
+      if (id === target) return;
+      const l = FM().questions.slice(); const [x] = l.splice(l.findIndex((q) => q.id === id), 1);
+      l.splice(l.findIndex((q) => q.id === target), 0, x);
+      saveQs(l, '已調整順序');
     } else if (id !== target) {
       act(() => {
         const l = S.st.scripts.slice(); const from = l.findIndex((s) => s.id === id);

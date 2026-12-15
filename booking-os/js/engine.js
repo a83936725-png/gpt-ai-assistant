@@ -47,6 +47,14 @@
     { id: 'r3', name: '1000–2000 萬', pts: 30 },
     { id: 'r4', name: '2000 萬以上', pts: 35 },
   ];
+  // 預約問卷的「投資意願」：篩選有資源的客群，也算進成交分數
+  BK.BUDGET = [
+    { id: 'b0', name: '5 萬以下', pts: 0 },
+    { id: 'b1', name: '5–15 萬', pts: 3 },
+    { id: 'b2', name: '15–50 萬', pts: 8 },
+    { id: 'b3', name: '50 萬以上', pts: 10 },
+    { id: 'bx', name: '還不確定', pts: 0 },
+  ];
   BK.SOURCES = ['FB 廣告', 'IG 廣告', '朋友介紹', '說明會', '官網', 'LINE 官方帳號', '匯入'];
   BK.REASONS = ['價格', '時機還沒到', '要跟合夥人或家人討論', '需求不符', '想先自己試試', '其他'];
   BK.FLOWS = [
@@ -140,15 +148,109 @@
     };
   };
 
-  BK.FORM = [
-    { id: 'brand', q: '你的品牌或公司', type: 'text' },
-    { id: 'phase', q: '你現在的階段', type: 'select', opts: ['還在想', '剛開始（1 年內）', '經營 1–3 年', '經營 3 年以上'] },
-    { id: 'revenue', q: '年營業額', type: 'select', opts: BK.REVENUE.map((r) => r.name) },
-    { id: 'team', q: '團隊人數（含你自己）', type: 'text' },
-    { id: 'pain', q: '目前最大的卡關是什麼？', type: 'area' },
-    { id: 'goal', q: '這次最想解決的一件事', type: 'area' },
-    { id: 'link', q: '想讓顧問先看的資料（網站、IG、簡報連結）', type: 'text' },
-  ];
+  /* ---------- 問卷：預約問卷（預約時一起填）、課前問卷（預約後用 LINE 傳連結），題目都能在後台改 ---------- */
+  BK.QTYPES = { single: '單選', multi: '多選', text: '簡答', area: '段落' };
+  // 答案寫進客戶資料：分眾、成交分數、話術都用得到
+  BK.QMAP = {
+    '': '不對應', revenue: '年營業額', budget: '投資意願', problem: '卡關', role: '身分', industry: '產業', brand: '品牌', goal: '這次想解決的事',
+  };
+  // 對應到級距的題目，選項跟著系統的級距走（不能在問卷裡改，免得對不上）
+  const LOCKED = { revenue: () => BK.REVENUE.map((r) => r.name), budget: () => BK.BUDGET.map((r) => r.name), problem: () => BK.PROBLEMS.map((p) => p.name) };
+  BK.LOCKED = Object.keys(LOCKED);
+  BK.qOpts = (q) => (LOCKED[q.map] ? LOCKED[q.map]() : q.opts || []);
+  const mkQ = ([id, q, type, opts, required, map, services]) => ({
+    id, q, type, opts: [...(opts || [])], required: !!required, map: map || '', services: [...(services || [])],
+  });
+  const FORM_QS = {
+    book: [
+      ['revenue', '目前年營業額', 'single', [], true, 'revenue'],
+      ['role', '你的身分', 'single', ['負責人', '合夥人', '員工', '還沒創業'], true, 'role'],
+      ['industry', '你的產業', 'text', [], false, 'industry'],
+      ['channel', '現在的客人主要從哪裡來？', 'multi', ['朋友介紹', 'IG／FB', 'Google 搜尋', '實體店面', '還沒有客人'], false, ''],
+      ['budget', '如果有適合的方案，你願意投資多少在學習或顧問上？', 'single', [], false, 'budget', ['eve', 'advisor']],
+      ['goal', '這次最想解決的一件事', 'area', [], false, 'goal', ['eve', 'advisor']],
+    ],
+    pre: [
+      ['brand', '你的品牌或公司', 'text', [], false, 'brand'],
+      ['phase', '你現在的階段', 'single', ['還在想', '剛開始（1 年內）', '經營 1–3 年', '經營 3 年以上']],
+      ['revenue', '年營業額', 'single', [], false, 'revenue'],
+      ['team', '團隊人數（含你自己）', 'text'],
+      ['pain', '目前最大的卡關是什麼？', 'area', [], true],
+      ['goal', '這次最想解決的一件事', 'area'],
+      ['link', '想讓顧問先看的資料（網站、IG、簡報連結）', 'text'],
+    ],
+  };
+  const FORM_META = {
+    book: { title: '預約問卷', intro: '幾個問題讓顧問先了解你，當天可以直接切入重點。' },
+    pre: { title: '課前問卷', intro: '先讓顧問了解你的狀況，當天可以直接討論。' },
+  };
+  BK.formDefaults = (kind) => ({ ...FORM_META[kind], questions: FORM_QS[kind].map(mkQ) });
+  BK.FORM = BK.formDefaults('pre').questions; // 舊名字，給還在用的程式
+  // 這份問卷的題目；給 serviceId 就只留這個服務要問的
+  BK.questions = (st, kind, serviceId) => ((st.forms && st.forms[kind]) || BK.formDefaults(kind)).questions
+    .filter((q) => !serviceId || !q.services.length || q.services.includes(serviceId));
+  BK.answerText = (v) => (Array.isArray(v) ? v.join('、') : String(v == null ? '' : v));
+  // 檢查並整理答案：單選要在選項裡、必填要有答案
+  BK.checkAnswers = (st, kind, raw, serviceId) => {
+    const out = {};
+    BK.questions(st, kind, serviceId).forEach((q) => {
+      let v = raw ? raw[q.id] : '';
+      const opts = BK.qOpts(q);
+      if (q.type === 'single') {
+        v = clean(Array.isArray(v) ? v[0] : v, 120);
+        if (v && !opts.includes(v)) oops(`「${q.q}」的選項不對，請重新選`);
+      } else if (q.type === 'multi') {
+        v = (Array.isArray(v) ? v : [v]).map((x) => clean(x, 120)).filter((x) => opts.includes(x));
+        if (!v.length) v = '';
+      } else v = clean(v, q.type === 'area' ? 600 : 200);
+      if (q.required && !v) oops(`請回答「${q.q}」`);
+      if (v) out[q.id] = v;
+    });
+    return out;
+  };
+  // 有對應的題目，答案寫回客戶（和這次預約）
+  function applyAnswers(st, kind, c, b, answers) {
+    BK.questions(st, kind).forEach((q) => {
+      const t = BK.answerText(answers[q.id]);
+      if (!t || !q.map) return;
+      if (q.map === 'revenue') { const r = BK.REVENUE.find((x) => x.name === t); if (r) c.revenue = r.id; } else if (q.map === 'budget') { const r = BK.BUDGET.find((x) => x.name === t); if (r) c.budget = r.id; } else if (q.map === 'problem') { const p = BK.PROBLEMS.find((x) => x.name === t); if (p) c.problem = p.id; } else if (q.map === 'goal') { if (b && !b.goal) b.goal = clean(t, 300); } else if (q.map === 'brand') { if (!c.brand || kind === 'book') c.brand = clean(t, 40); } else c[q.map] = clean(t, 40);
+    });
+  }
+  BK.saveForm = (st, kind, x) => {
+    if (!st.forms || !st.forms[kind]) oops('沒有這份問卷');
+    const ids = new Set();
+    const qs = (x.questions || []).map((q, i) => {
+      const text = clean(q.q, 120);
+      if (!text) oops(`第 ${i + 1} 題沒有題目`);
+      const map = Object.prototype.hasOwnProperty.call(BK.QMAP, q.map) ? q.map : '';
+      let type = BK.QTYPES[q.type] ? q.type : 'text';
+      if (LOCKED[map]) type = 'single';
+      const opts = [...new Set((q.opts || []).map((o) => clean(o, 60)).filter(Boolean))];
+      const choice = type === 'single' || type === 'multi';
+      if (choice && !LOCKED[map] && opts.length < 2) oops(`「${text}」至少要有 2 個選項`);
+      let id = clean(q.id, 30).replace(/[^\w-]/g, '') || `q${Date.now().toString(36)}${i}`;
+      while (ids.has(id)) id += 'x';
+      ids.add(id);
+      return {
+        id, q: text, type, opts: choice && !LOCKED[map] ? opts : [], required: !!q.required, map, services: (q.services || []).filter((v) => BK.svc(st, v)),
+      };
+    });
+    if (!qs.length) oops('至少要有一題');
+    const maps = qs.map((q) => q.map).filter(Boolean);
+    if (new Set(maps).size !== maps.length) oops('同一個客戶欄位只能對應一題');
+    st.forms[kind] = { title: clean(x.title, 40) || st.forms[kind].title, intro: clean(x.intro, 200), questions: qs };
+    return st.forms[kind];
+  };
+  BK.resetForm = (st, kind) => { st.forms[kind] = BK.formDefaults(kind); return st.forms[kind]; };
+  // 問卷回覆：[{ b, c, at, answers }]，新的在前面
+  BK.responses = (st, kind) => st.bookings
+    .map((b) => ({ b, r: kind === 'book' ? b.intake : b.form && b.form.doneAt ? { answers: b.form.answers, at: b.form.doneAt } : null }))
+    .filter((x) => x.r && x.r.answers)
+    .map(({ b, r }) => ({
+      b, c: BK.cust(st, b.customerId), at: r.at, answers: r.answers,
+    }))
+    .filter((x) => x.c)
+    .sort((a, b) => b.at - a.at);
 
   BK.defaults = () => ({
     brand: '創業成交學院',
@@ -192,13 +294,14 @@
 
   BK.blank = (now) => ({
     v: 1,
-    rev: 2,
+    rev: 3,
     seq: 0,
     createdAt: now,
     settings: BK.defaults(),
     rules: RULES.map((r) => ({ ...r, services: [...r.services] })),
     scripts: SCRIPTS.map((s) => ({ ...s, lines: [...s.lines] })),
     replies: REPLIES.map((r) => ({ ...r })),
+    forms: { book: BK.formDefaults('book'), pre: BK.formDefaults('pre') },
     customers: [],
     bookings: [],
     events: [],
@@ -248,6 +351,7 @@
   BK.booking = (st, id) => st.bookings.find((b) => b.id === id);
   BK.stageName = (id) => (BK.STAGES.find((s) => s.id === id) || {}).name || id;
   BK.problemName = (c) => (BK.PROBLEMS.find((p) => p.id === c.problem) || {}).name || c.problemText || '還沒填';
+  BK.budgetName = (id) => (BK.BUDGET.find((r) => r.id === id) || {}).name || '';
   BK.revenueName = (id) => (BK.REVENUE.find((r) => r.id === id) || {}).name || '還沒填';
   BK.product = (st, id) => st.settings.products.find((p) => p.id === id);
 
@@ -379,6 +483,8 @@
     const day = BK.slots(st, sv.id, x.staffId || '', at - HOUR * 3, 1).flatMap((d) => d.times).find((t) => t.at === at);
     if (!day) oops('這個時段剛被約走了，請換一個時間');
     const staffId = x.staffId && day.hosts.includes(x.staffId) ? x.staffId : pickHost(st, day.hosts, at);
+    // 預約問卷（客戶自己預約時一起填；後台代約可以不填）
+    const intake = x.intake && typeof x.intake === 'object' ? BK.checkAnswers(st, 'book', x.intake, sv.id) : null;
     const problem = BK.PROBLEMS.some((p) => p.id === x.problem) ? x.problem : '';
     const { c } = BK.upsert(st, {
       name, phone: x.phone, email: x.email, lineUid: x.lineUid, brand: x.brand, industry: x.industry, role: x.role, source: x.source, problem, revenue: BK.REVENUE.some((r) => r.id === x.revenue) ? x.revenue : '',
@@ -397,6 +503,12 @@
     };
     st.bookings.push(b);
     event(st, c, now, 'booked', `預約 ${sv.name}｜${BK.fmt(at)}｜${(BK.staff(st, staffId) || {}).name || ''}`, { bookingId: b.id });
+    if (intake && Object.keys(intake).length) {
+      b.intake = { answers: intake, at: now };
+      applyAnswers(st, 'book', c, b, intake);
+      const brief = BK.questions(st, 'book', sv.id).filter((q) => q.type === 'single' && intake[q.id]).map((q) => intake[q.id]).slice(0, 4).join('・');
+      event(st, c, now, 'intake', `填了預約問卷${brief ? `：${brief}` : ''}`, { bookingId: b.id });
+    }
     if (c.stage !== 'won') setStage(st, c, 'booked', now);
     return { b, c };
   };
@@ -650,16 +762,18 @@
   BK.submitForm = (st, code, answers, now) => {
     const b = BK.byCode(st, code) || oops('找不到這筆預約，請確認連結');
     if (b.status === 'cancelled') oops('這筆預約已取消');
-    const a = {};
-    BK.FORM.forEach((q) => { const v = clean(answers && answers[q.id], q.type === 'area' ? 600 : 120); if (v) a[q.id] = v; });
-    if (!a.pain && !a.goal) oops('請至少填「最大的卡關」或「最想解決的一件事」');
+    const a = BK.checkAnswers(st, 'pre', answers, b.serviceId);
+    if (!Object.keys(a).length) oops('請至少回答一題');
     const again = !!(b.form && b.form.doneAt);
     b.form = { answers: a, doneAt: now };
     const c = BK.cust(st, b.customerId);
-    if (a.brand && !c.brand) c.brand = a.brand;
-    const rv = BK.REVENUE.find((r) => r.name === a.revenue);
-    if (rv) c.revenue = rv.id;
-    if (!c.problem && a.pain) { const p = BK.PROBLEMS.find((x) => x.kw.test(a.pain)); if (p) c.problem = p.id; }
+    applyAnswers(st, 'pre', c, b, a);
+    // 沒有卡關的，從文字回答裡猜
+    if (!c.problem) {
+      const words = BK.questions(st, 'pre').filter((q) => q.type === 'area' && a[q.id]).map((q) => a[q.id]).join(' ');
+      const p = words && BK.PROBLEMS.find((x) => x.kw.test(words));
+      if (p) c.problem = p.id;
+    }
     event(st, c, now, 'form', `${again ? '更新' : '填好'}課前表單（${BK.svc(st, b.serviceId).name}）`, { bookingId: b.id });
     if (again) delete st.fired[`r14:${b.id}`];
     return b;
@@ -917,6 +1031,8 @@
     }[c.stage] || 0, `階段：${BK.stageName(c.stage)}`);
     if (c.lineUid && !c.blocked) add(10, '有 LINE，可以直接聯絡');
     if (c.role === '負責人') add(10, '是負責人，能自己決定');
+    const bg = BK.BUDGET.find((x) => x.id === c.budget);
+    if (bg) add(bg.pts, `願意投資 ${bg.name}`);
     if (c.problem === 'growth' || c.problem === 'funding') add(5, '想放大規模，需求明確');
     const days = (now - (c.lastAt || c.createdAt)) / DAY;
     if (days <= 3) add(10, '3 天內有互動'); else if (days <= 7) add(5, '7 天內有互動'); else if (days > 30) add(-10, '超過 30 天沒互動');
@@ -949,6 +1065,7 @@
     { id: 'noshow', name: '約了沒來', test: (c) => c.stage === 'noshow' },
     { id: 'open', name: '諮詢完沒成交', test: (c) => c.stage === 'consulted' || c.stage === 'nurture' },
     { id: 'big', name: '營業額千萬以上', test: (c) => c.revenue === 'r3' || c.revenue === 'r4' },
+    { id: 'budget', name: '願意投資 15 萬以上', test: (c) => c.budget === 'b2' || c.budget === 'b3' },
     { id: 'won', name: '已成交學員', test: (c) => c.stage === 'won' },
   ];
   // 先成交這些人：還沒成交的，照分數排
@@ -1203,6 +1320,10 @@
       if (!st.rules.some((r) => r.id === 'r18')) st.rules.push({ ...RULES.find((r) => r.id === 'r18'), services: ['eve', 'advisor'] });
       if (!st.replies) st.replies = REPLIES.map((r) => ({ ...r }));
       st.rev = 2;
+    }
+    if (st.rev < 3) {
+      if (!st.forms) st.forms = { book: BK.formDefaults('book'), pre: BK.formDefaults('pre') };
+      st.rev = 3;
     }
     return st;
   };

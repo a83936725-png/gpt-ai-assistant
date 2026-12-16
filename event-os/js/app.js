@@ -1,0 +1,172 @@
+/* 活動企劃營運系統：開機、登入／開通畫面、選單、換頁。 */
+(function init(root) {
+  const EOS = root.EOS;
+  const { S, UI } = EOS;
+  const { esc } = UI;
+
+  // 選單：分組，只顯示有權限的
+  const NAV = [
+    ['每天', [['dash', '#/'], ['calendar', '#/calendar']]],
+    ['活動', [['events', '#/events'], ['clients', '#/clients'], ['gallery', '#/gallery']]],
+    ['資源', [['vendors', '#/vendors'], ['supplies', '#/supplies'], ['templates', '#/templates']]],
+    ['經營', [['reports', '#/reports'], ['blueprint', '#/blueprint']]],
+    ['團隊', [['staff', '#/staff'], ['settings', '#/settings']]],
+  ];
+  // 哪一頁需要哪個模組
+  const PAGE_MOD = {
+    dash: 'dash', calendar: 'calendar', events: 'events', event: 'events', print: 'events', clients: 'clients', client: 'clients', vendors: 'vendors', vendor: 'vendors', supplies: 'supplies', supply: 'supplies', templates: 'templates', template: 'templates', reports: 'reports', gallery: 'gallery', staff: 'staff', me: '', blueprint: 'blueprint', settings: 'settings', perms: 'settings',
+  };
+
+  function drawTop() {
+    const top = document.getElementById('top');
+    if (!S.loggedIn()) { top.innerHTML = ''; return; }
+    const me = S.get('staff', S.me.id) || S.me;
+    const role = EOS.roleOf(S.me.role);
+    const company = (S.db.settings && S.db.settings.company) || '活動企劃公司';
+    let preview = '';
+    if (S.mode === 'local') {
+      const opts = S.list('staff').filter((s) => s.active !== false).map((s) => `<option value="${esc(s.id)}"${s.id === S.me.id ? ' selected' : ''}>${esc(s.name)}（${esc(EOS.roleOf(s.role).name)}）</option>`).join('');
+      preview = `<label class="preview" title="單機模式可以用不同同事的身分看看，確認權限設得對不對">👀 用誰的身分看<select id="previewSel">${opts}</select></label>`;
+    }
+    top.innerHTML = `<button class="burger" data-act="nav" aria-label="打開選單">☰</button>
+      <a class="brand" href="#/"><span class="logo">🎈</span><b>${esc(company)}</b><small>活動企劃營運系統</small></a>
+      ${S.mode === 'local' ? '<span class="mode" title="資料只存在這台裝置">單機模式</span>' : ''}
+      ${preview}
+      <a class="me" href="#/me"><span class="avatar">${esc((me.name || '?').slice(0, 1))}</span><span><b>${esc(me.name)}</b><small>${esc(role.name)}</small></span></a>`;
+    const sel = document.getElementById('previewSel');
+    if (sel) sel.addEventListener('change', () => { S.preview(sel.value); UI.toast(`現在用「${EOS.roleOf(S.me.role).name}」的權限看`); });
+  }
+  function drawNav(page) {
+    const nav = document.getElementById('nav');
+    if (!S.loggedIn()) { nav.innerHTML = ''; return; }
+    const cur = { event: 'events', client: 'clients', vendor: 'vendors', supply: 'supplies', template: 'templates', perms: 'settings', print: 'events' }[page] || page;
+    nav.innerHTML = NAV.map(([group, items]) => {
+      const vis = items.filter(([k]) => S.can(k));
+      if (!vis.length) return '';
+      return `<div class="grp"><h4>${group}</h4>${vis.map(([k, href]) => {
+        const m = EOS.MODULES.find((x) => x.k === k);
+        return `<a href="${href}" class="${cur === k ? 'on' : ''}"><span>${m.icon}</span>${m.name}</a>`;
+      }).join('')}</div>`;
+    }).join('') + `<div class="grp foot"><a href="#/me" class="${page === 'me' ? 'on' : ''}"><span>🙂</span>我的資料</a><a href="guide/" target="_blank" rel="noopener"><span>🗂️</span>圖文彙整</a>${S.mode === 'cloud' ? '<a href="#" data-act="logout"><span>🚪</span>登出</a>' : ''}</div>`;
+  }
+
+  /* ---------- 開通、登入 ---------- */
+  function setupView() {
+    const local = S.mode === 'local';
+    const why = S.error === 'no_database'
+      ? '<p class="note warn">網站還沒接上資料庫，所以先用<b>單機模式</b>：資料只存在這台裝置。接上 Vercel 的資料庫（Upstash Redis）並重新部署後，就會變成全公司共用的雲端模式。</p>'
+      : '';
+    return `<div class="auth"><div class="card">
+      <h1>🎈 活動企劃營運系統</h1>
+      <p class="lead">活動、客戶、外部資源庫、物資庫存（細到原子筆）、流程表、跟期、行事曆、月報、照片牆、員工與權限，一個地方管。</p>
+      ${why}
+      ${local ? '<p class="note">單機模式：資料存在這台裝置的瀏覽器裡，換手機或清除瀏覽器資料會不見，記得到「設定」下載備份。</p>' : '<p class="note">第一次使用：建立公司和負責人帳號。之後同事用「名字＋PIN」登入。</p>'}
+      <form id="setupForm" class="grid2">
+        ${UI.mf('company', '公司名稱', { v: '', ph: '例如：小日子活動企劃', req: true })}
+        ${UI.mf('name', '負責人名字', { ph: '你的名字', req: true })}
+        ${local ? '' : UI.mf('pin', '登入 PIN（4–8 位數字）', { t: 'password', attrs: ' inputmode="numeric" autocomplete="new-password"', req: true })}
+        ${!local && S.config && S.config.setupKey ? UI.mf('key', '開通碼', { hint: '部署時設定的 EVENT_SETUP_KEY' }) : ''}
+        <div class="full">${UI.mf('demo', '先放示範資料（16 場活動、10 位客戶、22 家廠商、5 位員工），之後可以一鍵清除', { t: 'check', v: true })}</div>
+        <p class="err full" hidden></p>
+        <button class="primary full big">開始使用</button>
+      </form>
+      ${!local ? '<p class="small">只是想先看看？<a href="#" data-act="trylocal">用單機模式試用</a></p>' : ''}
+    </div></div>`;
+  }
+  function loginView() {
+    const list = (S.config && S.config.staff) || [];
+    return `<div class="auth"><div class="card">
+      <h1>🎈 ${esc((S.config && S.config.company) || '活動企劃營運系統')}</h1>
+      <p class="lead">選你的名字，輸入 PIN 登入。</p>
+      <form id="loginForm">
+        <label class="field"><span>我是</span><select name="sid">${list.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}　${esc(s.title || '')}</option>`).join('')}</select></label>
+        ${UI.mf('pin', 'PIN', { t: 'password', attrs: ' inputmode="numeric" autocomplete="current-password"', req: true })}
+        <p class="err" hidden></p>
+        <button class="primary big">登入</button>
+      </form>
+      <p class="small">忘記 PIN：請負責人或行政會計到「員工資料」幫你重設。</p>
+    </div></div>`;
+  }
+  function bindAuth() {
+    const sf = document.getElementById('setupForm');
+    const lf = document.getElementById('loginForm');
+    const form = sf || lf;
+    if (!form) return;
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(form);
+      const err = form.querySelector('.err');
+      const btn = form.querySelector('button');
+      btn.disabled = true; err.hidden = true;
+      try {
+        if (sf) {
+          await S.setup({
+            company: String(fd.get('company') || '').trim(), name: String(fd.get('name') || '').trim(), pin: fd.get('pin'), key: fd.get('key') || '', demo: !!form.querySelector('[name=demo]').checked,
+          });
+        } else await S.login(fd.get('sid'), fd.get('pin'));
+        location.hash = '#/';
+        UI.render();
+      } catch (ex) { err.hidden = false; err.textContent = ex.message; } finally { btn.disabled = false; }
+    });
+  }
+
+  /* ---------- 換頁 ---------- */
+  UI.draw = () => {
+    const main = document.getElementById('main');
+    const { page, a, b } = UI.parse();
+    document.body.dataset.page = page;
+    if (!S.ready || !S.loggedIn()) {
+      drawTop(); drawNav(page);
+      main.innerHTML = !S.ready ? setupView() : loginView();
+      bindAuth();
+      return;
+    }
+    drawTop(); drawNav(page);
+    const mod = PAGE_MOD[page];
+    const view = UI.views[page];
+    let html;
+    if (!view) html = UI.empty('找不到這一頁', '<a class="btn" href="#/">回總覽</a>');
+    else if (mod && !S.can(mod)) html = UI.empty(`你的角色（${EOS.roleOf(S.me.role).name}）看不到「${(EOS.MODULES.find((m) => m.k === mod) || {}).name}」。需要的話請負責人到「設定與權限」調整。`, '<a class="btn" href="#/">回總覽</a>');
+    else {
+      try { html = view(a, b); } catch (e) { console.error(e); html = UI.empty(`這一頁出了點問題：${esc(e.message)}`); }
+    }
+    if (S.isPreview()) html = `<div class="note preview-note">👀 你正在用「${esc(S.me.name)}（${esc(EOS.roleOf(S.me.role).name)}）」的身分預覽。<a href="#" data-act="unpreview">回到負責人</a></div>${html}`;
+    main.innerHTML = html;
+    document.body.classList.toggle('has-save', !!(UI.draft && UI.draft.dirty));
+    UI.hydrate();
+    if (UI.after) { const f = UI.after; UI.after = null; f(); }
+  };
+  UI.acts.nav = () => document.body.classList.toggle('nav-open');
+  UI.acts.logout = async () => { UI.draft = null; await S.logout(); location.hash = '#/'; UI.render(); };
+  UI.acts.unpreview = () => { S.preview(''); };
+  UI.acts.trylocal = () => { S.useLocal(true); location.reload(); };
+
+  let last = location.hash;
+  window.addEventListener('hashchange', () => {
+    if (UI.draft && UI.draft.dirty) {
+      const nextKey = location.hash;
+      // eslint-disable-next-line no-alert -- 離開前提醒還沒存
+      if (!window.confirm('有修改還沒儲存，確定要離開嗎？')) { history.replaceState(null, '', last); return; }
+      UI.draft = null;
+      location.hash = nextKey;
+    }
+    last = location.hash;
+    document.body.classList.remove('nav-open');
+    UI.render();
+    window.scrollTo(0, 0);
+  });
+  window.addEventListener('beforeunload', (e) => { if (UI.draft && UI.draft.dirty) { e.preventDefault(); e.returnValue = ''; } });
+  // 回到這個分頁時，雲端模式重新抓一次（看到同事剛改的）
+  let lastPull = Date.now();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || S.mode !== 'cloud' || !S.loggedIn() || (UI.draft && UI.draft.dirty) || Date.now() - lastPull < 30e3) return;
+    lastPull = Date.now();
+    S.refresh().then(() => UI.render()).catch(() => {});
+  });
+
+  S.onChange(() => { if (!(UI.draft && UI.draft.dirty)) UI.render(); else { drawTop(); } });
+  UI.listen();
+  S.boot().then(() => UI.render()).catch((e) => {
+    document.getElementById('main').innerHTML = UI.empty(`開不起來：${esc(e.message)}`);
+  });
+}(typeof globalThis !== 'undefined' ? globalThis : this));

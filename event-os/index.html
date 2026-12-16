@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>活動企劃營運系統</title>
+<meta name="description" content="活動企劃公司的營運系統：活動、客戶、外部資源庫、物資庫存、流程表、跟期、行事曆、月報、照片牆、員工與權限。">
+<meta name="theme-color" content="#1F5F5B">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231F5F5B'/%3E%3Ccircle cx='24' cy='26' r='10' fill='%23E8735A'/%3E%3Ccircle cx='40' cy='22' r='9' fill='%23E5B04B'/%3E%3Cpath d='M24 36v14M40 31v19' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="app">
+  <header id="top"></header>
+  <nav id="nav" aria-label="主選單"></nav>
+  <main id="main" tabindex="-1"><div class="loading">載入中…</div></main>
+</div>
+<div id="savebar" role="region" aria-label="儲存修改"><span>有修改還沒儲存</span><button class="ghost" data-act="discard">放棄修改</button><button class="primary" data-act="save">儲存</button></div>
+<div id="modal" role="dialog" aria-modal="true"></div>
+<div id="lightbox" hidden></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<noscript>這個系統需要開啟 JavaScript。</noscript>
+<script src="js/core.js"></script>
+<script src="js/seed.js"></script>
+<script src="js/store.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/v-main.js"></script>
+<script src="js/v-events.js"></script>
+<script src="js/v-db.js"></script>
+<script src="js/v-people.js"></script>
+<script src="js/v-biz.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

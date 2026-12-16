@@ -1,0 +1,10 @@
+{
+  "name": "活動企劃營運系統",
+  "short_name": "活動企劃",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#FFF8F0",
+  "theme_color": "#1F5F5B",
+  "lang": "zh-Hant-TW",
+  "icons": []
+}

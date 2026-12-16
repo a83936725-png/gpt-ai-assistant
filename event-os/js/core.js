@@ -1,0 +1,527 @@
+/* 活動企劃營運系統：資料規格、權限、金額計算（瀏覽器和伺服器跑同一份）。
+ * 這個檔案只放「規則」，不碰畫面也不碰網路：
+ *   - 角色、模組、預設權限表；哪些欄位是金額（fin）、哪些是員工個資（priv）
+ *   - 活動類型、狀態、跟期 8 階段、外部資源庫 12 類
+ *   - 每一場活動的營收、成本、毛利；每個月的月報；客戶消費；物資耗用
+ *   - 資料清洗（伺服器收到資料時用，長度、數字、陣列大小都有上限）
+ * 金額一律放在紀錄的 fin 欄位，員工個資一律放在 priv 欄位：看不到金額的人，伺服器直接把 fin 拿掉，
+ * 他存檔時再把舊的 fin 放回去，所以執行人員改流程表不會把報價洗掉。 */
+(function init(root) {
+  const EOS = root.EOS || {};
+  root.EOS = EOS;
+
+  /* ---------- 角色與權限 ---------- */
+  const ROLES = [
+    { k: 'owner', name: '負責人', desc: '老闆，什麼都能看、能改，也決定別人的權限' },
+    { k: 'pm', name: '企劃PM', desc: '帶活動的人：提案、預算、流程、時程' },
+    { k: 'sales', name: '業務', desc: '開發客戶、需求訪談、報價成交' },
+    { k: 'exec', name: '執行場控', desc: '場地、廠商協調、活動當天場控' },
+    { k: 'design', name: '設計行銷', desc: '主視覺、社群、照片' },
+    { k: 'admin', name: '行政會計', desc: '合約、收款、記帳、採購、員工資料' },
+    { k: 'part', name: '工讀臨時', desc: '活動當天的工讀生、臨時人力' },
+  ];
+  const MODULES = [
+    { k: 'dash', name: '總覽', icon: '🏠' },
+    { k: 'calendar', name: '行事曆', icon: '📅' },
+    { k: 'events', name: '活動', icon: '🎉', sub: '需求單／流程表／跟期／照片' },
+    { k: 'clients', name: '客戶', icon: '👨‍👩‍👧' },
+    { k: 'vendors', name: '外部資源庫', icon: '🤝' },
+    { k: 'supplies', name: '物資庫存', icon: '📦' },
+    { k: 'templates', name: '活動範本', icon: '🧩' },
+    { k: 'reports', name: '月報財務', icon: '📊' },
+    { k: 'gallery', name: '照片牆', icon: '🖼️' },
+    { k: 'staff', name: '員工資料', icon: '🪪' },
+    { k: 'blueprint', name: '公司藍圖', icon: '🧭' },
+    { k: 'settings', name: '設定與權限', icon: '⚙️' },
+  ];
+  // E=2 可編輯、V=1 可檢視、0 看不到。順序跟 ROLES 一樣：負責人、企劃PM、業務、執行場控、設計行銷、行政會計、工讀臨時
+  const MATRIX = {
+    dash: [2, 1, 1, 1, 1, 1, 1],
+    calendar: [2, 2, 2, 1, 1, 1, 1],
+    events: [2, 2, 2, 2, 1, 1, 1],
+    clients: [2, 2, 2, 1, 0, 1, 0],
+    vendors: [2, 2, 1, 1, 1, 2, 0],
+    supplies: [2, 2, 1, 2, 1, 2, 1],
+    templates: [2, 2, 1, 1, 1, 1, 0],
+    reports: [2, 1, 0, 0, 0, 1, 0],
+    gallery: [2, 2, 2, 2, 2, 1, 1],
+    staff: [2, 1, 1, 1, 1, 2, 1],
+    blueprint: [2, 1, 1, 0, 0, 1, 0],
+    settings: [2, 0, 0, 0, 0, 0, 0],
+  };
+  const MONEY = [true, true, true, false, false, true, false];
+  const PRIV = [true, false, false, false, false, true, false];
+  function defaultPerms() {
+    const out = {};
+    ROLES.forEach((r, i) => {
+      const m = {};
+      MODULES.forEach((mod) => { m[mod.k] = MATRIX[mod.k][i]; });
+      out[r.k] = { m, money: MONEY[i], priv: PRIV[i] };
+    });
+    return out;
+  }
+  // 負責人永遠是全部權限（避免老闆把自己鎖在外面）；少了的角色、模組補預設值
+  function normPerms(p) {
+    const d = defaultPerms();
+    const out = {};
+    ROLES.forEach((r) => {
+      const src = (p && p[r.k]) || {};
+      const m = {};
+      MODULES.forEach((mod) => {
+        const v = src.m && src.m[mod.k];
+        m[mod.k] = [0, 1, 2].includes(v) ? v : d[r.k].m[mod.k];
+      });
+      out[r.k] = { m, money: typeof src.money === 'boolean' ? src.money : d[r.k].money, priv: typeof src.priv === 'boolean' ? src.priv : d[r.k].priv };
+      if (r.k !== 'owner') out[r.k].m.settings = 0; // 設定與權限只有負責人
+    });
+    MODULES.forEach((mod) => { out.owner.m[mod.k] = 2; });
+    out.owner.money = true; out.owner.priv = true;
+    // 月報就是金額，看不到金額的角色也看不到月報
+    ROLES.forEach((r) => { if (!out[r.k].money) out[r.k].m.reports = 0; });
+    return out;
+  }
+  const roleOf = (k) => ROLES.find((r) => r.k === k) || ROLES[ROLES.length - 1];
+  // viewer = { id, role }；perms = 已經 normPerms 過的權限表
+  const level = (perms, viewer, mod) => ((perms[viewer.role] || perms.part).m[mod] || 0);
+  const can = (perms, viewer, mod, lv = 1) => level(perms, viewer, mod) >= lv;
+  const seesMoney = (perms, viewer) => !!(perms[viewer.role] || {}).money;
+  const seesPriv = (perms, viewer) => !!(perms[viewer.role] || {}).priv;
+
+  // 每個資料表屬於哪個模組
+  const COLS = {
+    clients: 'clients', events: 'events', vendors: 'vendors', supplies: 'supplies', purchases: 'supplies', templates: 'templates', staff: 'staff', schedule: 'calendar', settings: 'settings',
+  };
+  const COL_NAMES = Object.keys(COLS);
+  // 這個人讀得到這個資料表嗎（設定大家都讀得到：公司名稱、權限表；金額照樣拿掉）
+  function canRead(perms, viewer, col) {
+    if (col === 'settings' || col === 'staff') return true; // 員工名單是排班、指派用的，個資另外拿掉
+    if (col === 'events' && can(perms, viewer, 'calendar')) return true; // 看得到行事曆就看得到活動是哪天
+    if (col === 'purchases' && !seesMoney(perms, viewer)) return false;
+    return can(perms, viewer, COLS[col]);
+  }
+  // 拿掉看不到的部分（回傳新物件，不改原本的）
+  function redact(col, rec, perms, viewer) {
+    if (!rec) return rec;
+    const out = { ...rec };
+    if (!seesMoney(perms, viewer)) delete out.fin;
+    if (col === 'staff' && out.id !== viewer.id && !seesPriv(perms, viewer)) delete out.priv;
+    if (col === 'settings') out.perms = normPerms(out.perms);
+    return out;
+  }
+  // 能不能寫：員工可以改自己的資料；其他看模組權限
+  function canWrite(perms, viewer, col, id) {
+    if (col === 'staff' && id === viewer.id) return true;
+    return can(perms, viewer, COLS[col], 2);
+  }
+  // 刪除：要能改，而且要看得到整筆（有金額的要能看金額、員工要能看個資），不能刪掉自己看不到的東西
+  const MONEY_COLS = ['events', 'vendors', 'supplies', 'templates', 'purchases'];
+  function canDelete(perms, viewer, col) {
+    if (!can(perms, viewer, COLS[col], 2)) return false;
+    if (MONEY_COLS.includes(col) && !seesMoney(perms, viewer)) return false;
+    if (col === 'staff' && !seesPriv(perms, viewer)) return false;
+    return true;
+  }
+  // 存檔時把對方看不到、不能改的部分放回去
+  function mergeWrite(col, old, incoming, perms, viewer) {
+    const out = { ...incoming };
+    const keep = (k) => { if (old && old[k] !== undefined) out[k] = old[k]; else delete out[k]; };
+    if (!seesMoney(perms, viewer)) keep('fin');
+    if (col === 'staff') {
+      const self = out.id === viewer.id;
+      if (!self && !seesPriv(perms, viewer)) keep('priv');
+      // 自己改自己：角色、在職狀態、職稱、部門、雇用類型只有管員工資料的人能改（不能自己升權限）
+      if (self && !can(perms, viewer, 'staff', 2)) ['role', 'active', 'title', 'dept', 'empType', 'hireDate'].forEach(keep);
+      if (old && old.role === 'owner' && viewer.role !== 'owner') ['role', 'active'].forEach(keep); // 只有負責人能動負責人
+      if (out.role === 'owner' && viewer.role !== 'owner' && !(old && old.role === 'owner')) out.role = old ? old.role : 'part';
+      if (self && old && old.role === 'owner') out.role = 'owner'; // 負責人不會不小心把自己降級
+    }
+    if (col === 'settings' && viewer.role !== 'owner') keep('perms');
+    return out;
+  }
+
+  /* ---------- 活動類型、狀態、跟期 ---------- */
+  const LINES = [
+    { k: 'family', name: '親子家庭', color: '#E8735A' },
+    { k: 'biz', name: '企業商業', color: '#1F5F5B' },
+    { k: 'private', name: '私人客製', color: '#B5568A' },
+    { k: 'venue', name: '場地合作', color: '#C9962E' },
+  ];
+  const TYPES = [
+    { k: '抓周', line: 'family' }, { k: '收涎', line: 'family' }, { k: '性別揭曉', line: 'family' }, { k: '生日派對', line: 'family' },
+    { k: '親子聚會', line: 'family' }, { k: '兒童課程', line: 'family' },
+    { k: '品牌發表', line: 'biz' }, { k: '開幕活動', line: 'biz' }, { k: 'VIP活動', line: 'biz' }, { k: '企業家庭日', line: 'biz' },
+    { k: '員工團建', line: 'biz' }, { k: '尾牙春酒', line: 'biz' }, { k: '記者會', line: 'biz' },
+    { k: '求婚', line: 'private' }, { k: '訂婚', line: 'private' }, { k: '婚禮派對', line: 'private' }, { k: '周年紀念', line: 'private' },
+    { k: '驚喜派對', line: 'private' }, { k: '私人晚宴', line: 'private' },
+    { k: '場地出租', line: 'venue' }, { k: '講座課程', line: 'venue' }, { k: '品牌快閃', line: 'venue' }, { k: '異業合作', line: 'venue' },
+    { k: '其他', line: 'venue' },
+  ];
+  const typeLine = (t) => { const x = TYPES.find((y) => y.k === t); return LINES.find((l) => l.k === (x ? x.line : 'venue')); };
+  const STATUS = [
+    { k: 'inquiry', name: '詢問中', color: '#8A8F98' },
+    { k: 'quoted', name: '已報價', color: '#C9962E' },
+    { k: 'signed', name: '已簽約', color: '#2E7DBF' },
+    { k: 'prep', name: '籌備中', color: '#6B5BD2' },
+    { k: 'done', name: '活動完成', color: '#1F8A5B' },
+    { k: 'closed', name: '已結案', color: '#2B2B2B' },
+    { k: 'cancel', name: '已取消', color: '#B3261E' },
+  ];
+  const statusOf = (k) => STATUS.find((s) => s.k === k) || STATUS[0];
+  // 算進營收的狀態：簽約以後、沒取消
+  const COUNTED = ['signed', 'prep', 'done', 'closed'];
+  const counted = (ev) => COUNTED.includes(ev.status);
+
+  const PHASES = [
+    {
+      n: 1, name: '詢問接洽', from: -60, to: -45, fill: '需求單', tab: 'form', tasks: ['24 小時內回覆客戶', '填寫客戶需求單', '確認日期、人數、預算', '場勘或線上看場地'],
+    },
+    {
+      n: 2, name: '提案報價', from: -45, to: -35, fill: '報價單', tab: 'money', tasks: ['企劃提案（主題／風格／流程）', '製作報價單', '檔期保留 3 天'],
+    },
+    {
+      n: 3, name: '簽約收訂', from: -35, to: -30, fill: '合約、收款紀錄', tab: 'money', tasks: ['簽合約', '收訂金 30–50%', '建立活動檔、指派 PM'],
+    },
+    {
+      n: 4, name: '籌備規劃', from: -30, to: -14, fill: '廠商預訂、物資清單', tab: 'crew', tasks: ['主視覺設計', '預訂廠商（主持／攝影／佈置／餐飲）', '物資清點與採購', '流程表初稿'],
+    },
+    {
+      n: 5, name: '確認定案', from: -14, to: -7, fill: '流程表、排班', tab: 'rundown', tasks: ['流程表定稿', '廠商二次確認', '印刷品送印', '人力排班', '收第二期款'],
+    },
+    {
+      n: 6, name: '行前準備', from: -7, to: -1, fill: '打包清單', tab: 'supplies', tasks: ['物資打包對照清單', '行前會議／彩排', '雨天與備援方案', '客戶最終確認', '前一天佈置'],
+    },
+    {
+      n: 7, name: '活動執行', from: 0, to: 0, fill: '佈置照片、物資歸還', tab: 'photos', tasks: ['進場佈置', '照流程表場控', '拍佈置照', '撤場清點、物資歸位'],
+    },
+    {
+      n: 8, name: '結案追蹤', from: 1, to: 7, fill: '成本結算、回饋', tab: 'money', tasks: ['收尾款', '交付照片影片', '成本結算（實際 vs 預算）', '客戶回饋', '廠商評分', '照片上傳照片牆', '社群發文／邀請評論'],
+    },
+  ];
+  // 每個工作會帶到活動的哪一頁
+  const TASK_TAB = {
+    填寫客戶需求單: 'form', '確認日期、人數、預算': 'form', 製作報價單: 'money', '收訂金 30–50%': 'money', 收第二期款: 'money', 收尾款: 'money',
+    '成本結算（實際 vs 預算）': 'money', '預訂廠商（主持／攝影／佈置／餐飲）': 'crew', 廠商二次確認: 'crew', 人力排班: 'crew', 廠商評分: 'crew',
+    物資清點與採購: 'supplies', 物資打包對照清單: 'supplies', '撤場清點、物資歸位': 'supplies', 流程表初稿: 'rundown', 流程表定稿: 'rundown',
+    '照流程表場控': 'rundown', 拍佈置照: 'photos', 照片上傳照片牆: 'photos',
+  };
+
+  /* ---------- 外部資源庫 ---------- */
+  const VENDOR_CATS = [
+    { k: 'photo', name: '影像團隊', who: '攝影師、錄影師、剪輯師', target: 5, unit: '組', icon: '📷' },
+    { k: 'host', name: '主持團隊', who: '抓周、婚禮、商業主持人', target: 5, unit: '位', icon: '🎤' },
+    { k: 'decor', name: '場地佈置', who: '氣球、花藝、背板設計', target: 5, unit: '家', icon: '🎈' },
+    { k: 'food', name: '餐飲資源', who: '外燴、甜點、蛋糕、餐車', target: 5, unit: '家', icon: '🍰' },
+    { k: 'av', name: '硬體設備', who: '燈光、音響、舞台、LED', target: 3, unit: '家', icon: '🔊' },
+    { k: 'show', name: '表演團隊', who: '魔術師、小丑、樂團、DJ', target: 5, unit: '組', icon: '🎩' },
+    { k: 'crew', name: '活動人力', who: '工讀生、接待、場控', target: 10, unit: '位', icon: '🙋' },
+    { k: 'print', name: '印刷製作', who: '海報、背板、客製禮品', target: 3, unit: '家', icon: '🖨️' },
+    { k: 'venue', name: '場地資源', who: '飯店、餐廳、戶外場地', target: 10, unit: '家', icon: '🏨' },
+    { k: 'teach', name: '課程師資', who: '親子老師、手作老師、講師', target: 5, unit: '位', icon: '🧑‍🏫' },
+    { k: 'promo', name: '宣傳資源', who: 'KOL、KOC、媒體、社群', target: 10, unit: '組', icon: '📣' },
+    { k: 'pro', name: '專業支援', who: '保險、會計、法律顧問', target: 3, unit: '家', icon: '⚖️' },
+  ];
+  const vcat = (k) => VENDOR_CATS.find((c) => c.k === k) || VENDOR_CATS[0];
+  // 外包費用參考（單次預估，非正式報價）
+  const PRICE_REF = [
+    { cat: 'host', item: '抓周／派對主持人', range: '2,500～5,000' },
+    { cat: 'host', item: '商業活動主持人', range: '6,000～20,000' },
+    { cat: 'photo', item: '平面攝影師', range: '3,000～8,000' },
+    { cat: 'photo', item: '活動動態攝影', range: '6,000～15,000' },
+    { cat: 'photo', item: '短影音剪輯', range: '1,500～4,000' },
+    { cat: 'decor', item: '基礎氣球佈置', range: '3,000～8,000' },
+    { cat: 'decor', item: '客製主題佈置', range: '10,000～30,000' },
+    { cat: 'print', item: '平面主視覺設計', range: '3,000～10,000' },
+    { cat: 'crew', item: '活動工讀生', range: '220～300／小時' },
+    { cat: 'crew', item: '專業場控人員', range: '3,000～6,000／天' },
+    { cat: 'show', item: '魔術／兒童表演', range: '4,000～15,000' },
+    { cat: 'food', item: '外燴餐飲', range: '350～1,200／人' },
+    { cat: 'av', item: '基礎燈光音響', range: '5,000～20,000' },
+    { cat: 'av', item: '舞台及大型硬體', range: '20,000～100,000 以上' },
+    { cat: 'crew', item: '撤場及清潔', range: '1,500～5,000' },
+  ];
+  const CREW_STATUS = ['洽詢中', '已預訂', '已確認', '已付款'];
+
+  /* ---------- 物資、成本、員工 ---------- */
+  const SUPPLY_CATS = ['文具', '氣球佈置', '抓周道具', '派對餐具', '印刷紙品', '清潔耗材', '設備器材', '包材運輸'];
+  const COST_CATS = ['廠商外包', '人力', '場地', '餐飲', '印刷製作', '交通運費', '其他'];
+  const PAY_KINDS = ['訂金', '期款', '尾款', '追加'];
+  const PHOTO_KINDS = ['佈置', '活動', '參考', '場勘'];
+  const SCHEDULE_KINDS = [
+    { k: '場勘', color: '#C9962E' }, { k: '會議', color: '#2E7DBF' }, { k: '拍攝', color: '#B5568A' },
+    { k: '採購', color: '#6B5BD2' }, { k: '休假', color: '#8A8F98' }, { k: '其他', color: '#1F5F5B' },
+  ];
+  const DEPTS = ['經營管理', '業務開發部', '活動企劃部', '執行營運部', '品牌行銷部', '設計製作部', '行政管理部'];
+  const EMP_TYPES = ['正職', '兼職', '工讀', '外包'];
+  const SKILLS = ['主持', '攝影', '佈置', '氣球', '場控', '設計', '業務', '會計', '帶活動', '剪輯', '社群'];
+  const AVAIL = ['平日白天', '平日晚上', '假日'];
+  const PAY_TYPES = ['月薪', '時薪', '日薪', '按場'];
+  // 員工要填的資料：base 大家看得到；priv 只有本人、負責人、行政會計
+  const STAFF_FIELDS = {
+    base: [
+      { k: 'name', label: '姓名', req: true },
+      { k: 'nick', label: '暱稱／英文名' },
+      { k: 'title', label: '職稱' },
+      { k: 'dept', label: '部門', t: 'select', opts: DEPTS },
+      { k: 'empType', label: '雇用類型', t: 'select', opts: EMP_TYPES },
+      { k: 'hireDate', label: '到職日', t: 'date' },
+      { k: 'phone', label: '手機', req: true, t: 'tel' },
+      { k: 'email', label: 'Email', t: 'email' },
+      { k: 'line', label: 'LINE ID' },
+      { k: 'skills', label: '專長', t: 'multi', opts: SKILLS },
+      { k: 'avail', label: '可支援時段', t: 'multi', opts: AVAIL },
+      { k: 'certs', label: '證照' },
+      { k: 'size', label: '制服尺寸', t: 'select', opts: ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'] },
+    ],
+    priv: [
+      { k: 'idNo', label: '身分證字號', req: true },
+      { k: 'birthday', label: '生日', t: 'date', req: true },
+      { k: 'address', label: '通訊地址', req: true },
+      { k: 'emgName', label: '緊急聯絡人', req: true },
+      { k: 'emgPhone', label: '緊急聯絡人電話', req: true, t: 'tel' },
+      { k: 'emgRel', label: '關係' },
+      { k: 'payType', label: '薪資類型', t: 'select', opts: PAY_TYPES },
+      { k: 'pay', label: '薪資（元）', t: 'number' },
+      { k: 'bank', label: '薪轉銀行' },
+      { k: 'account', label: '帳號' },
+      { k: 'insured', label: '勞保健保', t: 'select', opts: ['有', '無'] },
+      { k: 'pension', label: '勞退自提 %', t: 'number' },
+    ],
+  };
+  // 員工資料填了幾成（看不到個資時只算基本資料）
+  function staffCompletion(s) {
+    const req = STAFF_FIELDS.base.filter((f) => f.req || ['line', 'skills'].includes(f.k)); // 職稱、部門由主管設定，不算在本人要填的
+    const reqP = s.priv ? STAFF_FIELDS.priv.filter((f) => f.req) : [];
+    const filled = (v) => (Array.isArray(v) ? v.length > 0 : v !== undefined && v !== null && String(v).trim() !== '');
+    const total = req.length + reqP.length;
+    const ok = req.filter((f) => filled(s[f.k])).length + reqP.filter((f) => filled(s.priv[f.k])).length;
+    const missing = [...req.filter((f) => !filled(s[f.k])), ...reqP.filter((f) => !filled(s.priv[f.k]))].map((f) => f.label);
+    return { pct: total ? Math.round((ok / total) * 100) : 100, missing };
+  }
+
+  /* ---------- 日期 ---------- */
+  const pad = (n) => String(n).padStart(2, '0');
+  // 台北的今天（不管裝置設定哪個時區）
+  const today = (now = Date.now()) => new Date(now + 8 * 3600e3).toISOString().slice(0, 10);
+  const addDays = (d, n) => { const t = new Date(`${d}T00:00:00Z`); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+  const diffDays = (a, b) => Math.round((Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86400e3);
+  const ym = (d) => String(d || '').slice(0, 7);
+  const addMonths = (m, n) => { const [y, mo] = m.split('-').map(Number); const t = new Date(Date.UTC(y, mo - 1 + n, 1)); return `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}`; };
+  const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
+  const weekday = (d) => WEEK[new Date(`${d}T00:00:00Z`).getUTCDay()];
+  const uid = (p = '') => `${p}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+
+  /* ---------- 跟期工作 ---------- */
+  // 依活動日期和範本的提前天數（lead）排出 8 階段的工作；lead 比 60 天短就等比例壓縮
+  function makeTasks(date, lead = 60, extra = []) {
+    const k = Math.min(1, Math.max(7, lead) / 60);
+    const out = [];
+    PHASES.forEach((p) => {
+      p.tasks.forEach((title, i) => {
+        let off;
+        if (p.from < 0) {
+          const from = Math.round(p.from * k); const to = Math.min(-1, Math.round(p.to * k));
+          off = Math.round(from + ((to - from) * i) / Math.max(1, p.tasks.length - 1));
+        } else if (p.n === 7) off = 0;
+        else off = Math.min(p.to, p.from + i);
+        out.push({
+          id: uid('t'), phase: p.n, title, due: addDays(date, off), done: false, tab: TASK_TAB[title] || p.tab,
+        });
+      });
+    });
+    extra.forEach((x) => out.push({
+      id: uid('t'), phase: x.phase || 4, title: x.title, due: addDays(date, x.offset || 0), done: false, tab: x.tab || '',
+    }));
+    return out.sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : a.phase - b.phase));
+  }
+  // 活動現在在哪個階段（照未完成的工作判斷；沒有工作就照日期）
+  function phaseNow(ev, d = today()) {
+    if (ev.status === 'closed') return { n: 9, name: '已結案' };
+    if (ev.status === 'cancel') return { n: 0, name: '已取消' };
+    const open = (ev.tasks || []).filter((t) => !t.done).sort((a, b) => a.phase - b.phase);
+    if (open.length) return PHASES[open[0].phase - 1];
+    const off = diffDays(d, ev.date);
+    return PHASES.find((p) => off <= p.to) || PHASES[7];
+  }
+  function taskStats(ev, d = today()) {
+    const t = ev.tasks || [];
+    const done = t.filter((x) => x.done).length;
+    const late = t.filter((x) => !x.done && x.due < d).length;
+    return { total: t.length, done, late, pct: t.length ? Math.round((done / t.length) * 100) : 0 };
+  }
+
+  /* ---------- 金額 ---------- */
+  const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
+  const sum = (arr, f) => (arr || []).reduce((s, x) => s + num(f(x)), 0);
+  // 一個物資的單價：結案時鎖定的價格優先，沒有就用物資庫現在的價格
+  const supplyCostOf = (ev, line, db) => {
+    const fixed = ev.fin && ev.fin.supplyCosts && ev.fin.supplyCosts[line.sid];
+    if (fixed !== undefined) return num(fixed);
+    const s = (db.supplies || []).find((x) => x.id === line.sid);
+    return s && s.fin ? num(s.fin.unitCost) : 0;
+  };
+  // 一場活動的錢：營收（報價 − 折扣）、各類成本、毛利、收款
+  function money(ev, db) {
+    const f = ev.fin || {};
+    const gross = sum(f.quote, (q) => num(q.qty || 1) * num(q.price));
+    const revenue = Math.max(0, gross - num(f.discount));
+    const byCat = {};
+    COST_CATS.forEach((c) => { byCat[c] = 0; });
+    (f.costs || []).forEach((c) => { const k = COST_CATS.includes(c.cat) ? c.cat : '其他'; byCat[k] += num(c.amount); });
+    // 物資只算消耗品（重複使用的道具不算進單場成本，攤提在固定成本）
+    const supplyLines = (ev.supplies || []).map((l) => {
+      const s = (db.supplies || []).find((x) => x.id === l.sid) || {};
+      const unit = supplyCostOf(ev, l, db);
+      const reuse = s.kind === '重複使用';
+      return {
+        sid: l.sid, name: s.name || l.name || '（已刪除的物資）', unit: s.unit || '', qty: num(l.qty), unitCost: unit, reuse, cost: reuse ? 0 : unit * num(l.qty),
+      };
+    });
+    const supply = sum(supplyLines, (l) => l.cost);
+    byCat.物資 = supply;
+    const cost = Object.values(byCat).reduce((a, b) => a + b, 0);
+    const paid = sum(f.pays, (p) => p.amount);
+    return {
+      gross, discount: num(f.discount), revenue, byCat, supply, supplyLines, cost, profit: revenue - cost,
+      margin: revenue ? (revenue - cost) / revenue : 0, paid, unpaid: Math.max(0, revenue - paid), budget: num(f.budget),
+    };
+  }
+  const fixedTotal = (settings) => sum(((settings || {}).fin || {}).fixed, (x) => x.amount);
+  // 一個月的月報
+  function monthReport(db, month) {
+    const evs = (db.events || []).filter((e) => ym(e.date) === month);
+    const live = evs.filter(counted);
+    const rows = live.map((e) => ({ ev: e, m: money(e, db) })).sort((a, b) => (a.ev.date < b.ev.date ? -1 : 1));
+    const revenue = sum(rows, (r) => r.m.revenue);
+    const cost = sum(rows, (r) => r.m.cost);
+    const byCat = { 物資: 0 };
+    COST_CATS.forEach((c) => { byCat[c] = 0; });
+    rows.forEach((r) => Object.keys(r.m.byCat).forEach((k) => { byCat[k] = (byCat[k] || 0) + r.m.byCat[k]; }));
+    const byType = {};
+    rows.forEach((r) => {
+      const t = r.ev.type || '其他';
+      byType[t] = byType[t] || { n: 0, revenue: 0, profit: 0 };
+      byType[t].n += 1; byType[t].revenue += r.m.revenue; byType[t].profit += r.m.profit;
+    });
+    // 物資耗用：這個月每一樣東西用了幾個、多少錢（例如原子筆 18 支）
+    const use = {};
+    rows.forEach((r) => r.m.supplyLines.forEach((l) => {
+      use[l.sid] = use[l.sid] || {
+        sid: l.sid, name: l.name, unit: l.unit, qty: 0, cost: 0, reuse: l.reuse, events: 0,
+      };
+      use[l.sid].qty += l.qty; use[l.sid].cost += l.cost; use[l.sid].events += 1;
+    }));
+    const purchases = (db.purchases || []).filter((p) => ym(p.date) === month);
+    const purchaseTotal = sum(purchases, (p) => num(p.qty) * num(p.fin && p.fin.unitCost));
+    const fixed = fixedTotal(db.settings);
+    const profit = revenue - cost;
+    const paid = sum(rows, (r) => r.m.paid);
+    return {
+      month, events: evs, rows, count: live.length, cancelled: evs.filter((e) => e.status === 'cancel').length, pending: evs.filter((e) => ['inquiry', 'quoted'].includes(e.status)).length,
+      revenue, cost, profit, margin: revenue ? profit / revenue : 0, byCat, byType,
+      use: Object.values(use).sort((a, b) => b.cost - a.cost || b.qty - a.qty), purchases, purchaseTotal, fixed, net: profit - fixed, paid, unpaid: Math.max(0, revenue - paid),
+      avgProfit: rows.length ? profit / rows.length : 0,
+    };
+  }
+  // 損益兩平：每月固定成本 ÷ 每場平均毛利
+  function breakEven(db, month, months = 3) {
+    const list = [];
+    for (let i = 0; i < months; i += 1) list.push(monthReport(db, addMonths(month, -i)));
+    const n = sum(list, (r) => r.count);
+    const avg = n ? sum(list, (r) => r.profit) / n : 0;
+    const fixed = fixedTotal(db.settings);
+    return {
+      avg, fixed, need: avg > 0 ? Math.ceil(fixed / avg) : null, sample: n,
+    };
+  }
+  // 客戶：辦過幾場、花了多少、幫我們賺了多少
+  function clientStats(db, clientId) {
+    const evs = (db.events || []).filter((e) => e.clientId === clientId).sort((a, b) => (a.date < b.date ? 1 : -1));
+    const live = evs.filter(counted);
+    const ms = live.map((e) => money(e, db));
+    return {
+      events: evs, count: live.length, spend: sum(ms, (m) => m.revenue), profit: sum(ms, (m) => m.profit), unpaid: sum(ms, (m) => m.unpaid), last: evs[0] ? evs[0].date : '',
+    };
+  }
+  // 物資：接下來 N 天的活動還要用多少（消耗品加總；重複使用的取同一天最多的量）
+  function supplyNeed(db, from, days = 30) {
+    const to = addDays(from, days);
+    const need = {};
+    const byDay = {};
+    (db.events || []).filter((e) => counted(e) && !e.stockDone && e.date >= from && e.date <= to).forEach((e) => {
+      (e.supplies || []).forEach((l) => {
+        const s = (db.supplies || []).find((x) => x.id === l.sid);
+        if (!s) return;
+        if (s.kind === '重複使用') {
+          byDay[`${l.sid}|${e.date}`] = (byDay[`${l.sid}|${e.date}`] || 0) + num(l.qty);
+        } else need[l.sid] = (need[l.sid] || 0) + num(l.qty);
+      });
+    });
+    Object.keys(byDay).forEach((k) => { const [sid] = k.split('|'); need[sid] = Math.max(need[sid] || 0, byDay[k]); });
+    return need;
+  }
+  // 外部資源庫：每一類有幾家、達標了沒、有沒有備援
+  function vendorCoverage(db) {
+    return VENDOR_CATS.map((c) => {
+      const list = (db.vendors || []).filter((v) => v.cat === c.k && v.active !== false);
+      return {
+        ...c, count: list.length, ok: list.length >= c.target, backup: list.length >= 2, pct: Math.min(100, Math.round((list.length / c.target) * 100)),
+      };
+    });
+  }
+  const vendorUses = (db, id) => (db.events || []).filter((e) => (e.crew || []).some((c) => c.vendorId === id)).length;
+
+  /* ---------- 清洗（伺服器收資料時用） ---------- */
+  const LIMITS = {
+    str: 300, text: 3000, arr: 300, photos: 200,
+  };
+  function cleanValue(v, depth = 0) {
+    if (depth > 6) return null;
+    if (v === null || v === undefined) return v;
+    if (typeof v === 'string') {
+      const max = v.length > LIMITS.str ? LIMITS.text : LIMITS.str;
+      // eslint-disable-next-line no-control-regex -- 換行、tab 以外的控制字元拿掉
+      return v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').slice(0, max);
+    }
+    if (typeof v === 'number') return Number.isFinite(v) ? Math.max(-1e10, Math.min(1e10, v)) : 0;
+    if (typeof v === 'boolean') return v;
+    if (Array.isArray(v)) return v.slice(0, LIMITS.arr).map((x) => cleanValue(x, depth + 1));
+    if (typeof v === 'object') {
+      const out = {};
+      Object.keys(v).slice(0, 120).forEach((k) => {
+        if (k === '__proto__' || k === 'constructor' || k === 'prototype') return;
+        out[k.slice(0, 60)] = cleanValue(v[k], depth + 1);
+      });
+      return out;
+    }
+    return null;
+  }
+  const ID = /^[A-Za-z0-9_-]{1,40}$/;
+  // 照片網址只接受自己的圖片或 https（不收 javascript: 之類的網址）；示範圖是 data:image/svg，比較長
+  const PHOTO_URL = /^(https:\/\/|\/event-os\/api\/img\/[a-f0-9]{32}$|local:[A-Za-z0-9_-]+$|data:image\/(jpeg|png|webp|svg\+xml);)/;
+  const okPhoto = (p) => p && typeof p.url === 'string' && p.url.length <= (p.url.startsWith('data:') ? 40000 : 1000) && PHOTO_URL.test(p.url);
+  function clean(col, rec, id) {
+    const src = rec && typeof rec === 'object' ? rec : {};
+    const photos = Array.isArray(src.photos) ? src.photos : [];
+    const out = cleanValue({ ...src, photos: undefined });
+    delete out.photos;
+    out.id = id;
+    if (col === 'events') {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(out.date || '')) out.date = today();
+      if (!STATUS.some((s) => s.k === out.status)) out.status = 'inquiry';
+      out.photos = photos.slice(0, LIMITS.photos).filter(okPhoto).map((p) => ({
+        id: String(p.id || uid('p')).slice(0, 40), url: p.url, cap: cleanValue(String(p.cap || '')), kind: PHOTO_KINDS.includes(p.kind) ? p.kind : '活動', at: cleanValue(String(p.at || '')).slice(0, 10), by: cleanValue(String(p.by || '')).slice(0, 40), ...(p.demo ? { demo: true } : {}),
+      }));
+    }
+    if (col === 'staff' && !ROLES.some((r) => r.k === out.role)) out.role = 'part';
+    if (col === 'settings' && out.perms) out.perms = normPerms(out.perms);
+    return out;
+  }
+
+  Object.assign(EOS, {
+    ROLES, MODULES, defaultPerms, normPerms, roleOf, level, can, seesMoney, seesPriv, COLS, COL_NAMES, canRead, canWrite, canDelete, redact, mergeWrite,
+    LINES, TYPES, typeLine, STATUS, statusOf, COUNTED, counted, PHASES, TASK_TAB, VENDOR_CATS, vcat, PRICE_REF, CREW_STATUS,
+    SUPPLY_CATS, COST_CATS, PAY_KINDS, PHOTO_KINDS, SCHEDULE_KINDS, DEPTS, EMP_TYPES, SKILLS, AVAIL, PAY_TYPES, STAFF_FIELDS, staffCompletion,
+    pad, today, addDays, diffDays, ym, addMonths, weekday, WEEK, uid, makeTasks, phaseNow, taskStats,
+    num, sum, money, fixedTotal, monthReport, breakEven, clientStats, supplyNeed, vendorCoverage, vendorUses, clean, cleanValue, ID,
+  });
+}(typeof globalThis !== 'undefined' ? globalThis : this));

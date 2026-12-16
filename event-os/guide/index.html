@@ -22,7 +22,7 @@ a{color:var(--teal)}
 .btn{display:inline-flex;align-items:center;gap:6px;padding:10px 18px;border-radius:12px;font-weight:700;text-decoration:none;background:#fff;color:var(--teal)}
 .btn.ghost{background:transparent;color:#fff;border:1.5px solid rgba(255,255,255,.6)}
 .toc{position:sticky;top:0;z-index:10;background:rgba(255,248,240,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
-.toc .in{max-width:960px;margin:0 auto;display:flex;gap:6px;overflow-x:auto;padding:10px 16px;scrollbar-width:none}
+.toc .in{max-width:1120px;margin:0 auto;display:flex;gap:6px;overflow-x:auto;padding:10px 16px;scrollbar-width:none}
 .toc .in::-webkit-scrollbar{display:none}
 .toc a{flex:none;text-decoration:none;color:var(--muted);font-size:14px;font-weight:700;padding:6px 12px;border-radius:99px}
 .toc a:hover,.toc a.on{background:var(--teal);color:#fff}
@@ -489,7 +489,10 @@ footer{text-align:center;font-size:14px;color:var(--muted);padding:6px 18px 36px
         links.forEach((a) => {
           const on = a.getAttribute('href') === `#${en.target.id}`;
           a.classList.toggle('on', on);
-          if (on && a.scrollIntoView) a.parentNode.scrollTo({ left: a.offsetLeft - 16, behavior: 'smooth' });
+          if (!on) return;
+          // 亮起來的那一格看不到時，才把目錄橫向捲到它在中間
+          const box = a.parentNode; const br = box.getBoundingClientRect(); const ar = a.getBoundingClientRect();
+          if (ar.left < br.left + 8 || ar.right > br.right - 8) box.scrollTo({ left: box.scrollLeft + (ar.left - br.left) - (br.width - ar.width) / 2, behavior: 'smooth' });
         });
       });
     }, { rootMargin: '-45% 0px -50% 0px' });

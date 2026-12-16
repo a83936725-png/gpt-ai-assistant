@@ -28,7 +28,7 @@
   "functions": {
     "api/**/*": {
       "maxDuration": 60,
-      "includeFiles": "{knowledge,web,mom-app,restaurant-os}/**"
+      "includeFiles": "{knowledge,web,mom-app,restaurant-os,event-os}/**"
     }
   },
   "crons": [

@@ -9,6 +9,7 @@ import { fetchVersion, getVersion } from '../utils/index.js';
 import { getStoredImage, setPublicOrigin } from '../utils/upload-image.js';
 import { createMomRouter } from '../mom-api/index.js';
 import { createRestaurantRouter } from '../restaurant-api/index.js';
+import { createEventRouter } from '../event-api/index.js';
 import instagram from '../instagram/index.js';
 import ikigai, { sendPage, servesHome } from '../web/ikigai.js';
 
@@ -52,6 +53,22 @@ app.use('/restaurant-os', (req, res, next) => {
   next();
 });
 app.use('/restaurant-os', express.static(path.join(process.cwd(), 'restaurant-os')));
+
+// 活動企劃營運系統：全公司共用一份資料的 API（掛在全域 JSON parser 之前，用它自己的大小限制）
+// + 靜態網站；測試與文件不公開。載入失敗只關掉這個 API，不影響 LINE bot 與其他服務
+let eventApi;
+try {
+  eventApi = createEventRouter();
+} catch (err) {
+  console.error('[event-api] disabled:', err && err.message);
+  eventApi = (req, res) => res.status(503).json({ ok: false, error: 'unavailable' });
+}
+app.use('/event-os/api', eventApi);
+app.use('/event-os', (req, res, next) => {
+  if (/^\/(tests|docs)(\/|$)|\.(md|cjs|mjs)$|(^|\/)\./i.test(req.path)) { res.sendStatus(404); return; }
+  next();
+});
+app.use('/event-os', express.static(path.join(process.cwd(), 'event-os')));
 
 // The customer service knowledge base, for the staff Q&A page on the expo SOP site. It holds only
 // what the bot already tells customers, so any site may read it.

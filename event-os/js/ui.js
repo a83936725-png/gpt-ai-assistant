@@ -1,0 +1,268 @@
+/* 活動企劃營運系統：畫面共用的小工具（路由、表單、編輯中的草稿、對話框、提示）。 */
+(function init(root) {
+  const EOS = root.EOS;
+  const { S } = EOS;
+  const UI = { views: {}, acts: {}, draft: null };
+  EOS.UI = UI;
+
+  /* ---------- 文字、數字、日期 ---------- */
+  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
+  const nt = (v) => `$${Math.round(EOS.num(v)).toLocaleString('en-US')}`;
+  // 單價：不是整數就留一位小數（紙杯 1.5 元、A4 0.5 元）
+  const ntu = (v) => { const n = EOS.num(v); return Number.isInteger(n) ? nt(n) : `$${n.toFixed(n < 1 ? 2 : 1).replace(/0$/, '')}`; };
+  const pct = (v) => `${(EOS.num(v) * 100).toFixed(1)}%`;
+  const md = (d) => (d ? `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}` : '');
+  const dateW = (d) => (d ? `${md(d)}（${EOS.weekday(d)}）` : '');
+  const monthName = (m) => `${m.slice(0, 4)} 年 ${Number(m.slice(5, 7))} 月`;
+  const dday = (d) => {
+    const n = EOS.diffDays(d, EOS.today());
+    if (n === 0) return '<b class="dd now">今天</b>';
+    return n > 0 ? `<b class="dd">D-${n}</b>` : `<b class="dd past">${-n} 天前</b>`;
+  };
+  Object.assign(UI, {
+    esc, nt, ntu, pct, md, dateW, monthName, dday,
+  });
+
+  /* ---------- 小元件 ---------- */
+  UI.chip = (text, color, cls = '') => `<span class="chip ${cls}" style="--c:${color || '#888'}">${esc(text)}</span>`;
+  UI.typeChip = (t) => UI.chip(t || '其他', EOS.typeLine(t).color);
+  UI.statusChip = (k) => { const s = EOS.statusOf(k); return UI.chip(s.name, s.color, 'solid'); };
+  UI.bar = (p, color) => `<div class="bar"><i style="width:${Math.max(0, Math.min(100, p))}%;${color ? `background:${color}` : ''}"></i></div>`;
+  UI.empty = (text, btn = '') => `<div class="empty"><p>${text}</p>${btn}</div>`;
+  UI.kpi = (label, value, sub = '', cls = '') => `<div class="kpi ${cls}"><span>${label}</span><b>${value}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
+  UI.stars = (n) => '★★★★★'.slice(0, EOS.num(n)) + '☆☆☆☆☆'.slice(0, 5 - EOS.num(n));
+  UI.staffName = (id) => { const s = S.get('staff', id); return s ? s.name : ''; };
+  UI.clientName = (id) => { const c = S.get('clients', id); return c ? c.name : ''; };
+  UI.vendorName = (id) => { const v = S.get('vendors', id); return v ? v.name : ''; };
+  UI.supply = (id) => S.get('supplies', id);
+  // 照片：單機模式的 local:xxx 之後再換成真正的圖
+  UI.img = (url, alt = '', cls = '') => (url && url.startsWith('local:') ? `<img class="${cls}" data-src="${esc(url)}" alt="${esc(alt)}" loading="lazy">` : `<img class="${cls}" src="${esc(url)}" alt="${esc(alt)}" loading="lazy">`);
+  UI.hydrate = () => {
+    document.querySelectorAll('img[data-src]').forEach(async (im) => {
+      const u = im.getAttribute('data-src'); im.removeAttribute('data-src');
+      im.src = await S.photoSrc(u);
+    });
+  };
+
+  /* ---------- 物件路徑（a.b.0.c） ---------- */
+  UI.getPath = (o, p) => p.split('.').reduce((x, k) => (x == null ? undefined : x[k]), o);
+  UI.setPath = (o, p, v) => {
+    const ks = p.split('.');
+    let x = o;
+    ks.slice(0, -1).forEach((k, i) => {
+      if (x[k] == null || typeof x[k] !== 'object') x[k] = /^\d+$/.test(ks[i + 1]) ? [] : {};
+      x = x[k];
+    });
+    x[ks[ks.length - 1]] = v;
+  };
+
+  /* ---------- 編輯草稿：改了還沒存，底下會出現「儲存」 ---------- */
+  // 同一筆資料重畫時保留還沒存的修改
+  UI.edit = (col, rec) => {
+    const key = `${col}:${rec.id || 'new'}`;
+    if (!UI.draft || UI.draft.key !== key || (!UI.draft.dirty && UI.draft.rev !== rec.rev)) {
+      UI.draft = {
+        key, col, rec: JSON.parse(JSON.stringify(rec)), dirty: false, rev: rec.rev,
+      };
+    }
+    return UI.draft.rec;
+  };
+  UI.dirty = () => {
+    if (!UI.draft) return;
+    UI.draft.dirty = true;
+    document.body.classList.add('has-save');
+  };
+  UI.saveDraft = async () => {
+    const d = UI.draft;
+    if (!d) return null;
+    const btn = document.querySelector('#savebar .primary');
+    if (btn) btn.disabled = true;
+    try {
+      const saved = await S.save(d.col, d.rec);
+      UI.draft = {
+        key: `${d.col}:${saved.id}`, col: d.col, rec: JSON.parse(JSON.stringify(saved)), dirty: false, rev: saved.rev,
+      };
+      document.body.classList.remove('has-save');
+      UI.toast('已儲存');
+      UI.render();
+      return saved;
+    } catch (e) {
+      UI.toast(e.message, 'err');
+      if (/最新的版本/.test(e.message)) { UI.draft = null; document.body.classList.remove('has-save'); UI.render(); }
+      return null;
+    } finally { if (btn) btn.disabled = false; }
+  };
+  UI.discard = () => { UI.draft = null; document.body.classList.remove('has-save'); UI.render(); };
+
+  // 表單欄位：f 是草稿裡的路徑；ro 唯讀
+  UI.field = (o) => {
+    const {
+      label, f, v, t = 'text', opts = [], ro, req, ph = '', w = '', hint = '', rr,
+    } = o;
+    const id = `f_${String(f).replace(/\W/g, '_')}`;
+    const common = `id="${id}" data-f="${esc(f)}"${t === 'number' ? ' data-t="n"' : ''}${rr ? ' data-rr="1"' : ''}${ro ? ' disabled' : ''}`;
+    let input;
+    if (t === 'select') {
+      const list = opts.map((x) => (typeof x === 'object' ? x : { v: x, l: x }));
+      input = `<select ${common}><option value="">${ph || '請選擇'}</option>${list.map((x) => `<option value="${esc(x.v)}"${String(x.v) === String(v == null ? '' : v) ? ' selected' : ''}>${esc(x.l)}</option>`).join('')}</select>`;
+    } else if (t === 'textarea') {
+      input = `<textarea ${common} rows="3" placeholder="${esc(ph)}">${esc(v)}</textarea>`;
+    } else if (t === 'multi') {
+      const cur = Array.isArray(v) ? v : [];
+      const list = opts.map((x) => (typeof x === 'object' ? x : { v: x, l: x }));
+      input = `<div class="multi">${list.map((x) => `<label class="pill"><input type="checkbox" data-multi="${esc(f)}" value="${esc(x.v)}"${cur.includes(x.v) ? ' checked' : ''}${ro ? ' disabled' : ''}><span>${esc(x.l)}</span></label>`).join('')}</div>`;
+    } else if (t === 'check') {
+      return `<label class="check"><input type="checkbox" ${common} data-t="b"${v ? ' checked' : ''}> ${esc(label)}</label>`;
+    } else {
+      input = `<input ${common} type="${t === 'tel' ? 'tel' : t}" value="${esc(v)}" placeholder="${esc(ph)}"${t === 'number' ? ' inputmode="decimal" step="any"' : ''}>`;
+    }
+    return `<label class="field ${w}" for="${id}"><span>${esc(label)}${req ? ' <em>*</em>' : ''}</span>${input}${hint ? `<small>${hint}</small>` : ''}</label>`;
+  };
+  // 草稿裡的欄位（自動帶入目前的值）
+  UI.ff = (rec, f, label, o = {}) => UI.field({
+    ...o, label, f, v: UI.getPath(rec, f),
+  });
+
+  /* ---------- 對話框、提示 ---------- */
+  UI.toast = (msg, kind = '') => {
+    const t = document.getElementById('toast');
+    t.textContent = msg; t.className = `show ${kind}`;
+    clearTimeout(UI.toastT);
+    UI.toastT = setTimeout(() => { t.className = ''; }, kind === 'err' ? 5000 : 2200);
+  };
+  // 表單對話框：onSubmit(資料) 回傳 false 就不關
+  UI.modal = (title, body, { onSubmit, ok = '確定', wide, cancel = '取消', danger } = {}) => {
+    const m = document.getElementById('modal');
+    m.innerHTML = `<form class="dialog${wide ? ' wide' : ''}" novalidate><header><h3>${esc(title)}</h3><button type="button" class="x" data-close aria-label="關閉">×</button></header>
+      <div class="body">${body}</div><p class="err" hidden></p>
+      <footer>${cancel ? `<button type="button" class="ghost" data-close>${cancel}</button>` : ''}${onSubmit ? `<button class="${danger ? 'danger' : 'primary'}">${ok}</button>` : ''}</footer></form>`;
+    m.classList.add('open');
+    const form = m.querySelector('form');
+    const close = () => { m.classList.remove('open'); m.innerHTML = ''; };
+    m.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', close));
+    const first = form.querySelector('input:not([type=checkbox]),select,textarea');
+    if (first) setTimeout(() => first.focus(), 30);
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const data = {};
+      form.querySelectorAll('[name]').forEach((el) => {
+        if (el.type === 'checkbox') {
+          if (el.dataset.many) { data[el.name] = data[el.name] || []; if (el.checked) data[el.name].push(el.value); } else data[el.name] = el.checked;
+        } else if (el.type === 'file') data[el.name] = el.files;
+        else data[el.name] = el.type === 'number' ? (el.value === '' ? '' : Number(el.value)) : el.value.trim();
+      });
+      const err = form.querySelector('.err');
+      const btn = form.querySelector('footer button:last-child');
+      btn.disabled = true;
+      try {
+        const r = await onSubmit(data, form);
+        if (r !== false) close();
+      } catch (ex) { err.hidden = false; err.textContent = ex.message; } finally { btn.disabled = false; }
+    });
+    return { close, form };
+  };
+  UI.confirm = (title, text, ok = '確定', danger = false) => new Promise((resolve) => {
+    let done = false;
+    const { form } = UI.modal(title, `<p>${text}</p>`, { ok, danger, onSubmit: () => { done = true; resolve(true); } });
+    form.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => { if (!done) resolve(false); }));
+  });
+  // 對話框裡的欄位（用 name）
+  UI.mf = (name, label, o = {}) => {
+    const {
+      t = 'text', v = '', opts = [], req, ph = '', w = '', hint = '',
+    } = o;
+    let input;
+    if (t === 'select') {
+      const list = opts.map((x) => (typeof x === 'object' ? x : { v: x, l: x }));
+      input = `<select name="${name}">${o.noBlank ? '' : `<option value="">${ph || '請選擇'}</option>`}${list.map((x) => `<option value="${esc(x.v)}"${String(x.v) === String(v) ? ' selected' : ''}>${esc(x.l)}</option>`).join('')}</select>`;
+    } else if (t === 'textarea') input = `<textarea name="${name}" rows="3" placeholder="${esc(ph)}">${esc(v)}</textarea>`;
+    else if (t === 'check') return `<label class="check"><input type="checkbox" name="${name}"${v ? ' checked' : ''}> ${esc(label)}</label>`;
+    else if (t === 'many') {
+      const cur = Array.isArray(v) ? v : [];
+      input = `<div class="multi">${opts.map((x) => (typeof x === 'object' ? x : { v: x, l: x })).map((x) => `<label class="pill"><input type="checkbox" name="${name}" data-many="1" value="${esc(x.v)}"${cur.includes(x.v) ? ' checked' : ''}><span>${esc(x.l)}</span></label>`).join('')}</div>`;
+    } else input = `<input name="${name}" type="${t}" value="${esc(v)}" placeholder="${esc(ph)}"${req ? ' required' : ''}${t === 'number' ? ' step="any" inputmode="decimal"' : ''}${o.attrs || ''}>`;
+    return `<label class="field ${w}"><span>${esc(label)}${req ? ' <em>*</em>' : ''}</span>${input}${hint ? `<small>${hint}</small>` : ''}</label>`;
+  };
+  UI.need = (v, msg) => { if (v === undefined || v === null || String(v).trim() === '') throw new Error(msg); return v; };
+
+  /* ---------- 匯出 ---------- */
+  UI.download = (name, text, type = 'text/plain') => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type }));
+    a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  };
+  // Excel 打開不會亂碼（前面加 BOM）
+  UI.csv = (name, rows) => {
+    const cell = (v) => { const s = String(v == null ? '' : v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+    UI.download(name, `﻿${rows.map((r) => r.map(cell).join(',')).join('\r\n')}`, 'text/csv;charset=utf-8');
+  };
+
+  /* ---------- 路由 ---------- */
+  UI.parse = () => {
+    const h = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
+    const [page = '', a = '', b = ''] = h.split('/');
+    return { page: page || 'dash', a, b };
+  };
+  UI.go = (hash) => { if (location.hash === hash) UI.render(); else location.hash = hash; };
+  UI.render = () => { if (UI.draw) UI.draw(); };
+
+  // 草稿欄位的輸入
+  function onInput(e) {
+    const el = e.target;
+    if (!UI.draft) return;
+    if (el.dataset.multi) {
+      const p = el.dataset.multi;
+      const cur = new Set(UI.getPath(UI.draft.rec, p) || []);
+      if (el.checked) cur.add(el.value); else cur.delete(el.value);
+      UI.setPath(UI.draft.rec, p, [...cur]);
+      UI.dirty();
+      return;
+    }
+    const p = el.dataset.f;
+    if (!p) return;
+    let v = el.value;
+    if (el.dataset.t === 'n') v = v === '' ? '' : Number(v);
+    if (el.dataset.t === 'b') v = el.checked;
+    UI.setPath(UI.draft.rec, p, v);
+    UI.dirty();
+    if (e.type === 'change' && (el.dataset.rr || el.tagName === 'SELECT' || el.type === 'checkbox')) UI.render();
+  }
+  UI.listen = () => {
+    document.addEventListener('input', (e) => { if (e.target.closest('#main')) onInput(e); });
+    document.addEventListener('change', (e) => { if (e.target.closest('#main') && (e.target.dataset.rr || e.target.tagName === 'SELECT' || e.target.type === 'checkbox')) onInput(e); });
+    document.addEventListener('click', (e) => {
+      const a = e.target.closest('[data-act]');
+      if (a) {
+        e.preventDefault();
+        const fn = UI.acts[a.dataset.act];
+        if (fn) Promise.resolve(fn(a, e)).catch((ex) => UI.toast(ex.message, 'err'));
+        return;
+      }
+      const g = e.target.closest('[data-go]');
+      if (g && !e.target.closest('input,select,textarea,label.check')) { e.preventDefault(); UI.go(g.dataset.go); }
+    });
+  };
+  // 陣列裡加一列、刪一列、上下移
+  UI.acts.add = (el) => {
+    const p = el.dataset.path;
+    const list = UI.getPath(UI.draft.rec, p) || [];
+    list.push(JSON.parse(el.dataset.row || '{}'));
+    UI.setPath(UI.draft.rec, p, list); UI.dirty(); UI.render();
+  };
+  UI.acts.del = (el) => {
+    const list = UI.getPath(UI.draft.rec, el.dataset.path) || [];
+    list.splice(Number(el.dataset.i), 1); UI.dirty(); UI.render();
+  };
+  UI.acts.move = (el) => {
+    const list = UI.getPath(UI.draft.rec, el.dataset.path) || [];
+    const i = Number(el.dataset.i); const j = i + Number(el.dataset.d);
+    if (j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]]; UI.dirty(); UI.render();
+  };
+  UI.acts.save = () => UI.saveDraft();
+  UI.acts.discard = () => UI.discard();
+  UI.acts.print = () => window.print();
+}(typeof globalThis !== 'undefined' ? globalThis : this));

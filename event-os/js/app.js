@@ -47,7 +47,7 @@
         const m = EOS.MODULES.find((x) => x.k === k);
         return `<a href="${href}" class="${cur === k ? 'on' : ''}"><span>${m.icon}</span>${m.name}</a>`;
       }).join('')}</div>`;
-    }).join('') + `<div class="grp foot"><a href="#/me" class="${page === 'me' ? 'on' : ''}"><span>🙂</span>我的資料</a><a href="guide/" target="_blank" rel="noopener"><span>🗂️</span>圖文彙整</a>${S.mode === 'cloud' ? '<a href="#" data-act="logout"><span>🚪</span>登出</a>' : ''}</div>`;
+    }).join('') + `<div class="grp foot"><a href="#/me" class="${page === 'me' ? 'on' : ''}"><span>🙂</span>我的資料</a><a href="guide/" target="_blank" rel="noopener"><span>🗂️</span>營運總彙整</a>${S.mode === 'cloud' ? '<a href="#" data-act="logout"><span>🚪</span>登出</a>' : ''}</div>`;
   }
 
   /* ---------- 開通、登入 ---------- */

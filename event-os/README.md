@@ -44,4 +44,4 @@
 - 前端：`event-os/`（純 HTML／CSS／JS，不用 build）。規則引擎 `js/core.js` 前後端共用。
 - 後端：`event-api/index.js`，掛在 `/event-os/api`。
 - 測試：`npx jest event-os`（規則＋API，記憶體和 Redis 兩種資料庫都跑）。
-- 圖文：`event-os/guide/`（網頁版）和 `docs/event-planning/`（PNG＋總彙整文件）。
+- 營運總彙整網站：`event-os/guide/`（定位、團隊、外部資源庫、跟期、物資成本、員工權限、流程表、財務、待辦，物資／範本／權限直接讀系統設定）；四張長圖文在同一個資料夾，PNG 與文件在 `docs/event-planning/`。

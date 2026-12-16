@@ -140,7 +140,7 @@
     const fam = S.get('templates', 'tpl-family-day');
     const per = (t) => (t && t.fin ? EOS.sum(t.fin.quote, (x) => x.qty * x.price) - EOS.sum(t.fin.costs, (x) => x.amount) : 0);
     return `<div class="page-head"><div><h2>🧭 公司藍圖</h2><p class="muted">從抓周空間轉型成活動企劃公司：定位、部門、團隊、資源、費用，一頁看完</p></div>
-      <div class="actions"><a class="btn" href="guide/" target="_blank" rel="noopener">🗂️ 圖文彙整（可下載分享）</a></div></div>
+      <div class="actions"><a class="btn" href="guide/" target="_blank" rel="noopener">🗂️ 營運總彙整（網站版）</a></div></div>
       <section class="card hero"><h3>公司定位</h3><p class="big">活動企劃 × 場地經營 × 資源整合 × 活動執行</p>
         <p>原本的抓周空間當成<b>活動基地、展示場地、客戶入口和營收來源</b>，再逐步拓展到外部活動市場。採「<b>核心團隊＋外部合作廠商</b>」的輕資產模式：訂單還沒進來以前，不先把人事成本拉高。</p></section>
       <section class="card"><h3>四大業務</h3><div class="lines">${LINES.map(([n, d, c, k]) => { const cnt = S.list('events').filter((e) => EOS.counted(e) && EOS.typeLine(e.type).k === k).length; return `<div style="--c:${c}"><b>${n}</b><p>${d}</p>${cnt ? `<small>已辦 ${cnt} 場</small>` : ''}</div>`; }).join('')}</div></section>
@@ -186,7 +186,7 @@
           ${S.hasDemo() ? '<button class="danger ghost" data-act="demoClear">清除示範資料</button>' : '<button class="ghost" data-act="demoLoad">載入示範資料</button>'}</div>` : ''}
         ${S.mode === 'local' ? `<h4>單機模式</h4><p class="muted">資料存在這台裝置的瀏覽器裡。網站接上資料庫後會自動變成雲端模式；到時候可以用「從備份還原」把這裡的資料搬上去。</p>
           <div class="row-actions">${localStorage.getItem('eos:mode') === 'local' ? '<button class="ghost" data-act="tryCloud">改回雲端模式</button>' : ''}<button class="danger ghost" data-act="wipeLocal">清除這台裝置上的資料</button></div>` : ''}</section>
-      <section class="card"><h3>關於</h3><p class="muted small">活動企劃營運系統：活動、客戶、外部資源庫、物資庫存、流程表、跟期、行事曆、月報、照片牆、員工與權限。<a href="guide/" target="_blank" rel="noopener">圖文彙整</a></p></section>`;
+      <section class="card"><h3>關於</h3><p class="muted small">活動企劃營運系統：活動、客戶、外部資源庫、物資庫存、流程表、跟期、行事曆、月報、照片牆、員工與權限。<a href="guide/" target="_blank" rel="noopener">營運總彙整</a></p></section>`;
   };
   UI.acts.backup = async () => {
     const data = await S.backup();

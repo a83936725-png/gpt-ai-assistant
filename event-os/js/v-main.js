@@ -46,7 +46,7 @@
       const be = r.fixed ? Math.min(100, Math.round((r.profit / r.fixed) * 100)) : 0;
       kpis = `<section class="kpis">${UI.kpi('本月場次', `${r.count} 場`, `洽談中 ${r.pending} 場`)}${UI.kpi('本月營收', nt(r.revenue), `未收 ${nt(r.unpaid)}`)}${UI.kpi('本月毛利', nt(r.profit), `毛利率 ${pct(r.margin)}`, r.profit >= 0 ? 'good' : 'bad')}
         ${UI.kpi('扣掉固定成本', nt(r.net), `固定成本 ${nt(r.fixed)}／月`, r.net >= 0 ? 'good' : 'bad')}</section>
-        <section class="card"><h3>本月損益兩平進度 <a class="more" href="#/reports/${m0}">看月報 →</a></h3>${UI.bar(be, be >= 100 ? '#1F8A5B' : '#E5B04B')}<p class="muted">毛利 ${nt(r.profit)} ／ 固定成本 ${nt(r.fixed)}（${be}%）${r.net < 0 ? `，還差 ${nt(-r.net)}` : '，本月已經打平 🎉'}</p></section>`;
+        <section class="card"><h3>本月損益兩平進度 <a class="more" href="#/reports/${m0}">看月報 →</a></h3>${UI.bar(be, be >= 100 ? '#4E7254' : '#C29A3C')}<p class="muted">毛利 ${nt(r.profit)} ／ 固定成本 ${nt(r.fixed)}（${be}%）${r.net < 0 ? `，還差 ${nt(-r.net)}` : '，本月已經打平'}</p></section>`;
     } else {
       const cnt = evs.filter((e) => EOS.ym(e.date) === m0 && EOS.counted(e)).length;
       kpis = `<section class="kpis">${UI.kpi('本月場次', `${cnt} 場`)}${UI.kpi('30 天內活動', `${upcoming.length} 場`)}${UI.kpi('待辦跟期', `${todo.length} 件`, `逾期 ${todo.filter((x) => x.t.due < d).length} 件`)}</section>`;
@@ -54,22 +54,25 @@
     const cov = S.can('vendors') ? EOS.vendorCoverage(S.db) : [];
     return `<div class="page-head"><div><h2>${hi}，${esc(S.me.name)}</h2><p class="muted">${esc(dateW(d))}　${esc(EOS.roleOf(S.me.role).name)}</p></div>
       <div class="actions">${canEv ? '<button class="primary" data-act="newEvent">＋ 新增活動</button>' : ''}${S.can('calendar', 2) ? `<button data-act="newSchedule" data-date="${d}">＋ 行程</button>` : ''}</div></div>
-      ${comp.pct < 100 ? `<div class="note warn">🪪 你的員工資料填了 ${comp.pct}%，還差：${esc(comp.missing.join('、'))}。<a href="#/me">去填寫 →</a></div>` : ''}
+      ${comp.pct < 100 ? `<div class="note warn">你的員工資料填了 ${comp.pct}%，還差：${esc(comp.missing.join('、'))}。<a href="#/me">去填寫 →</a></div>` : ''}
       ${S.mode === 'local' && !S.hasDemo() && !evs.length ? '<div class="note">還沒有資料。可以到「設定」載入示範資料看看，或直接「＋ 新增活動」。</div>' : ''}
       ${kpis}
       <div class="cols">
-        <section class="card"><h3>接下來 30 天的活動 <a class="more" href="#/events">全部 →</a></h3>
-          ${upcoming.length ? upcoming.slice(0, 8).map(eventCard).join('') : UI.empty('30 天內沒有活動')}</section>
         <div>
-          <section class="card"><h3>跟期待辦（7 天內）<a class="more" href="#/calendar">行事曆 →</a></h3>
-            ${todo.length ? `<ul class="todo">${todo.slice(0, 12).map(({ e, t, i }) => `<li class="${t.due < d ? 'late' : ''}">
+          <section class="card"><h3>接下來 30 天的活動 <a class="more" href="#/events">全部 →</a></h3>
+            ${upcoming.length ? upcoming.slice(0, 8).map(eventCard).join('') : UI.empty('30 天內沒有活動')}</section>
+          ${sched.length ? `<section class="card"><h3>這週行程 <a class="more" href="#/calendar">行事曆 →</a></h3><ul class="plain agenda-mini">${sched.map((x) => `<li><b>${esc(UI.md(x.date))}</b><span class="muted">${esc(x.time || '')}</span>${UI.chip(x.kind, (EOS.SCHEDULE_KINDS.find((k) => k.k === x.kind) || {}).color)}<span>${esc(x.title)}</span></li>`).join('')}</ul></section>` : ''}
+          ${cov.length ? `<section class="card"><h3>外部資源庫 <small class="muted">已有／目標</small><a class="more" href="#/vendors">去補 →</a></h3><div class="covmini">${cov.map((c) => `<a href="#/vendors/${c.k}" class="${c.ok ? 'ok' : c.backup ? '' : 'bad'}" title="${esc(c.who)}">${UI.seal(c.mark)}<b>${c.count}<small>／${c.target}</small></b><small>${esc(c.name)}</small></a>`).join('')}</div></section>` : ''}
+        </div>
+        <div>
+          <section class="card"><h3>跟期待辦 <small class="muted">七天內</small><a class="more" href="#/calendar">行事曆 →</a></h3>
+            ${todo.length ? `<ul class="todo">${todo.slice(0, 8).map(({ e, t, i }) => `<li class="${t.due < d ? 'late' : ''}">
               <label class="check"><input type="checkbox" data-act="taskDone" data-ev="${esc(e.id)}" data-i="${i}"${canEv ? '' : ' disabled'}> ${esc(t.title)}</label>
-              <a href="#/event/${esc(e.id)}/${esc(t.tab || 'tasks')}"><small>${esc(e.title)}・${esc(UI.md(t.due))}${t.due < d ? '（逾期）' : ''}</small></a></li>`).join('')}</ul>` : UI.empty('沒有要趕的工作 👍')}
+              <a href="#/event/${esc(e.id)}/${esc(t.tab || 'tasks')}"><small>${esc(e.title)}・${esc(UI.md(t.due))}${t.due < d ? '（逾期）' : ''}</small></a></li>`).join('')}</ul>
+              ${todo.length > 8 ? `<p class="muted small more-line">還有 ${todo.length - 8} 件，<a href="#/calendar">到行事曆看全部 →</a></p>` : ''}` : UI.empty('七天內沒有要趕的工作')}
           </section>
           ${S.can('supplies') ? `<section class="card"><h3>物資要補貨 <a class="more" href="#/supplies">物資庫存 →</a></h3>
-            ${low.length ? `<ul class="plain">${low.slice(0, 8).map(({ s, need: n }) => `<li><a href="#/supply/${esc(s.id)}">${esc(s.name)}</a> <span class="muted">庫存 ${EOS.num(s.stock)} ${esc(s.unit)}・安全 ${EOS.num(s.safety)}${n ? `・30 天內要用 ${n}` : ''}</span></li>`).join('')}</ul>` : UI.empty('庫存都夠 👍')}</section>` : ''}
-          ${sched.length ? `<section class="card"><h3>這週行程</h3><ul class="plain">${sched.map((x) => `<li><b>${esc(UI.md(x.date))}</b> ${esc(x.time || '')} ${UI.chip(x.kind, (EOS.SCHEDULE_KINDS.find((k) => k.k === x.kind) || {}).color)} ${esc(x.title)}</li>`).join('')}</ul></section>` : ''}
-          ${cov.length ? `<section class="card"><h3>外部資源庫 <a class="more" href="#/vendors">去補 →</a></h3><div class="covmini">${cov.map((c) => `<a href="#/vendors/${c.k}" class="${c.ok ? 'ok' : c.backup ? '' : 'bad'}" title="${esc(c.who)}">${c.icon}<b>${c.count}/${c.target}</b><small>${esc(c.name)}</small></a>`).join('')}</div></section>` : ''}
+            ${low.length ? `<ul class="plain">${low.slice(0, 8).map(({ s, need: n }) => `<li><a href="#/supply/${esc(s.id)}">${esc(s.name)}</a> <span class="muted">庫存 ${EOS.num(s.stock)} ${esc(s.unit)}・安全 ${EOS.num(s.safety)}${n ? `・30 天內要用 ${n}` : ''}</span></li>`).join('')}</ul>` : UI.empty('庫存都夠，不用補貨')}</section>` : ''}
         </div>
       </div>`;
   };
@@ -105,7 +108,7 @@
     }
     if (SHOW.task) {
       S.list('events').filter((e) => !['cancel', 'closed'].includes(e.status)).forEach((e) => (e.tasks || []).filter((t) => !t.done).forEach((t) => add(t.due, {
-        k: 'task', t: '', title: `☐ ${t.title}`, color: '#8A8F98', href: `#/event/${e.id}/tasks`, sub: e.title,
+        k: 'task', t: '', title: `☐ ${t.title}`, color: '#8C8780', href: `#/event/${e.id}/tasks`, sub: e.title,
       })));
     }
     Object.values(items).forEach((l) => l.sort((a, b) => (a.k === 'task') - (b.k === 'task') || (a.t < b.t ? -1 : 1)));
@@ -119,7 +122,7 @@
     }
     const dayList = items[pick] || [];
     const monthEvents = S.list('events').filter((e) => EOS.ym(e.date) === month && e.status !== 'cancel').sort((a, b) => (a.date < b.date ? -1 : 1));
-    return `<div class="page-head"><div><h2>📅 行事曆</h2><p class="muted">活動、行程（場勘、會議、拍攝、採購、休假）和跟期工作都在這裡</p></div>
+    return `<div class="page-head"><div><h2>行事曆</h2><p class="muted">活動、行程（場勘、會議、拍攝、採購、休假）和跟期工作都在這裡</p></div>
       <div class="actions">${S.can('events', 2) ? `<button data-act="newEvent" data-date="${pick}">＋ 活動</button>` : ''}${S.can('calendar', 2) ? `<button class="primary" data-act="newSchedule" data-date="${pick}">＋ 行程</button>` : ''}</div></div>
       <div class="calbar"><button data-go="#/calendar/${EOS.addMonths(month, -1)}">‹</button><h3>${monthName(month)}</h3><button data-go="#/calendar/${EOS.addMonths(month, 1)}">›</button>
         <button class="ghost" data-go="#/calendar">今天</button>

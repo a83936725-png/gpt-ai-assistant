@@ -49,8 +49,16 @@
   });
   function loadLocal() {
     try { local = JSON.parse(localStorage.getItem(LS_DB) || 'null'); } catch (e) { local = null; }
-    if (local) COLS.forEach((c) => { if (!Array.isArray(local[c])) local[c] = []; });
+    if (local) {
+      COLS.forEach((c) => { if (!Array.isArray(local[c])) local[c] = []; });
+      markDemoStaff(local);
+    }
     return local;
+  }
+  // 舊版單機開通時，示範員工沒標 demo，清除示範資料會留下來：名字和編號都對得上示範的才補標
+  function markDemoStaff(d) {
+    const demo = new Map(EOS.demoData().staff.map((s) => [s.id, s.name]));
+    d.staff.forEach((s) => { if (s.role !== 'owner' && !s.demo && demo.get(s.id) === s.name) s.demo = true; });
   }
   function saveLocal() {
     try { localStorage.setItem(LS_DB, JSON.stringify(local)); } catch (e) {
@@ -79,9 +87,12 @@
     local.supplies = EOS.seedSupplies();
     local.templates = EOS.seedTemplates();
     if (demo) {
+      // 示範資料每一筆都標 demo（和雲端一樣），負責人那一筆換成你自己、不算示範
       const d = EOS.demoData();
-      COLS.forEach((c) => { if (d[c]) local[c] = d[c]; });
-      if (name) local.staff[0].name = name;
+      COLS.forEach((c) => { if (d[c]) local[c] = d[c].map((r) => ({ ...r, demo: true })); });
+      const me = local.staff.find((s) => s.id === 'st-owner');
+      delete me.demo;
+      if (name) me.name = name;
     } else {
       local.staff = [{
         id: 'st-owner', name: name || '負責人', title: '負責人', dept: '經營管理', role: 'owner', empType: '正職', active: true, skills: [], avail: [], priv: {},
@@ -333,6 +344,63 @@
     await S.refresh();
   };
   S.wipeLocal = () => { localStorage.removeItem(LS_DB); localStorage.removeItem(LS_PREVIEW); local = null; S.ready = false; S.db = null; S.me = null; emit(); };
+
+  /* ---------- 單機資料搬上雲端 ----------
+   * 網站接上資料庫以前用單機模式記的資料，開通雲端時（或之後在設定）一鍵搬上去：
+   * 照片先一張一張上傳換成雲端網址（每傳好一張就記回這台裝置，中斷了再按一次會接著傳），
+   * 單機的負責人對到現在登入的負責人，再整份寫進資料庫。搬完這台裝置的單機資料改名保留，不會再問。 */
+  const LS_MOVED = `${LS_DB}:moved`;
+  const readLocalRaw = () => { try { return JSON.parse(localStorage.getItem(LS_DB) || 'null'); } catch (e) { return null; } };
+  const isLocalUrl = (u) => String(u || '').startsWith('local:');
+  S.localInfo = () => {
+    const d = readLocalRaw();
+    if (!d || !d.settings) return null;
+    if (Array.isArray(d.staff)) markDemoStaff(d);
+    const n = (c) => (Array.isArray(d[c]) ? d[c].length : 0);
+    const photos = (d.events || []).reduce((a, e) => a + (e.photos || []).filter((p) => isLocalUrl(p.url)).length, 0);
+    // 只有示範資料（加上預設的物資、範本、負責人）的話，就不用預設勾選搬上去
+    const own = ['clients', 'events', 'vendors', 'purchases', 'schedule'].some((c) => (d[c] || []).some((r) => !r.demo)) || (d.staff || []).some((s) => !s.demo && s.role !== 'owner');
+    return {
+      company: d.settings.company || '', events: n('events'), clients: n('clients'), vendors: n('vendors'), staff: n('staff'), schedule: n('schedule'), photos, own,
+    };
+  };
+  S.migrateLocal = async ({ company, onStep = () => {} } = {}) => {
+    if (S.mode !== 'cloud' || !S.me || S.me.role !== 'owner') throw new Error('要用負責人帳號登入雲端模式才能搬');
+    let d = readLocalRaw();
+    if (!d || !d.settings) throw new Error('這台裝置上沒有單機模式的資料');
+    // 1. 照片：一張一張上傳（伺服器有每小時上限，所以不同時傳）
+    const pending = (d.events || []).flatMap((e) => (e.photos || []).filter((p) => isLocalUrl(p.url)).map((p) => [e.id, p.id]));
+    await pending.reduce((chain, [eid, pid], i) => chain.then(async () => {
+      onStep(`上傳照片 ${i + 1}／${pending.length}`);
+      const ev = d.events.find((e) => e.id === eid);
+      const ph = ev && (ev.photos || []).find((p) => p.id === pid);
+      if (!ph) return;
+      const blob = await idbGet(ph.url.slice(6)).catch(() => null);
+      if (!blob) { ev.photos = ev.photos.filter((p) => p !== ph); } else {
+        const r = await api('photo', { method: 'POST', raw: blob, type: blob.type || 'image/jpeg' });
+        ph.url = r.url;
+      }
+      localStorage.setItem(LS_DB, JSON.stringify(d)); // 傳好一張記一張，斷了可以接著傳
+    }), Promise.resolve());
+    // 2. 負責人對齊：單機的負責人＝現在登入的我（活動、行程、工作的指派才接得上）
+    const mine = (d.staff || []).find((s) => s.id === S.me.id) || (d.staff || []).find((s) => s.role === 'owner');
+    if (mine && mine.id !== S.me.id) d = JSON.parse(JSON.stringify(d).split(JSON.stringify(mine.id)).join(JSON.stringify(S.me.id)));
+    const data = { ...d };
+    COLS.forEach((c) => { data[c] = Array.isArray(d[c]) ? d[c] : []; });
+    const cur = S.get('staff', S.me.id) || {};
+    const me = data.staff.find((s) => s.id === S.me.id);
+    if (me) Object.assign(me, { name: S.me.name || me.name, role: 'owner', active: true });
+    else data.staff.unshift({ ...cur, id: S.me.id, name: S.me.name, role: 'owner', active: true });
+    data.settings = { ...d.settings, company: company || (S.db && S.db.settings && S.db.settings.company) || d.settings.company };
+    // 3. 整份寫進資料庫
+    onStep('寫進資料庫');
+    await api('restore', { method: 'POST', body: { data } });
+    localStorage.setItem(LS_MOVED, localStorage.getItem(LS_DB));
+    localStorage.removeItem(LS_DB);
+    localStorage.removeItem(LS_PREVIEW);
+    await S.refresh();
+    return { photos: pending.length, staff: data.staff.filter((s) => s.id !== S.me.id && s.active !== false).length };
+  };
   S.hasDemo = () => S.mode === 'local' ? COLS.some((c) => local && local[c].some((r) => r.demo)) : !!(S.db && COLS.some((c) => S.list(c).some((r) => r.demo)));
 
   EOS.S = S;

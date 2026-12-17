@@ -25,7 +25,7 @@
       .sort((a, b) => (money ? b.st.spend - a.st.spend : 0) || (a.st.last < b.st.last ? 1 : -1));
     const all = S.list('clients').map((c) => EOS.clientStats(S.db, c.id));
     const repeat = all.filter((s) => s.count >= 2).length;
-    return `<div class="page-head"><div><h2>👨‍👩‍👧 客戶</h2><p class="muted">每位客戶辦過什麼活動、花了多少、幫我們賺了多少</p></div>
+    return `<div class="page-head"><div><h2>客戶</h2><p class="muted">每位客戶辦過什麼活動、花了多少、幫我們賺了多少</p></div>
       <div class="actions">${S.can('clients', 2) ? '<button class="primary" data-act="newClient">＋ 新增客戶</button>' : ''}<button class="ghost" data-act="clientCsv">匯出 CSV</button></div></div>
       <section class="kpis">${UI.kpi('客戶數', `${S.list('clients').length} 位`)}${UI.kpi('回頭客', `${repeat} 位`, '辦過 2 場以上')}
       ${money ? `${UI.kpi('客戶總消費', nt(EOS.sum(all, (s) => s.spend)))}${UI.kpi('未收款', nt(EOS.sum(all, (s) => s.unpaid)))}` : ''}</section>
@@ -88,24 +88,24 @@
     const list = S.list('vendors').filter((v) => (!c0 || v.cat === c0.k) && hit('vendors', `${v.name} ${v.contact} ${v.area} ${v.note} ${EOS.vcat(v.cat).name}`))
       .sort((a, b) => EOS.VENDOR_CATS.findIndex((c) => c.k === a.cat) - EOS.VENDOR_CATS.findIndex((c) => c.k === b.cat) || EOS.num(b.rating) - EOS.num(a.rating));
     const refs = EOS.PRICE_REF.filter((r) => !c0 || r.cat === c0.k);
-    return `<div class="page-head"><div><h2>🤝 外部資源庫</h2><p class="muted">12 類合作廠商，目標 ${target} 組。每個重要類別至少 2 家能互相替代，才不會被單一廠商綁住。</p></div>
+    return `<div class="page-head"><div><h2>外部資源庫</h2><p class="muted">12 類合作廠商，目標 ${target} 組。每個重要類別至少 2 家能互相替代，才不會被單一廠商綁住。</p></div>
       <div class="actions">${S.can('vendors', 2) ? `<button class="primary" data-act="newVendor" data-cat="${esc(cat || '')}">＋ 新增廠商</button>` : ''}<button class="ghost" data-act="vendorCsv">匯出 CSV</button></div></div>
       <section class="card"><h3>建置進度 ${total}/${target}</h3>${UI.bar((total / target) * 100)}
       <div class="covgrid">${cov.map((c) => `<a href="#/vendors/${c.k === cat ? '' : c.k}" class="cov${c.k === cat ? ' on' : ''}${c.ok ? ' ok' : ''}">
-        <span class="ic">${c.icon}</span><b>${esc(c.name)}</b><small>${esc(c.who)}</small>${UI.bar(c.pct, c.ok ? '#1F8A5B' : c.backup ? '#E5B04B' : '#E8735A')}
-        <span class="cnt">${c.count}/${c.target} ${esc(c.unit)}</span><span class="flag">${c.ok ? '✓ 達標' : c.backup ? '有備援' : '⚠ 缺備援'}</span></a>`).join('')}</div></section>
-      <div class="filters">${searchBox('vendors', '搜尋廠商、地區')}${c0 ? `<span class="chip solid" style="--c:#1F5F5B">${esc(c0.name)}</span> <a href="#/vendors">看全部</a>` : ''}</div>
+        <span class="ic">${UI.seal(c.mark)}</span><b>${esc(c.name)}</b><small>${esc(c.who)}</small>${UI.bar(c.pct, c.ok ? '#4E7254' : c.backup ? '#C29A3C' : '#B9533A')}
+        <span class="cnt">${c.count}/${c.target} ${esc(c.unit)}</span><span class="flag">${c.ok ? '✓ 達標' : c.backup ? '有備援' : '缺備援'}</span></a>`).join('')}</div></section>
+      <div class="filters">${searchBox('vendors', '搜尋廠商、地區')}${c0 ? `<span class="chip solid" style="--c:#2E4C6D">${esc(c0.name)}</span> <a href="#/vendors">看全部</a>` : ''}</div>
       ${list.length ? `<div class="table-wrap"><table class="tbl click"><thead><tr><th>廠商</th><th>類別</th><th>服務區域</th>${money ? '<th class="r">合作價（成本）</th><th class="r">對外售價</th><th class="r">我們賺</th>' : ''}<th>評分</th><th class="r">合作</th><th>付款</th></tr></thead><tbody>
-      ${list.map((v) => { const f = v.fin || {}; return `<tr data-go="#/vendor/${esc(v.id)}" class="${v.active === false ? 'off' : ''}"><td><b>${esc(v.name)}</b>${v.backupId ? `<br><small class="muted">備援：${esc(UI.vendorName(v.backupId))}</small>` : ''}</td><td>${EOS.vcat(v.cat).icon} ${esc(EOS.vcat(v.cat).name)}</td><td>${esc(v.area || '')}</td>
+      ${list.map((v) => { const f = v.fin || {}; return `<tr data-go="#/vendor/${esc(v.id)}" class="${v.active === false ? 'off' : ''}"><td><b>${esc(v.name)}</b>${v.backupId ? `<br><small class="muted">備援：${esc(UI.vendorName(v.backupId))}</small>` : ''}</td><td class="nowrap">${esc(EOS.vcat(v.cat).name)}</td><td>${esc(v.area || '')}</td>
         ${money ? `<td class="r">${nt(f.cost)}<small>${esc(f.unit ? `／${f.unit.replace('每', '')}` : '')}</small></td><td class="r">${f.price ? nt(f.price) : '—'}</td><td class="r">${f.price ? nt(EOS.num(f.price) - EOS.num(f.cost)) : '—'}</td>` : ''}
         <td class="stars">${UI.stars(v.rating)}</td><td class="r">${EOS.vendorUses(S.db, v.id)} 次</td><td><small>${esc(v.payTerms || '')}</small></td></tr>`; }).join('')}
       </tbody></table></div>` : UI.empty(c0 ? `「${esc(c0.name)}」還沒有廠商` : '還沒有廠商')}
       <section class="card"><h3>外包費用參考${c0 ? `（${esc(c0.name)}）` : ''} <small class="muted">單次預估，非正式報價，談價時參考</small></h3>
-      ${refs.length ? `<table class="tbl"><tbody>${refs.map((r) => `<tr><td>${esc(EOS.vcat(r.cat).icon)} ${esc(r.item)}</td><td class="r">${esc(r.range)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">這一類還沒有參考價</p>'}
+      ${refs.length ? `<table class="tbl"><tbody>${refs.map((r) => `<tr><td>${esc(r.item)}</td><td class="r">${esc(r.range)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">這一類還沒有參考價</p>'}
       <p class="muted small">每家廠商要記：合作價格、對外售價、作品集、服務區域、付款方式、取消條款、備援廠商。</p></section>`;
   };
   UI.acts.newVendor = (el) => {
-    UI.modal('新增廠商', `<div class="grid2">${UI.mf('name', '廠商名稱', { req: true })}${UI.mf('cat', '類別', { t: 'select', v: el.dataset.cat || 'photo', noBlank: true, opts: EOS.VENDOR_CATS.map((c) => ({ v: c.k, l: `${c.icon} ${c.name}（${c.who}）` })) })}
+    UI.modal('新增廠商', `<div class="grid2">${UI.mf('name', '廠商名稱', { req: true })}${UI.mf('cat', '類別', { t: 'select', v: el.dataset.cat || 'photo', noBlank: true, opts: EOS.VENDOR_CATS.map((c) => ({ v: c.k, l: `${c.name}（${c.who}）` })) })}
       ${UI.mf('contact', '聯絡人')}${UI.mf('phone', '電話', { t: 'tel' })}${UI.mf('area', '服務區域', { ph: '台中、中部、全台' })}${UI.mf('line', 'LINE')}
       ${S.money() ? `${UI.mf('cost', '合作價格（我們付的）', { t: 'number' })}${UI.mf('price', '對外售價（賣客戶的）', { t: 'number' })}` : ''}</div>`, {
       ok: '新增',
@@ -129,7 +129,7 @@
     const same = S.list('vendors').filter((x) => x.cat === v.cat && x.id !== v.id).map((x) => ({ v: x.id, l: x.name }));
     const evs = S.list('events').filter((e) => (e.crew || []).some((c) => c.vendorId === id)).sort((a, b) => (a.date < b.date ? 1 : -1));
     const ref = EOS.PRICE_REF.filter((r) => r.cat === v.cat);
-    return `<div class="page-head"><div><p class="crumbs"><a href="#/vendors">外部資源庫</a> › <a href="#/vendors/${esc(v.cat)}">${esc(EOS.vcat(v.cat).name)}</a> ›</p><h2>${EOS.vcat(v.cat).icon} ${esc(v.name)}</h2><p class="stars">${UI.stars(v.rating)}　合作 ${evs.length} 次</p></div></div>
+    return `<div class="page-head"><div><p class="crumbs"><a href="#/vendors">外部資源庫</a> › <a href="#/vendors/${esc(v.cat)}">${esc(EOS.vcat(v.cat).name)}</a> ›</p><h2>${esc(v.name)}</h2><p class="stars">${UI.stars(v.rating)}　合作 ${evs.length} 次</p></div></div>
       <section class="card"><h3>廠商資料</h3><div class="grid3">
         ${UI.ff(v, 'name', '廠商名稱', { ro, req: true })}${UI.ff(v, 'cat', '類別', { t: 'select', opts: EOS.VENDOR_CATS.map((c) => ({ v: c.k, l: c.name })), ro })}${UI.ff(v, 'rating', '評分', { t: 'select', opts: [5, 4, 3, 2, 1].map((n) => ({ v: n, l: `${'★'.repeat(n)} ${n}` })), ro })}
         ${UI.ff(v, 'contact', '聯絡人', { ro })}${UI.ff(v, 'phone', '電話', { t: 'tel', ro })}${UI.ff(v, 'line', 'LINE', { ro })}
@@ -158,7 +158,7 @@
     const tabs = [['stock', '庫存'], ['use', '每月耗用'], ...(S.money() ? [['buy', '進貨紀錄']] : [])];
     if (!tabs.some(([k]) => k === tab)) tab = 'stock';
     const body = tab === 'use' ? supplyUse(m) : tab === 'buy' ? supplyBuy() : supplyStock();
-    return `<div class="page-head"><div><h2>📦 物資庫存</h2><p class="muted">文具、氣球、餐具、道具…每一樣有多少、放哪裡、每場用掉多少，細到原子筆</p></div>
+    return `<div class="page-head"><div><h2>物資庫存</h2><p class="muted">文具、氣球、餐具、道具…每一樣有多少、放哪裡、每場用掉多少，細到原子筆</p></div>
       <div class="actions">${S.can('supplies', 2) ? '<button class="primary" data-act="newSupply">＋ 新增物資</button>' : ''}${S.can('supplies', 2) && S.money() ? '<button data-act="buySupply">＋ 進貨</button>' : ''}</div></div>
       <nav class="tabs">${tabs.map(([k, l]) => `<a href="#/supplies/${k}" class="${k === tab ? 'on' : ''}">${l}</a>`).join('')}</nav>${body}`;
   };
@@ -175,7 +175,7 @@
       ${cats.map((c) => `<section class="card"><h3>${esc(c)}</h3><div class="table-wrap"><table class="tbl click"><thead><tr><th>物資</th><th>類型</th><th class="r">庫存</th><th class="r">安全庫存</th><th class="r">30 天內要用</th><th>狀態</th>${money ? '<th class="r">單價</th>' : ''}<th>放哪裡</th>${ed ? '<th></th>' : ''}</tr></thead><tbody>
         ${list.filter((s) => s.cat === c).map((s) => {
     const n = need[s.id] || 0; const st = EOS.num(s.stock);
-    const state = n > st ? '<span class="chip solid" style="--c:#B3261E">不夠用</span>' : st < EOS.num(s.safety) ? '<span class="chip solid" style="--c:#C9962E">要補貨</span>' : '<span class="chip" style="--c:#1F8A5B">足夠</span>';
+    const state = n > st ? '<span class="chip solid" style="--c:#A8342F">不夠用</span>' : st < EOS.num(s.safety) ? '<span class="chip solid" style="--c:#A57F2C">要補貨</span>' : '<span class="chip" style="--c:#4E7254">足夠</span>';
     return `<tr data-go="#/supply/${esc(s.id)}"><td><b>${esc(s.name)}</b></td><td><small>${esc(s.kind)}</small></td><td class="r"><b>${st}</b> ${esc(s.unit)}</td><td class="r">${EOS.num(s.safety)}</td><td class="r">${n || ''}</td><td>${state}</td>
       ${money ? `<td class="r">${UI.ntu((s.fin || {}).unitCost)}</td>` : ''}<td><small>${esc(s.place || '')}</small></td>${ed ? `<td class="nowrap"><button class="small ghost" data-act="countSupply" data-id="${esc(s.id)}">盤點</button>${money ? `<button class="small ghost" data-act="buySupply" data-id="${esc(s.id)}">進貨</button>` : ''}</td>` : ''}</tr>`;
   }).join('')}</tbody></table></div></section>`).join('') || UI.empty('沒有符合的物資')}`;
@@ -287,7 +287,7 @@
   UI.views.templates = () => {
     const money = S.money();
     const list = S.list('templates');
-    return `<div class="page-head"><div><h2>🧩 活動範本</h2><p class="muted">把常賣的方案存成範本：新增活動時自動帶入需求單、物資清單、流程表、報價、成本和跟期工作</p></div>
+    return `<div class="page-head"><div><h2>活動範本</h2><p class="muted">把常賣的方案存成範本：新增活動時自動帶入需求單、物資清單、流程表、報價、成本和跟期工作</p></div>
       <div class="actions">${S.can('templates', 2) ? '<button class="primary" data-act="newTemplate">＋ 新增範本</button>' : ''}</div></div>
       <div class="tplgrid">${list.map((t) => {
     const q = money && t.fin ? EOS.sum(t.fin.quote, (x) => EOS.num(x.qty) * EOS.num(x.price)) : 0;

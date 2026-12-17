@@ -366,6 +366,18 @@ export function createEventRouter({
     data.settings = await store.getJson(SETTINGS);
     res.json({ ok: true, data });
   }));
+  // 一次寫太多，Upstash 會拒絕（單一請求有大小上限）：每批約 300KB 以內，依序寫
+  async function writeBatches(key, entries, max = 300000) {
+    const batches = [];
+    let cur = []; let size = 0;
+    entries.forEach((e) => {
+      const n = e[0].length + JSON.stringify(e[1]).length;
+      if (cur.length && size + n > max) { batches.push(cur); cur = []; size = 0; }
+      cur.push(e); size += n;
+    });
+    if (cur.length) batches.push(cur);
+    await batches.reduce((p, b) => p.then(() => store.hsetManyJson(key, b)), Promise.resolve());
+  }
   router.post('/restore', h(async (req, res) => {
     const a = await who(req);
     ownerOnly(a);
@@ -375,7 +387,7 @@ export function createEventRouter({
       await Promise.all(COLS.map(async (c) => {
         const list = (Array.isArray(d[c]) ? d[c] : []).slice(0, MAX_RECORDS).filter((r) => r && EOS.ID.test(String(r.id || '')));
         await store.del(col(c));
-        await store.hsetManyJson(col(c), list.map((r) => [r.id, { ...plain(EOS.clean(c, r, r.id)), rev: (r.rev || 0) + 1 }]));
+        await writeBatches(col(c), list.map((r) => [r.id, { ...plain(EOS.clean(c, r, r.id)), rev: (r.rev || 0) + 1 }]));
       }));
       // 還原完一定還有我（負責人）
       if (!(await store.hgetJson(col('staff'), a.viewer.id))) await store.hsetJson(col('staff'), a.viewer.id, { ...a.staff, role: 'owner', active: true });

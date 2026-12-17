@@ -6,8 +6,8 @@
     esc, nt, pct, dateW, monthName,
   } = UI;
   // 圖表顏色：驗證過的預設色盤第 1、2 格（營收、毛利），一個系列的長條用第 1 格
-  const C1 = '#257de0';
-  const C2 = '#f47230';
+  const C1 = '#2E4C6D';
+  const C2 = '#B9533A';
 
   /* ---------- 月報 ---------- */
   UI.views.reports = (m) => {
@@ -31,8 +31,8 @@
     const cats = Object.entries(r.byCat).filter(([, v]) => v).sort((a, b) => b[1] - a[1]);
     const types = Object.entries(r.byType).sort((a, b) => b[1].revenue - a[1].revenue);
     const fixedRows = ((S.db.settings.fin || {}).fixed || []);
-    return `<div class="page-head"><div><h2>📊 月報財務</h2><p class="muted">每個月辦了幾場、賺多少、錢花在哪、物資用掉多少；扣掉固定成本才是真的賺</p></div>
-      <div class="actions"><button class="ghost" data-act="reportCsv" data-m="${month}">匯出本月明細 CSV</button><button class="ghost" data-act="print">🖨️ 列印</button></div></div>
+    return `<div class="page-head"><div><h2>月報財務</h2><p class="muted">每個月辦了幾場、賺多少、錢花在哪、物資用掉多少；扣掉固定成本才是真的賺</p></div>
+      <div class="actions"><button class="ghost" data-act="reportCsv" data-m="${month}">匯出本月明細 CSV</button><button class="ghost" data-act="print">列印</button></div></div>
       <div class="calbar"><button data-go="#/reports/${EOS.addMonths(month, -1)}">‹</button><h3>${monthName(month)}</h3><button data-go="#/reports/${EOS.addMonths(month, 1)}">›</button><button class="ghost" data-go="#/reports">本月</button></div>
       <section class="kpis">${UI.kpi('場次', `${r.count} 場`, `洽談中 ${r.pending}・取消 ${r.cancelled}`)}${UI.kpi('營收', nt(r.revenue), `已收 ${nt(r.paid)}・未收 ${nt(r.unpaid)}`)}
         ${UI.kpi('變動成本', nt(r.cost), `每場平均 ${nt(r.count ? r.cost / r.count : 0)}`)}${UI.kpi('毛利', nt(r.profit), `毛利率 ${pct(r.margin)}`, r.profit >= 0 ? 'good' : 'bad')}
@@ -79,7 +79,7 @@
     if (G.kind) items = items.filter((x) => x.p.kind === G.kind);
     if (G.q) items = items.filter((x) => `${x.e.title} ${x.p.cap} ${(x.e.form || {}).theme || ''}`.includes(G.q));
     items.sort((a, b) => (a.e.date < b.e.date ? 1 : -1));
-    return `<div class="page-head"><div><h2>🖼️ 照片牆</h2><p class="muted">每一場的佈置長什麼樣子：給客戶挑風格、給同事參考。照片在活動頁的「照片」上傳。</p></div></div>
+    return `<div class="page-head"><div><h2>照片牆</h2><p class="muted">每一場的佈置長什麼樣子：給客戶挑風格、給同事參考。照片在活動頁的「照片」上傳。</p></div></div>
       <div class="filters"><select data-g="type"><option value="">全部類型</option>${types.map((t) => `<option${G.type === t ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>
         <select data-g="kind"><option value="">全部照片</option>${EOS.PHOTO_KINDS.map((k) => `<option${G.kind === k ? ' selected' : ''}>${k}</option>`).join('')}</select>
         <input type="search" data-g="q" placeholder="搜尋主題、活動" value="${esc(G.q)}"><span class="muted">${items.length} 張</span></div>
@@ -103,10 +103,10 @@
 
   /* ---------- 公司藍圖 ---------- */
   const LINES = [
-    ['親子家庭活動', '抓周、收涎、性別揭曉、生日派對、親子聚會、家庭紀念日、兒童課程', '#E8735A', 'family'],
-    ['企業商業活動', '品牌發表會、開幕活動、VIP 客戶活動、企業家庭日、員工團建、尾牙春酒、記者會', '#1F5F5B', 'biz'],
-    ['私人客製活動', '求婚、訂婚、婚禮派對、周年紀念、驚喜派對、私人晚宴、主題聚會', '#B5568A', 'private'],
-    ['場地及異業合作', '場地出租、攝影棚出租、講座、手作課程、品牌快閃、產品體驗、媽媽社群／親子品牌合作', '#C9962E', 'venue'],
+    ['親子家庭活動', '抓周、收涎、性別揭曉、生日派對、親子聚會、家庭紀念日、兒童課程', '#B9533A', 'family'],
+    ['企業商業活動', '品牌發表會、開幕活動、VIP 客戶活動、企業家庭日、員工團建、尾牙春酒、記者會', '#2E4C6D', 'biz'],
+    ['私人客製活動', '求婚、訂婚、婚禮派對、周年紀念、驚喜派對、私人晚宴、主題聚會', '#7D4F68', 'private'],
+    ['場地及異業合作', '場地出租、攝影棚出租、講座、手作課程、品牌快閃、產品體驗、媽媽社群／親子品牌合作', '#A57F2C', 'venue'],
   ];
   const DEPT = [
     ['業務開發部', '客戶開發、需求訪談、報價成交', '負責人兼任'], ['活動企劃部', '創意提案、預算、流程、時程', '1 人'],
@@ -139,17 +139,17 @@
     const zz = S.get('templates', 'tpl-zz');
     const fam = S.get('templates', 'tpl-family-day');
     const per = (t) => (t && t.fin ? EOS.sum(t.fin.quote, (x) => x.qty * x.price) - EOS.sum(t.fin.costs, (x) => x.amount) : 0);
-    return `<div class="page-head"><div><h2>🧭 公司藍圖</h2><p class="muted">從抓周空間轉型成活動企劃公司：定位、部門、團隊、資源、費用，一頁看完</p></div>
-      <div class="actions"><a class="btn" href="guide/" target="_blank" rel="noopener">🗂️ 營運總彙整（網站版）</a></div></div>
+    return `<div class="page-head"><div><h2>公司藍圖</h2><p class="muted">從抓周空間轉型成活動企劃公司：定位、部門、團隊、資源、費用，一頁看完</p></div>
+      <div class="actions"><a class="btn" href="guide/" target="_blank" rel="noopener">營運總彙整（網站版）</a></div></div>
       <section class="card hero"><h3>公司定位</h3><p class="big">活動企劃 × 場地經營 × 資源整合 × 活動執行</p>
         <p>原本的抓周空間當成<b>活動基地、展示場地、客戶入口和營收來源</b>，再逐步拓展到外部活動市場。採「<b>核心團隊＋外部合作廠商</b>」的輕資產模式：訂單還沒進來以前，不先把人事成本拉高。</p></section>
       <section class="card"><h3>四大業務</h3><div class="lines">${LINES.map(([n, d, c, k]) => { const cnt = S.list('events').filter((e) => EOS.counted(e) && EOS.typeLine(e.type).k === k).length; return `<div style="--c:${c}"><b>${n}</b><p>${d}</p>${cnt ? `<small>已辦 ${cnt} 場</small>` : ''}</div>`; }).join('')}</div></section>
       <div class="cols"><section class="card"><h3>六大職能部門 <small class="muted">（不代表要聘六個部門，初期由少數人兼任）</small></h3><table class="tbl"><thead><tr><th>部門</th><th>負責</th><th>初期配置</th><th>目前</th></tr></thead><tbody>
         ${DEPT.map(([n, d, p]) => `<tr><td><b>${n}</b></td><td>${d}</td><td>${p}</td><td><small>${esc((staffBy[n] || []).join('、'))}</small></td></tr>`).join('')}</tbody></table></section>
         <section class="card"><h3>核心團隊 <small class="muted">（台中活動企劃月薪約 32,000～45,000）</small></h3><table class="tbl"><thead><tr><th>人員</th><th class="r">每月預估薪資</th><th>優先</th></tr></thead><tbody>
-        ${TEAM.map(([n, s, p]) => `<tr><td>${n}</td><td class="r">${s}</td><td>${UI.chip(p, p === '必須' ? '#1F5F5B' : p === '第二階段' ? '#C9962E' : '#8A8F98')}</td></tr>`).join('')}</tbody></table>
+        ${TEAM.map(([n, s, p]) => `<tr><td>${n}</td><td class="r">${s}</td><td>${UI.chip(p, p === '必須' ? '#2E4C6D' : p === '第二階段' ? '#A57F2C' : '#8C8780')}</td></tr>`).join('')}</tbody></table>
         <p class="note">初期只聘兩位正職，加上老闆共三人，其他依活動規模調配。</p></section></div>
-      ${cov.length ? `<section class="card"><h3>外部資源庫 <a class="more" href="#/vendors">管理 →</a></h3><div class="covmini">${cov.map((c) => `<a href="#/vendors/${c.k}" class="${c.ok ? 'ok' : c.backup ? '' : 'bad'}">${c.icon}<b>${c.count}/${c.target}</b><small>${esc(c.name)}</small></a>`).join('')}</div>
+      ${cov.length ? `<section class="card"><h3>外部資源庫 <a class="more" href="#/vendors">管理 →</a></h3><div class="covmini">${cov.map((c) => `<a href="#/vendors/${c.k}" class="${c.ok ? 'ok' : c.backup ? '' : 'bad'}">${UI.seal(c.mark)}<b>${c.count}/${c.target}</b><small>${esc(c.name)}</small></a>`).join('')}</div>
         <p class="muted small">每家都要記：合作價格、對外售價、作品集、服務區域、付款方式、取消條款、備援廠商。每個重要類別至少 2 家能替代。</p></section>` : ''}
       ${money ? `<div class="cols"><section class="card"><h3>一次性投入 <small class="muted">（已有場地與抓周設備，估算區間）</small></h3><table class="tbl"><tbody>
         ${ONCE.map(([n, a, b]) => `<tr><td>${n}</td><td class="r">${nt(a)}～${nt(b)}</td></tr>`).join('')}</tbody><tfoot><tr class="tot"><td>總計</td><td class="r">${nt(EOS.sum(ONCE, (x) => x[1]))}～${nt(EOS.sum(ONCE, (x) => x[2]))}</td></tr></tfoot></table>
@@ -160,7 +160,7 @@
         <li>企業家庭日每場毛利約 <b>${nt(per(fam))}</b> → 每月約 <b>${per(fam) ? Math.ceil(fixedSum / per(fam)) : '—'} 場</b></li>
         ${be && be.sample ? `<li>照實際資料（近 3 個月 ${be.sample} 場，平均毛利 ${nt(be.avg)}）→ 每月要 <b>${be.need} 場</b></li>` : ''}</ul></section></div>` : ''}
       <section class="card"><h3>成長三階段</h3><div class="stages">${STAGES.map(([w, t, d], i) => `<div><b class="pn">${i + 1}</b><h4>${w}・${t}</h4><p>${d}</p></div>`).join('')}</div></section>
-      <section class="card"><h3>圖文彙整</h3><div class="guides">${[['resources.html', '🤝', '外部資源庫'], ['timeline.html', '🗓️', '活動企劃跟期'], ['team.html', '🪪', '團隊、部門與權限'], ['blueprint.html', '🧭', '公司建置總彙整']].map(([f, i, n]) => `<a href="guide/${f}" target="_blank" rel="noopener"><span>${i}</span>${n}</a>`).join('')}</div></section>`;
+      <section class="card"><h3>圖文彙整</h3><div class="guides">${[['resources.html', '外', '外部資源庫'], ['timeline.html', '活', '活動企劃跟期'], ['team.html', '團', '團隊、部門與權限'], ['blueprint.html', '公', '公司建置總彙整']].map(([f, i, n]) => `<a href="guide/${f}" target="_blank" rel="noopener">${UI.seal(i)}${n}</a>`).join('')}</div></section>`;
   };
 
   /* ---------- 設定 ---------- */
@@ -169,8 +169,8 @@
     const s = UI.edit('settings', S.db.settings);
     const money = S.money();
     const fixed = (s.fin && s.fin.fixed) || [];
-    return `<div class="page-head"><div><h2>⚙️ 設定</h2><p class="muted">${S.mode === 'cloud' ? '☁️ 雲端模式：全公司共用一份資料' : '💻 單機模式：資料只存在這台裝置'}</p></div>
-      <div class="actions"><a class="btn" href="#/perms">🔐 權限分配</a></div></div>
+    return `<div class="page-head"><div><h2>設定</h2><p class="muted">${S.mode === 'cloud' ? '雲端模式：全公司共用一份資料' : '單機模式：資料只存在這台裝置'}</p></div>
+      <div class="actions"><a class="btn" href="#/perms">權限分配</a></div></div>
       <section class="card"><h3>公司資料</h3><div class="grid2">${UI.ff(s, 'company', '公司名稱', { ro })}${UI.ff(s, 'taxId', '統一編號', { ro })}${UI.ff(s, 'phone', '電話', { ro })}${UI.ff(s, 'address', '地址', { ro })}</div></section>
       ${money ? `<section class="card"><h3>每月固定成本 <small class="muted">（月報的淨利、損益兩平用這個算）</small></h3><div class="table-wrap"><table class="tbl edit"><tbody>
         ${fixed.map((x, i) => `<tr><td>${UI.field({ f: `fin.fixed.${i}.name`, v: x.name, ro, label: '' })}</td><td class="n">${UI.field({
@@ -179,14 +179,46 @@
         <tfoot><tr class="tot"><td>合計</td><td class="r">${nt(EOS.sum(fixed, (x) => x.amount))}</td><td></td></tr></tfoot></table></div>
         ${ro ? '' : '<button class="ghost small" data-act="add" data-path="fin.fixed" data-row=\'{"name":"","amount":0}\'>＋ 一項</button>'}</section>` : ''}
       ${ro ? '' : '<p class="muted small">改完按畫面下方的「儲存」。</p>'}
-      <section class="card"><h3>資料</h3><div class="row-actions">
-        ${S.me.role === 'owner' ? '<button data-act="backup">⬇️ 下載完整備份（JSON）</button><label class="btn ghost">⬆️ 從備份還原<input type="file" id="restoreIn" accept="application/json,.json" hidden></label>' : ''}
-        <button class="ghost" data-act="evCsv">活動 CSV</button>${S.can('clients') ? '<button class="ghost" data-act="clientCsv">客戶 CSV</button>' : ''}${S.can('vendors') ? '<button class="ghost" data-act="vendorCsv">廠商 CSV</button>' : ''}</div>
+      ${migrateCard()}
+      <section class="card"><h3>資料匯出</h3>
+        <p class="muted">「全部資料表」把客戶、活動、報價、成本、收款、物資、流程表、跟期、照片、廠商、員工、行程拆成 22 張表（CSV），表和表之間用編號串起來，附一份欄位說明。要搬進任何資料庫、Google 試算表、Airtable、Notion 都能直接匯入。只會匯出你看得到的部分。</p>
+        <div class="row-actions"><button class="primary" data-act="exportAll">下載全部資料表（ZIP）</button>
+        ${S.me.role === 'owner' ? '<button data-act="backup">下載完整備份（JSON）</button><label class="btn ghost">從備份還原<input type="file" id="restoreIn" accept="application/json,.json" hidden></label>' : ''}</div>
+        <p class="muted small">單張表：<button class="link" data-act="evCsv">活動</button>${S.can('clients') ? '・<button class="link" data-act="clientCsv">客戶</button>' : ''}${S.can('vendors') ? '・<button class="link" data-act="vendorCsv">廠商</button>' : ''}</p></section>
+      ${S.me.role === 'owner' || S.mode === 'local' ? `<section class="card"><h3>資料管理</h3>
         ${S.me.role === 'owner' ? `<h4>示範資料</h4><p class="muted">示範的活動、客戶、廠商、員工都有標記，可以一鍵清掉，不會動到你自己輸入的資料。</p><div class="row-actions">
           ${S.hasDemo() ? '<button class="danger ghost" data-act="demoClear">清除示範資料</button>' : '<button class="ghost" data-act="demoLoad">載入示範資料</button>'}</div>` : ''}
-        ${S.mode === 'local' ? `<h4>單機模式</h4><p class="muted">資料存在這台裝置的瀏覽器裡。網站接上資料庫後會自動變成雲端模式；到時候可以用「從備份還原」把這裡的資料搬上去。</p>
-          <div class="row-actions">${localStorage.getItem('eos:mode') === 'local' ? '<button class="ghost" data-act="tryCloud">改回雲端模式</button>' : ''}<button class="danger ghost" data-act="wipeLocal">清除這台裝置上的資料</button></div>` : ''}</section>
+        ${S.mode === 'local' ? `<h4>單機模式</h4><p class="muted">資料存在這台裝置的瀏覽器裡。網站接上資料庫後會自動變成雲端模式，開通時可以一鍵把這台裝置的資料（含照片）搬上去，不用重打。換裝置前記得先下載備份。</p>
+          <div class="row-actions">${localStorage.getItem('eos:mode') === 'local' ? '<button class="ghost" data-act="tryCloud">改回雲端模式</button>' : ''}<button class="danger ghost" data-act="wipeLocal">清除這台裝置上的資料</button></div>` : ''}</section>` : ''}
       <section class="card"><h3>關於</h3><p class="muted small">活動企劃營運系統：活動、客戶、外部資源庫、物資庫存、流程表、跟期、行事曆、月報、照片牆、員工與權限。<a href="guide/" target="_blank" rel="noopener">營運總彙整</a></p></section>`;
+  };
+  // 這台裝置還有單機模式的資料（雲端模式、負責人）→ 可以搬上來
+  function migrateCard() {
+    if (S.mode !== 'cloud' || S.me.role !== 'owner') return '';
+    const li = S.localInfo();
+    if (!li) return '';
+    return `<section class="card accent"><h3>這台裝置上還有單機模式的資料</h3>
+      <p>${esc(li.company || '（未命名）')}：活動 ${li.events} 場、客戶 ${li.clients} 位、廠商 ${li.vendors} 家、員工 ${li.staff} 位、行程 ${li.schedule} 筆${li.photos ? `、照片 ${li.photos} 張` : ''}。</p>
+      <p class="muted small">搬上雲端會<b>取代</b>雲端現在的資料（建議先下載完整備份）。照片會一張一張上傳，中斷了再按一次會接著傳。</p>
+      <div class="row-actions"><button class="primary" data-act="migrate">搬上雲端</button></div></section>`;
+  }
+  UI.acts.migrate = async (el) => {
+    if (!(await UI.confirm('把這台裝置的資料搬上雲端', '雲端現在的資料會被這台裝置的單機資料<b>整個取代</b>。確定嗎？', '搬上雲端', true))) return;
+    UI.draft = null;
+    const label = el.textContent;
+    el.disabled = true;
+    try {
+      const r = await S.migrateLocal({ onStep: (t) => { el.textContent = t; } });
+      UI.toast(`已搬上雲端${r.photos ? `（含 ${r.photos} 張照片）` : ''}。${r.staff ? '請到「員工資料」幫同事設 PIN，他們才能登入。' : ''}`);
+    } catch (ex) { UI.toast(`搬到一半停下來了：${ex.message}。資料還在這台裝置，可以再按一次接著搬。`, 'err'); el.disabled = false; el.textContent = label; }
+  };
+  UI.acts.exportAll = async () => {
+    const backup = S.me.role === 'owner' ? await S.backup() : null;
+    const settings = S.db.settings || {};
+    const files = EOS.exportFiles(S.db, {
+      money: S.money(), priv: S.priv(), origin: location.origin, company: settings.company, date: EOS.today(), backup,
+    });
+    UI.download(`${settings.company || '活動企劃'}-資料表-${EOS.today()}.zip`, EOS.zip(files), 'application/zip');
   };
   UI.acts.backup = async () => {
     const data = await S.backup();

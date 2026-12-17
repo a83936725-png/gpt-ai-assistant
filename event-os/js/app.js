@@ -24,13 +24,15 @@
     const role = EOS.roleOf(S.me.role);
     const company = (S.db.settings && S.db.settings.company) || '活動企劃公司';
     let preview = '';
-    if (S.mode === 'local') {
-      const opts = S.list('staff').filter((s) => s.active !== false).map((s) => `<option value="${esc(s.id)}"${s.id === S.me.id ? ' selected' : ''}>${esc(s.name)}（${esc(EOS.roleOf(s.role).name)}）</option>`).join('');
-      preview = `<label class="preview" title="單機模式可以用不同同事的身分看看，確認權限設得對不對">👀 用誰的身分看<select id="previewSel">${opts}</select></label>`;
+    // 只有自己一個人時不用切換身分；預覽中一定要留著，才切得回來
+    const others = S.list('staff').filter((s) => s.active !== false);
+    if (S.mode === 'local' && (others.length > 1 || S.isPreview())) {
+      const opts = others.map((s) => `<option value="${esc(s.id)}"${s.id === S.me.id ? ' selected' : ''}>${esc(s.name)}（${esc(EOS.roleOf(s.role).name)}）</option>`).join('');
+      preview = `<label class="preview" title="單機模式可以用不同同事的身分看看，確認權限設得對不對">用誰的身分看<select id="previewSel">${opts}</select></label>`;
     }
-    top.innerHTML = `<button class="burger" data-act="nav" aria-label="打開選單">☰</button>
-      <a class="brand" href="#/"><span class="logo">🎈</span><b>${esc(company)}</b><small>活動企劃營運系統</small></a>
-      ${S.mode === 'local' ? '<span class="mode" title="資料只存在這台裝置">單機模式</span>' : ''}
+    top.innerHTML = `<button class="burger" data-act="nav" aria-label="打開選單"><i></i><i></i><i></i></button>
+      <a class="brand" href="#/">${UI.seal(company.slice(0, 1))}<b>${esc(company)}</b><small>活動企劃營運系統</small></a>
+      ${S.mode === 'local' ? '<span class="mode" title="資料只存在這台裝置">單機</span>' : ''}
       ${preview}
       <a class="me" href="#/me"><span class="avatar">${esc((me.name || '?').slice(0, 1))}</span><span><b>${esc(me.name)}</b><small>${esc(role.name)}</small></span></a>`;
     const sel = document.getElementById('previewSel');
@@ -45,39 +47,46 @@
       if (!vis.length) return '';
       return `<div class="grp"><h4>${group}</h4>${vis.map(([k, href]) => {
         const m = EOS.MODULES.find((x) => x.k === k);
-        return `<a href="${href}" class="${cur === k ? 'on' : ''}"><span>${m.icon}</span>${m.name}</a>`;
+        return `<a href="${href}" class="${cur === k ? 'on' : ''}">${m.name}</a>`;
       }).join('')}</div>`;
-    }).join('') + `<div class="grp foot"><a href="#/me" class="${page === 'me' ? 'on' : ''}"><span>🙂</span>我的資料</a><a href="guide/" target="_blank" rel="noopener"><span>🗂️</span>營運總彙整</a>${S.mode === 'cloud' ? '<a href="#" data-act="logout"><span>🚪</span>登出</a>' : ''}</div>`;
+    }).join('') + `<div class="grp foot"><a href="#/me" class="${page === 'me' ? 'on' : ''}">我的資料</a><a href="guide/" target="_blank" rel="noopener">營運總彙整 <small>↗</small></a>${S.mode === 'cloud' ? '<a href="#" data-act="logout">登出</a>' : ''}</div>`;
   }
 
   /* ---------- 開通、登入 ---------- */
   function setupView() {
     const local = S.mode === 'local';
     const why = S.error === 'no_database'
-      ? '<p class="note warn">網站還沒接上資料庫，所以先用<b>單機模式</b>：資料只存在這台裝置。接上 Vercel 的資料庫（Upstash Redis）並重新部署後，就會變成全公司共用的雲端模式。</p>'
+      ? '<p class="note warn">網站還沒接上資料庫，所以先用<b>單機模式</b>：資料只存在這台裝置。接上 Vercel 的資料庫（Upstash Redis）並重新部署後，就會變成全公司共用的雲端模式，到時候這台裝置的資料可以一鍵搬上去。</p>'
       : '';
+    const li = !local ? S.localInfo() : null;
+    const move = li ? `<div class="move full"><p><b>這台裝置上有單機模式的資料</b>：${esc(li.company || '（未命名）')}，活動 ${li.events} 場、客戶 ${li.clients} 位、廠商 ${li.vendors} 家、員工 ${li.staff} 位${li.photos ? `、照片 ${li.photos} 張` : ''}。</p>
+      ${UI.mf('migrate', '開通後把這些資料搬上雲端（照片一起上傳）', { t: 'check', v: li.own })}</div>` : '';
     return `<div class="auth"><div class="card">
-      <h1>🎈 活動企劃營運系統</h1>
-      <p class="lead">活動、客戶、外部資源庫、物資庫存（細到原子筆）、流程表、跟期、行事曆、月報、照片牆、員工與權限，一個地方管。</p>
+      <div class="intro">${UI.seal('企')}<p class="eyebrow">EVENT PLANNING OFFICE</p><h1>活動企劃<br>營運系統</h1>
+      <p class="lead">活動、客戶、外部資源庫、物資庫存（細到原子筆）、流程表、跟期、行事曆、月報、照片牆、員工與權限，一個地方管。</p></div>
+      <div class="side">
       ${why}
       ${local ? '<p class="note">單機模式：資料存在這台裝置的瀏覽器裡，換手機或清除瀏覽器資料會不見，記得到「設定」下載備份。</p>' : '<p class="note">第一次使用：建立公司和負責人帳號。之後同事用「名字＋PIN」登入。</p>'}
       <form id="setupForm" class="grid2">
-        ${UI.mf('company', '公司名稱', { v: '', ph: '例如：小日子活動企劃', req: true })}
+        ${move}
+        ${UI.mf('company', '公司名稱', { v: li ? li.company : '', ph: '例如：小日子活動企劃', req: true })}
         ${UI.mf('name', '負責人名字', { ph: '你的名字', req: true })}
         ${local ? '' : UI.mf('pin', '登入 PIN（4–8 位數字）', { t: 'password', attrs: ' inputmode="numeric" autocomplete="new-password"', req: true })}
         ${!local && S.config && S.config.setupKey ? UI.mf('key', '開通碼', { hint: '部署時設定的 EVENT_SETUP_KEY' }) : ''}
-        <div class="full">${UI.mf('demo', '先放示範資料（16 場活動、10 位客戶、22 家廠商、5 位員工），之後可以一鍵清除', { t: 'check', v: true })}</div>
+        <div class="full demo-opt"${li && li.own ? ' hidden' : ''}>${UI.mf('demo', '先放示範資料（16 場活動、10 位客戶、22 家廠商、5 位員工），之後可以一鍵清除', { t: 'check', v: !li || !li.own })}</div>
         <p class="err full" hidden></p>
         <button class="primary full big">開始使用</button>
       </form>
       ${!local ? '<p class="small">只是想先看看？<a href="#" data-act="trylocal">用單機模式試用</a></p>' : ''}
-    </div></div>`;
+    </div></div></div>`;
   }
   function loginView() {
     const list = (S.config && S.config.staff) || [];
+    const company = (S.config && S.config.company) || '活動企劃營運系統';
     return `<div class="auth"><div class="card">
-      <h1>🎈 ${esc((S.config && S.config.company) || '活動企劃營運系統')}</h1>
-      <p class="lead">選你的名字，輸入 PIN 登入。</p>
+      <div class="intro">${UI.seal(company.slice(0, 1))}<p class="eyebrow">EVENT PLANNING OFFICE</p><h1>${esc(company)}</h1>
+      <p class="lead">活動企劃營運系統</p></div>
+      <div class="side"><p class="lead">選你的名字，輸入 PIN 登入。</p>
       <form id="loginForm">
         <label class="field"><span>我是</span><select name="sid">${list.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}　${esc(s.title || '')}</option>`).join('')}</select></label>
         ${UI.mf('pin', 'PIN', { t: 'password', attrs: ' inputmode="numeric" autocomplete="current-password"', req: true })}
@@ -85,7 +94,7 @@
         <button class="primary big">登入</button>
       </form>
       <p class="small">忘記 PIN：請負責人或行政會計到「員工資料」幫你重設。</p>
-    </div></div>`;
+    </div></div></div>`;
   }
   function bindAuth() {
     const sf = document.getElementById('setupForm');
@@ -99,15 +108,28 @@
       const btn = form.querySelector('button');
       btn.disabled = true; err.hidden = true;
       try {
+        let moved = null;
         if (sf) {
+          const mig = form.querySelector('[name=migrate]');
+          const migrate = !!(mig && mig.checked);
+          const company = String(fd.get('company') || '').trim();
           await S.setup({
-            company: String(fd.get('company') || '').trim(), name: String(fd.get('name') || '').trim(), pin: fd.get('pin'), key: fd.get('key') || '', demo: !!form.querySelector('[name=demo]').checked,
+            company, name: String(fd.get('name') || '').trim(), pin: fd.get('pin'), key: fd.get('key') || '', demo: !migrate && !!form.querySelector('[name=demo]').checked,
           });
+          if (migrate) moved = await S.migrateLocal({ company, onStep: (t) => { btn.textContent = t; } });
         } else await S.login(fd.get('sid'), fd.get('pin'));
         location.hash = '#/';
         UI.render();
-      } catch (ex) { err.hidden = false; err.textContent = ex.message; } finally { btn.disabled = false; }
+        if (moved) UI.toast(`已開通，單機資料搬上雲端了${moved.photos ? `（含 ${moved.photos} 張照片）` : ''}。${moved.staff ? '請到「員工資料」幫同事設 PIN。' : ''}`);
+      } catch (ex) {
+        err.hidden = false;
+        err.textContent = S.ready && S.loggedIn() ? `已開通，但搬資料時停下來了：${ex.message}。資料還在這台裝置，到「設定」可以再搬一次。` : ex.message;
+        if (S.ready && S.loggedIn()) { location.hash = '#/settings'; UI.render(); UI.toast(err.textContent, 'err'); }
+      } finally { btn.disabled = false; }
     });
+    const mig = form.querySelector('[name=migrate]');
+    const demo = form.querySelector('.demo-opt');
+    if (mig && demo) mig.addEventListener('change', () => { demo.hidden = mig.checked; });
   }
 
   /* ---------- 換頁 ---------- */
@@ -130,7 +152,7 @@
     else {
       try { html = view(a, b); } catch (e) { console.error(e); html = UI.empty(`這一頁出了點問題：${esc(e.message)}`); }
     }
-    if (S.isPreview()) html = `<div class="note preview-note">👀 你正在用「${esc(S.me.name)}（${esc(EOS.roleOf(S.me.role).name)}）」的身分預覽。<a href="#" data-act="unpreview">回到負責人</a></div>${html}`;
+    if (S.isPreview()) html = `<div class="note preview-note">你正在用「${esc(S.me.name)}（${esc(EOS.roleOf(S.me.role).name)}）」的身分預覽。<a href="#" data-act="unpreview">回到負責人</a></div>${html}`;
     main.innerHTML = html;
     document.body.classList.toggle('has-save', !!(UI.draft && UI.draft.dirty));
     UI.hydrate();

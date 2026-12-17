@@ -141,10 +141,10 @@
 
   /* ---------- 活動類型、狀態、跟期 ---------- */
   const LINES = [
-    { k: 'family', name: '親子家庭', color: '#E8735A' },
-    { k: 'biz', name: '企業商業', color: '#1F5F5B' },
-    { k: 'private', name: '私人客製', color: '#B5568A' },
-    { k: 'venue', name: '場地合作', color: '#C9962E' },
+    { k: 'family', name: '親子家庭', color: '#B9533A' },
+    { k: 'biz', name: '企業商業', color: '#2E4C6D' },
+    { k: 'private', name: '私人客製', color: '#7D4F68' },
+    { k: 'venue', name: '場地合作', color: '#A57F2C' },
   ];
   const TYPES = [
     { k: '抓周', line: 'family' }, { k: '收涎', line: 'family' }, { k: '性別揭曉', line: 'family' }, { k: '生日派對', line: 'family' },
@@ -158,13 +158,13 @@
   ];
   const typeLine = (t) => { const x = TYPES.find((y) => y.k === t); return LINES.find((l) => l.k === (x ? x.line : 'venue')); };
   const STATUS = [
-    { k: 'inquiry', name: '詢問中', color: '#8A8F98' },
-    { k: 'quoted', name: '已報價', color: '#C9962E' },
-    { k: 'signed', name: '已簽約', color: '#2E7DBF' },
-    { k: 'prep', name: '籌備中', color: '#6B5BD2' },
-    { k: 'done', name: '活動完成', color: '#1F8A5B' },
-    { k: 'closed', name: '已結案', color: '#2B2B2B' },
-    { k: 'cancel', name: '已取消', color: '#B3261E' },
+    { k: 'inquiry', name: '詢問中', color: '#8C8780' },
+    { k: 'quoted', name: '已報價', color: '#A57F2C' },
+    { k: 'signed', name: '已簽約', color: '#2F6E7A' },
+    { k: 'prep', name: '籌備中', color: '#6A5D8E' },
+    { k: 'done', name: '活動完成', color: '#4E7254' },
+    { k: 'closed', name: '已結案', color: '#2B2926' },
+    { k: 'cancel', name: '已取消', color: '#A8342F' },
   ];
   const statusOf = (k) => STATUS.find((s) => s.k === k) || STATUS[0];
   // 算進營收的狀態：簽約以後、沒取消
@@ -207,18 +207,18 @@
 
   /* ---------- 外部資源庫 ---------- */
   const VENDOR_CATS = [
-    { k: 'photo', name: '影像團隊', who: '攝影師、錄影師、剪輯師', target: 5, unit: '組', icon: '📷' },
-    { k: 'host', name: '主持團隊', who: '抓周、婚禮、商業主持人', target: 5, unit: '位', icon: '🎤' },
-    { k: 'decor', name: '場地佈置', who: '氣球、花藝、背板設計', target: 5, unit: '家', icon: '🎈' },
-    { k: 'food', name: '餐飲資源', who: '外燴、甜點、蛋糕、餐車', target: 5, unit: '家', icon: '🍰' },
-    { k: 'av', name: '硬體設備', who: '燈光、音響、舞台、LED', target: 3, unit: '家', icon: '🔊' },
-    { k: 'show', name: '表演團隊', who: '魔術師、小丑、樂團、DJ', target: 5, unit: '組', icon: '🎩' },
-    { k: 'crew', name: '活動人力', who: '工讀生、接待、場控', target: 10, unit: '位', icon: '🙋' },
-    { k: 'print', name: '印刷製作', who: '海報、背板、客製禮品', target: 3, unit: '家', icon: '🖨️' },
-    { k: 'venue', name: '場地資源', who: '飯店、餐廳、戶外場地', target: 10, unit: '家', icon: '🏨' },
-    { k: 'teach', name: '課程師資', who: '親子老師、手作老師、講師', target: 5, unit: '位', icon: '🧑‍🏫' },
-    { k: 'promo', name: '宣傳資源', who: 'KOL、KOC、媒體、社群', target: 10, unit: '組', icon: '📣' },
-    { k: 'pro', name: '專業支援', who: '保險、會計、法律顧問', target: 3, unit: '家', icon: '⚖️' },
+    { k: 'photo', name: '影像團隊', who: '攝影師、錄影師、剪輯師', target: 5, unit: '組', mark: '影', icon: '📷' },
+    { k: 'host', name: '主持團隊', who: '抓周、婚禮、商業主持人', target: 5, unit: '位', mark: '主', icon: '🎤' },
+    { k: 'decor', name: '場地佈置', who: '氣球、花藝、背板設計', target: 5, unit: '家', mark: '飾', icon: '🎈' },
+    { k: 'food', name: '餐飲資源', who: '外燴、甜點、蛋糕、餐車', target: 5, unit: '家', mark: '食', icon: '🍰' },
+    { k: 'av', name: '硬體設備', who: '燈光、音響、舞台、LED', target: 3, unit: '家', mark: '音', icon: '🔊' },
+    { k: 'show', name: '表演團隊', who: '魔術師、小丑、樂團、DJ', target: 5, unit: '組', mark: '演', icon: '🎩' },
+    { k: 'crew', name: '活動人力', who: '工讀生、接待、場控', target: 10, unit: '位', mark: '人', icon: '🙋' },
+    { k: 'print', name: '印刷製作', who: '海報、背板、客製禮品', target: 3, unit: '家', mark: '印', icon: '🖨️' },
+    { k: 'venue', name: '場地資源', who: '飯店、餐廳、戶外場地', target: 10, unit: '家', mark: '場', icon: '🏨' },
+    { k: 'teach', name: '課程師資', who: '親子老師、手作老師、講師', target: 5, unit: '位', mark: '師', icon: '🧑‍🏫' },
+    { k: 'promo', name: '宣傳資源', who: 'KOL、KOC、媒體、社群', target: 10, unit: '組', mark: '宣', icon: '📣' },
+    { k: 'pro', name: '專業支援', who: '保險、會計、法律顧問', target: 3, unit: '家', mark: '專', icon: '⚖️' },
   ];
   const vcat = (k) => VENDOR_CATS.find((c) => c.k === k) || VENDOR_CATS[0];
   // 外包費用參考（單次預估，非正式報價）
@@ -247,8 +247,8 @@
   const PAY_KINDS = ['訂金', '期款', '尾款', '追加'];
   const PHOTO_KINDS = ['佈置', '活動', '參考', '場勘'];
   const SCHEDULE_KINDS = [
-    { k: '場勘', color: '#C9962E' }, { k: '會議', color: '#2E7DBF' }, { k: '拍攝', color: '#B5568A' },
-    { k: '採購', color: '#6B5BD2' }, { k: '休假', color: '#8A8F98' }, { k: '其他', color: '#1F5F5B' },
+    { k: '場勘', color: '#A57F2C' }, { k: '會議', color: '#2F6E7A' }, { k: '拍攝', color: '#7D4F68' },
+    { k: '採購', color: '#6A5D8E' }, { k: '休假', color: '#8C8780' }, { k: '其他', color: '#2E4C6D' },
   ];
   const DEPTS = ['經營管理', '業務開發部', '活動企劃部', '執行營運部', '品牌行銷部', '設計製作部', '行政管理部'];
   const EMP_TYPES = ['正職', '兼職', '工讀', '外包'];

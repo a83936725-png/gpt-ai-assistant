@@ -9,7 +9,7 @@
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   }[c]));
-  const nt = (v) => `$${Math.round(EOS.num(v)).toLocaleString('en-US')}`;
+  const nt = (v) => { const n = Math.round(EOS.num(v)); return `${n < 0 ? '−' : ''}$${Math.abs(n).toLocaleString('en-US')}`; };
   // 單價：不是整數就留一位小數（紙杯 1.5 元、A4 0.5 元）
   const ntu = (v) => { const n = EOS.num(v); return Number.isInteger(n) ? nt(n) : `$${n.toFixed(n < 1 ? 2 : 1).replace(/0$/, '')}`; };
   const pct = (v) => `${(EOS.num(v) * 100).toFixed(1)}%`;
@@ -27,6 +27,8 @@
 
   /* ---------- 小元件 ---------- */
   UI.chip = (text, color, cls = '') => `<span class="chip ${cls}" style="--c:${color || '#888'}">${esc(text)}</span>`;
+  // 印章風的小方塊（一個字），代替圖示
+  UI.seal = (t, color) => `<span class="seal"${color ? ` style="--c:${color}"` : ''} aria-hidden="true">${esc(String(t || '').slice(0, 1))}</span>`;
   UI.typeChip = (t) => UI.chip(t || '其他', EOS.typeLine(t).color);
   UI.statusChip = (k) => { const s = EOS.statusOf(k); return UI.chip(s.name, s.color, 'solid'); };
   UI.bar = (p, color) => `<div class="bar"><i style="width:${Math.max(0, Math.min(100, p))}%;${color ? `background:${color}` : ''}"></i></div>`;
@@ -196,8 +198,7 @@
   };
   // Excel 打開不會亂碼（前面加 BOM）
   UI.csv = (name, rows) => {
-    const cell = (v) => { const s = String(v == null ? '' : v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-    UI.download(name, `﻿${rows.map((r) => r.map(cell).join(',')).join('\r\n')}`, 'text/csv;charset=utf-8');
+    UI.download(name, EOS.toCsv(rows), 'text/csv;charset=utf-8');
   };
 
   /* ---------- 路由 ---------- */

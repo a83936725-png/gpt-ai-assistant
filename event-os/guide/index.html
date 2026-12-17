@@ -6,101 +6,119 @@
 <title>活動企劃公司｜營運總彙整</title>
 <meta name="description" content="活動企劃公司的完整規劃：定位、業務線、組織、外部資源庫、活動跟期、物資成本、員工權限、流程表與行事曆、財務、營運系統。">
 <style>
-:root{--cream:#FFF8F0;--coral:#E8735A;--teal:#1F5F5B;--teal-soft:#E3EFEC;--gold:#E5B04B;--gold-soft:#FBF0D6;--ink:#2B2B2B;--muted:#6B6259;--line:#EADFD2;--soft:#FCF8F3;--accent:#257de0;--grey:#CDC6BC}
+:root{--cream:#F5F2EB;--paper:#FFFEFB;--coral:#B9533A;--teal:#2E4C6D;--teal-soft:#E7ECF1;--gold:#A57F2C;--gold-soft:#F4ECDA;--ink:#2B2926;--muted:#7A736A;--line:#E4DED2;--line2:#D3CBBC;--soft:#FAF7F1;--accent:#2E4C6D;--grey:#CFC7B8;--serif:"Noto Serif TC","Source Han Serif TC","Songti TC","Hiragino Mincho ProN","PMingLiU",serif}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth;scroll-padding-top:64px}
-body{margin:0;font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;background:var(--cream);color:var(--ink);line-height:1.7;font-size:16px;-webkit-font-smoothing:antialiased}
-a{color:var(--teal)}
-.hero{background:var(--teal);color:#fff;padding:52px 24px 46px;position:relative;overflow:hidden}
-.hero::before{content:"";position:absolute;right:-70px;top:-90px;width:260px;height:260px;border-radius:50%;background:var(--coral)}
-.hero::after{content:"";position:absolute;right:120px;bottom:-80px;width:150px;height:150px;border-radius:50%;background:var(--gold)}
-.hero .in{max-width:960px;margin:0 auto;position:relative;z-index:1}
-.hero small{display:inline-block;background:rgba(255,255,255,.14);padding:4px 14px;border-radius:99px;font-weight:700;letter-spacing:.08em;font-size:13px}
-.hero h1{font-size:clamp(34px,7vw,56px);font-weight:900;margin:12px 0 6px;line-height:1.15}
-.hero p{margin:0;font-size:clamp(16px,2.6vw,19px);opacity:.94;max-width:640px}
-.btns{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
-.btn{display:inline-flex;align-items:center;gap:6px;padding:10px 18px;border-radius:12px;font-weight:700;text-decoration:none;background:#fff;color:var(--teal)}
-.btn.ghost{background:transparent;color:#fff;border:1.5px solid rgba(255,255,255,.6)}
-.toc{position:sticky;top:0;z-index:10;background:rgba(255,248,240,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
-.toc .in{max-width:1120px;margin:0 auto;display:flex;gap:6px;overflow-x:auto;padding:10px 16px;scrollbar-width:none}
+body{margin:0;font-family:"Noto Sans TC","PingFang TC","Hiragino Sans","Microsoft JhengHei",sans-serif;background:var(--cream);color:var(--ink);line-height:1.8;font-size:16px;letter-spacing:.02em;-webkit-font-smoothing:antialiased}
+a{color:var(--teal);text-underline-offset:3px}
+:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.hero{padding:72px 24px 48px;border-bottom:1px solid var(--line2)}
+.hero .in{max-width:960px;margin:0 auto;display:grid;grid-template-columns:auto 1fr;column-gap:28px;align-items:start}
+.hero .seal{grid-row:span 4;width:64px;height:64px;border-radius:4px;background:var(--coral);color:#FFFDF8;display:grid;place-items:center;font:700 32px/1 var(--serif);margin-top:6px;box-shadow:inset 0 0 0 3px var(--coral),inset 0 0 0 4px rgba(255,255,255,.4)}
+.hero small{display:block;color:var(--muted);letter-spacing:.3em;font-size:12px}
+.hero h1{font:600 clamp(34px,6vw,52px)/1.3 var(--serif);margin:10px 0 14px;letter-spacing:.16em}
+.hero p{margin:0;font-size:clamp(15px,2.4vw,17px);color:#4A4640;max-width:640px;line-height:1.95}
+.btns{display:flex;flex-wrap:wrap;gap:10px;margin-top:26px}
+.btn{display:inline-flex;align-items:center;gap:6px;padding:10px 22px;border-radius:3px;text-decoration:none;background:var(--teal);color:#fff;letter-spacing:.1em;font-size:15px;border:1px solid var(--teal)}
+.btn:hover{background:#243D59}
+.btn.ghost{background:transparent;color:var(--ink);border-color:var(--line2)}
+.btn.ghost:hover{border-color:var(--ink)}
+.toc{position:sticky;top:0;z-index:10;background:rgba(245,242,235,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--line2)}
+.toc .in{max-width:1120px;margin:0 auto;display:flex;gap:2px;overflow-x:auto;padding:0 16px;scrollbar-width:none}
 .toc .in::-webkit-scrollbar{display:none}
-.toc a{flex:none;text-decoration:none;color:var(--muted);font-size:14px;font-weight:700;padding:6px 12px;border-radius:99px}
-.toc a:hover,.toc a.on{background:var(--teal);color:#fff}
-main{max-width:960px;margin:0 auto;padding:8px 16px 40px}
-.sec{background:#fff;border-radius:20px;padding:30px 32px;margin:20px 0;box-shadow:0 2px 0 var(--line),0 10px 24px rgba(43,43,43,.05)}
-.sec h2{display:flex;align-items:center;gap:12px;font-size:25px;font-weight:900;margin:0 0 6px;line-height:1.3}
-.sec h2 .no{flex:none;width:38px;height:38px;border-radius:11px;background:var(--coral);color:#fff;display:grid;place-items:center;font-size:15px}
-.sec h3{font-size:18px;margin:26px 0 6px}
-.lead{font-size:17px;margin:4px 0 12px}
+.toc a{flex:none;text-decoration:none;color:var(--muted);font-size:14px;padding:13px 12px 11px;border-bottom:2px solid transparent;letter-spacing:.08em}
+.toc a:hover{color:var(--ink)}
+.toc a.on{color:var(--ink);border-bottom-color:var(--teal);font-weight:600}
+main{max-width:960px;margin:0 auto;padding:12px 16px 40px}
+.sec{background:var(--paper);border:1px solid var(--line);border-radius:4px;padding:36px 40px;margin:24px 0}
+.sec h2{display:flex;align-items:baseline;gap:16px;font:600 26px/1.35 var(--serif);margin:0 0 12px;letter-spacing:.08em;padding-bottom:14px;border-bottom:1px solid var(--ink)}
+.sec h2 .no{flex:none;font:600 15px/1 var(--serif);color:var(--coral);letter-spacing:.1em}
+.sec h3{font:600 18px/1.5 var(--serif);margin:30px 0 8px;letter-spacing:.06em}
+.lead{font-size:16.5px;margin:12px 0 14px;line-height:1.95}
 .muted{color:var(--muted)}
-.small{font-size:14px}
-.tw{overflow-x:auto;margin:12px 0;border:1px solid var(--line);border-radius:14px}
-table{border-collapse:collapse;width:100%;font-size:15px}
+.small{font-size:13.5px}
+.tw{overflow-x:auto;margin:12px 0;border-top:1px solid var(--ink2,#4A4640)}
+table{border-collapse:collapse;width:100%;font-size:14.5px}
 th,td{padding:9px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
-tr:last-child td{border-bottom:0}
-th{background:var(--soft);font-weight:700;white-space:nowrap;font-size:14px}
+th{font-weight:500;white-space:nowrap;font-size:12.5px;color:var(--muted);letter-spacing:.12em;border-bottom:1px solid var(--line2)}
 td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 td.c,th.c{text-align:center;white-space:nowrap}
 td.nw{white-space:nowrap}
-td b{font-weight:700}
-tfoot td{font-weight:800;background:var(--soft)}
-.chip{display:inline-block;padding:1px 9px;border-radius:99px;font-size:13px;font-weight:700;white-space:nowrap}
+td b{font-weight:600}
+tfoot td{font-weight:600;border-top:1px solid var(--ink);background:transparent}
+.chip{display:inline-block;padding:0 8px;border-radius:2px;font-size:12.5px;white-space:nowrap;line-height:21px;letter-spacing:.04em}
 .chip.e{background:var(--teal);color:#fff}
-.chip.v{background:var(--gold-soft);color:#7A5A12}
-.chip.x{color:#B9B1A7;font-weight:400}
-.chip.req{background:#FCE6DF;color:#B0452D}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:16px 0 6px}
-.kpi{border:1px solid var(--line);border-radius:16px;padding:14px 16px;background:var(--soft)}
-.kpi b{display:block;font-size:24px;font-weight:900;color:var(--teal);line-height:1.3}
-.kpi span{font-size:14px;color:var(--muted)}
-.note{background:var(--gold-soft);border-radius:14px;padding:12px 16px;font-size:15px;margin:14px 0}
-.chart{border:1px solid var(--line);border-radius:16px;padding:18px 18px 12px;margin:16px 0}
-.chart h4{font-size:17px;margin:0;line-height:1.4}
-.chart .sub{color:var(--muted);font-size:13.5px;margin:2px 0 12px}
-.crow{display:grid;grid-template-columns:var(--lw,170px) minmax(0,1fr) var(--vw,150px);align-items:center;column-gap:12px;min-height:32px;font-size:14.5px}
-.crow .lab{line-height:1.35}
-.crow .val{font-size:13.5px;font-variant-numeric:tabular-nums;color:var(--muted);line-height:1.35}
+.chip.v{border:1px solid #D9C79E;color:#7D5F1E;background:#FBF6EA}
+.chip.x{color:#B2AA9C}
+.chip.req{border:1px solid #E2BFB4;color:#9E4330}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin:20px 0 8px;border-top:1px solid var(--ink);border-bottom:1px solid var(--line2)}
+.kpis{overflow:hidden}
+.kpi{padding:14px 18px;box-shadow:-1px 0 var(--line),0 -1px var(--line)}
+.kpi b{display:block;font:600 24px/1.4 var(--serif);color:var(--ink)}
+.kpi span{font-size:13px;color:var(--muted);letter-spacing:.06em}
+.note{background:var(--soft);border:1px solid var(--line);border-left:3px solid var(--gold);border-radius:2px;padding:12px 18px;font-size:14.5px;margin:16px 0}
+.chart{border-top:1px solid var(--line2);padding:20px 0 8px;margin:20px 0}
+.chart h4{font:600 17px/1.5 var(--serif);margin:0;letter-spacing:.04em}
+.chart .sub{color:var(--muted);font-size:13px;margin:4px 0 14px}
+.crow{display:grid;grid-template-columns:var(--lw,170px) minmax(0,1fr) var(--vw,150px);align-items:center;column-gap:12px;min-height:32px;font-size:14px}
+.crow .lab{line-height:1.4}
+.crow .val{font-size:13px;font-variant-numeric:tabular-nums;color:var(--muted);line-height:1.4}
 .crow .val b{color:var(--ink)}
-.crow.hot .lab{font-weight:700}
+.crow.hot .lab{font-weight:600}
 .track{position:relative;height:32px}
-.track .g{position:absolute;top:0;bottom:0;width:1px;background:#EFE9E1}
-.track .base{position:absolute;top:0;bottom:0;left:0;width:1.5px;background:#BDB5AB}
-.bar{position:absolute;top:8px;height:16px;border-radius:0 5px 5px 0;background:var(--grey)}
+.track .g{position:absolute;top:0;bottom:0;width:1px;background:#EEE9DF}
+.track .base{position:absolute;top:0;bottom:0;left:0;width:1px;background:#A9A194}
+.bar{position:absolute;top:9px;height:14px;border-radius:0 2px 2px 0;background:var(--grey)}
 .bar.hot{background:var(--accent)}
-.span{position:absolute;top:9px;height:14px;border-radius:7px;background:#EFEBE5;border:1.5px solid #A9A196}
-.seg{position:absolute;top:15px;height:2.5px;border-radius:2px;background:var(--grey)}
+.span{position:absolute;top:10px;height:12px;border-radius:6px;background:#F1EDE5;border:1px solid #A9A194}
+.seg{position:absolute;top:15px;height:2px;border-radius:1px;background:var(--grey)}
 .seg.hot{background:var(--accent)}
-.dot{position:absolute;top:10px;width:13px;height:13px;margin-left:-6.5px;border-radius:50%;background:var(--grey);border:2px solid #fff}
+.dot{position:absolute;top:10px;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:var(--grey);border:2px solid var(--paper)}
 .dot.hot{background:var(--accent)}
-.dia{position:absolute;top:10px;width:12px;height:12px;margin-left:-6px;transform:rotate(45deg);background:#8A8F98}
-.mark{position:absolute;top:-1px;bottom:-1px;border-left:2px dashed var(--accent)}
+.dia{position:absolute;top:10px;width:11px;height:11px;margin-left:-5.5px;transform:rotate(45deg);background:var(--coral)}
+.mark{position:absolute;top:-1px;bottom:-1px;border-left:1.5px dashed var(--coral)}
 .axis{min-height:24px}
-.axis .tk{position:absolute;top:2px;transform:translateX(-50%);font-size:12px;color:var(--muted);white-space:nowrap}
-.axis .tk.on{color:var(--ink);font-weight:800}
+.axis .tk{position:absolute;top:2px;transform:translateX(-50%);font-size:11.5px;color:var(--muted);white-space:nowrap}
+.axis .tk.on{color:var(--coral);font-weight:600}
 details.data{margin-top:8px}
-details.data summary{cursor:pointer;color:var(--teal);font-size:14px;font-weight:700}
+details.data summary{cursor:pointer;color:var(--teal);font-size:13.5px}
 .list{margin:8px 0;padding-left:22px}
-.list li{margin:3px 0}
+.list li{margin:4px 0}
 .todo{list-style:none;padding:0;margin:10px 0}
-.todo li{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-bottom:1px solid var(--line)}
+.todo li{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line)}
 .todo li:last-child{border-bottom:0}
-.todo input{width:20px;height:20px;margin-top:3px;accent-color:var(--teal);flex:none}
-.todo li.done span{color:#A59D93;text-decoration:line-through}
-.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;margin-top:12px}
-a.card{display:flex;gap:14px;align-items:center;border:1px solid var(--line);border-radius:16px;padding:14px 16px;text-decoration:none;color:inherit;background:var(--soft)}
-a.card:hover{border-color:var(--teal)}
-a.card .ico{flex:none;width:48px;height:48px;border-radius:14px;display:grid;place-items:center;font-size:24px;color:#fff}
-a.card b{display:block;font-size:16px}
-a.card span{font-size:13.5px;color:var(--muted);line-height:1.45;display:block}
-code{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:0 5px;font-size:14px}
-.formula{text-align:center;font-size:17px;font-weight:700;background:var(--teal-soft);border-radius:14px;padding:14px;margin:14px 0}
-footer{text-align:center;font-size:14px;color:var(--muted);padding:6px 18px 36px}
+.todo input{width:18px;height:18px;margin-top:4px;accent-color:var(--teal);flex:none}
+.todo li.done span{color:#A9A194;text-decoration:line-through}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:0;margin-top:14px;border-top:1px solid var(--line);border-left:1px solid var(--line)}
+a.card{display:flex;gap:16px;align-items:center;border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:18px;text-decoration:none;color:inherit}
+a.card:hover{background:var(--soft)}
+a.card .ico{flex:none;width:40px;height:40px;border-radius:3px;display:grid;place-items:center;font:700 20px/1 var(--serif);color:#FFFDF8}
+a.card b{display:block;font:600 16px/1.5 var(--serif);letter-spacing:.06em}
+a.card span{font-size:13px;color:var(--muted);line-height:1.6;display:block}
+code{background:var(--soft);border:1px solid var(--line);border-radius:2px;padding:0 5px;font-size:13.5px}
+.formula{text-align:center;font:600 17px/1.6 var(--serif);border-top:1px solid var(--ink);border-bottom:1px solid var(--ink);padding:16px;margin:16px 0;letter-spacing:.06em}
+.dbt{border-top:1px solid var(--line2);padding:14px 0 6px}
+.dbt summary{cursor:pointer;display:grid;grid-template-columns:150px 1fr auto;gap:12px;align-items:baseline;list-style:none}
+.dbt summary::-webkit-details-marker{display:none}
+.dbt summary code{border:0;background:none;padding:0;font-size:13px;color:var(--muted)}
+.dbt summary b{font:600 16px/1.5 var(--serif);letter-spacing:.04em}
+.dbt summary span{grid-column:2/-1;font-size:13.5px;color:var(--muted);line-height:1.6}
+.dbt summary i{font-style:normal;font-size:12px;color:var(--muted);white-space:nowrap}
+.dbt[open] summary i::after{content:"　收合"}
+.dbt:not([open]) summary i::after{content:"　展開"}
+.dbt .tw{margin:10px 0 6px}
+.flag{display:inline-block;font-size:11px;border:1px solid;border-radius:2px;padding:0 5px;margin-left:6px;line-height:17px;vertical-align:1px}
+.flag.m{color:#7D5F1E;border-color:#D9C79E}
+.flag.p{color:#9E4330;border-color:#E2BFB4}
+.rel{color:var(--teal);font-size:12.5px}
+footer{text-align:center;font-size:13px;color:var(--muted);padding:10px 18px 40px;letter-spacing:.06em}
 @media (max-width:640px){
-  .sec{padding:22px 16px;border-radius:16px;margin:14px 0}
-  .sec h2{font-size:21px}
-  .lead{font-size:16px}
-  .chart{padding:16px 14px 10px}
-  /* 手機：名稱與數字同一行，圖條佔整行，才看得清楚 */
+  .hero{padding:44px 18px 32px}
+  .hero .in{grid-template-columns:1fr}
+  .hero .seal{grid-row:auto;width:48px;height:48px;font-size:24px;margin:0 0 18px}
+  .sec{padding:24px 18px;margin:14px 0}
+  .sec h2{font-size:21px;gap:12px}
+  .lead{font-size:15.5px}
   .crow{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"lab val" "trk trk";column-gap:10px;font-size:14px;padding-top:6px}
   .crow .lab{grid-area:lab}
   .crow .val{grid-area:val;text-align:right;font-size:12.5px}
@@ -109,30 +127,37 @@ footer{text-align:center;font-size:14px;color:var(--muted);padding:6px 18px 36px
   .crow .track{grid-area:trk;height:26px}
   .crow.axis{padding-top:0}
   .crow.axis .track{height:20px}
-  .bar{top:5px}.span{top:6px}.seg{top:12px}.dot,.dia{top:7px}
+  .bar{top:6px}.span{top:7px}.seg{top:12px}.dot,.dia{top:7px}
   .axis .tk{font-size:11px}
-  table{font-size:14px}
+  table{font-size:13.5px}
   th,td{padding:8px 9px}
+  .dbt summary{grid-template-columns:1fr auto}
+  .dbt summary code{grid-column:1/-1;order:-1}
+  .dbt summary span{grid-column:1/-1}
 }
 @media (min-width:641px){ td > b:first-child{white-space:nowrap} }
 @media print{
   .toc,.btns,details.data{display:none}
   body{background:#fff}
-  .sec{box-shadow:none;border:1px solid var(--line);break-inside:auto}
+  .sec{border:0;padding:0;break-inside:auto}
   .chart,.tw,tr{break-inside:avoid}
 }
 </style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@500;600&display=swap">
 </head>
 <body>
 <header class="hero"><div class="in">
+  <div class="seal" aria-hidden="true">企</div>
   <small>活動企劃公司 · 2026 年 12 月彙整</small>
   <h1>營運總彙整</h1>
   <p>活動企劃 × 場地經營 × 資源整合 × 活動執行。從定位、團隊、外部資源庫、跟期、物資成本、權限到財務，一頁看完整個公司怎麼運作。</p>
-  <div class="btns"><a class="btn" href="../">打開營運系統 →</a><a class="btn ghost" href="#guides">圖文版（可分享）</a></div>
+  <div class="btns"><a class="btn" href="../">打開營運系統 →</a><a class="btn ghost" href="#database">資料庫結構</a><a class="btn ghost" href="#guides">圖文版（可分享）</a></div>
 </div></header>
 
 <nav class="toc" aria-label="目錄"><div class="in">
-  <a href="#overview">一頁看懂</a><a href="#position">定位與業務</a><a href="#team">組織團隊</a><a href="#vendors">外部資源庫</a><a href="#phases">活動跟期</a><a href="#supplies">物資與成本</a><a href="#staff">員工與權限</a><a href="#rundown">流程表與行事曆</a><a href="#finance">財務</a><a href="#system">營運系統</a><a href="#todo">下一步</a><a href="#guides">圖文版</a>
+  <a href="#overview">一頁看懂</a><a href="#position">定位與業務</a><a href="#team">組織團隊</a><a href="#vendors">外部資源庫</a><a href="#phases">活動跟期</a><a href="#supplies">物資與成本</a><a href="#staff">員工與權限</a><a href="#rundown">流程表與行事曆</a><a href="#finance">財務</a><a href="#system">營運系統</a><a href="#database">資料庫結構</a><a href="#todo">下一步</a><a href="#guides">圖文版</a>
 </div></nav>
 
 <noscript><p style="text-align:center;padding:20px">這個頁面需要開啟 JavaScript 才能顯示完整內容。</p></noscript>
@@ -267,20 +292,33 @@ footer{text-align:center;font-size:14px;color:var(--muted);padding:6px 18px 36px
   <p class="muted small">沒設開通碼的話，接上資料庫後第一個打開系統的人就會成為負責人。</p>
 </section>
 
+<section class="sec" id="database">
+  <h2><span class="no">11</span>資料庫結構</h2>
+  <p class="lead">系統裡的資料可以攤成 <b id="dbCount"></b> 張表、共 <b id="dbCols"></b> 個欄位。每一列都有編號，表和表之間用編號串起來（例如「活動」的客戶編號指向「客戶」），之後要搬進任何資料庫、Google 試算表、Airtable 或 Notion 都能直接匯入。</p>
+  <div class="note">在系統的「設定 → 資料匯出」按「下載全部資料表（ZIP）」，會拿到這 <span id="dbCount2"></span> 張表的 CSV 檔，加上一份欄位說明。匯出只含你看得到的部分：看不到金額的人，不會拿到金額表與金額欄位。</div>
+  <div class="kpis" id="dbKpis"></div>
+  <h3>主檔與明細怎麼串</h3>
+  <p class="muted small">左邊是主檔，右邊是記著它編號的表。刪改主檔前先看這張，就知道會牽動哪些資料。</p>
+  <div id="dbRel"></div>
+  <h3>每一張表的欄位</h3>
+  <p class="muted small">點表名展開。<span class="flag m">金額</span> 要有「看金額」權限　<span class="flag p">個資</span> 要有「看個資」權限　<span class="rel">→</span> 指向另一張表的編號</p>
+  <div id="dbTables"></div>
+</section>
+
 <section class="sec" id="todo">
-  <h2><span class="no">11</span>下一步待辦</h2>
+  <h2><span class="no">12</span>下一步待辦</h2>
   <p class="lead">最先做的是接上資料庫，其他事情才能全公司一起記在系統裡。勾選會記在這台裝置上。</p>
   <ul class="todo" id="todoList"></ul>
 </section>
 
 <section class="sec" id="guides">
-  <h2><span class="no">12</span>圖文版</h2>
+  <h2><span class="no">13</span>圖文版</h2>
   <p class="lead">四張長圖文，每張寬 1080px，手機打開可以直接截圖或長按存圖分享。</p>
   <div class="cards">
-    <a class="card" href="resources.html"><div class="ico" style="background:var(--teal)">📇</div><div><b>外部資源庫</b><span>12 類合作資源、目標數量、廠商資料卡欄位、備援原則、外包費用</span></div></a>
-    <a class="card" href="timeline.html"><div class="ico" style="background:#C9573F">📅</div><div><b>活動企劃跟期</b><span>8 個階段、每一步要填的資料、收款節點、當天流程表</span></div></a>
-    <a class="card" href="team.html"><div class="ico" style="background:var(--teal)">👥</div><div><b>團隊、部門與權限</b><span>六大部門、核心團隊薪資、初期分工、權限表、員工資料</span></div></a>
-    <a class="card" href="blueprint.html"><div class="ico" style="background:#24302F">🏁</div><div><b>公司建置總彙整</b><span>定位、四大業務、開辦費、固定成本、損益兩平、成長路線</span></div></a>
+    <a class="card" href="resources.html"><div class="ico" style="background:var(--teal)">外</div><div><b>外部資源庫</b><span>12 類合作資源、目標數量、廠商資料卡欄位、備援原則、外包費用</span></div></a>
+    <a class="card" href="timeline.html"><div class="ico" style="background:#9E4330">跟</div><div><b>活動企劃跟期</b><span>8 個階段、每一步要填的資料、收款節點、當天流程表</span></div></a>
+    <a class="card" href="team.html"><div class="ico" style="background:var(--teal)">團</div><div><b>團隊、部門與權限</b><span>六大部門、核心團隊薪資、初期分工、權限表、員工資料</span></div></a>
+    <a class="card" href="blueprint.html"><div class="ico" style="background:#2B2926">總</div><div><b>公司建置總彙整</b><span>定位、四大業務、開辦費、固定成本、損益兩平、成長路線</span></div></a>
   </div>
 </section>
 </main>
@@ -288,6 +326,7 @@ footer{text-align:center;font-size:14px;color:var(--muted);padding:6px 18px 36px
 
 <script src="../js/core.js"></script>
 <script src="../js/seed.js"></script>
+<script src="../js/tables.js"></script>
 <script>
 (function () {
   const E = window.EOS;
@@ -466,7 +505,26 @@ footer{text-align:center;font-size:14px;color:var(--muted);padding:6px 18px 36px
     else el.innerHTML = '系統目前是<b>單機模式</b>：還沒接上資料庫，資料只存在每台裝置的瀏覽器裡，同事之間不共用。照下面的步驟接上資料庫後，就會變成全公司共用。';
   }).catch(() => { const el = $('sysStatus'); if (el) el.textContent = '暫時無法確認系統狀態，請直接打開營運系統查看。'; });
 
-  /* 11 待辦（勾選記在這台裝置） */
+  /* 11 資料庫結構：和系統匯出用的是同一份定義 */
+  if (E.TABLES) {
+    const T = E.TABLES;
+    const pad = (i) => String(i + 1).padStart(2, '0');
+    const allCols = T.flatMap((t) => t.cols);
+    const moneyT = T.filter((t) => t.money).length;
+    const moneyC = T.filter((t) => !t.money).reduce((n, t) => n + t.cols.filter((c) => c.money).length, 0);
+    const privC = allCols.filter((c) => c.priv).length;
+    const links = T.flatMap((t) => t.cols.filter((c) => /^→/.test(c.note || '')).map((c) => ({ from: t, col: c, to: c.note.replace(/^→\s*/, '').split('.')[0] })));
+    put('dbCount', T.length); put('dbCount2', T.length); put('dbCols', allCols.length);
+    put('dbKpis', [[`${T.length} 張`, '資料表'], [`${links.length} 條`, '表與表之間的連結'], [`${moneyT} 張＋${moneyC} 欄`, '金額表與金額欄位'], [`${privC} 欄`, '個資欄位（員工）']].map(([b, sp]) => `<div class="kpi"><b>${b}</b><span>${sp}</span></div>`).join(''));
+    const masters = T.filter((t) => links.some((l) => l.to === t.name));
+    put('dbRel', table(['主檔', '連到它的表（欄位）'], masters.map((m) => [`<b>${esc(m.name)}</b><br><span class="muted small">${esc(m.key)}</span>`,
+      links.filter((l) => l.to === m.name).map((l) => `${esc(l.from.name)}<span class="muted small">（${esc(l.col.label)}）</span>`).join('、')])));
+    const flags = (c) => `${c.money ? '<span class="flag m">金額</span>' : ''}${c.priv ? '<span class="flag p">個資</span>' : ''}`;
+    put('dbTables', T.map((t, i) => `<details class="dbt"><summary><code>${pad(i)}_${esc(t.key)}</code><b>${esc(t.name)}${t.money ? '<span class="flag m">金額表</span>' : ''}</b><i>${t.cols.length} 欄</i><span>${esc(t.desc)}</span></summary>${
+      table(['欄位', '代號', '類型', '說明'], t.cols.map((c) => [`<b>${esc(c.label)}</b>${flags(c)}`, `<code>${esc(c.k)}</code>`, esc(c.type), /^→/.test(c.note || '') ? `<span class="rel">${esc(c.note)}</span>` : esc(c.note || '')]), ['', '', 'nw', ''])}</details>`).join(''));
+  }
+
+  /* 12 待辦（勾選記在這台裝置） */
   const KEY = 'eos:handbook:todo';
   let done = {};
   try { done = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { done = {}; }

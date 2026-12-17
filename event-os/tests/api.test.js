@@ -241,3 +241,31 @@ describe('正式主機沒接資料庫', () => {
     await close(srv);
   });
 });
+
+describe('單機資料搬上雲端：資料多也能寫進 Upstash', () => {
+  test('還原分批寫，每一次請求都不超過 400KB；照片網址換成雲端的', async () => {
+    const inner = fakeRedis();
+    const sizes = [];
+    const http = { post: (url, args, o) => { sizes.push(JSON.stringify(args).length); return inner.post(url, args, o); } };
+    const app = express();
+    app.use('/x', createEventRouter({ store: new RedisRestStore({ url: 'https://kv.example', token: 't', http }), env: { NODE_ENV: 'test', EVENT_AUTH_SECRET: 'e'.repeat(40) }, EOS }));
+    const srv = await new Promise((resolve) => { const s = app.listen(0, () => resolve(s)); });
+    const base = `http://127.0.0.1:${srv.address().port}/x`;
+    const tok = (await api.post(`${base}/setup`, { company: '小日子', name: '王小美', pin: '2468' })).data.token;
+    const ph = await api.post(`${base}/photo`, JPEG, { headers: { 'Content-Type': 'image/jpeg', ...auth(tok).headers } });
+    expect(ph.status).toBe(201);
+    const b = (await api.get(`${base}/backup`, auth(tok))).data.data;
+    b.events = Array.from({ length: 400 }, (_, i) => ({
+      id: `e${i}`, title: `活動 ${i}`, date: '2027-01-01', status: 'signed', notes: '備註'.repeat(900), photos: i ? [] : [{ id: 'p1', url: ph.data.url, cap: '佈置' }],
+    }));
+    sizes.length = 0;
+    expect((await api.post(`${base}/restore`, { data: b }, auth(tok))).status).toBe(200);
+    expect(Math.max(...sizes)).toBeLessThan(400000);
+    expect(sizes.filter((n) => n > 100000).length).toBeGreaterThan(2); // 真的有分批
+    const d = (await api.get(`${base}/data`, auth(tok))).data.data;
+    expect(d.events.length).toBe(400);
+    expect(d.events.find((e) => e.id === 'e0').photos[0].url).toBe(ph.data.url);
+    expect(d.staff.find((s) => s.id === 'st-owner').role).toBe('owner');
+    await close(srv);
+  });
+});

@@ -13,18 +13,18 @@
     const off = S.list('staff').filter((s) => s.active === false).length;
     const byDept = {};
     S.list('staff').filter((s) => s.active !== false).forEach((s) => { byDept[s.dept || '未分部門'] = (byDept[s.dept || '未分部門'] || 0) + 1; });
-    return `<div class="page-head"><div><h2>🪪 員工資料</h2><p class="muted">每位同事的基本資料、專長、可支援時段；個資（身分證、薪資、帳戶）只有本人、負責人和行政會計看得到</p></div>
-      <div class="actions">${S.can('staff', 2) ? '<button class="primary" data-act="newStaff">＋ 新增員工</button>' : ''}${S.can('settings', 2) ? '<a class="btn ghost" href="#/perms">🔐 權限分配</a>' : ''}</div></div>
+    return `<div class="page-head"><div><h2>員工資料</h2><p class="muted">每位同事的基本資料、專長、可支援時段；個資（身分證、薪資、帳戶）只有本人、負責人和行政會計看得到</p></div>
+      <div class="actions">${S.can('staff', 2) ? '<button class="primary" data-act="newStaff">＋ 新增員工</button>' : ''}${S.can('settings', 2) ? '<a class="btn ghost" href="#/perms">權限分配</a>' : ''}</div></div>
       <p class="muted">${Object.entries(byDept).map(([d, n]) => `${esc(d)} ${n} 人`).join('・')}${off ? `　<label class="check inline"><input type="checkbox" data-act="toggleOff"${showOff ? ' checked' : ''}> 顯示已停用的 ${off} 位</label>` : ''}</p>
       <div class="people big">${list.map((s) => {
     const c = EOS.staffCompletion(s);
     const r = EOS.roleOf(s.role);
     return `<a class="person${s.active === false ? ' off' : ''}" href="#/staff/${esc(s.id)}"><span class="avatar">${esc((s.name || '?').slice(0, 1))}</span>
-      <span class="info"><b>${esc(s.name)}</b> ${UI.chip(r.name, s.role === 'owner' ? '#1F5F5B' : '#6B5BD2', 'solid')}${s.active === false ? ' <small>已停用</small>' : ''}
+      <span class="info"><b>${esc(s.name)}</b> ${UI.chip(r.name, s.role === 'owner' ? '#2E4C6D' : '#6A5D8E', 'solid')}${s.active === false ? ' <small>已停用</small>' : ''}
       <small>${esc(s.title || '')}${s.dept ? `・${esc(s.dept)}` : ''}${s.empType ? `・${esc(s.empType)}` : ''}</small>
-      <small>📱 ${esc(s.phone || '—')}${s.line ? `　LINE ${esc(s.line)}` : ''}</small>
+      <small>手機 ${esc(s.phone || '—')}${s.line ? `　LINE ${esc(s.line)}` : ''}</small>
       <span class="skills">${(s.skills || []).map((k) => `<i>${esc(k)}</i>`).join('')}</span>
-      <small>資料完成 ${c.pct}%</small>${UI.bar(c.pct, c.pct === 100 ? '#1F8A5B' : '#E5B04B')}</span></a>`;
+      <small>資料完成 ${c.pct}%</small>${UI.bar(c.pct, c.pct === 100 ? '#4E7254' : '#C29A3C')}</span></a>`;
   }).join('')}</div>`;
   };
   UI.acts.toggleOff = () => { showOff = !showOff; UI.render(); };
@@ -47,23 +47,23 @@
     });
     const evs = S.list('events').filter((e) => e.pmId === id || (e.staffIds || []).includes(id)).sort((a, b) => (a.date < b.date ? 1 : -1));
     const p = S.perms[s.role] || S.perms.part;
-    return `<div class="page-head"><div><p class="crumbs">${S.can('staff') ? '<a href="#/staff">員工資料</a> ›' : ''}</p><h2>${self ? '🙂 我的資料' : esc(s.name)}</h2>
-        <p>${UI.chip(EOS.roleOf(s.role).name, '#6B5BD2', 'solid')} <span class="muted">資料完成 ${c.pct}%</span>${c.missing.length ? ` <span class="late">還差：${esc(c.missing.join('、'))}</span>` : ' ✓'}</p></div>
+    return `<div class="page-head"><div><p class="crumbs">${S.can('staff') ? '<a href="#/staff">員工資料</a> ›' : ''}</p><h2>${self ? '我的資料' : esc(s.name)}</h2>
+        <p>${UI.chip(EOS.roleOf(s.role).name, '#6A5D8E', 'solid')} <span class="muted">資料完成 ${c.pct}%</span>${c.missing.length ? ` <span class="late">還差：${esc(c.missing.join('、'))}</span>` : ' ✓'}</p></div>
         <div class="actions">${self && S.mode === 'cloud' ? '<button class="ghost" data-act="myPin">改我的 PIN</button><button class="ghost" data-act="logout">登出</button>' : ''}</div></div>
       ${self && c.pct < 100 ? '<div class="note warn">請把下面有 <em>*</em> 的欄位填完，活動排班、緊急聯絡、薪資轉帳都會用到。填完按畫面下方的「儲存」。</div>' : ''}
       <section class="card"><h3>基本資料 <small class="muted">（同事都看得到，排班、聯絡用）</small></h3><div class="grid3">${EOS.STAFF_FIELDS.base.map((fd) => f(fd, true)).join('')}</div></section>
-      ${showPriv ? `<section class="card priv"><h3>🔒 私密資料 <small class="muted">（只有本人、負責人、行政會計看得到）</small></h3><div class="grid3">${EOS.STAFF_FIELDS.priv.map((fd) => f(fd, false)).join('')}</div></section>` : '<p class="note">這位同事的私密資料（身分證、生日、地址、緊急聯絡人、薪資、帳戶）你看不到。</p>'}
+      ${showPriv ? `<section class="card priv"><h3>私密資料 <small class="muted">（只有本人、負責人、行政會計看得到）</small></h3><div class="grid3">${EOS.STAFF_FIELDS.priv.map((fd) => f(fd, false)).join('')}</div></section>` : '<p class="note">這位同事的私密資料（身分證、生日、地址、緊急聯絡人、薪資、帳戶）你看不到。</p>'}
       <section class="card"><h3>帳號與權限</h3><div class="grid3">
         ${UI.ff(s, 'role', '角色（決定看得到什麼）', { t: 'select', opts: EOS.ROLES.filter((r) => r.k !== 'owner' || S.me.role === 'owner' || s0.role === 'owner').map((r) => ({ v: r.k, l: `${r.name}：${r.desc}` })), ro: roleLocked })}
         ${UI.ff(s, 'active', '在職（取消勾選就不能登入）', { t: 'check', ro: roleLocked })}
         <div>${!self && manage && S.priv() && S.mode === 'cloud' ? `<button class="ghost" data-act="staffPin" data-id="${esc(id)}">設定／重設登入 PIN</button>` : ''}
-        ${!self && S.mode === 'local' && S.me.role === 'owner' ? `<button class="ghost" data-act="previewAs" data-id="${esc(id)}">👀 用他的身分預覽</button>` : ''}</div></div>
-        <h4>這個角色的權限</h4><div class="permlist">${EOS.MODULES.map((m) => { const lv = p.m[m.k]; return `<span class="pl lv${lv}">${m.icon} ${esc(m.name)}<b>${['看不到', '檢視', '編輯'][lv]}</b></span>`; }).join('')}
-        <span class="pl lv${p.money ? 2 : 0}">💰 金額<b>${p.money ? '看得到' : '看不到'}</b></span><span class="pl lv${p.priv ? 2 : 0}">🔒 同事個資<b>${p.priv ? '看得到' : '看不到'}</b></span></div>
+        ${!self && S.mode === 'local' && S.me.role === 'owner' ? `<button class="ghost" data-act="previewAs" data-id="${esc(id)}">用他的身分預覽</button>` : ''}</div></div>
+        <h4>這個角色的權限</h4><div class="permlist">${EOS.MODULES.map((m) => { const lv = p.m[m.k]; return `<span class="pl lv${lv}">${esc(m.name)}<b>${['看不到', '檢視', '編輯'][lv]}</b></span>`; }).join('')}
+        <span class="pl lv${p.money ? 2 : 0}">金額<b>${p.money ? '看得到' : '看不到'}</b></span><span class="pl lv${p.priv ? 2 : 0}">同事個資<b>${p.priv ? '看得到' : '看不到'}</b></span></div>
         ${S.can('settings', 2) ? '<p><a href="#/perms">調整角色權限 →</a></p>' : ''}
         ${ro ? '' : '<p class="muted small">改完按畫面下方的「儲存」。</p>'}
         ${S.canDelete('staff') && !self && s0.role !== 'owner' ? '<p class="row-actions"><button class="danger ghost" data-act="delStaff">刪除員工</button></p>' : ''}</section>
-      <section class="card"><h3>參與的活動（${evs.length}）</h3>${evs.length ? `<ul class="plain">${evs.slice(0, 20).map((e) => `<li><a href="#/event/${esc(e.id)}">${esc(dateW(e.date))} ${esc(e.title)}</a> ${e.pmId === id ? '<small class="chip solid" style="--c:#1F5F5B">PM</small>' : ''}</li>`).join('')}</ul>` : UI.empty('還沒有被指派活動')}</section>`;
+      <section class="card"><h3>參與的活動（${evs.length}）</h3>${evs.length ? `<ul class="plain">${evs.slice(0, 20).map((e) => `<li><a href="#/event/${esc(e.id)}">${esc(dateW(e.date))} ${esc(e.title)}</a> ${e.pmId === id ? '<small class="chip solid" style="--c:#2E4C6D">PM</small>' : ''}</li>`).join('')}</ul>` : UI.empty('還沒有被指派活動')}</section>`;
   };
   UI.acts.previewAs = (el) => { S.preview(el.dataset.id); UI.go('#/'); UI.toast(`現在用「${S.me.name}」的身分看`); };
   UI.acts.newStaff = () => {
@@ -127,12 +127,12 @@
       return `<td class="lv${v}"><select data-f="perms.${r.k}.m.${m.k}" data-t="n"${locked ? ' disabled' : ''}>${['–', '檢視', '編輯'].map((l, i) => `<option value="${i}"${i === v ? ' selected' : ''}>${l}</option>`).join('')}</select></td>`;
     };
     const flag = (r, k) => `<td class="lv${perms[r.k][k] ? 2 : 0}"><input type="checkbox" data-f="perms.${r.k}.${k}" data-t="b"${perms[r.k][k] ? ' checked' : ''}${ro || r.k === 'owner' ? ' disabled' : ''}></td>`;
-    return `<div class="page-head"><div><p class="crumbs"><a href="#/settings">設定</a> ›</p><h2>🔐 權限分配</h2><p class="muted">每個角色在每個功能是「看不到／檢視／編輯」。負責人永遠是全部權限；「設定與權限」只有負責人。</p></div>
+    return `<div class="page-head"><div><p class="crumbs"><a href="#/settings">設定</a> ›</p><h2>權限分配</h2><p class="muted">每個角色在每個功能是「看不到／檢視／編輯」。負責人永遠是全部權限；「設定與權限」只有負責人。</p></div>
       <div class="actions">${ro ? '' : '<button class="ghost" data-act="resetPerms">回到建議設定</button>'}</div></div>
       <section class="card"><div class="table-wrap"><table class="tbl perms"><thead><tr><th>功能</th>${EOS.ROLES.map((r) => `<th title="${esc(r.desc)}">${esc(r.name)}<small>${count(r.k)} 人</small></th>`).join('')}</tr></thead><tbody>
-        ${EOS.MODULES.map((m) => `<tr><th>${m.icon} ${esc(m.name)}${m.sub ? `<small>${esc(m.sub)}</small>` : ''}</th>${EOS.ROLES.map((r) => cell(r, m)).join('')}</tr>`).join('')}
-        <tr class="flag"><th>💰 看金額<small>報價、成本、廠商價格、物資單價、利潤、月報</small></th>${EOS.ROLES.map((r) => flag(r, 'money')).join('')}</tr>
-        <tr class="flag"><th>🔒 看同事個資<small>身分證、生日、地址、薪資、帳戶</small></th>${EOS.ROLES.map((r) => flag(r, 'priv')).join('')}</tr>
+        ${EOS.MODULES.map((m) => `<tr><th>${esc(m.name)}${m.sub ? `<small>${esc(m.sub)}</small>` : ''}</th>${EOS.ROLES.map((r) => cell(r, m)).join('')}</tr>`).join('')}
+        <tr class="flag"><th>看金額<small>報價、成本、廠商價格、物資單價、利潤、月報</small></th>${EOS.ROLES.map((r) => flag(r, 'money')).join('')}</tr>
+        <tr class="flag"><th>看同事個資<small>身分證、生日、地址、薪資、帳戶</small></th>${EOS.ROLES.map((r) => flag(r, 'priv')).join('')}</tr>
       </tbody></table></div>
       <ul class="muted small"><li>看不到金額的角色：活動的報價成本分頁、廠商價格、物資單價、月報都會隱藏，伺服器也不會把這些資料傳給他。</li>
       <li>每個人都可以看、改自己的員工資料（但不能改自己的角色）。</li><li>改完按畫面下方的「儲存」，同事重新整理後生效。</li></ul></section>

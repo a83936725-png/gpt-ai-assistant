@@ -21,7 +21,7 @@
     const rows = list.map((e) => ({ e, m: money ? EOS.money(e, S.db) : null }));
     const live = rows.filter((r) => EOS.counted(r.e));
     const tot = money ? { r: EOS.sum(live, (x) => x.m.revenue), p: EOS.sum(live, (x) => x.m.profit) } : null;
-    return `<div class="page-head"><div><h2>🎉 活動</h2><p class="muted">每一場活動的需求單、報價成本、物資清單、廠商、流程表、跟期和照片</p></div>
+    return `<div class="page-head"><div><h2>活動</h2><p class="muted">每一場活動的需求單、報價成本、物資清單、廠商、流程表、跟期和照片</p></div>
       <div class="actions">${S.can('events', 2) ? '<button class="primary" data-act="newEvent">＋ 新增活動</button>' : ''}<button class="ghost" data-act="evCsv">匯出 CSV</button></div></div>
       <div class="filters">
         <select data-act-change="evF" data-k="month"><option value="">全部月份</option>${months.map((m) => `<option value="${m}"${F.month === m ? ' selected' : ''}>${UI.monthName(m)}</option>`).join('')}</select>
@@ -132,7 +132,7 @@
         <h2>${esc(ev.title || '（未命名活動）')}</h2>
         <p>${UI.typeChip(ev.type)} ${UI.statusChip(ev.status)} <span class="muted">${esc(dateW(ev.date))} ${esc(ev.start || '')}${ev.end ? `–${esc(ev.end)}` : ''}・${esc(ev.venue || '')}</span> ${dday(ev.date)}
         ${ev.clientId ? `・<a href="#/client/${esc(ev.clientId)}">${esc(UI.clientName(ev.clientId))}</a>` : ''}</p></div>
-        <div class="actions"><a class="btn ghost" href="#/print/${esc(ev.id)}" target="_blank" rel="noopener">🖨️ 列印工作單</a></div></div>
+        <div class="actions"><a class="btn ghost" href="#/print/${esc(ev.id)}" target="_blank" rel="noopener">列印工作單</a></div></div>
       <ol class="steps">${steps}</ol>
       <div class="kpis small">${m ? `${UI.kpi('營收', nt(m.revenue), m.discount ? `折扣 ${nt(m.discount)}` : '')}${UI.kpi('成本', nt(m.cost), `物資 ${nt(m.supply)}`)}${UI.kpi('毛利', nt(m.profit), pct(m.margin), m.profit >= 0 ? 'good' : 'bad')}${UI.kpi('收款', nt(m.paid), m.unpaid ? `未收 ${nt(m.unpaid)}` : '已收齊')}` : ''}
         ${UI.kpi('跟期進度', `${ts.done}/${ts.total}`, ts.late ? `<span class="late">逾期 ${ts.late} 件</span>` : `現在：${esc(ph.name)}`)}${UI.kpi('人數', `${EOS.num(ev.adults) + EOS.num(ev.kids)} 人`, `大人 ${EOS.num(ev.adults)}・小孩 ${EOS.num(ev.kids)}`)}</div>
@@ -313,7 +313,7 @@
       ${ro ? '' : '<button class="ghost small" data-act="add" data-path="crew" data-row=\'{"role":"","vendorId":"","status":"洽詢中","note":""}\'>＋ 廠商</button>'}
       ${money ? '<p class="muted small">廠商的費用請記在「報價成本」的成本裡，選同一家廠商就能對得起來。</p>' : ''}</section>
       <section class="card"><h3>我們的人 <small class="muted">（在「概要」選負責 PM 和工作人員）</small></h3>
-      ${team.length ? `<div class="people">${team.map((s) => `<a class="person" href="#/staff/${esc(s.id)}"><span class="avatar">${esc(s.name.slice(0, 1))}</span><span><b>${esc(s.name)}</b>${s.id === ev.pmId ? ' <small class="chip solid" style="--c:#1F5F5B">PM</small>' : ''}<small>${esc(s.title || '')}・${esc(s.phone || '')}</small></span></a>`).join('')}</div>` : UI.empty('還沒有指派工作人員')}</section>`;
+      ${team.length ? `<div class="people">${team.map((s) => `<a class="person" href="#/staff/${esc(s.id)}"><span class="avatar">${esc(s.name.slice(0, 1))}</span><span><b>${esc(s.name)}</b>${s.id === ev.pmId ? ' <small class="chip solid" style="--c:#2E4C6D">PM</small>' : ''}<small>${esc(s.title || '')}・${esc(s.phone || '')}</small></span></a>`).join('')}</div>` : UI.empty('還沒有指派工作人員')}</section>`;
   }
 
   function tabRundown(ev, ro) {
@@ -382,7 +382,7 @@
     const canUp = S.can('events', 2) || S.can('gallery', 2);
     const list = ev.photos || [];
     return `<section class="card"><h3>照片 <small class="muted">（佈置照、活動照、參考圖、場勘照，會自動放進照片牆）</small></h3>
-      ${canUp ? `<div class="upload"><label class="btn primary">📷 上傳照片<input type="file" id="photoIn" accept="image/*" multiple hidden></label>
+      ${canUp ? `<div class="upload"><label class="btn primary">上傳照片<input type="file" id="photoIn" accept="image/*" multiple hidden></label>
         <select id="photoKind">${EOS.PHOTO_KINDS.map((k) => `<option>${k}</option>`).join('')}</select><span class="muted small">可以一次選很多張，手機會自動縮小再上傳</span></div>` : ''}
       ${list.length ? `<div class="photos">${list.map((p, i) => `<figure>${UI.img(p.url, p.cap)}<figcaption>
         ${UI.field({
@@ -442,7 +442,7 @@
     const def = ev.formDef && ev.formDef.length ? ev.formDef : EOS.BASE_FORM;
     const team = [ev.pmId, ...(ev.staffIds || [])].filter((x, i, a) => x && a.indexOf(x) === i).map((sid) => S.get('staff', sid)).filter(Boolean);
     UI.after = () => document.body.classList.add('printing');
-    return `<div class="printdoc"><p class="noprint"><button class="primary" data-act="print">🖨️ 列印／存成 PDF</button> <a href="#/event/${esc(ev.id)}">← 回活動</a></p>
+    return `<div class="printdoc"><p class="noprint"><button class="primary" data-act="print">列印／存成 PDF</button> <a href="#/event/${esc(ev.id)}">← 回活動</a></p>
       <h1>${esc(ev.title)}</h1><p>${esc(dateW(ev.date))} ${esc(ev.start || '')}${ev.end ? `–${esc(ev.end)}` : ''}｜${esc(ev.venue || '')} ${esc(ev.address || '')}｜${esc(ev.type)}｜大人 ${EOS.num(ev.adults)}、小孩 ${EOS.num(ev.kids)}｜客戶：${esc(UI.clientName(ev.clientId) || (ev.form && ev.form.contact) || '')} ${esc((ev.form && ev.form.phone) || '')}</p>
       <p>PM：${esc(UI.staffName(ev.pmId))}｜工作人員：${team.map((s) => `${esc(s.name)} ${esc(s.phone || '')}`).join('、')}</p>
       <h2>需求單</h2><table class="tbl">${def.map((fd) => `<tr><th>${esc(fd.label)}</th><td>${esc((ev.form || {})[fd.k] || '')}</td></tr>`).join('')}</table>

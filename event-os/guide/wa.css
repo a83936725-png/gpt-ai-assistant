@@ -1,0 +1,31 @@
+/* 圖文版共用：和紙底、明朝體標題、細線，蓋掉原本圓點、彩帶與陰影 */
+:root { --serif: "Noto Serif TC", "Source Han Serif TC", "Songti TC", "Hiragino Mincho ProN", "PMingLiU", serif; }
+body { letter-spacing: .02em; }
+.hero::before, .hero::after, .confetti { display: none !important; }
+.hero { border-bottom: 6px solid var(--coral); }
+.hero-coral { border-bottom-color: var(--teal); }
+.hero h1 { font-family: var(--serif); font-weight: 600; letter-spacing: .1em; }
+.hero .lead { font-weight: 400; opacity: .92; }
+.kicker { background: none; border: 1px solid rgba(255, 255, 255, .45); border-radius: 2px; font-weight: 500; letter-spacing: .32em; font-size: 16px; }
+h2, h3, h4, .sec-h h2, .chip b, .big b, .total b, .be .res, .res .target b, .phase .left .n, .run .time, .sumbox .r, .vb b, .boss b, .lite .core b, .lite .net b, .formula .term b, .be-f .t b { font-family: var(--serif); font-weight: 600; }
+.sec-h { border-bottom: 1px solid var(--ink); padding-bottom: 14px; }
+.sec-h .num { background: none; color: var(--coral); border: 1px solid var(--coral); font-family: var(--serif); font-weight: 600; width: 52px; height: 52px; font-size: 26px; border-radius: 3px; }
+.sec-h h2 { color: var(--ink); letter-spacing: .08em; }
+.sec-h .sub { border: 0; background: none; padding: 0; font-weight: 400; letter-spacing: .06em; }
+.card, table, .todo5 li, .be-f, .formula .term { box-shadow: none; border: 1px solid var(--line); }
+.chip { border: 1px solid rgba(255, 255, 255, .5); }
+.ico { font-family: var(--serif); font-weight: 700; color: #FFFDF8; font-size: 28px; border-radius: 4px !important; }
+.sp .ico { font-size: 32px; }
+.callout .ico { color: var(--coral); border: 1px solid var(--coral); font-size: 22px; background: transparent; }
+.callout { background: #FBF6EA; border: 1px solid #E6D9B8; border-left: 4px solid var(--gold); border-radius: 3px; }
+.vb .e, .pay .e, .be .e { font-family: var(--serif); font-weight: 700; font-size: 30px; }
+.tag { font-weight: 500; letter-spacing: .04em; }
+th { letter-spacing: .1em; }
+.track .bar, .rtrack .bar { border-radius: 2px; }
+.track, .rtrack { border-radius: 2px; }
+.ico.bg-coral { background: var(--coral); }
+.ico.bg-teal { background: var(--teal); }
+.ico.bg-gold { background: var(--gold); }
+.ico.bg-gray { background: #8C8780; }
+.vb .e { color: #FFFDF8; font-size: 34px; }
+.pay .e, .be .e { color: var(--coral); font-size: 30px; display: inline-grid; place-items: center; width: 52px; height: 52px; border: 1px solid var(--coral); border-radius: 3px; }

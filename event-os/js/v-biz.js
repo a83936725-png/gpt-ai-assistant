@@ -127,6 +127,7 @@
     ['第 4–6 個月', '往外接案', '接企業、品牌的小型活動（家庭日、開幕、團建），補一位業務，用照片牆和案例提案'],
     ['第 7–12 個月', '空間變現', '場地出租、攝影棚、課程講座、異業合作，讓空間在沒有活動的日子也有收入'],
   ];
+  if (EOS.D) EOS.D.zoom();
   UI.views.blueprint = () => {
     const money = S.money();
     const settings = S.db.settings || {};
@@ -139,10 +140,20 @@
     const zz = S.get('templates', 'tpl-zz');
     const fam = S.get('templates', 'tpl-family-day');
     const per = (t) => (t && t.fin ? EOS.sum(t.fin.quote, (x) => x.qty * x.price) - EOS.sum(t.fin.costs, (x) => x.amount) : 0);
+    // 營運流程架構：和營運總彙整網站同一份圖（diagrams.js）；表名連到網站版的資料表說明
+    const D = EOS.D;
+    const gl = { href: (k) => `guide/#t-${k}`, blank: true, img: 'guide/img/' };
+    const sample = money ? S.list('events').filter((e) => EOS.counted(e) && e.fin && (e.fin.quote || []).length).sort((a, b) => (a.date < b.date ? 1 : -1))[0] : null;
+    const flowCards = D ? `<section class="card"><h3>營運流程 <small class="muted">（從客戶詢問到結案月報，8 個階段）</small></h3>${D.flow()}</section>
+      <section class="card"><h3>每個階段誰做什麼 <small class="muted">（點截圖放大，點表名看資料表說明）</small></h3>${D.lanes(gl)}</section>
+      <section class="card"><h3>系統架構</h3>${D.arch({ db: S.mode === 'cloud' ? 'ok' : 'none' })}</section>
+      ${sample ? `<section class="card"><h3>一場活動的錢怎麼算</h3>${D.money({ m: EOS.money(sample, S.db), month: EOS.monthReport(S.db, EOS.today().slice(0, 7)), title: `以「${sample.title}」（${sample.date}）為例；最後一列是這個月的加總。` })}</section>` : ''}
+      <section class="card"><h3>資料表關係圖 <small class="muted">（${(EOS.TABLES || []).length} 張表，點表名看欄位）</small></h3>${D.er(gl)}</section>` : '';
     return `<div class="page-head"><div><h2>公司藍圖</h2><p class="muted">從抓周空間轉型成活動企劃公司：定位、部門、團隊、資源、費用，一頁看完</p></div>
       <div class="actions"><a class="btn" href="guide/" target="_blank" rel="noopener">營運總彙整（網站版）</a></div></div>
       <section class="card hero"><h3>公司定位</h3><p class="big">活動企劃 × 場地經營 × 資源整合 × 活動執行</p>
         <p>原本的抓周空間當成<b>活動基地、展示場地、客戶入口和營收來源</b>，再逐步拓展到外部活動市場。採「<b>核心團隊＋外部合作廠商</b>」的輕資產模式：訂單還沒進來以前，不先把人事成本拉高。</p></section>
+      ${flowCards}
       <section class="card"><h3>四大業務</h3><div class="lines">${LINES.map(([n, d, c, k]) => { const cnt = S.list('events').filter((e) => EOS.counted(e) && EOS.typeLine(e.type).k === k).length; return `<div style="--c:${c}"><b>${n}</b><p>${d}</p>${cnt ? `<small>已辦 ${cnt} 場</small>` : ''}</div>`; }).join('')}</div></section>
       <div class="cols"><section class="card"><h3>六大職能部門 <small class="muted">（不代表要聘六個部門，初期由少數人兼任）</small></h3><table class="tbl"><thead><tr><th>部門</th><th>負責</th><th>初期配置</th><th>目前</th></tr></thead><tbody>
         ${DEPT.map(([n, d, p]) => `<tr><td><b>${n}</b></td><td>${d}</td><td>${p}</td><td><small>${esc((staffBy[n] || []).join('、'))}</small></td></tr>`).join('')}</tbody></table></section>
@@ -160,7 +171,7 @@
         <li>企業家庭日每場毛利約 <b>${nt(per(fam))}</b> → 每月約 <b>${per(fam) ? Math.ceil(fixedSum / per(fam)) : '—'} 場</b></li>
         ${be && be.sample ? `<li>照實際資料（近 3 個月 ${be.sample} 場，平均毛利 ${nt(be.avg)}）→ 每月要 <b>${be.need} 場</b></li>` : ''}</ul></section></div>` : ''}
       <section class="card"><h3>成長三階段</h3><div class="stages">${STAGES.map(([w, t, d], i) => `<div><b class="pn">${i + 1}</b><h4>${w}・${t}</h4><p>${d}</p></div>`).join('')}</div></section>
-      <section class="card"><h3>圖文彙整</h3><div class="guides">${[['resources.html', '外', '外部資源庫'], ['timeline.html', '活', '活動企劃跟期'], ['team.html', '團', '團隊、部門與權限'], ['blueprint.html', '公', '公司建置總彙整']].map(([f, i, n]) => `<a href="guide/${f}" target="_blank" rel="noopener">${UI.seal(i)}${n}</a>`).join('')}</div></section>`;
+      <section class="card"><h3>圖文彙整</h3><div class="guides">${[['flow.html', '流', '營運流程與系統架構'], ['resources.html', '外', '外部資源庫'], ['timeline.html', '活', '活動企劃跟期'], ['team.html', '團', '團隊、部門與權限'], ['blueprint.html', '公', '公司建置總彙整']].map(([f, i, n]) => `<a href="guide/${f}" target="_blank" rel="noopener">${UI.seal(i)}${n}</a>`).join('')}</div></section>`;
   };
 
   /* ---------- 設定 ---------- */

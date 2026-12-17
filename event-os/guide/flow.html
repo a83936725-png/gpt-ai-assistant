@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1080">
+<title>營運流程與系統架構｜活動企劃公司圖文 05</title>
+<style>
+:root{--cream:#F5F2EB;--coral:#B9533A;--teal:#2E4C6D;--gold:#A57F2C;--ink:#2B2926;--muted:#7A736A;--line:#E4DED2;--line2:#D3CBBC}
+*{box-sizing:border-box;margin:0;padding:0}
+html{background:#E9E4DA}
+body{font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;color:var(--ink);background:var(--cream);width:1080px;margin:0 auto;line-height:1.55;font-size:21px;-webkit-font-smoothing:antialiased}
+.hero{position:relative;overflow:hidden;color:#fff;padding:68px 64px 60px;background:var(--teal)}
+.kicker{display:inline-block;font-size:19px;letter-spacing:.14em;padding:6px 18px;border-radius:3px}
+.hero h1{font-size:80px;line-height:1.15;margin:22px 0 12px}
+.hero .lead{font-size:26px;max-width:820px}
+.chips{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:38px}
+.chip{background:#fff;color:var(--ink);border-radius:4px;padding:16px 20px}
+.chip b{display:block;font-size:38px;line-height:1.15;color:var(--coral);white-space:nowrap}
+.chip span{font-size:18px;color:var(--muted)}
+main{padding:8px 40px 20px}
+.sec{margin-top:58px}
+.sec-h{display:flex;align-items:center;gap:18px;margin-bottom:22px}
+.sec-h .num{flex:none;display:grid;place-items:center}
+.sec-h h2{font-size:38px;line-height:1.25}
+.sec-h .sub{margin-left:auto;flex:none;font-size:18px;color:var(--muted)}
+.box{background:#FFFEFB;border:1px solid var(--line);border-radius:4px;padding:28px 28px 22px}
+.note{font-size:18px;color:var(--muted);margin-top:14px;line-height:1.7}
+.foot{margin-top:60px;background:var(--ink);color:#EFEAE0;padding:30px 56px;font-size:17px;display:flex;justify-content:space-between;align-items:center;gap:20px}
+.foot b{color:var(--gold)}
+/* 圖文版字要大：手機打開整張縮小看也讀得到 */
+.dg-legend{font-size:16px;gap:8px 24px}
+.dg-lanes{font-size:17px}
+.dl-h,.dl-r{grid-template-columns:128px minmax(0,1fr) minmax(0,1.1fr) 176px minmax(0,1fr) 112px;column-gap:16px}
+.dl-h{font-size:15px}
+.dl-ph b:not(.dl-n){font-size:19px}
+.dl-ph small,.dl-r small,.dl-r [data-l="系統畫面"] span{font-size:14.5px}
+.dl-ph .dl-n{width:28px;height:28px;font-size:15px}
+.dl-ph{grid-template-columns:28px 1fr}
+.dg-t,.dl-pay{font-size:15px;line-height:25px}
+.dg-gal{grid-template-columns:repeat(3,1fr);gap:30px 24px}
+.dg-gal figcaption{font-size:16px}
+.dg-gal figcaption b{font-size:20px}
+.dg-gal figcaption small{font-size:14.5px}
+.dm-k{font-size:19px}
+.dm-r{grid-template-columns:70px minmax(0,1fr)}
+.dm-i span{font-size:15px}
+.dm-i b{font-size:22px}
+.dm-i small{font-size:14px}
+.dm-t{font-size:17px}
+.dg-er-w{min-width:0}
+#er{padding:18px 10px 14px}
+#er .dg-legend{padding:0 18px}
+</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="wa.css">
+</head>
+<body>
+<header class="hero"><div class="confetti"></div>
+  <div class="kicker">活動企劃公司 ・ 圖文彙整 05</div>
+  <h1>營運流程與系統架構</h1>
+  <p class="lead">一場活動從客戶詢問到結案：誰負責、在系統哪一頁、寫進哪張資料表、錢怎麼算，一張看完。</p>
+  <div class="chips">
+    <div class="chip"><b id="cPhase">8 個</b><span>階段</span></div>
+    <div class="chip"><b id="cTask">35 件</b><span>跟期工作</span></div>
+    <div class="chip"><b id="cTable">22 張</b><span>資料表</span></div>
+    <div class="chip"><b>3 次</b><span>收款節點</span></div>
+  </div>
+</header>
+<main>
+<section class="sec">
+  <div class="sec-h"><span class="num">1</span><h2>營運流程圖</h2><span class="sub">客戶確認報價才簽約</span></div>
+  <div class="box" id="flow"></div>
+</section>
+<section class="sec">
+  <div class="sec-h"><span class="num">2</span><h2>每個階段誰做什麼</h2><span class="sub">客戶・我們・系統・資料表・收款</span></div>
+  <div class="box" id="lanes"></div>
+</section>
+<section class="sec">
+  <div class="sec-h"><span class="num">3</span><h2>系統畫面</h2><span class="sub">照一場活動的順序</span></div>
+  <div id="gal"></div>
+</section>
+<section class="sec">
+  <div class="sec-h"><span class="num">4</span><h2>系統架構</h2><span class="sub">先確認是誰，再讀寫資料</span></div>
+  <div class="box" id="arch"></div>
+  <p class="note">伺服器把關「看金額、看個資、可改／可看／看不到」，不只是畫面藏起來。還沒接資料庫時是單機模式，之後可在設定一鍵搬進資料庫。</p>
+</section>
+<section class="sec">
+  <div class="sec-h"><span class="num">5</span><h2>資料表關係圖</h2><span class="sub" id="erSub">22 張表、27 條連結</span></div>
+  <div class="box" id="er"></div>
+  <p class="note">每一列都有編號，表和表之間用編號串起來。設定 → 資料匯出可以一次下載全部資料表，直接匯入 Excel、Google 試算表、Airtable、Notion 或任何資料庫。</p>
+</section>
+<section class="sec">
+  <div class="sec-h"><span class="num">6</span><h2>一場活動的錢怎麼算</h2><span class="sub">系統每一場、每個月自動算</span></div>
+  <div class="box" id="money"></div>
+</section>
+</main>
+<footer class="foot"><div>活動企劃 × 場地經營 × 資源整合 × 活動執行</div><div>畫面與金額為<b>示範資料</b> ・ 2026 年 12 月彙整</div></footer>
+<script src="../js/core.js"></script>
+<script src="../js/seed.js"></script>
+<script src="../js/tables.js"></script>
+<script src="../js/diagrams.js"></script>
+<script>
+(function () {
+  const E = window.EOS;
+  if (!E || !E.D) return;
+  const D = E.D;
+  const put = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
+  const href = (k) => `index.html#t-${k}`;
+  const tasks = E.PHASES.reduce((n, p) => n + p.tasks.length, 0);
+  put('cPhase', `${E.PHASES.length} 個`);
+  put('cTask', `${tasks} 件`);
+  put('cTable', `${E.TABLES.length} 張`);
+  put('erSub', `${E.TABLES.length} 張表、${D.links().length} 條連結`);
+  put('flow', D.flow());
+  put('lanes', D.lanes({ img: 'img/', href }));
+  put('gal', D.gallery({ img: 'img/', href, only: ['new-event', 'ev-form', 'ev-money', 'ev-tasks', 'ev-crew', 'ev-supplies', 'ev-rundown', 'ev-photos', 'reports'] }));
+  put('arch', D.arch({}));
+  put('er', D.er({ href }));
+  const db = { supplies: E.seedSupplies(), templates: E.seedTemplates(), settings: E.defaultSettings(), ...E.demoData() };
+  const ev = db.events.find((e) => e.id === 'e15') || db.events.find((e) => e.fin);
+  const month = E.today().slice(0, 7);
+  const mr = E.monthReport(db, month);
+  if (ev) put('money', D.money({ m: E.money(ev, db), month: mr, title: `示範資料「${ev.title}」；最後一列是示範資料 ${Number(month.slice(5))} 月 ${mr.count} 場的加總。` }));
+  D.zoom();
+}());
+</script>
+</body>
+</html>

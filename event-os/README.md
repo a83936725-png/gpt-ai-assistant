@@ -53,6 +53,7 @@
 > 這次部署：ikigai-tw.vercel.app t1PjQWEH｜讀到的資料庫設定：沒有
 
 - **編號沒變**：新的設定還沒生效。Vercel 的環境變數只在「下一次部署」才會帶進去：到 Deployments，在最上面標 Production 的那一筆按 ⋯ → Redeploy，等到 Ready。合併任何東西到 main 也會重新部署。
+- **按了 Redeploy，編號還是沒變**：新的部署沒有變成正式版。Vercel 裡的專案名稱跟網址不一樣：ikigai-tw.vercel.app 的專案叫 `gpt-ai-assistant`，另外兩個是 `gpt-ai-assistant-63l3`、`gpt-ai-assistant-9n1y`。到對的專案 → Deployments，最上面那筆要標 Production 和 Current；標 Preview 的按 ⋯ → Promote to Production，標 Error 的點進去看建置紀錄。
 - **編號變了，但「讀到的資料庫設定：沒有」**：這個專案的 Production 環境沒有資料庫設定。檢查左上角的團隊是不是這個專案所在的團隊、Settings → Environment Variables 有沒有 `KV_REST_API_URL`／`KV_REST_API_TOKEN`（或 `UPSTASH_REDIS_REST_URL`／`_TOKEN`），環境要勾 Production。在 upstash.com 自己開的資料庫不會自動帶入，要把 REST URL 和 REST Token 手動加成這兩個變數。
 - **有讀到名稱，但還是沒接上**：網址要以 `https://` 開頭，而且同一組的 URL 和 TOKEN 都要有值。
 - **接上了**：提醒消失，開站畫面變成「名字＋PIN」的雲端開通。

@@ -75,7 +75,7 @@ tbody tr:nth-child(even) td{background:#FFFEFB}
 .fill{display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-top:2px dashed var(--line);padding-top:12px}
 .fill .lab{font-weight:700;font-size:17px;color:#7D5F1E}
 .fill .tag{font-size:17px}
-.pay{display:grid;grid-template-columns:1fr 50px 1fr 50px 1fr;align-items:stretch}
+.pay{display:grid;grid-template-columns:1fr 50px 1fr;align-items:stretch}
 .pay .arrow{display:grid;place-items:center;font-size:30px;color:var(--gold);font-weight:700}
 .pay .card{text-align:center;padding:22px 16px}
 .pay .e{font-size:40px;line-height:1.2}
@@ -141,7 +141,7 @@ tbody tr:nth-child(even) td{background:#FFFEFB}
     <div class="left" style="background:var(--coral)"><div class="g">接案期</div><div class="n">3</div><div class="d">D-35～D-30</div></div>
     <div class="card">
       <h3>簽約收訂</h3>
-      <ul class="todo"><li>簽合約</li><li>收訂金 30–50%</li><li>建立活動檔</li><li>指派 PM</li></ul>
+      <ul class="todo"><li>簽合約</li><li>收訂金 2,000（轉帳）</li><li>建立活動檔</li><li>指派 PM</li><li>問客人照片能不能公開</li><li>傳方案頁給客人</li></ul>
       <div class="fill"><span class="lab">要填：</span><span class="tag gold">✍️ 合約</span><span class="tag gold">收款紀錄</span></div>
     </div>
   </div>
@@ -157,7 +157,7 @@ tbody tr:nth-child(even) td{background:#FFFEFB}
     <div class="left" style="background:var(--teal)"><div class="g">籌備期</div><div class="n">5</div><div class="d">D-14～D-7</div></div>
     <div class="card">
       <h3>確認定案</h3>
-      <ul class="todo"><li>流程表定稿</li><li>廠商二次確認</li><li>印刷品送印</li><li>人力排班</li><li>收第二期款</li></ul>
+      <ul class="todo"><li>流程表定稿</li><li>廠商二次確認</li><li>印刷品送印</li><li>人力排班</li></ul>
       <div class="fill"><span class="lab">要填：</span><span class="tag gold">流程表</span><span class="tag gold">排班</span></div>
     </div>
   </div>
@@ -165,7 +165,7 @@ tbody tr:nth-child(even) td{background:#FFFEFB}
     <div class="left" style="background:var(--teal)"><div class="g">籌備期</div><div class="n">6</div><div class="d">D-7～D-1</div></div>
     <div class="card">
       <h3>行前準備</h3>
-      <ul class="todo"><li>物資打包對照清單</li><li>行前會議/彩排</li><li>雨天與備援方案</li><li>客戶最終確認</li><li>前一天佈置</li></ul>
+      <ul class="todo"><li>物資打包對照清單</li><li>行前會議/彩排</li><li>雨天與備援方案</li><li>客戶最終確認（人數、尾款金額）</li><li>前一天佈置</li></ul>
       <div class="fill"><span class="lab">要填：</span><span class="tag gold">打包清單</span></div>
     </div>
   </div>
@@ -173,27 +173,25 @@ tbody tr:nth-child(even) td{background:#FFFEFB}
     <div class="left" style="background:#A57F2C"><div class="g">執行日</div><div class="n">7</div><div class="d">D-Day</div></div>
     <div class="card">
       <h3>活動執行</h3>
-      <ul class="todo"><li>進場佈置</li><li>照流程表場控</li><li>拍佈置照</li><li>撤場清點</li><li>物資歸位</li></ul>
-      <div class="fill"><span class="lab">要填：</span><span class="tag gold">佈置照片</span><span class="tag gold">↩️ 物資歸還</span></div>
+      <ul class="todo"><li>進場佈置</li><li>照流程表場控</li><li>拍佈置照</li><li>收尾款（現金／刷卡）</li><li>撤場清點</li><li>物資歸位</li></ul>
+      <div class="fill"><span class="lab">要填：</span><span class="tag gold">佈置照片</span><span class="tag gold">尾款</span><span class="tag gold">↩️ 物資歸還</span></div>
     </div>
   </div>
   <div class="phase">
     <div class="left" style="background:var(--ink)"><div class="g">結案期</div><div class="n">8</div><div class="d">D+1～D+7</div></div>
     <div class="card">
       <h3>結案追蹤</h3>
-      <ul class="todo"><li>收尾款</li><li>交付照片影片</li><li>成本結算（實際 vs 預算）</li><li>客戶回饋</li><li>廠商評分</li><li>照片上傳照片牆</li><li>社群發文/邀請評論</li></ul>
+      <ul class="todo"><li>交付照片影片</li><li>成本結算（實際 vs 預算）</li><li>客戶回饋</li><li>廠商評分</li><li>照片上傳照片牆</li><li>社群發文/邀請評論</li></ul>
       <div class="fill"><span class="lab">要填：</span><span class="tag gold">成本結算</span><span class="tag gold">回饋</span></div>
     </div>
   </div>
 </section>
 <section class="sec">
-  <div class="sec-h"><span class="num">2</span><h2>3 個收款節點</h2><span class="sub">錢跟著進度收</span></div>
+  <div class="sec-h"><span class="num">2</span><h2>2 個收款節點</h2><span class="sub">訂金保留檔期，尾款當天收齊</span></div>
   <div class="pay">
-    <div class="card"><div class="e">訂</div><h4>訂金 30–50%</h4><span class="tag coral when">簽約時 D-35～D-30</span><p>收到訂金才算正式保留檔期、開始訂廠商。</p></div>
+    <div class="card"><div class="e">訂</div><h4>訂金 2,000</h4><span class="tag coral when">簽約時，轉帳</span><p>收到訂金才算正式保留檔期、開始訂廠商；收到後再傳方案頁給客人。</p></div>
     <div class="arrow">▶</div>
-    <div class="card"><div class="e">二</div><h4>第二期款</h4><span class="tag when">確認定案 D-14～D-7</span><p>流程表定稿、廠商確認後收。</p></div>
-    <div class="arrow">▶</div>
-    <div class="card"><div class="e">尾</div><h4>尾款</h4><span class="tag ink when">結案 D+1～D+7</span><p>交付照片影片時一併收齊，接著做成本結算。</p></div>
+    <div class="card"><div class="e">尾</div><h4>尾款</h4><span class="tag ink when">活動當天，現金或刷卡</span><p>活動前一週跟客人確認人數和尾款金額，當天現場收齊。</p></div>
   </div>
 </section>
 <section class="sec">

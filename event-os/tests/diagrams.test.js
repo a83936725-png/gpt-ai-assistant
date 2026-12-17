@@ -39,7 +39,7 @@ describe('營運流程圖', () => {
     expect(html).toContain('dg-wide');
     expect(html).toContain('dg-tall');
     EOS.PHASES.forEach((p) => expect(html.split(`>${p.name}<`).length - 1).toBe(2));
-    ['客戶確認', '調整提案', '收訂金 30–50%', '收第二期款', '收尾款', '四件事同時進行', '月報：這個月賺多少'].forEach((s) => expect(html).toContain(s));
+    ['客戶確認', '調整提案', '收訂金 2,000', '當天收尾款', '四件事同時進行', '月報：這個月賺多少'].forEach((s) => expect(html).toContain(s));
   });
   test('箭頭不用 marker：藏起來的手機版不會讓寬版的箭頭消失', () => {
     expect(html).not.toContain('<marker');

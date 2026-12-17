@@ -211,7 +211,7 @@
   function defaultSettings(company = '活動企劃公司') {
     return {
       id: 'main', company, phone: '', address: '', taxId: '', perms: EOS.defaultPerms(),
-      fin: { fixed: FIXED.map(([name, amount]) => ({ name, amount })) },
+      fin: { fixed: FIXED.map(([name, amount]) => ({ name, amount })), deposit: EOS.DEPOSIT, balanceNote: EOS.BALANCE_NOTE },
     };
   }
 
@@ -395,8 +395,10 @@
       });
       // 肖像權：簽約時問過客人（示範資料各種情況都有）
       if (['signed', 'prep', 'done', 'closed'].includes(status)) ev.consent = ['public', 'noface', 'public', 'private'][i % 4];
-      if (['signed', 'prep', 'done', 'closed'].includes(status)) ev.fin.pays.push({ date: addDays(date, -Math.min(30, T[tid].lead - 3)), amount: Math.round(revenue * 0.3), kind: '訂金', note: '' });
-      if (['done', 'closed'].includes(status)) ev.fin.pays.push({ date: status === 'closed' ? addDays(date, 2) : date, amount: status === 'closed' ? revenue - Math.round(revenue * 0.3) : 0, kind: '尾款', note: status === 'closed' ? '' : '待收' });
+      // 收款：簽約收訂金 2,000（轉帳），尾款活動當天現場付
+      const dep = Math.min(EOS.DEPOSIT, revenue);
+      if (['signed', 'prep', 'done', 'closed'].includes(status)) ev.fin.pays.push({ date: addDays(date, -Math.min(30, T[tid].lead - 3)), amount: dep, kind: '訂金', note: '轉帳' });
+      if (['done', 'closed'].includes(status)) ev.fin.pays.push({ date, amount: revenue - dep, kind: '尾款', note: i % 2 ? '現場刷卡' : '現場付現' });
       ev.fin.pays = ev.fin.pays.filter((p) => p.amount > 0);
       if (past || status === 'done') {
         ev.supplies.forEach((l) => { l.packed = true; l.back = status === 'closed'; });

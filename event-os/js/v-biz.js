@@ -195,7 +195,13 @@
     f: `fin.fixed.${i}.amount`, v: x.amount, t: 'number', ro, rr: 1, label: '',
   })}</td><td>${ro ? '' : `<button class="icon" data-act="del" data-path="fin.fixed" data-i="${i}">✕</button>`}</td></tr>`).join('')}</tbody>
         <tfoot><tr class="tot"><td>合計</td><td class="r">${nt(EOS.sum(fixed, (x) => x.amount))}</td><td></td></tr></tfoot></table></div>
-        ${ro ? '' : '<button class="ghost small" data-act="add" data-path="fin.fixed" data-row=\'{"name":"","amount":0}\'>＋ 一項</button>'}</section>` : ''}
+        ${ro ? '' : '<button class="ghost small" data-act="add" data-path="fin.fixed" data-row=\'{"name":"","amount":0}\'>＋ 一項</button>'}</section>
+      <section class="card"><h3>收款方式 <small class="muted">（活動「＋ 收款」和給客人的方案頁用這個）</small></h3><div class="grid2">
+        ${UI.field({
+    f: 'fin.deposit', v: EOS.payRule(s).deposit, t: 'number', ro, label: '訂金（元，簽約時收）',
+  })}${UI.field({
+    f: 'fin.balanceNote', v: EOS.payRule(s).balanceNote, ro, label: '尾款怎麼收', ph: EOS.BALANCE_NOTE,
+  })}</div></section>` : ''}
       ${ro ? '' : '<p class="muted small">改完按畫面下方的「儲存」。</p>'}
       ${migrateCard()}
       <section class="card"><h3>資料匯出</h3>

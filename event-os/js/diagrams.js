@@ -70,7 +70,7 @@
   const PH = () => EOS.PHASES || [];
   const dLabel = (v) => (v === 0 ? 'D' : v > 0 ? `D+${v}` : `D${v}`);
   const dRange = (p) => (p.from === p.to ? (p.from === 0 ? '活動當天（D 日）' : dLabel(p.from)) : `${dLabel(p.from)} ～ ${dLabel(p.to)}`);
-  const PAY_AT = { 3: '收訂金 30–50%', 5: '收第二期款', 8: '收尾款' };
+  const PAY_AT = { 3: '收訂金 2,000', 7: '當天收尾款' };
   const TRACKS = [['廠商預訂', '廠商人力'], ['物資備貨', '物資清單、進貨'], ['人力排班', '行事曆'], ['流程表初稿', '流程表']];
   const FEEDBACK = ['廠商評分 → 外部資源庫', '佈置照片 → 照片牆', '好賣的方案 → 存成範本'];
   const BW = 172;
@@ -124,17 +124,16 @@
     TRACKS.forEach((t, i) => { o.push(A([[222, ty[i]], [256, ty[i]]])); o.push(track(t, 256, ty[i] - 17, 176)); o.push(A([[432, ty[i]], [458, ty[i]]], { noHead: true })); });
     o.push(A([[458, ty[0]], [458, ty[3]]], { noHead: true }), A([[458, c2], [490, c2]]));
     o.push(phaseBox(P[4], 490, c2 - BH / 2));
-    o.push(payTag(490, c2 - BH / 2 - 30, PAY_AT[5]));
     o.push(A([[662, c2], [700, c2]]));
     o.push(phaseBox(P[5], 700, c2 - BH / 2));
     // 第三排：執行 → 結案 → 月報
     const y3 = 484;
     const c3 = y3 + BH / 2;
-    o.push(A([[786, c2 + BH / 2], [786, 446], [102, 446], [102, y3]]));
+    o.push(A([[786, c2 + BH / 2], [786, 446], [150, 446], [150, y3]])); // 左邊留位置給「當天收尾款」
     o.push(phaseBox(P[6], 16, y3));
+    o.push(payTag(16, y3 - 28, PAY_AT[7]));
     o.push(A([[188, c3], [226, c3]]));
     o.push(phaseBox(P[7], 226, y3));
-    o.push(payTag(226, y3 - 28, PAY_AT[8]));
     o.push(A([[398, c3], [436, c3]]));
     o.push(pill(436, c3, 176, '月報：這個月賺多少'));
     o.push(R(650, y3, 262, 86, { dash: '4 3', fill: C.soft }));
@@ -161,16 +160,16 @@
     o.push(adjustBox(250, 186, 96));
     o.push(A([[250, 206], [220, 206]], { color: C.kin, dash: '4 3' }));
     o.push(A([[cx, 338], [cx, 366]], { color: C.ink2 }), T(cx + 9, 351, '是', { size: 12.5, fill: C.ink2, weight: 600 }));
-    o.push(box(P[2], 366), payTag(230, 392, '收訂金 30–50%'), down(440, 464));
+    o.push(box(P[2], 366), payTag(230, 392, PAY_AT[3]), down(440, 464));
     o.push(box(P[3], 464), down(538, 562));
     o.push(R(x, 562, 200, 206, { dash: '4 3', fill: C.soft }));
     o.push(T(cx, 578, '四件事同時進行', { size: 12, fill: C.muted, anchor: 'middle', ls: 1 }));
     TRACKS.forEach((t, i) => o.push(track(t, x + 10, 594 + i * 43, 180)));
     o.push(down(768, 792));
-    o.push(box(P[4], 792), payTag(230, 818, PAY_AT[5]), down(866, 890));
+    o.push(box(P[4], 792), down(866, 890));
     o.push(box(P[5], 890), down(964, 988));
-    o.push(box(P[6], 988), down(1062, 1086));
-    o.push(box(P[7], 1086), payTag(230, 1112, PAY_AT[8]), down(1160, 1184));
+    o.push(box(P[6], 988), payTag(230, 1014, PAY_AT[7]), down(1062, 1086));
+    o.push(box(P[7], 1086), down(1160, 1184));
     o.push(pill(cx - 90, 1201, 180, '月報：這個月賺多少'));
     o.push(T(x, 1246, '結案後回到資料庫，下一場更快：', { size: 12, fill: C.muted }));
     FEEDBACK.forEach((s, i) => o.push(T(x, 1268 + i * 20, s, { size: 13, fill: C.ink2 })));
@@ -199,22 +198,22 @@
       n: 2, client: '看提案、選方案', we: '企劃提案、做報價單、檔期保留 3 天', who: '企劃PM', shot: 'ev-money', screen: '報價成本', tables: ['event_quote', 'event_costs'],
     },
     {
-      n: 3, client: '簽約、付訂金', we: '收訂金、指派 PM、建立跟期', who: '業務・行政會計', shot: 'ev-tasks', screen: '收款紀錄、跟期', tables: ['event_payments', 'event_tasks'], pay: '訂金 30–50%',
+      n: 3, client: '簽約、付訂金', we: '收訂金、指派 PM、建立跟期', who: '業務・行政會計', shot: 'ev-tasks', screen: '收款紀錄、跟期', tables: ['event_payments', 'event_tasks'], pay: '訂金 2,000（轉帳）',
     },
     {
       n: 4, client: '確認主視覺', we: '預訂廠商、採購物資、流程表初稿', who: '企劃PM・執行場控', shot: 'ev-crew', screen: '廠商人力、物資清單、進貨', tables: ['event_crew', 'event_supplies', 'purchases'],
     },
     {
-      n: 5, client: '確認當天流程', we: '流程表定稿、排班、廠商二次確認', who: '企劃PM', shot: 'ev-rundown', screen: '流程表、行事曆', tables: ['event_rundown', 'schedule'], pay: '第二期款',
+      n: 5, client: '確認當天流程', we: '流程表定稿、排班、廠商二次確認', who: '企劃PM', shot: 'ev-rundown', screen: '流程表、行事曆', tables: ['event_rundown', 'schedule'],
     },
     {
       n: 6, client: '最終確認', we: '物資打包、彩排、前一天佈置', who: '執行場控', shot: 'ev-supplies', screen: '物資清單（打包）、列印工作單', tables: ['event_supplies'],
     },
     {
-      n: 7, client: '參加活動', we: '照流程表場控、拍佈置照、撤場清點', who: '執行場控・工讀', shot: 'ev-photos', screen: '照片、物資清單（歸還）', tables: ['event_photos', 'event_supplies'],
+      n: 7, client: '參加活動、現場付尾款', we: '照流程表場控、拍佈置照、收尾款、撤場清點', who: '執行場控・工讀', shot: 'ev-photos', screen: '照片、收款紀錄、物資清單（歸還）', tables: ['event_photos', 'event_payments', 'event_supplies'], pay: '尾款（現金／刷卡）',
     },
     {
-      n: 8, client: '付尾款、給回饋', we: '成本結算、廠商評分、照片上牆', who: '企劃PM・行政會計', shot: 'reports', screen: '報價成本、月報、照片牆', tables: ['event_costs', 'event_payments', 'vendors'], pay: '尾款',
+      n: 8, client: '收照片、給回饋', we: '成本結算、廠商評分、照片上牆', who: '企劃PM・行政會計', shot: 'reports', screen: '報價成本、月報、照片牆', tables: ['event_costs', 'event_payments', 'vendors'],
     },
   ];
   // 連結：o.href(表代號) 給網址；o.blank 時開新分頁（系統裡連到網站版用）
@@ -450,7 +449,7 @@
     rows.push(['成本', costItems]);
     const pct = m && m.revenue ? `（${Math.round((m.profit / m.revenue) * 100)}%）` : '';
     rows.push(['毛利', [item('營收', v(m && m.revenue)), op('−'), item('成本', v(m && m.cost)), op('＝'), item(`毛利${pct}`, v(m && m.profit), '', 'res hot')]]);
-    rows.push(['收款', [item('已收', v(m && m.paid), '活動收款：訂金＋期款＋尾款'), op('＋'), item('還沒收', v(m && m.unpaid), '', m && m.unpaid ? 'warn' : ''), op('＝'), item('營收', v(m && m.revenue), '', 'res')]]);
+    rows.push(['收款', [item('已收', v(m && m.paid), '活動收款：訂金＋尾款'), op('＋'), item('還沒收', v(m && m.unpaid), '', m && m.unpaid ? 'warn' : ''), op('＝'), item('營收', v(m && m.revenue), '', 'res')]]);
     const mr = o.month;
     rows.push(['每月', [item('這個月每場毛利加總', mr ? nt(mr.profit) : '', '月報'), op('−'), item('每月固定成本', mr ? nt(mr.fixed) : '', '每月固定成本'), op('＝'), item('淨利', mr ? nt(mr.net) : '', '', `res${mr && mr.net < 0 ? ' warn' : ' hot'}`)]]);
     const title = o.title ? `<p class="dm-t">${esc(o.title)}</p>` : '';

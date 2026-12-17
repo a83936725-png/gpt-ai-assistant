@@ -140,14 +140,36 @@ describe('金額與月報', () => {
 });
 
 describe('跟期', () => {
-  test('8 階段、35 件工作；期限依活動日期排，結案在活動後 1–7 天', () => {
+  test('8 階段、36 件工作；期限依活動日期排，結案在活動後 1–7 天', () => {
     const t = EOS.makeTasks('2027-03-01', 60);
-    expect(t).toHaveLength(37);
+    expect(t).toHaveLength(36);
     expect(new Set(t.map((x) => x.phase)).size).toBe(8);
     expect(t[0].due).toBe('2026-12-31'); // D-60
     const close = t.filter((x) => x.phase === 8).map((x) => x.due);
     expect(close[0]).toBe('2027-03-02');
-    expect(close[close.length - 1]).toBe('2027-03-08');
+    expect(close[close.length - 1]).toBe('2027-03-07'); // 一天一件，最晚 D+7
+  });
+  test('收款：簽約收訂金 2,000，尾款活動當天收；設定可以改', () => {
+    const t = EOS.makeTasks('2027-03-01', 60);
+    const at = (title) => t.find((x) => x.title === title);
+    expect(at('收訂金 2,000（轉帳）').phase).toBe(3);
+    expect(at('收尾款（現金／刷卡）')).toMatchObject({ phase: 7, due: '2027-03-01', tab: 'money' });
+    expect(t.some((x) => /第二期|30–50/.test(x.title))).toBe(false);
+    expect(EOS.payRule(EOS.defaultSettings('A'))).toEqual({ deposit: 2000, balanceNote: '活動當天付清（現金或刷卡）' });
+    expect(EOS.payRule({ fin: { deposit: 3000, balanceNote: '活動前 3 天匯款' } })).toEqual({ deposit: 3000, balanceNote: '活動前 3 天匯款' });
+    expect(EOS.payRule({ fin: { deposit: 0 } }).deposit).toBe(0);
+    expect(EOS.payRule({}).deposit).toBe(2000);
+    expect(EOS.payRule(null).balanceNote).toBe('活動當天付清（現金或刷卡）');
+  });
+  test('示範資料：訂金都是 2,000、辦完的活動尾款當天收齊', () => {
+    const d = plain(EOS.demoData(NOW));
+    const signed = d.events.filter((e) => ['signed', 'prep', 'done', 'closed'].includes(e.status));
+    expect(signed.length).toBeGreaterThan(0);
+    signed.forEach((e) => expect(e.fin.pays.find((p) => p.kind === '訂金').amount).toBe(Math.min(2000, EOS.money(e, d).revenue)));
+    d.events.filter((e) => ['done', 'closed'].includes(e.status)).forEach((e) => {
+      expect(EOS.money(e, d).unpaid).toBe(0);
+      expect(e.fin.pays.find((p) => p.kind === '尾款').date).toBe(e.date);
+    });
   });
   test('小型活動（提前 30 天）會壓縮，不會排到 60 天前', () => {
     const t = EOS.makeTasks('2027-03-01', 30);

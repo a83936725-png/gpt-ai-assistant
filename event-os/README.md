@@ -48,6 +48,8 @@
 
 ### 資料庫接不上時怎麼查
 
+圖解：[自己在 Vercel 點](../docs/event-planning/07-接上資料庫-B-自己在Vercel點.png)、[給 Claude 權限代為操作](../docs/event-planning/06-接上資料庫-A-給Claude權限.png)。三個網站都在 Vercel 團隊 `bowens-projects-40d9e2a5`；走錯團隊時，專案的 Settings → Domains 不會有 ikigai-tw.vercel.app。
+
 開站畫面「還沒接上資料庫」的提醒最後一行（也可以直接開 `/event-os/api/config`）會寫：
 
 > 這次部署：ikigai-tw.vercel.app t1PjQWEH｜讀到的資料庫設定：沒有

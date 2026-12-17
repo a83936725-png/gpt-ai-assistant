@@ -382,3 +382,201 @@ describe('拍照自動填入（/scan）', () => {
     expect((await scan({ mode: 'buy', image: IMG }, tok.owner)).status).toBe(502);
   });
 });
+
+/* ---------- 總資料庫：匯入的原始檔案自動分類到各項目，原檔不能改，刪檔案時一起移除 ---------- */
+function library(label, makeHttp) {
+  describe(`總資料庫（${label}）`, () => {
+    let srv; let base;
+    const tok = {};
+    const sizes = [];
+    let reply = '';
+    const calls = [];
+    beforeAll(async () => {
+      const inner = makeHttp && fakeRedis();
+      const http = inner && { post: (url, args, o) => { sizes.push(Buffer.byteLength(JSON.stringify(args))); return inner.post(url, args, o); } };
+      const app = express();
+      app.use('/x', createEventRouter({
+        store: http ? new RedisRestStore({ url: 'https://kv.example', token: 't', http }) : new MemoryStore(),
+        env: { NODE_ENV: 'test', EVENT_AUTH_SECRET: 'e'.repeat(40) },
+        EOS,
+        now: () => Date.parse('2026-12-16T10:00:00+08:00'),
+        vision: async (x) => { calls.push(x); if (reply instanceof Error) throw reply; return reply; },
+      }));
+      srv = await new Promise((resolve) => { const s = app.listen(0, () => resolve(s)); });
+      base = `http://127.0.0.1:${srv.address().port}/x`;
+      tok.owner = (await api.post(`${base}/setup`, { company: '小日子', name: '柏丞', pin: '2468' })).data.token;
+      await api.put(`${base}/rec/staff/st-a1`, { rec: { name: '小會', role: 'admin', active: true } }, auth(tok.owner));
+      await api.put(`${base}/rec/staff/st-e1`, { rec: { name: '阿豪', role: 'exec', active: true } }, auth(tok.owner));
+      await api.post(`${base}/staff-pin`, { id: 'st-a1', pin: '1111' }, auth(tok.owner));
+      await api.post(`${base}/staff-pin`, { id: 'st-e1', pin: '2222' }, auth(tok.owner));
+      tok.admin = (await api.post(`${base}/login`, { sid: 'st-a1', pin: '1111' })).data.token;
+      tok.exec = (await api.post(`${base}/login`, { sid: 'st-e1', pin: '2222' })).data.token;
+      // 原本就有的客戶（匯入時只補空白的欄位）
+      await api.put(`${base}/rec/clients/c-old`, { rec: { name: '林媽媽', phone: '0933-123-456', note: '老客戶' } }, auth(tok.owner));
+    });
+    afterAll(() => close(srv));
+    const get = (p, t) => api.get(`${base}/${p}`, auth(t));
+    const post = (p, body, t) => api.post(`${base}/${p}`, body, auth(t));
+    const data = async (t = tok.owner) => (await get('data', t)).data.data;
+    const SHEETS = [
+      {
+        name: '外部資源庫',
+        rows: [['2026 合作廠商'], ['廠商名稱', '類別', '聯絡人', '電話', '合作價格', '作品集', '特色'],
+          ['小樹攝影', '攝影', '王小樹', 912345678, '8,000', 'https://ig.example/x', '擅長抓周'], ['好好氣球', '氣球佈置', '陳', '0922-111-222', '$3500 起', '', ''], ['合計', '', '', '', '11500']],
+      },
+      { name: '客戶', rows: [['客人', '電話', 'LINE', '來源'], ['林小姐', '0933123456', 'lin88', 'IG'], ['張先生', '0911000111', '', '朋友介紹']] },
+      { name: '場次', rows: [['活動日期', '客戶', '電話', '活動類型', '小孩', '金額', '訂金'], ['2027/1/9', '張先生', '0911000111', '生日派對', 3, '16,800', 2000], ['115/3/8', '王太太', '', '抓周', '', '12000', '']] },
+      { name: '筆記', rows: [['今天要記得'], ['打電話']] },
+    ];
+    let src;
+
+    test('權限：負責人、行政會計可以用；執行場控看不到總資料庫', async () => {
+      const d = await data(tok.exec);
+      expect(d.sources).toBeUndefined();
+      expect((await post('sources', { name: 'a.csv', original: { sheets: [] } }, tok.exec)).status).toBe(403);
+      expect((await post('extract', { kind: 'text', text: 'abc' }, tok.exec)).status).toBe(403);
+      expect((await data(tok.admin)).sources).toEqual([]);
+    });
+
+    test('匯入表格：看欄位名稱自動分類，加進廠商、客戶、活動；同一個人合併，原本的資料只補空白', async () => {
+      const r = await post('sources', {
+        name: '我的資料.xlsx', type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', size: 12345, kind: 'table', original: { sheets: SHEETS }, fileParts: 1,
+      }, tok.owner);
+      expect(r.status).toBe(201);
+      src = r.data.source;
+      expect(src.report.map((x) => [x.sheet, x.col, x.rows])).toEqual([['外部資源庫', 'vendors', 2], ['客戶', 'clients', 2], ['場次', 'events', 2], ['筆記', '', 0]]);
+      expect(src.stats).toEqual({
+        clients: { new: 2, fill: 1, same: 0 }, vendors: { new: 2, fill: 0, same: 0 }, events: { new: 2, fill: 0, same: 0 },
+      });
+      const d = await data();
+      const tree = d.vendors.find((v) => v.name === '小樹攝影');
+      expect(tree).toMatchObject({
+        cat: 'photo', phone: '0912345678', contact: '王小樹', fin: { cost: 8000 }, src: src.id, rev: 1, note: '特色：擅長抓周',
+      });
+      expect(d.vendors.find((v) => v.name === '好好氣球')).toMatchObject({ cat: 'decor', fin: { cost: 3500 } });
+      expect(d.clients.find((c) => c.id === 'c-old')).toMatchObject({
+        name: '林媽媽', line: 'lin88', source: 'IG', note: '老客戶', rev: 2,
+      });
+      expect(d.clients.find((c) => c.id === 'c-old').src).toBeUndefined();
+      const chang = d.clients.find((c) => c.name === '張先生');
+      const ev = d.events.find((e) => e.date === '2027-01-09');
+      expect(ev).toMatchObject({
+        type: '生日派對', status: 'signed', clientId: chang.id, kids: 3, src: src.id,
+      });
+      expect(ev.fin.quote).toEqual([{ name: '匯入的金額', qty: 1, price: 16800 }]);
+      expect(ev.fin.pays[0]).toMatchObject({ kind: '訂金', amount: 2000 });
+      expect(ev.tasks.length).toBeGreaterThan(20);
+      const past = d.events.find((e) => e.date === '2026-03-08');
+      expect(past.status).toBe('closed');
+      expect(past.tasks.every((t) => t.done)).toBe(true);
+      expect(d.clients.find((c) => c.id === past.clientId).name).toBe('王太太');
+      expect(d.sources.map((s) => s.id)).toEqual([src.id]);
+    });
+
+    test('同一個檔案再匯一次：不會重複，都算已經有了；沒有權限的項目不加，會說明', async () => {
+      const a = await post('sources', { name: '我的資料 (1).xlsx', kind: 'table', original: { sheets: SHEETS } }, tok.admin);
+      expect(a.status).toBe(201);
+      expect(a.data.source.stats).toEqual({ vendors: { new: 0, fill: 0, same: 2 } });
+      expect(a.data.source.denied).toEqual({ clients: 2, events: 2 }); // 行政會計不能改客戶、活動
+      const r = await post('sources', { name: '我的資料 (2).xlsx', kind: 'table', original: { sheets: SHEETS } }, tok.owner);
+      expect(r.data.source.stats).toEqual({
+        clients: { new: 0, fill: 0, same: 2 }, vendors: { new: 0, fill: 0, same: 2 }, events: { new: 0, fill: 0, same: 2 },
+      });
+      const d = await data();
+      expect(d.vendors.length).toBe(2);
+      expect(d.clients.length).toBe(3);
+      expect(d.events.length).toBe(2);
+      await Promise.all([a, r].map(async (x) => {
+        expect((await api.delete(`${base}/sources/${x.data.source.id}`, auth(tok.owner))).data).toMatchObject({ ok: true, removed: 0, cleared: 0 });
+      }));
+      expect((await data()).vendors.length).toBe(2);
+    });
+
+    test('原檔：看得到原本的樣子和每一筆分到哪；原始檔案只能上傳一次', async () => {
+      const r = await get(`sources/${src.id}`, tok.admin);
+      expect(r.status).toBe(200);
+      expect(r.data.original.sheets[0].rows[2]).toEqual(['小樹攝影', '攝影', '王小樹', 912345678, '8,000', 'https://ig.example/x', '擅長抓周']);
+      expect(r.data.items.filter((i) => i.a === 'new').length).toBe(6);
+      expect(r.data.items.find((i) => i.a === 'fill')).toMatchObject({ c: 'clients', id: 'c-old', f: ['line', 'source'] });
+      const file = Buffer.concat([Buffer.from('PK\u0003\u0004'), Buffer.alloc(500000, 7)]);
+      const up = (t) => api.post(`${base}/source-file/${src.id}/0`, file, { headers: { 'Content-Type': 'application/octet-stream', ...auth(t).headers } });
+      expect((await up(tok.admin)).status).toBe(409); // 不是匯入的人
+      expect((await up(tok.owner)).status).toBe(201);
+      expect((await up(tok.owner)).status).toBe(409); // 不能再改
+      const back = await api.get(`${base}/source-file/${src.id}/0`, { responseType: 'arraybuffer', ...auth(tok.admin) });
+      expect(back.status).toBe(200);
+      expect(Buffer.from(back.data).equals(file)).toBe(true);
+      expect(back.headers['content-type']).toMatch(/spreadsheetml/);
+      expect(back.headers['content-disposition']).toBe('attachment');
+      expect((await get(`source-file/${src.id}/1`, tok.owner)).status).toBe(404);
+      expect((await api.get(`${base}/source-file/${src.id}/0`, auth(tok.exec))).status).toBe(403);
+      // 原檔不在一般的資料表裡，PUT/DELETE 碰不到
+      expect((await api.put(`${base}/rec/sources/${src.id}`, { rec: { name: 'x' } }, auth(tok.owner))).status).toBe(404);
+      expect((await api.delete(`${base}/rec/sources/${src.id}`, auth(tok.owner))).status).toBe(404);
+    });
+
+    test('刪掉檔案：沒改過、沒被用到的一起移除；改過的、被用到的保留；補上去的欄位清回空白', async () => {
+      const d = await data();
+      const tree = d.vendors.find((v) => v.name === '小樹攝影');
+      await api.put(`${base}/rec/vendors/${tree.id}`, { rec: { ...tree, rating: 5 } }, auth(tok.owner));
+      const lin = d.clients.find((c) => c.name === '林小姐') || d.clients.find((c) => c.phone === '0933123456');
+      expect(lin).toBeUndefined(); // 林小姐跟林媽媽同一支電話，合併成原本那筆
+      const chang = d.clients.find((c) => c.name === '張先生');
+      await api.put(`${base}/rec/events/e-mine`, { rec: { title: '張先生的第二場', date: '2027-05-01', clientId: chang.id } }, auth(tok.owner));
+      const r = await api.delete(`${base}/sources/${src.id}`, auth(tok.owner));
+      expect(r.status).toBe(200);
+      expect(r.data.removed).toBe(4); // 兩場活動、王太太、好好氣球
+      expect(r.data.cleared).toBe(1);
+      expect(r.data.kept.map((k) => [k.n, k.why]).sort()).toEqual([['小樹攝影', 'changed'], ['張先生', 'used']]);
+      const after = await data();
+      expect(after.vendors.map((v) => v.name)).toEqual(['小樹攝影']);
+      expect(after.events.map((e) => e.id)).toEqual(['e-mine']);
+      expect(after.clients.find((c) => c.id === 'c-old')).toMatchObject({ line: '', source: '', note: '老客戶' });
+      expect(after.sources).toEqual([]);
+      expect((await get(`sources/${src.id}`, tok.owner)).status).toBe(404);
+      expect((await get(`source-file/${src.id}/0`, tok.owner)).status).toBe(404);
+    });
+
+    test('文件和照片：AI 讀出來的也一樣分類合併；讀不出來就說明', async () => {
+      reply = '```json\n{"vendors":[{"name":"阿明主持","cat":"host","phone":"0955123123","cost":"6000","bad":{"x":1}}],"staff":[{"name":"小美","title":"企劃","skills":["主持","攝影"]}],"summary":"合作名單"}\n```';
+      const x = await post('extract', { kind: 'text', text: '阿明主持 0955123123 一場 6000', name: '合作名單.docx' }, tok.owner);
+      expect(x.status).toBe(200);
+      expect(x.data.vendors).toEqual([{ flat: { name: '阿明主持', cat: '主持團隊', phone: '0955123123', cost: '6000' } }]);
+      expect(calls[calls.length - 1].prompt).toContain('阿明主持 0955123123');
+      expect(calls[calls.length - 1].image).toBeUndefined();
+      const r = await post('sources', {
+        name: '合作名單.docx', kind: 'doc', original: { sheets: [], text: '阿明主持 0955123123 一場 6000' }, ai: x.data,
+      }, tok.owner);
+      expect(r.status).toBe(201);
+      expect(r.data.source).toMatchObject({ summary: '合作名單', ai: true, stats: { vendors: { new: 1 }, staff: { new: 1 } } });
+      const d = await data();
+      expect(d.vendors.find((v) => v.name === '阿明主持')).toMatchObject({ cat: 'host', fin: { cost: 6000 } });
+      expect(d.staff.find((s) => s.name === '小美')).toMatchObject({ role: 'pm', skills: ['主持', '攝影'] });
+      const IMG = `data:image/jpeg;base64,${JPEG.toString('base64')}`;
+      reply = '{"clients":[{"name":"陳小姐","phone":"0988777666"}]}';
+      const im = await post('extract', { kind: 'image', image: IMG, name: '名片.jpg' }, tok.owner);
+      expect(im.data.clients[0].flat.name).toBe('陳小姐');
+      expect(calls[calls.length - 1].image).toBe(IMG);
+      expect((await post('extract', { kind: 'image', image: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=' }, tok.owner)).status).toBe(400);
+      reply = '看不懂';
+      expect((await post('extract', { kind: 'text', text: 'hello' }, tok.owner)).status).toBe(502);
+      reply = new Error('timeout');
+      expect((await post('extract', { kind: 'text', text: 'hello' }, tok.owner)).status).toBe(502);
+    });
+
+    test('大檔案：原檔分段存，每一次寫資料庫都不超過 400KB', async () => {
+      const rows = [['姓名', '電話', '備註'], ...Array.from({ length: 3000 }, (_, i) => [`客人${i}`, `09${String(10000000 + i)}`, '很長的備註'.repeat(30)])];
+      sizes.length = 0;
+      const r = await post('sources', { name: '大名單.csv', kind: 'table', original: { sheets: [{ name: '大名單', rows }] } }, tok.owner);
+      expect(r.status).toBe(201);
+      expect(r.data.source.stats.clients.new).toBe(3000);
+      if (makeHttp) expect(Math.max(...sizes)).toBeLessThan(400000);
+      const back = await get(`sources/${r.data.source.id}`, tok.owner);
+      expect(back.data.original.sheets[0].rows.length).toBe(3001);
+      const del = await api.delete(`${base}/sources/${r.data.source.id}`, auth(tok.owner));
+      expect(del.data.removed).toBe(3000);
+    }, 30000);
+  });
+}
+library('Memory');
+library('Redis REST', true);

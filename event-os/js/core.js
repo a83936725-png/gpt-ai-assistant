@@ -32,6 +32,7 @@
     { k: 'gallery', name: '照片牆', icon: '🖼️' },
     { k: 'staff', name: '員工資料', icon: '🪪' },
     { k: 'blueprint', name: '公司藍圖', icon: '🧭' },
+    { k: 'library', name: '總資料庫', icon: '🗄️', sub: '匯入的原始檔案，自動分類到各項目' },
     { k: 'settings', name: '設定與權限', icon: '⚙️' },
   ];
   // E=2 可編輯、V=1 可檢視、0 看不到。順序跟 ROLES 一樣：負責人、企劃PM、業務、執行場控、設計行銷、行政會計、工讀臨時
@@ -47,6 +48,7 @@
     gallery: [2, 2, 2, 2, 2, 1, 1],
     staff: [2, 1, 1, 1, 1, 2, 1],
     blueprint: [2, 1, 1, 0, 0, 1, 0],
+    library: [2, 0, 0, 0, 0, 2, 0],
     settings: [2, 0, 0, 0, 0, 0, 0],
   };
   const MONEY = [true, true, true, false, false, true, false];
@@ -78,6 +80,8 @@
     out.owner.money = true; out.owner.priv = true;
     // 月報就是金額，看不到金額的角色也看不到月報
     ROLES.forEach((r) => { if (!out[r.k].money) out[r.k].m.reports = 0; });
+    // 總資料庫的原始檔案什麼都有（金額、員工個資），兩種都看得到的角色才能開
+    ROLES.forEach((r) => { if (!out[r.k].money || !out[r.k].priv) out[r.k].m.library = 0; });
     return out;
   }
   const roleOf = (k) => ROLES.find((r) => r.k === k) || ROLES[ROLES.length - 1];

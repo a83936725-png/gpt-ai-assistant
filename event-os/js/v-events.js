@@ -131,7 +131,7 @@
         <p class="crumbs"><a href="#/events">活動</a> ›</p>
         <h2>${esc(ev.title || '（未命名活動）')}</h2>
         <p>${UI.typeChip(ev.type)} ${UI.statusChip(ev.status)} <span class="muted">${esc(dateW(ev.date))} ${esc(ev.start || '')}${ev.end ? `–${esc(ev.end)}` : ''}・${esc(ev.venue || '')}</span> ${dday(ev.date)}
-        ${ev.clientId ? `・<a href="#/client/${esc(ev.clientId)}">${esc(UI.clientName(ev.clientId))}</a>` : ''}</p></div>
+        ${ev.clientId ? `・<a href="#/client/${esc(ev.clientId)}">${esc(UI.clientName(ev.clientId))}</a>` : ''}</p>${UI.srcFrom(ev)}</div>
         <div class="actions"><button class="ghost" data-act="lineCopy">複製到 LINE</button>${ro ? '' : '<button class="ghost" data-act="planLink">給客人的方案頁</button>'}<a class="btn ghost" href="#/print/${esc(ev.id)}" target="_blank" rel="noopener">列印工作單</a></div></div>
       <ol class="steps">${steps}</ol>
       <div class="kpis small">${m ? `${UI.kpi('營收', nt(m.revenue), m.discount ? `折扣 ${nt(m.discount)}` : '')}${UI.kpi('成本', nt(m.cost), `物資 ${nt(m.supply)}`)}${UI.kpi('毛利', nt(m.profit), pct(m.margin), m.profit >= 0 ? 'good' : 'bad')}${UI.kpi('收款', nt(m.paid), m.unpaid ? `未收 ${nt(m.unpaid)}` : '已收齊')}` : ''}

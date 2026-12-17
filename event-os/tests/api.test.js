@@ -285,3 +285,100 @@ describe('單機資料搬上雲端：資料多也能寫進 Upstash', () => {
     await close(srv);
   });
 });
+
+describe('拍照自動填入（/scan）', () => {
+  let srv; let base;
+  const calls = [];
+  let reply = '';
+  const tok = {};
+  const IMG = `data:image/jpeg;base64,${JPEG.toString('base64')}`;
+  const start = async (opts) => {
+    const app = express();
+    app.use('/event-os/api', createEventRouter({
+      store: new MemoryStore(), env: { NODE_ENV: 'test', EVENT_AUTH_SECRET: 'e'.repeat(40) }, EOS, now: () => Date.parse('2026-12-16T10:00:00+08:00'), ...opts,
+    }));
+    const s = await new Promise((resolve) => { const x = app.listen(0, () => resolve(x)); });
+    return { s, b: `http://127.0.0.1:${s.address().port}/event-os/api` };
+  };
+  beforeAll(async () => {
+    ({ s: srv, b: base } = await start({
+      vision: async (x) => {
+        calls.push(x);
+        if (reply instanceof Error) throw reply;
+        return reply;
+      },
+    }));
+    tok.owner = (await api.post(`${base}/setup`, {
+      company: 'A', name: '王', pin: '2468', demo: true,
+    })).data.token;
+    await api.put(`${base}/rec/staff/st-x9`, { rec: { name: '阿豪', role: 'exec', active: true } }, auth(tok.owner));
+    await api.post(`${base}/staff-pin`, { id: 'st-x9', pin: '1357' }, auth(tok.owner));
+    tok.exec = (await api.post(`${base}/login`, { sid: 'st-x9', pin: '1357' })).data.token;
+    await api.post(`${base}/staff-pin`, { id: 'st-part', pin: '4444' }, auth(tok.owner));
+    tok.part = (await api.post(`${base}/login`, { sid: 'st-part', pin: '4444' })).data.token;
+  });
+  afterAll(() => close(srv));
+  const scan = (body, t) => api.post(`${base}/scan`, body, t ? auth(t) : undefined);
+
+  test('config 告訴網頁 AI 有沒有開', async () => {
+    expect((await api.get(`${base}/config`)).data.ai).toBe(true);
+    const off = await start({});
+    await api.post(`${off.b}/setup`, { company: 'B', name: '李', pin: '2468' });
+    expect((await api.get(`${off.b}/config`)).data.ai).toBe(false);
+    const t = (await api.post(`${off.b}/login`, { sid: 'st-owner', pin: '2468' })).data.token;
+    const r = await api.post(`${off.b}/scan`, { mode: 'buy', image: IMG }, auth(t));
+    expect(r.status).toBe(503);
+    expect(r.data.error).toMatch(/AI/);
+    await close(off.s);
+  });
+
+  test('收據：AI 讀出的品項只留真的物資編號、合理的數字；提示裡有物資清單', async () => {
+    reply = '```json\n{"from":"<b>大樂文具</b>","date":"2026-12-10","items":[{"sid":"s-pen","name":"原子筆","qty":"24","unitCost":4.5},'
+      + '{"sid":"s-nope","name":"彩色膠帶","qty":3,"unitCost":-2},{"sid":"s-marker","name":"簽字筆","qty":0,"unitCost":20},{"sid":null,"name":"","qty":5}]}\n```';
+    const r = await scan({ mode: 'buy', image: IMG }, tok.owner);
+    expect(r.status).toBe(200);
+    expect(r.data).toEqual({
+      ok: true,
+      mode: 'buy',
+      from: 'b大樂文具/b',
+      date: '2026-12-10',
+      items: [{
+        sid: 's-pen', name: '原子筆', qty: 24, unitCost: 4.5,
+      }, {
+        sid: null, name: '彩色膠帶', qty: 3, unitCost: 0,
+      }],
+    });
+    const c = calls[calls.length - 1];
+    expect(c.mode).toBe('buy');
+    expect(c.image).toBe(IMG);
+    expect(c.prompt).toContain('"id":"s-pen"');
+    expect(c.prompt).toContain('收據');
+  });
+
+  test('盤點：看得到金額以外的人也能用；不回單價', async () => {
+    reply = '好的，我數到：{"items":[{"sid":"s-pen","name":"原子筆","qty":58,"unitCost":9}]}';
+    const r = await scan({ mode: 'count', image: IMG }, tok.exec);
+    expect(r.status).toBe(200);
+    expect(r.data.items).toEqual([{ sid: 's-pen', name: '原子筆', qty: 58 }]);
+    expect(r.data.from).toBe('');
+    expect(calls[calls.length - 1].prompt).toContain('盤點');
+  });
+
+  test('權限：收據進貨要看得到金額；只能看物資的人不能用；沒登入不行', async () => {
+    expect((await scan({ mode: 'buy', image: IMG }, tok.exec)).status).toBe(403);
+    expect((await scan({ mode: 'count', image: IMG }, tok.part)).status).toBe(403);
+    expect((await scan({ mode: 'count', image: IMG })).status).toBe(401);
+  });
+
+  test('只收 JPEG/PNG/WebP 的照片；AI 回的看不懂或出錯就請人手動填', async () => {
+    expect((await scan({ mode: 'buy', image: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=' }, tok.owner)).status).toBe(400);
+    expect((await scan({ mode: 'buy', image: `data:image/jpeg;base64,${Buffer.from('<svg>'.repeat(40)).toString('base64')}` }, tok.owner)).status).toBe(400);
+    expect((await scan({ mode: 'buy', image: 'https://example.com/a.jpg' }, tok.owner)).status).toBe(400);
+    reply = '這張照片太模糊了';
+    const r = await scan({ mode: 'buy', image: IMG }, tok.owner);
+    expect(r.status).toBe(502);
+    expect(r.data.error).toMatch(/手動/);
+    reply = new Error('timeout');
+    expect((await scan({ mode: 'buy', image: IMG }, tok.owner)).status).toBe(502);
+  });
+});

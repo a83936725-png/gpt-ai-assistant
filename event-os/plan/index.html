@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#F5F2EB">
+<title>活動方案確認</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='8' fill='%23B9533A'/%3E%3Crect x='7' y='7' width='50' height='50' rx='4' fill='none' stroke='%23FFFDF8' stroke-width='2' opacity='.55'/%3E%3Ctext x='32' y='43' font-size='30' text-anchor='middle' fill='%23FFFDF8' font-family='serif' font-weight='700'%3E%E4%BC%81%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500&family=Noto+Serif+TC:wght@500;600&display=swap">
+<style>
+:root {
+  --paper: #F5F2EB; --card: #FFFEFB; --ink: #2B2926; --ink2: #4A4640; --muted: #857E74;
+  --line: #E4DED2; --line2: #D3CBBC; --tint: #FAF7F1; --shu: #B9533A; --matsu: #4E7254; --ai: #2E4C6D;
+  --serif: "Noto Serif TC", "Source Han Serif TC", "Songti TC", "Hiragino Mincho ProN", "PMingLiU", serif;
+  --sans: "Noto Sans TC", "PingFang TC", "Hiragino Sans", "Microsoft JhengHei", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 15.5px/1.85 var(--sans); letter-spacing: .03em; -webkit-font-smoothing: antialiased; }
+main { max-width: 680px; margin: 0 auto; padding: 40px 22px 64px; }
+.sheet { background: var(--card); border: 1px solid var(--line); padding: 44px 40px 36px; position: relative; }
+.sheet::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--shu); }
+header { text-align: center; padding-bottom: 28px; border-bottom: 1px solid var(--line2); margin-bottom: 8px; }
+.co { margin: 0; font: 500 13px/1.6 var(--serif); letter-spacing: .3em; color: var(--muted); }
+.kicker { margin: 18px 0 4px; font-size: 12px; letter-spacing: .4em; color: var(--shu); }
+h1 { margin: 0; font: 600 26px/1.5 var(--serif); letter-spacing: .08em; }
+.when { margin: 10px 0 0; font: 500 16px/1.6 var(--serif); letter-spacing: .1em; }
+.when span { margin-left: 12px; }
+.to { margin: 18px 0 0; color: var(--ink2); font-size: 14.5px; }
+section { padding: 26px 0 4px; }
+h2 { margin: 0 0 14px; font: 600 16px/1.5 var(--serif); letter-spacing: .2em; display: flex; align-items: center; gap: 12px; }
+h2::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+dl.info { display: grid; grid-template-columns: 7.5em 1fr; margin: 0; }
+dl.info dt, dl.info dd { padding: 8px 0; border-bottom: 1px dotted var(--line2); margin: 0; }
+dl.info dt { color: var(--muted); font-size: 13.5px; letter-spacing: .12em; }
+dl.info dd { white-space: pre-wrap; }
+table.items { width: 100%; border-collapse: collapse; }
+.items th, .items td { padding: 9px 4px; border-bottom: 1px solid var(--line); text-align: left; }
+.items thead th { font-weight: 500; font-size: 12px; color: var(--muted); letter-spacing: .16em; border-bottom: 1px solid var(--ink2); }
+.items .n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.items tfoot td { border-bottom: 0; color: var(--ink2); }
+.items tfoot tr.tot td { border-top: 1px solid var(--ink2); font: 600 17px/1.6 var(--serif); color: var(--ink); padding-top: 12px; }
+ul.pays { list-style: none; margin: 0; padding: 0; }
+.pays li { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; padding: 10px 0; border-bottom: 1px dotted var(--line2); }
+.pays b { font: 600 17px/1.5 var(--serif); font-variant-numeric: tabular-nums; text-align: right; }
+.pays em { grid-column: 1 / -1; font-style: normal; font-size: 13px; color: var(--shu); }
+.pays li.ok em { color: var(--matsu); }
+ol.steps, ol.rundown { list-style: none; margin: 0; padding: 0; }
+.steps li { display: grid; grid-template-columns: 4em 1fr auto; gap: 12px; align-items: baseline; padding: 10px 0 10px 16px; border-left: 1px solid var(--line2); position: relative; }
+.steps li::before { content: ""; position: absolute; left: -5px; top: 19px; width: 9px; height: 9px; border-radius: 50%; background: var(--card); border: 1px solid var(--line2); }
+.steps li.ok { color: var(--muted); }
+.steps li.ok::before { background: var(--matsu); border-color: var(--matsu); }
+.steps li.now { font-weight: 500; }
+.steps li.now::before { background: var(--shu); border-color: var(--shu); box-shadow: 0 0 0 4px rgba(185, 83, 58, .15); }
+.steps time, .rundown time { font: 500 14px/1.6 var(--serif); font-variant-numeric: tabular-nums; color: var(--ink2); }
+.steps em { font-style: normal; font-size: 12px; letter-spacing: .1em; color: var(--matsu); }
+.steps li.now em { color: var(--shu); }
+.rundown li { display: grid; grid-template-columns: 4em 1fr; gap: 12px; padding: 8px 0; border-bottom: 1px dotted var(--line2); }
+.photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+.photos figure { margin: 0; }
+.photos img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; background: var(--tint); border: 1px solid var(--line); }
+.photos figcaption { font-size: 12.5px; color: var(--muted); padding-top: 4px; }
+.note { background: var(--tint); border-left: 2px solid var(--shu); padding: 12px 16px; margin: 0 0 14px; white-space: pre-wrap; }
+.small { font-size: 12.5px; color: var(--muted); margin: 10px 0 0; }
+a { color: var(--ai); }
+footer { margin-top: 34px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); text-align: center; letter-spacing: .06em; }
+.tools { text-align: center; margin: 22px 0 0; }
+.tools button { font: inherit; font-size: 13.5px; letter-spacing: .1em; border: 1px solid var(--line2); background: var(--card); color: var(--ink); border-radius: 3px; padding: 8px 18px; cursor: pointer; }
+.err { text-align: center; padding: 60px 20px; }
+.err h1 { font-size: 20px; }
+.err p { color: var(--ink2); }
+@media (max-width: 560px) {
+  main { padding: 0 0 40px; }
+  .sheet { border-left: 0; border-right: 0; padding: 36px 20px 28px; }
+  h1 { font-size: 22px; }
+  dl.info { grid-template-columns: 6em 1fr; }
+  .photos { grid-template-columns: 1fr 1fr; }
+}
+@media print {
+  body { background: #fff; }
+  main { padding: 0; max-width: none; }
+  .sheet { border: 0; padding: 0; }
+  .sheet::before, .tools { display: none; }
+  section { break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+<main><article class="sheet" id="plan"><p class="err">載入中…</p></article>
+<p class="tools" id="tools" hidden><button type="button" id="printBtn">列印／存成 PDF</button></p></main>
+<noscript><p class="err">這個頁面需要開啟 JavaScript。</p></noscript>
+<script src="../js/core.js"></script>
+<script src="../js/share.js"></script>
+<script>
+(async function show() {
+  const box = document.getElementById('plan');
+  try {
+    const m = /(?:^#|&)d=([^&]+)/.exec(location.hash);
+    if (!m) throw new Error('這個連結少了方案內容，請跟我們要一次新的連結');
+    const data = await EOS.planDecode(m[1]);
+    box.innerHTML = EOS.planHtml(data);
+    document.title = `${data.t || '活動'}｜活動方案確認`;
+    document.getElementById('tools').hidden = false;
+    document.getElementById('printBtn').addEventListener('click', () => window.print());
+    window.addEventListener('hashchange', () => location.reload());
+  } catch (e) {
+    box.innerHTML = '<div class="err"><h1>打不開這份方案</h1><p></p></div>';
+    box.querySelector('.err p').textContent = e && e.message && /[\u4e00-\u9fff]/.test(e.message) ? e.message : '連結可能沒有複製完整，請跟我們要一次新的連結。';
+  }
+}());
+</script>
+</body>
+</html>

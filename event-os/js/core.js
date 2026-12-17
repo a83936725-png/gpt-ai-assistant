@@ -179,7 +179,7 @@
       n: 2, name: '提案報價', from: -45, to: -35, fill: '報價單', tab: 'money', tasks: ['企劃提案（主題／風格／流程）', '製作報價單', '檔期保留 3 天'],
     },
     {
-      n: 3, name: '簽約收訂', from: -35, to: -30, fill: '合約、收款紀錄', tab: 'money', tasks: ['簽合約', '收訂金 30–50%', '建立活動檔、指派 PM'],
+      n: 3, name: '簽約收訂', from: -35, to: -30, fill: '合約、收款紀錄', tab: 'money', tasks: ['簽合約', '收訂金 30–50%', '建立活動檔、指派 PM', '問客人照片能不能公開（肖像權）', '傳方案頁給客人'],
     },
     {
       n: 4, name: '籌備規劃', from: -30, to: -14, fill: '廠商預訂、物資清單', tab: 'crew', tasks: ['主視覺設計', '預訂廠商（主持／攝影／佈置／餐飲）', '物資清點與採購', '流程表初稿'],
@@ -201,7 +201,7 @@
   const TASK_TAB = {
     填寫客戶需求單: 'form', '確認日期、人數、預算': 'form', 製作報價單: 'money', '收訂金 30–50%': 'money', 收第二期款: 'money', 收尾款: 'money',
     '成本結算（實際 vs 預算）': 'money', '預訂廠商（主持／攝影／佈置／餐飲）': 'crew', 廠商二次確認: 'crew', 人力排班: 'crew', 廠商評分: 'crew',
-    物資清點與採購: 'supplies', 物資打包對照清單: 'supplies', '撤場清點、物資歸位': 'supplies', 流程表初稿: 'rundown', 流程表定稿: 'rundown',
+    '問客人照片能不能公開（肖像權）': 'photos', 傳方案頁給客人: 'info', 物資清點與採購: 'supplies', 物資打包對照清單: 'supplies', '撤場清點、物資歸位': 'supplies', 流程表初稿: 'rundown', 流程表定稿: 'rundown',
     '照流程表場控': 'rundown', 拍佈置照: 'photos', 照片上傳照片牆: 'photos',
   };
 
@@ -247,6 +247,26 @@
   const COST_CATS = ['廠商外包', '人力', '場地', '餐飲', '印刷製作', '交通運費', '其他'];
   const PAY_KINDS = ['訂金', '期款', '尾款', '追加'];
   const PHOTO_KINDS = ['佈置', '活動', '參考', '場勘'];
+  // 肖像權：客人同不同意照片公開使用（社群、官網、提案給別的客人看）
+  const CONSENT = [
+    { k: '', name: '還沒問', short: '還沒問', color: '#857E74' },
+    { k: 'public', name: '同意公開使用', short: '可公開', color: '#4E7254' },
+    { k: 'noface', name: '可以公開，但不能拍到臉', short: '不露臉', color: '#A57F2C' },
+    { k: 'private', name: '不公開，只給客人自己', short: '不公開', color: '#A8342F' },
+  ];
+  const consentOf = (k) => CONSENT.find((c) => c.k === (k || '')) || CONSENT[0];
+  // 這張照片能不能公開：同意公開全部可以；不露臉的只有佈置照、參考圖、場勘照可以（活動照通常拍得到人）
+  const photoPublic = (ev, p) => {
+    const c = (ev && ev.consent) || '';
+    if (c === 'public') return true;
+    if (c === 'noface') return !!p && p.kind !== '活動';
+    return false;
+  };
+  // 需求單欄位的類型（範本和每場活動都可以自己調整）
+  const FORM_TYPES = [
+    { v: 'text', l: '一行文字' }, { v: 'textarea', l: '多行文字' }, { v: 'number', l: '數字' }, { v: 'date', l: '日期' },
+    { v: 'tel', l: '電話' }, { v: 'select', l: '單選（自己設選項）' }, { v: 'multi', l: '複選（自己設選項）' }, { v: 'yesno', l: '是／否' },
+  ];
   const SCHEDULE_KINDS = [
     { k: '場勘', color: '#A57F2C' }, { k: '會議', color: '#2F6E7A' }, { k: '拍攝', color: '#7D4F68' },
     { k: '採購', color: '#6A5D8E' }, { k: '休假', color: '#8C8780' }, { k: '其他', color: '#2E4C6D' },
@@ -513,6 +533,8 @@
         id: String(p.id || uid('p')).slice(0, 40), url: p.url, cap: cleanValue(String(p.cap || '')), kind: PHOTO_KINDS.includes(p.kind) ? p.kind : '活動', at: cleanValue(String(p.at || '')).slice(0, 10), by: cleanValue(String(p.by || '')).slice(0, 40), ...(p.demo ? { demo: true } : {}),
       }));
     }
+    if (col === 'events' && !CONSENT.some((c) => c.k === (out.consent || ''))) out.consent = '';
+    if (col === 'purchases' && out.receipt !== undefined && !okPhoto({ url: out.receipt })) delete out.receipt;
     if (col === 'staff' && !ROLES.some((r) => r.k === out.role)) out.role = 'part';
     if (col === 'settings' && out.perms) out.perms = normPerms(out.perms);
     return out;
@@ -521,7 +543,7 @@
   Object.assign(EOS, {
     ROLES, MODULES, defaultPerms, normPerms, roleOf, level, can, seesMoney, seesPriv, COLS, COL_NAMES, canRead, canWrite, canDelete, redact, mergeWrite,
     LINES, TYPES, typeLine, STATUS, statusOf, COUNTED, counted, PHASES, TASK_TAB, VENDOR_CATS, vcat, PRICE_REF, CREW_STATUS,
-    SUPPLY_CATS, COST_CATS, PAY_KINDS, PHOTO_KINDS, SCHEDULE_KINDS, DEPTS, EMP_TYPES, SKILLS, AVAIL, PAY_TYPES, STAFF_FIELDS, staffCompletion,
+    SUPPLY_CATS, COST_CATS, PAY_KINDS, PHOTO_KINDS, CONSENT, consentOf, photoPublic, FORM_TYPES, SCHEDULE_KINDS, DEPTS, EMP_TYPES, SKILLS, AVAIL, PAY_TYPES, STAFF_FIELDS, staffCompletion,
     pad, today, addDays, diffDays, ym, addMonths, weekday, WEEK, uid, makeTasks, phaseNow, taskStats,
     num, sum, money, fixedTotal, monthReport, breakEven, clientStats, supplyNeed, vendorCoverage, vendorUses, clean, cleanValue, ID,
   });

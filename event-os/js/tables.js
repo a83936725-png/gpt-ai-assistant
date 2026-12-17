@@ -36,12 +36,12 @@
     {
       key: 'events', name: '活動', desc: '每一場活動的主檔；金額欄位由報價、成本、收款明細算出來。',
       cols: [ID('id', '活動編號', '主鍵'), ['title', '活動名稱'], ['type', '活動類型', '選項'], ['status', '狀態', '選項', '詢問中→提案→簽約→籌備→結案，或取消'], ['date', '活動日期', '日期'], ['start', '開始時間', '時間'], ['end', '結束時間', '時間'],
-        ID('clientId', '客戶編號', '→ 客戶.客戶編號'), ['venue', '場地'], ['address', '地址'], ['adults', '大人人數', '數字'], ['kids', '小孩人數', '數字'], ID('pmId', '負責 PM', '→ 員工.員工編號'), ['staffIds', '執行人員', '清單', '→ 員工.員工編號'], ID('templateId', '使用範本', '→ 範本.範本編號'), ['stockDone', '已扣庫存', '是否'], ['notes', '備註', '長文字'],
+        ID('clientId', '客戶編號', '→ 客戶.客戶編號'), ['venue', '場地'], ['address', '地址'], ['adults', '大人人數', '數字'], ['kids', '小孩人數', '數字'], ID('pmId', '負責 PM', '→ 員工.員工編號'), ['staffIds', '執行人員', '清單', '→ 員工.員工編號'], ID('templateId', '使用範本', '→ 範本.範本編號'), ['stockDone', '已扣庫存', '是否'], ['consent', '照片能不能公開', '選項', '還沒問／同意公開／可公開但不露臉／不公開（肖像權）'], ['notes', '備註', '長文字'],
         ['budget', '客戶預算', '金額', '', '$'], ['discount', '折扣', '金額', '', '$'], ['revenue', '營收（報價－折扣）', '金額', '算出來的', '$'], ['cost', '成本', '金額', '外包＋人力＋消耗品…，算出來的', '$'], ['profit', '毛利', '金額', '算出來的', '$'], ['paid', '已收', '金額', '算出來的', '$'], ['unpaid', '未收', '金額', '算出來的', '$'], DEMO],
       rows: (db, x) => eventsOf(db).map((e) => {
         const m = x.money && e.fin ? EOS.money(e, db) : null;
         return {
-          ...e, status: EOS.statusOf(e.status).name, staffIds: list(e.staffIds), stockDone: yes(e.stockDone), demo: yes(e.demo),
+          ...e, status: EOS.statusOf(e.status).name, staffIds: list(e.staffIds), stockDone: yes(e.stockDone), consent: EOS.consentOf(e.consent).name, demo: yes(e.demo),
           ...(m ? { budget: m.budget, discount: m.discount, revenue: m.revenue, cost: m.cost, profit: m.profit, paid: m.paid, unpaid: m.unpaid } : {}),
         };
       }),
@@ -115,7 +115,7 @@
     },
     {
       key: 'purchases', name: '進貨紀錄', desc: '每一次進貨。',
-      cols: [ID('id', '進貨編號', '主鍵'), ['date', '進貨日', '日期'], ID('supplyId', '物資編號', '→ 物資.物資編號'), ['qty', '數量', '數字'], ['from', '供應商'], ['note', '備註'], ['unitCost', '單價', '金額', '', '$'], ['amount', '金額', '金額', '數量×單價', '$'], DEMO],
+      cols: [ID('id', '進貨編號', '主鍵'), ['date', '進貨日', '日期'], ID('supplyId', '物資編號', '→ 物資.物資編號'), ['qty', '數量', '數字'], ['from', '供應商'], ['receipt', '收據照片', '網址', '拍收據進貨時存的照片'], ['note', '備註'], ['unitCost', '單價', '金額', '', '$'], ['amount', '金額', '金額', '數量×單價', '$'], DEMO],
       rows: (db) => (db.purchases || []).map((p) => ({ ...p, supplyId: p.sid, demo: yes(p.demo), ...(p.fin ? { unitCost: p.fin.unitCost, amount: EOS.num(p.qty) * EOS.num(p.fin.unitCost) } : {}) })),
     },
     {

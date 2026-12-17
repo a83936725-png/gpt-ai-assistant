@@ -393,6 +393,8 @@
         if (status === 'closed' || t.due < d0) { t.done = true; t.by = 'st-pm'; }
         if (status === 'inquiry' && t.phase > 1) t.done = false;
       });
+      // 肖像權：簽約時問過客人（示範資料各種情況都有）
+      if (['signed', 'prep', 'done', 'closed'].includes(status)) ev.consent = ['public', 'noface', 'public', 'private'][i % 4];
       if (['signed', 'prep', 'done', 'closed'].includes(status)) ev.fin.pays.push({ date: addDays(date, -Math.min(30, T[tid].lead - 3)), amount: Math.round(revenue * 0.3), kind: '訂金', note: '' });
       if (['done', 'closed'].includes(status)) ev.fin.pays.push({ date: status === 'closed' ? addDays(date, 2) : date, amount: status === 'closed' ? revenue - Math.round(revenue * 0.3) : 0, kind: '尾款', note: status === 'closed' ? '' : '待收' });
       ev.fin.pays = ev.fin.pays.filter((p) => p.amount > 0);

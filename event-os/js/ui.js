@@ -263,6 +263,47 @@
     if (j < 0 || j >= list.length) return;
     [list[i], list[j]] = [list[j], list[i]]; UI.dirty(); UI.render();
   };
+  /* ---------- 需求單欄位編輯（範本和每場活動共用） ---------- */
+  // path：草稿裡欄位清單的路徑（活動是 formDef、範本是 form）
+  const optsText = (o) => (Array.isArray(o) ? o.join('、') : '');
+  UI.formEditor = (path, def, ro) => {
+    const hasOpts = (t) => t === 'select' || t === 'multi';
+    const rows = (def || []).map((fd, i) => `<tr><td>${UI.field({
+      f: `${path}.${i}.label`, v: fd.label, ro, label: '', ph: '欄位名稱',
+    })}</td><td>${UI.field({
+      f: `${path}.${i}.t`, v: fd.t || 'text', t: 'select', opts: EOS.FORM_TYPES, ro, label: '', rr: 1,
+    })}</td><td>${hasOpts(fd.t) ? `<input data-opts="${esc(`${path}.${i}`)}" value="${esc(optsText(fd.opts))}" placeholder="用、隔開，例如：要、不要"${ro ? ' disabled' : ''}>` : '<small class="muted">—</small>'}</td>
+      <td class="nowrap">${ro ? '' : `<button class="icon" data-act="move" data-path="${esc(path)}" data-i="${i}" data-d="-1" title="上移">↑</button><button class="icon" data-act="move" data-path="${esc(path)}" data-i="${i}" data-d="1" title="下移">↓</button><button class="icon" data-act="del" data-path="${esc(path)}" data-i="${i}" title="刪除這個欄位">✕</button>`}</td></tr>`).join('');
+    return `<div class="table-wrap"><table class="tbl edit formdef"><thead><tr><th>欄位名稱</th><th>類型</th><th>選項</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+      ${ro ? '' : `<button class="ghost small" data-act="addFormRow" data-path="${esc(path)}">＋ 加一個欄位</button>`}`;
+  };
+  UI.acts.addFormRow = (el) => {
+    const list = UI.getPath(UI.draft.rec, el.dataset.path) || [];
+    list.push({ k: EOS.uid('x'), label: '', t: 'text' });
+    UI.setPath(UI.draft.rec, el.dataset.path, list); UI.dirty(); UI.render();
+    const inputs = document.querySelectorAll(`[data-f^="${el.dataset.path}."][data-f$=".label"]`);
+    if (inputs.length) inputs[inputs.length - 1].focus();
+  };
+  document.addEventListener('input', (e) => {
+    const p = e.target.dataset && e.target.dataset.opts;
+    if (!p || !UI.draft) return;
+    const fd = UI.getPath(UI.draft.rec, p);
+    if (!fd) return;
+    fd.opts = e.target.value.split(/[、,，\n]+/).map((x) => x.trim()).filter(Boolean).slice(0, 40);
+    UI.dirty();
+  });
+  // 需求單上的一個欄位（依類型換成對的輸入方式）
+  UI.formField = (rec, fd, ro) => {
+    const f = `form.${fd.k}`;
+    if (fd.t === 'yesno') return UI.ff(rec, f, fd.label, { t: 'select', opts: ['是', '否'], ro });
+    if (fd.t === 'multi') return `<div class="full">${UI.ff(rec, f, fd.label, { t: 'multi', opts: fd.opts || [], ro })}</div>`;
+    return UI.ff(rec, f, fd.label, {
+      t: fd.t === 'tel' ? 'tel' : fd.t, opts: fd.opts || [], ro, w: fd.t === 'textarea' ? 'full' : '',
+    });
+  };
+  // 需求單的值變成一行字（複選是陣列）
+  UI.formValue = (v) => (Array.isArray(v) ? v.join('、') : String(v == null ? '' : v));
+
   UI.acts.save = () => UI.saveDraft();
   UI.acts.discard = () => UI.discard();
   UI.acts.print = () => window.print();

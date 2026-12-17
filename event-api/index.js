@@ -8,13 +8,16 @@
  *   POST   /stock         → 庫存加減 {moves:[{sid, delta}]}（活動扣消耗品、進貨、盤點），一次做完
  *   POST   /photo         → 上傳一張照片（瀏覽器先縮好的 JPEG），回傳網址；有 Vercel Blob 就放 Blob，沒有就放資料庫
  *   GET    /img/:id       → 放在資料庫的照片
+ *   POST   /scan          → 拍照自動填入：{mode:'buy'|'count', image:'data:image/jpeg;base64,…'} → AI 讀收據／數架上的物資，
+ *                            回傳 {from, date, items:[{sid, name, qty, unitCost}]}（只是幫忙填，存不存由人決定）
  *   POST   /pin           → 改自己的 PIN；POST /staff-pin → 負責人／行政會計幫同事設 PIN（同事要重新登入）
  *   GET    /backup、POST /restore、POST /demo → 只有負責人：備份、還原、載入或清除示範資料
  * 規則（權限、金額、清洗）在 event-os/js/core.js，瀏覽器的單機模式跑的是同一份。
  * Env: KV_REST_API_URL + KV_REST_API_TOKEN（或 UPSTASH_REDIS_REST_URL/TOKEN，跟餐飲系統同一個資料庫，key 都以 eos: 開頭）；
  *      EVENT_AUTH_SECRET（≥32 字元；沒有就用 MOM_AUTH_SECRET，再沒有就自動產生一組存在資料庫）；
  *      EVENT_SETUP_KEY（選填：開通碼，避免別人搶先開通）；
- *      EVENT_BLOB_READ_WRITE_TOKEN 或 BLOB_READ_WRITE_TOKEN（選填：照片放 Vercel Blob；沒有就存在資料庫）。 */
+ *      EVENT_BLOB_READ_WRITE_TOKEN 或 BLOB_READ_WRITE_TOKEN（選填：照片放 Vercel Blob；沒有就存在資料庫）；
+ *      OPENAI_COMPLETION_API_KEY 或 OPENAI_API_KEY（選填：拍照自動填入；跟 LINE bot 用同一組 AI 設定）。 */
 import express from 'express';
 import crypto from 'crypto';
 import fs from 'fs';
@@ -49,10 +52,75 @@ const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
 // 從 vm 拿回來的物件換成一般物件（JSON 來回一次）
 const plain = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));
 
+// 拍照自動填入用的 AI：跟 LINE bot 同一組設定（看圖用 OPENAI_VISION_MODEL）；用到才載入
+async function defaultVision({ prompt, image }) {
+  const { createChatCompletion } = await import('../services/openai.js');
+  const r = await createChatCompletion({
+    messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: image } }] }],
+    maxTokens: 1500,
+    temperature: 0,
+    timeout: 45000,
+  });
+  return String((((r && r.data && r.data.choices) || [])[0] || {}).message?.content || '');
+}
+
+// AI 回來的文字 → 乾淨的品項（物資編號一定要是真的、數字一定要合理）
+export function parseScan(text, supplies, mode) {
+  const s = String(text || '').replace(/```(?:json)?/gi, '');
+  const a = s.indexOf('{');
+  const b = s.lastIndexOf('}');
+  if (a < 0 || b <= a) throw new HttpError(502, '看不懂這張照片，請拍清楚一點，或直接手動填');
+  let x;
+  try { x = JSON.parse(s.slice(a, b + 1)); } catch (e) { throw new HttpError(502, '看不懂這張照片，請拍清楚一點，或直接手動填'); }
+  const ids = new Set(supplies.map((r) => r.id));
+  const n = (v, max) => { const v2 = Number(v); return Number.isFinite(v2) && v2 >= 0 && v2 <= max ? Math.round(v2 * 100) / 100 : 0; };
+  const txt = (v, max) => cleanText(String(v == null ? '' : v), max);
+  const items = (Array.isArray(x && x.items) ? x.items : []).slice(0, 60).map((it) => ({
+    sid: it && ids.has(String(it.sid)) ? String(it.sid) : null,
+    name: txt(it && it.name, 80),
+    qty: n(it && it.qty, 1e6),
+    ...(mode === 'buy' ? { unitCost: n(it && it.unitCost, 1e7) } : {}),
+  })).filter((it) => it.qty > 0 && (it.sid || it.name));
+  return {
+    from: mode === 'buy' ? txt(x && x.from, 80) : '',
+    date: mode === 'buy' && /^\d{4}-\d{2}-\d{2}$/.test(String(x && x.date)) ? x.date : '',
+    items,
+  };
+}
+
+export function scanPrompt(mode, supplies) {
+  const list = JSON.stringify(supplies.map((r) => ({
+    id: r.id, name: r.name, unit: r.unit, cat: r.cat,
+  })));
+  if (mode === 'buy') {
+    return `你是活動企劃公司的倉管助手。照片是一張進貨的收據、發票或網購訂單截圖。
+請讀出每一個買到的品項，盡量對應到我們的物資清單（用物資的 id）。
+我們的物資清單：${list}
+規則：
+- 數量換成我們物資的單位（例如收據寫 2 包、每包 50 個，物資單位是「個」，就寫 100）。
+- unitCost 是換算後每一個單位的價錢（新台幣，可以有小數）；看不出來就寫 0。
+- 對不到清單的品項，sid 寫 null，name 寫收據上的品名。
+- 運費、折扣、發票資訊、合計不要當成品項。看不清楚的不要猜。
+只回傳一個 JSON，不要任何其他文字：
+{"from":"店家名稱","date":"YYYY-MM-DD（看不到就空字串）","items":[{"sid":"物資 id 或 null","name":"品名","qty":數量,"unitCost":單價}]}`;
+  }
+  return `你是活動企劃公司的倉管助手。照片是倉庫或架上的物資，要拿來盤點。
+請數出照片裡看得到的每一種物資有幾個（用我們物資的單位），並對應到物資清單（用物資的 id）。
+我們的物資清單：${list}
+規則：
+- 整包、整盒沒拆的，如果包裝上看得到入數，就換算成物資的單位。
+- 對不到清單的，sid 寫 null，name 寫你看到的東西。
+- 看不清楚、數不出來的不要猜，直接不要列。
+只回傳一個 JSON，不要任何其他文字：
+{"items":[{"sid":"物資 id 或 null","name":"品名","qty":數量}]}`;
+}
+
 export function createEventRouter({
-  store = storeFromEnv(), env = process.env, now = () => Date.now(), EOS = loadCore(), putBlob,
+  store = storeFromEnv(), env = process.env, now = () => Date.now(), EOS = loadCore(), putBlob, vision,
 } = {}) {
   const router = express.Router();
+  const aiOn = !!(vision || env.OPENAI_COMPLETION_API_KEY || env.OPENAI_API_KEY);
+  const see = vision || defaultVision;
   const prodLike = env.NODE_ENV === 'production' || !!env.VERCEL;
   const noDb = prodLike && store.kind === 'memory';
   const blobToken = env.EVENT_BLOB_READ_WRITE_TOKEN || env.BLOB_READ_WRITE_TOKEN || '';
@@ -121,8 +189,10 @@ export function createEventRouter({
   const rec = express.json({ limit: '600kb' });
   const big = express.json({ limit: '8mb' });
   const photo = express.raw({ type: () => true, limit: '4mb' });
+  const scanBody = express.json({ limit: '4mb' });
   router.use((req, res, next) => {
     if (req.path === '/photo') return photo(req, res, next);
+    if (req.path === '/scan') return scanBody(req, res, next);
     if (req.path === '/restore') return big(req, res, next);
     if (req.path.startsWith('/rec/') || req.path === '/stock') return rec(req, res, next);
     return small(req, res, next);
@@ -150,10 +220,15 @@ export function createEventRouter({
   /* ---------- 開通、登入 ---------- */
   router.get('/config', h(async (req, res) => {
     const meta = await store.getJson(META);
-    if (!meta) { res.json({ ok: true, ready: false, setupKey: !!env.EVENT_SETUP_KEY }); return; }
+    if (!meta) {
+      res.json({
+        ok: true, ready: false, setupKey: !!env.EVENT_SETUP_KEY, ai: aiOn,
+      });
+      return;
+    }
     const staff = (await all('staff')).filter((s) => s.active !== false).map((s) => ({ id: s.id, name: s.name, title: s.title || EOS.roleOf(s.role).name }));
     res.json({
-      ok: true, ready: true, company: meta.company, staff, photos: blobToken ? 'blob' : 'db',
+      ok: true, ready: true, company: meta.company, staff, photos: blobToken ? 'blob' : 'db', ai: aiOn,
     });
   }));
 
@@ -351,6 +426,29 @@ export function createEventRouter({
     }
     res.status(201).json({ ok: true, url });
   }));
+  /* ---------- 拍照自動填入（收據進貨、架上盤點） ---------- */
+  router.post('/scan', h(async (req, res) => {
+    const a = await who(req);
+    const mode = req.body && req.body.mode === 'count' ? 'count' : 'buy';
+    if (!EOS.can(a.perms, a.viewer, 'supplies', 2)) throw new HttpError(403, '你沒有調整庫存的權限');
+    if (mode === 'buy' && !EOS.seesMoney(a.perms, a.viewer)) throw new HttpError(403, '你看不到金額，不能登記進貨');
+    if (!aiOn) throw new HttpError(503, '還沒設定 AI 金鑰，先手動填就好');
+    const image = String((req.body && req.body.image) || '');
+    const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(image);
+    if (!m || m[2].length < 100) throw new HttpError(400, '只能用 JPEG、PNG 或 WebP 照片');
+    if (!imageType(Buffer.from(m[2].slice(0, 64), 'base64'))) throw new HttpError(400, '只能用 JPEG、PNG 或 WebP 照片');
+    await limit(`scan:${a.viewer.id}`, 60, 3600);
+    const supplies = (await all('supplies')).slice(0, 400);
+    let text;
+    try {
+      text = await see({ prompt: scanPrompt(mode, supplies), image, mode });
+    } catch (e) {
+      if (env.NODE_ENV !== 'test') console.error('[event-api] scan', e && e.message);
+      throw new HttpError(502, 'AI 現在讀不了照片，請稍後再試，或直接手動填');
+    }
+    res.json({ ok: true, mode, ...parseScan(text, supplies, mode) });
+  }));
+
   router.get('/img/:id', h(async (req, res) => {
     if (!/^[a-f0-9]{32}$/.test(req.params.id)) throw new HttpError(404, '找不到');
     const img = await store.getJson(`eos:img:${req.params.id}`);

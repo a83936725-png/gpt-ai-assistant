@@ -225,6 +225,7 @@
   const PRICE_REF = [
     { cat: 'host', item: '抓周／派對主持人', range: '2,500～5,000' },
     { cat: 'host', item: '商業活動主持人', range: '6,000～20,000' },
+    { cat: 'host', item: '主持人兼總窗口統籌費（主持費另計，合作主持人報價）', range: '2,000／場' },
     { cat: 'photo', item: '平面攝影師', range: '3,000～8,000' },
     { cat: 'photo', item: '活動動態攝影', range: '6,000～15,000' },
     { cat: 'photo', item: '短影音剪輯', range: '1,500～4,000' },

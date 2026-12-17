@@ -12,12 +12,19 @@
  *                            回傳 {from, date, items:[{sid, name, qty, unitCost}]}（只是幫忙填，存不存由人決定）
  *   POST   /pin           → 改自己的 PIN；POST /staff-pin → 負責人／行政會計幫同事設 PIN（同事要重新登入）
  *   GET    /backup、POST /restore、POST /demo → 只有負責人：備份、還原、載入或清除示範資料
+ * 總資料庫（匯入的原始檔案；只有看得到金額和個資、而且有「總資料庫」權限的人）：
+ *   POST   /sources            → 匯入一個檔案：原檔內容（表格／文字）存起來不能改，裡面的資料自動分類，加進客戶、廠商、物資、員工、活動、行程
+ *   GET    /sources/:id        → 原檔內容＋每一筆資料分到哪裡
+ *   POST   /source-file/:id/:n → 上傳原始檔案（第 n 段，每段最多 3MB；只能上傳一次，之後不能改）
+ *   GET    /source-file/:id/:n → 下載原始檔案（第 n 段）
+ *   DELETE /sources/:id        → 刪掉檔案：從它新增、之後沒改過也沒被用到的資料一起移除，補上去的欄位清回空白，其他保留並回報
+ *   POST   /extract            → AI 讀文件文字或照片，整理成上面六種資料（給 /sources 用）
  * 規則（權限、金額、清洗）在 event-os/js/core.js，瀏覽器的單機模式跑的是同一份。
  * Env: KV_REST_API_URL + KV_REST_API_TOKEN（或 UPSTASH_REDIS_REST_URL/TOKEN，跟餐飲系統同一個資料庫，key 都以 eos: 開頭）；
  *      EVENT_AUTH_SECRET（≥32 字元；沒有就用 MOM_AUTH_SECRET，再沒有就自動產生一組存在資料庫）；
  *      EVENT_SETUP_KEY（選填：開通碼，避免別人搶先開通）；
  *      EVENT_BLOB_READ_WRITE_TOKEN 或 BLOB_READ_WRITE_TOKEN（選填：照片放 Vercel Blob；沒有就存在資料庫）；
- *      OPENAI_COMPLETION_API_KEY 或 OPENAI_API_KEY（選填：拍照自動填入；跟 LINE bot 用同一組 AI 設定）。 */
+ *      OPENAI_COMPLETION_API_KEY 或 OPENAI_API_KEY（選填：拍照自動填入、總資料庫讀文件和照片；跟 LINE bot 用同一組 AI 設定）。 */
 import express from 'express';
 import crypto from 'crypto';
 import fs from 'fs';
@@ -37,11 +44,25 @@ const TTL = 30 * 86400;
 const PIN = /^\d{4,8}$/;
 const COLS = ['clients', 'events', 'vendors', 'supplies', 'purchases', 'templates', 'staff', 'schedule'];
 const MAX_RECORDS = 5000; // 每個資料表最多幾筆（避免被灌爆）
+// 總資料庫：檔案清單（hash，不在 COLS 裡，一般的 PUT/DELETE 碰不到）、每個檔案的原檔內容、分到哪裡、原始檔案
+const SOURCES = 'eos:sources';
+const srcItems = (id) => `eos:srci:${id}`;
+const srcBody = (id, n) => `eos:srcb:${id}:${n}`;
+const srcFile = (id, part, n) => `eos:srcf:${id}:${part}:${n}`;
+const SRC_ID = /^src[a-f0-9]{16}$/;
+const MAX_SOURCES = 300;
+const BODY_CHUNK = 90000; // 字元（中文一個字 3 bytes），每個 key 約 270KB 以內
+const FILE_CHUNK = 192 * 1024; // bytes，base64 後約 256KB
+const FILE_PART = 3 * 1024 * 1024; // 一次上傳最多 3MB（Vercel 一個請求 4.5MB 以內）
+const FILE_PARTS = 4; // 原始檔案最多 12MB
+const FILE_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'text/plain', 'text/csv', 'text/markdown', 'application/json', 'application/zip',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation', 'application/vnd.ms-excel', 'application/msword'];
 
 // 跟瀏覽器同一份規則，在隔離的 context 裡執行
 export function loadCore(dir = path.join(process.cwd(), 'event-os', 'js')) {
   const ctx = vm.createContext({ console });
-  ['core.js', 'seed.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f }));
+  ['core.js', 'seed.js', 'library.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f }));
   return ctx.EOS;
 }
 
@@ -53,13 +74,15 @@ const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const plain = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));
 
 // 拍照自動填入用的 AI：跟 LINE bot 同一組設定（看圖用 OPENAI_VISION_MODEL）；用到才載入
-async function defaultVision({ prompt, image }) {
+// 沒有 image 就只送文字（總資料庫讀文件用）
+async function defaultVision({ prompt, image, maxTokens = 1500 }) {
   const { createChatCompletion } = await import('../services/openai.js');
+  const content = image ? [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: image } }] : prompt;
   const r = await createChatCompletion({
-    messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: image } }] }],
-    maxTokens: 1500,
+    messages: [{ role: 'user', content }],
+    maxTokens,
     temperature: 0,
-    timeout: 45000,
+    timeout: 50000,
   });
   return String((((r && r.data && r.data.choices) || [])[0] || {}).message?.content || '');
 }
@@ -191,8 +214,8 @@ export function createEventRouter({
   const photo = express.raw({ type: () => true, limit: '4mb' });
   const scanBody = express.json({ limit: '4mb' });
   router.use((req, res, next) => {
-    if (req.path === '/photo') return photo(req, res, next);
-    if (req.path === '/scan') return scanBody(req, res, next);
+    if (req.path === '/photo' || (req.method === 'POST' && req.path.startsWith('/source-file/'))) return photo(req, res, next);
+    if (req.path === '/scan' || req.path === '/sources' || req.path === '/extract') return scanBody(req, res, next);
     if (req.path === '/restore') return big(req, res, next);
     if (req.path.startsWith('/rec/') || req.path === '/stock') return rec(req, res, next);
     return small(req, res, next);
@@ -317,6 +340,7 @@ export function createEventRouter({
       data[c] = EOS.canRead(a.perms, a.viewer, c) ? plain((await all(c)).map((r) => EOS.redact(c, r, a.perms, a.viewer))) : [];
     }));
     data.settings = plain(EOS.redact('settings', await store.getJson(SETTINGS), a.perms, a.viewer));
+    if (EOS.can(a.perms, a.viewer, 'library')) data.sources = Object.values(await store.hgetAllJson(SOURCES)).sort((x, y) => y.at - x.at);
     return data;
   }
   router.get('/data', h(async (req, res) => {
@@ -473,7 +497,7 @@ export function createEventRouter({
     const batches = [];
     let cur = []; let size = 0;
     entries.forEach((e) => {
-      const n = e[0].length + JSON.stringify(e[1]).length;
+      const n = Buffer.byteLength(e[0]) + Buffer.byteLength(JSON.stringify(e[1]));
       if (cur.length && size + n > max) { batches.push(cur); cur = []; size = 0; }
       cur.push(e); size += n;
     });
@@ -518,6 +542,257 @@ export function createEventRouter({
       } else throw new HttpError(400, '不知道要做什麼');
     });
     res.json({ ok: true });
+  }));
+
+  /* ---------- 總資料庫 ---------- */
+  const L = EOS.LIB;
+  const LIB_COLS = [...L.LIB_COLS];
+  const libOnly = (a, lv = 1) => {
+    if (!EOS.can(a.perms, a.viewer, 'library', lv)) throw new HttpError(403, lv > 1 ? '你沒有匯入資料的權限' : '你沒有看總資料庫的權限');
+  };
+  const okType = (t) => (FILE_TYPES.includes(String(t)) ? String(t) : 'application/octet-stream');
+  const txt = (v, n) => cleanText(String(v == null ? '' : v), n);
+  // AI 讀出來的資料：只留字串、數字（給 fromFlat 再整理一次）
+  function aiInput(ai) {
+    const out = {};
+    if (!ai || typeof ai !== 'object') return out;
+    LIB_COLS.forEach((c) => {
+      const rows = Array.isArray(ai[c]) ? ai[c].slice(0, 1000) : [];
+      out[c] = rows.map((r) => {
+        const f = r && typeof r === 'object' && r.flat && typeof r.flat === 'object' ? r.flat : r;
+        const flat = {};
+        if (!f || typeof f !== 'object') return null;
+        Object.keys(f).slice(0, 40).forEach((k) => {
+          const v = f[k];
+          if (/^[A-Za-z]{1,20}$/.test(k) && (typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v)))) flat[k] = typeof v === 'string' ? v.slice(0, 3000) : v;
+        });
+        return Object.keys(flat).length ? { flat } : null;
+      }).filter(Boolean);
+    });
+    return out;
+  }
+  const loadLib = async () => {
+    const db = {};
+    await Promise.all([...LIB_COLS, 'templates', 'purchases'].map(async (c) => { db[c] = await all(c); }));
+    return db;
+  };
+  const nameOf = (c, r) => (r ? String(r.name || r.title || r.id) : '');
+
+  router.post('/sources', h(async (req, res) => {
+    const a = await who(req);
+    libOnly(a, 2);
+    await limit(`src:${a.viewer.id}`, 200, 3600);
+    const b = req.body || {};
+    const name = txt(b.name, 120) || '未命名檔案';
+    const original = plain(L.cleanOriginal(b.original));
+    const body = JSON.stringify(original);
+    if (Buffer.byteLength(body) > 3.3e6) throw new HttpError(413, '這個檔案的內容太多了，請拆成幾個小檔案再匯入');
+    const { input, report } = plain(L.sheetsToInput(original.sheets, name));
+    const fromAi = aiInput(b.ai);
+    LIB_COLS.forEach((c) => { if (fromAi[c] && fromAi[c].length) input[c] = (input[c] || []).concat(fromAi[c]); });
+    const id = `src${crypto.randomBytes(8).toString('hex')}`;
+    const fileParts = Math.max(0, Math.min(FILE_PARTS, Math.floor(Number(b.fileParts) || 0)));
+    const out = await locked(async () => {
+      if ((await store.hlen(SOURCES)) >= MAX_SOURCES) throw new HttpError(413, `總資料庫最多 ${MAX_SOURCES} 個檔案，請先刪掉不要的`);
+      const db = await loadLib();
+      const t = now();
+      const plan = plain(L.planImport(db, input, {
+        srcId: id, today: EOS.today(t), can: (c) => EOS.canWrite(a.perms, a.viewer, c, ''),
+      }));
+      LIB_COLS.forEach((c) => {
+        const n = plan.creates.filter((x) => x.col === c).length;
+        if (n && db[c].length + n > MAX_RECORDS) throw new HttpError(413, `「${L.TARGETS[c].name}」的資料太多了（最多 ${MAX_RECORDS} 筆）`);
+      });
+      const items = []; const writes = {};
+      const stats = {};
+      const stat = (c, k) => { stats[c] = stats[c] || { new: 0, fill: 0, same: 0 }; stats[c][k] += 1; };
+      const stamp = (r, rev) => ({
+        ...r, rev, updatedAt: t, updatedBy: a.viewer.id, createdAt: r.createdAt || t,
+      });
+      plan.creates.forEach(({ col: c, rec: r }) => {
+        const x = stamp(plain(EOS.mergeWrite(c, null, EOS.clean(c, { ...r, src: id }, r.id), a.perms, a.viewer)), 1);
+        if (c === 'staff' && x.role === 'owner') x.role = 'part';
+        (writes[c] = writes[c] || []).push([x.id, x]);
+        items.push({
+          c, id: x.id, a: 'new', rev: 1, n: nameOf(c, x).slice(0, 60),
+        });
+        stat(c, 'new');
+      });
+      plan.fills.forEach(({ col: c, id: rid, patch }) => {
+        const old = db[c].find((r) => r.id === rid);
+        if (!old) return;
+        const next = plain(old);
+        Object.entries(patch).forEach(([p, v]) => L.setPath(next, p, v));
+        const x = stamp(plain(EOS.mergeWrite(c, old, EOS.clean(c, next, rid), a.perms, a.viewer)), (old.rev || 0) + 1);
+        (writes[c] = writes[c] || []).push([rid, x]);
+        items.push({
+          c, id: rid, a: 'fill', rev: x.rev, f: Object.keys(patch), n: nameOf(c, x).slice(0, 60),
+        });
+        stat(c, 'fill');
+      });
+      plan.same.forEach(({ col: c, id: rid }) => {
+        items.push({
+          c, id: rid, a: 'same', n: nameOf(c, db[c].find((r) => r.id === rid)).slice(0, 60),
+        });
+        stat(c, 'same');
+      });
+      await Object.entries(writes).reduce((p, [c, list]) => p.then(() => writeBatches(col(c), list)), Promise.resolve());
+      const chunks = [];
+      for (let i = 0; i < body.length; i += BODY_CHUNK) chunks.push(body.slice(i, i + BODY_CHUNK));
+      await chunks.reduce((p, part, i) => p.then(() => store.setJson(srcBody(id, i), part)), Promise.resolve());
+      await store.setJson(srcItems(id), items);
+      const meta = {
+        id,
+        name,
+        type: okType(b.type),
+        size: Math.max(0, Math.floor(Number(b.size) || 0)),
+        kind: ['table', 'doc', 'pdf', 'image', 'text'].includes(b.kind) ? b.kind : 'text',
+        at: t,
+        by: a.viewer.id,
+        byName: a.viewer.name,
+        summary: txt((b.ai && b.ai.summary) || '', 200),
+        report: report.slice(0, 40),
+        stats,
+        skipped: plan.skipped,
+        denied: plan.denied,
+        fileParts,
+        fileSaved: [],
+        bodyChunks: chunks.length,
+        truncated: !!b.truncated,
+        ai: !!b.ai,
+      };
+      await store.hsetJson(SOURCES, id, meta);
+      return { meta, writes };
+    });
+    const recs = {};
+    Object.entries(out.writes).forEach(([c, list]) => { recs[c] = plain(list.map(([, r]) => EOS.redact(c, r, a.perms, a.viewer))); });
+    res.status(201).json({ ok: true, source: out.meta, recs });
+  }));
+
+  router.get('/sources/:id', h(async (req, res) => {
+    const a = await who(req);
+    libOnly(a, 1);
+    const { id } = req.params;
+    const meta = SRC_ID.test(id) ? await store.hgetJson(SOURCES, id) : null;
+    if (!meta) throw new HttpError(404, '找不到這個檔案');
+    const parts = await Promise.all(Array.from({ length: meta.bodyChunks || 0 }, (_, i) => store.getJson(srcBody(id, i))));
+    let original = { sheets: [] };
+    try { original = JSON.parse(parts.join('') || '{"sheets":[]}'); } catch (e) { original = { sheets: [], text: '（原檔內容讀不出來）' }; }
+    res.json({
+      ok: true, source: meta, original, items: (await store.getJson(srcItems(id))) || [],
+    });
+  }));
+
+  router.post('/source-file/:id/:part', h(async (req, res) => {
+    const a = await who(req);
+    libOnly(a, 2);
+    const { id } = req.params;
+    const part = Number(req.params.part);
+    const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    if (!SRC_ID.test(id) || !Number.isInteger(part)) throw new HttpError(404, '找不到這個檔案');
+    if (!buf.length || buf.length > FILE_PART) throw new HttpError(413, '一段最多 3MB');
+    await locked(async () => {
+      const meta = await store.hgetJson(SOURCES, id);
+      if (!meta) throw new HttpError(404, '找不到這個檔案');
+      // 原始檔案只能由匯入的人、在匯入後一小時內上傳一次，之後誰都不能改
+      if (meta.by !== a.viewer.id || now() - meta.at > 3600e3 || part < 0 || part >= meta.fileParts || meta.fileSaved.includes(part)) throw new HttpError(409, '原始檔案已經存好了，不能再改');
+      const n = Math.ceil(buf.length / FILE_CHUNK);
+      await Array.from({ length: n }, (_, i) => i).reduce((p, i) => p.then(() => store.setJson(srcFile(id, part, i), buf.subarray(i * FILE_CHUNK, (i + 1) * FILE_CHUNK).toString('base64'))), Promise.resolve());
+      meta.fileSaved = [...meta.fileSaved, part].sort((x, y) => x - y);
+      meta.fileChunks = { ...(meta.fileChunks || {}), [part]: n };
+      await store.hsetJson(SOURCES, id, meta);
+    });
+    res.status(201).json({ ok: true });
+  }));
+
+  router.get('/source-file/:id/:part', h(async (req, res) => {
+    const a = await who(req);
+    libOnly(a, 1);
+    const { id } = req.params;
+    const part = Number(req.params.part);
+    const meta = SRC_ID.test(id) ? await store.hgetJson(SOURCES, id) : null;
+    if (!meta || !meta.fileSaved.includes(part)) throw new HttpError(404, '這個檔案沒有存原始檔案');
+    const n = (meta.fileChunks || {})[part] || 0;
+    const list = await Promise.all(Array.from({ length: n }, (_, i) => store.getJson(srcFile(id, part, i))));
+    if (list.some((x) => typeof x !== 'string')) throw new HttpError(404, '原始檔案不完整');
+    res.set('Content-Type', okType(meta.type));
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Content-Disposition', 'attachment');
+    res.send(Buffer.concat(list.map((x) => Buffer.from(x, 'base64'))));
+  }));
+
+  router.delete('/sources/:id', h(async (req, res) => {
+    const a = await who(req);
+    libOnly(a, 2);
+    const { id } = req.params;
+    if (!SRC_ID.test(id)) throw new HttpError(404, '找不到這個檔案');
+    const out = await locked(async () => {
+      const meta = await store.hgetJson(SOURCES, id);
+      if (!meta) throw new HttpError(404, '找不到這個檔案');
+      const items = (await store.getJson(srcItems(id))) || [];
+      const db = await loadLib();
+      const plan = plain(L.planRemove(db, items));
+      const kept = plan.kept.map((k) => ({ ...k, n: nameOf(k.c, db[k.c].find((r) => r.id === k.id)).slice(0, 60) }));
+      let removed = 0; let cleared = 0;
+      const t = now();
+      await plan.deletes.reduce((p, d) => p.then(async () => {
+        const r = db[d.c].find((x) => x.id === d.id);
+        if (!EOS.canDelete(a.perms, a.viewer, d.c) || (d.c === 'staff' && (d.id === a.viewer.id || (r && r.role === 'owner')))) {
+          kept.push({
+            c: d.c, id: d.id, why: 'perm', n: nameOf(d.c, r).slice(0, 60),
+          });
+          return;
+        }
+        await store.hdel(col(d.c), d.id);
+        if (d.c === 'staff') await store.hdel(AUTH, d.id);
+        removed += 1;
+      }), Promise.resolve());
+      const unsets = plan.unsets.filter((u) => u.f.length && EOS.canWrite(a.perms, a.viewer, u.c, u.id)).map((u) => {
+        const old = db[u.c].find((x) => x.id === u.id);
+        const x = plain(L.unsetPaths(old, u.f));
+        return [u.c, {
+          ...x, rev: (old.rev || 0) + 1, updatedAt: t, updatedBy: a.viewer.id,
+        }];
+      });
+      await unsets.reduce((p, [c, r]) => p.then(() => store.hsetJson(col(c), r.id, r)), Promise.resolve());
+      cleared = unsets.length;
+      await Promise.all(Array.from({ length: meta.bodyChunks || 0 }, (_, i) => store.del(srcBody(id, i))));
+      await Promise.all((meta.fileSaved || []).flatMap((part) => Array.from({ length: (meta.fileChunks || {})[part] || 0 }, (_, i) => store.del(srcFile(id, part, i)))));
+      await store.del(srcItems(id));
+      await store.hdel(SOURCES, id);
+      return { removed, cleared, kept };
+    });
+    res.json({ ok: true, ...out });
+  }));
+
+  router.post('/extract', h(async (req, res) => {
+    const a = await who(req);
+    libOnly(a, 2);
+    if (!aiOn) throw new HttpError(503, '還沒設定 AI 金鑰，文件和照片沒辦法自動讀；表格（Excel、CSV）可以直接匯入');
+    const b = req.body || {};
+    const kind = b.kind === 'image' ? 'image' : 'text';
+    let image;
+    let text = '';
+    if (kind === 'image') {
+      image = String(b.image || '');
+      const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(image);
+      if (!m || m[2].length < 100 || !imageType(Buffer.from(m[2].slice(0, 64), 'base64'))) throw new HttpError(400, '只能用 JPEG、PNG 或 WebP 照片');
+    } else {
+      text = String(b.text || '').slice(0, 14000);
+      if (text.trim().length < 2) throw new HttpError(400, '沒有文字可以讀');
+    }
+    await limit(`extract:${a.viewer.id}`, 200, 3600);
+    let reply;
+    try {
+      const prompt = L.extractPrompt(kind, txt(b.name, 120), EOS.today(now()));
+      reply = await see({ prompt: kind === 'image' ? prompt : `${prompt}\n\n===== 文件內容 =====\n${text}`, image, maxTokens: 4000 });
+    } catch (e) {
+      if (env.NODE_ENV !== 'test') console.error('[event-api] extract', e && e.message);
+      throw new HttpError(502, 'AI 現在讀不了，請稍後再試');
+    }
+    const x = plain(L.parseExtract(reply));
+    if (!x) throw new HttpError(502, 'AI 讀不出資料，這個檔案先只保存原檔');
+    res.json({ ok: true, ...x });
   }));
 
   return router;

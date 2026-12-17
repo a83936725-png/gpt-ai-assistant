@@ -47,7 +47,7 @@
     });
     const evs = S.list('events').filter((e) => e.pmId === id || (e.staffIds || []).includes(id)).sort((a, b) => (a.date < b.date ? 1 : -1));
     const p = S.perms[s.role] || S.perms.part;
-    return `<div class="page-head"><div><p class="crumbs">${S.can('staff') ? '<a href="#/staff">員工資料</a> ›' : ''}</p><h2>${self ? '我的資料' : esc(s.name)}</h2>
+    return `<div class="page-head"><div><p class="crumbs">${S.can('staff') ? '<a href="#/staff">員工資料</a> ›' : ''}</p><h2>${self ? '我的資料' : esc(s.name)}</h2>${UI.srcFrom(s)}
         <p>${UI.chip(EOS.roleOf(s.role).name, '#6A5D8E', 'solid')} <span class="muted">資料完成 ${c.pct}%</span>${c.missing.length ? ` <span class="late">還差：${esc(c.missing.join('、'))}</span>` : ' ✓'}</p></div>
         <div class="actions">${self && S.mode === 'cloud' ? '<button class="ghost" data-act="myPin">改我的 PIN</button><button class="ghost" data-act="logout">登出</button>' : ''}</div></div>
       ${self && c.pct < 100 ? '<div class="note warn">請把下面有 <em>*</em> 的欄位填完，活動排班、緊急聯絡、薪資轉帳都會用到。填完按畫面下方的「儲存」。</div>' : ''}

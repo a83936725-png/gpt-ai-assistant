@@ -181,6 +181,54 @@
     return api('scan', { method: 'POST', body: { mode, image } });
   };
 
+  /* ---------- 總資料庫（只有雲端模式） ---------- */
+  async function apiBlob(path) {
+    const r = await fetch(`api/${path}`, { headers: { Authorization: `Bearer ${localStorage.getItem(LS_TOKEN) || ''}` }, cache: 'no-store' });
+    if (!r.ok) { let d = null; try { d = await r.json(); } catch (e) { d = null; } throw new ApiError(r.status, (d && d.error) || `連線失敗（${r.status}）`, d); }
+    return r.blob();
+  }
+  const toDataUrl = (blob) => new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(fr.result);
+    fr.onerror = () => reject(new Error('讀不到這個檔案'));
+    fr.readAsDataURL(blob);
+  });
+  S.lib = {
+    on: () => S.mode === 'cloud' && S.can('library'),
+    ai: () => S.mode === 'cloud' && !!(S.config && S.config.ai),
+    extract: (body) => api('extract', { method: 'POST', body }),
+    // 匯入：伺服器分類、合併，回傳新增或補過的資料，直接放進畫面
+    create: async (payload) => {
+      const r = await api('sources', { method: 'POST', body: payload });
+      Object.entries(r.recs || {}).forEach(([c, list]) => list.forEach((rec) => putView(c, rec)));
+      S.db.sources = [r.source, ...(S.db.sources || []).filter((x) => x.id !== r.source.id)];
+      emit();
+      return r.source;
+    },
+    // 原始檔案：每段 3MB，依序上傳
+    upload: async (id, blob) => {
+      const n = Math.ceil(blob.size / (3 * 1024 * 1024));
+      for (let i = 0; i < n; i += 1) {
+        await api(`source-file/${id}/${i}`, { method: 'POST', raw: blob.slice(i * 3 * 1024 * 1024, (i + 1) * 3 * 1024 * 1024), type: 'application/octet-stream' });
+      }
+      const src = (S.db.sources || []).find((x) => x.id === id);
+      if (src) src.fileSaved = Array.from({ length: n }, (_, i) => i);
+    },
+    get: (id) => api(`sources/${id}`),
+    file: async (src) => {
+      const parts = [];
+      for (const i of src.fileSaved || []) parts.push(await apiBlob(`source-file/${src.id}/${i}`));
+      return new Blob(parts, { type: src.type });
+    },
+    // 刪掉檔案：伺服器移除從它來的資料，重新讀一次全部資料
+    remove: async (id) => {
+      const r = await api(`sources/${id}`, { method: 'DELETE' });
+      await S.refresh();
+      return r;
+    },
+  };
+  S.toDataUrl = toDataUrl;
+
   /* ---------- 共用的讀寫 ---------- */
   S.list = (col) => (S.db && S.db[col]) || [];
   S.get = (col, id) => S.list(col).find((r) => r.id === id) || null;

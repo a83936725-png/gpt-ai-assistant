@@ -8,13 +8,13 @@
   const NAV = [
     ['每天', [['dash', '#/'], ['calendar', '#/calendar']]],
     ['活動', [['events', '#/events'], ['clients', '#/clients'], ['gallery', '#/gallery']]],
-    ['資源', [['vendors', '#/vendors'], ['supplies', '#/supplies'], ['templates', '#/templates']]],
+    ['資源', [['vendors', '#/vendors'], ['supplies', '#/supplies'], ['templates', '#/templates'], ['library', '#/library']]],
     ['經營', [['reports', '#/reports'], ['blueprint', '#/blueprint']]],
     ['團隊', [['staff', '#/staff'], ['settings', '#/settings']]],
   ];
   // 哪一頁需要哪個模組
   const PAGE_MOD = {
-    dash: 'dash', calendar: 'calendar', events: 'events', event: 'events', print: 'events', clients: 'clients', client: 'clients', vendors: 'vendors', vendor: 'vendors', supplies: 'supplies', supply: 'supplies', templates: 'templates', template: 'templates', reports: 'reports', gallery: 'gallery', staff: 'staff', me: '', blueprint: 'blueprint', settings: 'settings', perms: 'settings',
+    dash: 'dash', calendar: 'calendar', events: 'events', event: 'events', print: 'events', clients: 'clients', client: 'clients', vendors: 'vendors', vendor: 'vendors', supplies: 'supplies', supply: 'supplies', templates: 'templates', template: 'templates', reports: 'reports', gallery: 'gallery', staff: 'staff', me: '', blueprint: 'blueprint', settings: 'settings', perms: 'settings', library: 'library', source: 'library',
   };
 
   function drawTop() {
@@ -41,7 +41,7 @@
   function drawNav(page) {
     const nav = document.getElementById('nav');
     if (!S.loggedIn()) { nav.innerHTML = ''; return; }
-    const cur = { event: 'events', client: 'clients', vendor: 'vendors', supply: 'supplies', template: 'templates', perms: 'settings', print: 'events' }[page] || page;
+    const cur = { event: 'events', client: 'clients', vendor: 'vendors', supply: 'supplies', template: 'templates', perms: 'settings', print: 'events', source: 'library' }[page] || page;
     nav.innerHTML = NAV.map(([group, items]) => {
       const vis = items.filter(([k]) => S.can(k));
       if (!vis.length) return '';

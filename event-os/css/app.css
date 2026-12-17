@@ -309,6 +309,12 @@ textarea { resize: vertical; line-height: 1.7; }
 .photos img, .gallery img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; background: var(--soft); }
 .photos figcaption { display: grid; grid-template-columns: 1fr 84px auto; gap: 4px; padding: 6px; align-items: center; }
 .photos figcaption input, .photos figcaption select { padding: 4px 6px; font-size: 13px; }
+.photos figure { position: relative; }
+.photos figure.priv img { filter: grayscale(.6); opacity: .82; }
+.photos .lock { position: absolute; top: 8px; left: 8px; background: rgba(43, 41, 38, .78); color: #fff; font-size: 11.5px; letter-spacing: .08em; padding: 1px 8px; border-radius: 2px; }
+.consent { border-left: 3px solid var(--c); background: var(--tint); padding: 10px 14px; margin: 0 0 16px; }
+.consent .grid2 { align-items: center; }
+.consent p { margin: 0; color: var(--ink2); }
 .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 18px; }
 .gallery figure { cursor: zoom-in; padding: 8px 8px 0; transition: border-color .15s; }
 .gallery figure:hover { border-color: var(--ink2); }
@@ -401,6 +407,21 @@ textarea { resize: vertical; line-height: 1.7; }
 /* ---------- 對話框、儲存列、提示 ---------- */
 #modal { position: fixed; inset: 0; z-index: 50; background: rgba(40, 36, 30, .38); display: none; align-items: flex-start; justify-content: center; padding: 8vh 14px; overflow: auto; }
 #modal.open { display: flex; }
+.btn.line, button.line { background: #06C755; border-color: #06C755; color: #fff; }
+.btn.line:hover, button.line:hover { background: #05a548; border-color: #05a548; }
+textarea.mono, input.mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, var(--sans); font-size: 13.5px; line-height: 1.65; }
+.formdef td { vertical-align: middle; }
+.formdef td:nth-child(1) { min-width: 160px; }
+.formdef td:nth-child(2) { width: 170px; }
+.formdef td:nth-child(3) { min-width: 180px; }
+.formdef .field { margin: 0; }
+.formdef .field > span { display: none; }
+.form-tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 12px 0 0; }
+.receipt { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.receipt img { width: 100%; max-height: 220px; object-fit: contain; background: var(--soft); border: 1px solid var(--line); }
+.receipt + .grid2 { margin-top: 2px; }
+.countsheet input { max-width: 120px; }
+.countsheet tr.ai td { background: var(--kin-soft); }
 .dialog { background: var(--card); border: 1px solid var(--line2); border-radius: 6px; width: min(520px, 100%); box-shadow: 0 24px 60px rgba(40, 30, 20, .18); }
 .dialog.wide { width: min(760px, 100%); }
 .dialog header { display: flex; align-items: center; justify-content: space-between; padding: 20px 24px 12px; border-bottom: 1px solid var(--line); }

@@ -168,6 +168,19 @@
     return r.url;
   };
 
+  // 拍照自動填入：照片縮小後交給 AI 讀（收據進貨 mode='buy'、架上盤點 mode='count'）；要接資料庫、登入、而且有設定 AI
+  S.canScan = () => S.mode === 'cloud' && !!(S.config && S.config.ai);
+  S.scan = async (file, mode) => {
+    const blob = await shrink(file, 1600);
+    const image = await new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(fr.result);
+      fr.onerror = () => reject(new Error('這張照片讀不到'));
+      fr.readAsDataURL(blob);
+    });
+    return api('scan', { method: 'POST', body: { mode, image } });
+  };
+
   /* ---------- 共用的讀寫 ---------- */
   S.list = (col) => (S.db && S.db[col]) || [];
   S.get = (col, id) => S.list(col).find((r) => r.id === id) || null;

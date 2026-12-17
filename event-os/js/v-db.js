@@ -155,11 +155,12 @@
 
   /* ---------- 物資庫存 ---------- */
   UI.views.supplies = (tab = 'stock', m) => {
-    const tabs = [['stock', '庫存'], ['use', '每月耗用'], ...(S.money() ? [['buy', '進貨紀錄']] : [])];
+    const ed = S.can('supplies', 2);
+    const tabs = [['stock', '庫存'], ...(ed ? [['count', '快速盤點']] : []), ['use', '每月耗用'], ...(S.money() ? [['buy', '進貨紀錄']] : [])];
     if (!tabs.some(([k]) => k === tab)) tab = 'stock';
-    const body = tab === 'use' ? supplyUse(m) : tab === 'buy' ? supplyBuy() : supplyStock();
+    const body = tab === 'use' ? supplyUse(m) : tab === 'buy' ? supplyBuy() : tab === 'count' ? supplyCount() : supplyStock();
     return `<div class="page-head"><div><h2>物資庫存</h2><p class="muted">文具、氣球、餐具、道具…每一樣有多少、放哪裡、每場用掉多少，細到原子筆</p></div>
-      <div class="actions">${S.can('supplies', 2) ? '<button class="primary" data-act="newSupply">＋ 新增物資</button>' : ''}${S.can('supplies', 2) && S.money() ? '<button data-act="buySupply">＋ 進貨</button>' : ''}</div></div>
+      <div class="actions">${S.can('supplies', 2) ? '<button class="primary" data-act="newSupply">＋ 新增物資</button>' : ''}${ed && S.money() ? '<button data-act="buyReceipt">拍收據進貨</button><button data-act="buySupply">＋ 進貨</button>' : ''}</div></div>
       <nav class="tabs">${tabs.map(([k, l]) => `<a href="#/supplies/${k}" class="${k === tab ? 'on' : ''}">${l}</a>`).join('')}</nav>${body}`;
   };
   function supplyStock() {
@@ -198,7 +199,7 @@
   function supplyBuy() {
     const list = S.list('purchases').slice().sort((a, b) => (a.date < b.date ? 1 : -1));
     return list.length ? `<section class="card"><div class="table-wrap"><table class="tbl"><thead><tr><th>日期</th><th>物資</th><th class="r">數量</th><th class="r">單價</th><th class="r">金額</th><th>跟誰買</th><th></th></tr></thead><tbody>
-      ${list.map((p) => { const s = UI.supply(p.sid) || {}; const u = EOS.num((p.fin || {}).unitCost); return `<tr><td>${esc(dateW(p.date))}</td><td>${esc(s.name || '（已刪除）')}</td><td class="r">${EOS.num(p.qty)} ${esc(s.unit || '')}</td><td class="r">${UI.ntu(u)}</td><td class="r">${nt(u * EOS.num(p.qty))}</td><td>${esc(p.from || '')}</td>
+      ${list.map((p) => { const s = UI.supply(p.sid) || {}; const u = EOS.num((p.fin || {}).unitCost); return `<tr><td>${esc(dateW(p.date))}</td><td>${esc(s.name || '（已刪除）')}</td><td class="r">${EOS.num(p.qty)} ${esc(s.unit || '')}</td><td class="r">${UI.ntu(u)}</td><td class="r">${nt(u * EOS.num(p.qty))}</td><td>${esc(p.from || '')}${p.receipt ? ` <button class="small ghost" data-act="lightbox" data-url="${esc(p.receipt)}" data-cap="${esc(`收據｜${p.from || ''} ${p.date}`)}">收據</button>` : ''}</td>
         <td>${S.canDelete('purchases') ? `<button class="icon" data-act="delPurchase" data-id="${esc(p.id)}" title="刪除（庫存會扣回來）">✕</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div></section>` : UI.empty('還沒有進貨紀錄');
   }
   UI.acts.delPurchase = async (el) => {
@@ -229,6 +230,140 @@
       },
     });
   };
+  /* ---------- 拍收據進貨：一張收據一次登記很多樣；有接資料庫＋AI 會自動讀出品項 ---------- */
+  const supplyOpts = (sid) => `<option value="">（選物資）</option>${S.list('supplies').map((s) => `<option value="${esc(s.id)}"${s.id === sid ? ' selected' : ''}>${esc(`${s.cat}｜${s.name}`)}（${esc(s.unit)}）</option>`).join('')}`;
+  const buyRow = (r = {}) => `<tr><td><select data-r="sid">${supplyOpts(r.sid)}</select>${r.name && !r.sid ? `<small class="muted">收據上寫「${esc(r.name)}」，對不到物資：請選一樣，或先新增物資</small>` : ''}</td>
+    <td><input data-r="qty" type="number" step="any" inputmode="decimal" value="${esc(r.qty || '')}" placeholder="數量"></td>
+    <td><input data-r="cost" type="number" step="any" inputmode="decimal" value="${esc(r.unitCost || '')}" placeholder="不填用原價"></td>
+    <td><button type="button" class="icon" data-rdel title="刪掉這列">✕</button></td></tr>`;
+  UI.acts.buyReceipt = () => {
+    const ai = S.canScan();
+    const { form } = UI.modal('拍收據進貨', `<div class="receipt"><label class="btn primary">拍收據／選照片<input type="file" accept="image/*" capture="environment" data-rcpt hidden></label>
+        <span class="muted small" data-rmsg>${ai ? '拍好後 AI 會自動讀出品項、數量、單價，你再確認一下就好。' : (S.mode === 'local' ? '接上資料庫並登入以後，拍照就會自動讀出品項；現在先拍起來存檔，品項自己填。' : '還沒設定 AI，拍照會存檔，品項自己填。')}</span>
+        <img data-rprev alt="" hidden></div>
+      <div class="grid2">${UI.mf('from', '跟誰買', { ph: '大賣場、文具行、廠商名稱' })}${UI.mf('date', '日期', { t: 'date', v: EOS.today() })}</div>
+      <div class="table-wrap"><table class="tbl edit"><thead><tr><th>物資</th><th>數量</th><th>單價（元）</th><th></th></tr></thead><tbody data-rows>${buyRow()}</tbody></table></div>
+      <p class="row-actions"><button type="button" class="ghost small" data-radd>＋ 加一列</button></p>
+      ${UI.mf('updatePrice', '把這次的單價存成物資的新單價', { t: 'check', v: false })}`, {
+      ok: '全部進貨',
+      wide: true,
+      onSubmit: async (f, fm) => {
+        const rows = [...fm.querySelectorAll('[data-rows] tr')].map((tr) => ({
+          sid: tr.querySelector('[data-r="sid"]').value, qty: EOS.num(tr.querySelector('[data-r="qty"]').value), cost: tr.querySelector('[data-r="cost"]').value,
+        })).filter((r) => r.sid || r.qty);
+        if (!rows.length) throw new Error('至少要有一樣物資');
+        if (rows.some((r) => !r.sid)) throw new Error('有一列還沒選物資');
+        if (rows.some((r) => r.qty <= 0)) throw new Error('數量要大於 0');
+        const file = (fm.querySelector('[data-rcpt]').files || [])[0];
+        const receipt = file ? await S.uploadPhoto(file) : '';
+        const date = f.date || EOS.today();
+        const moves = [];
+        for (const r of rows) { // eslint-disable-line no-restricted-syntax -- 一筆一筆存，失敗時知道停在哪
+          const s = S.get('supplies', r.sid);
+          const unitCost = r.cost === '' ? EOS.num((s.fin || {}).unitCost) : EOS.num(r.cost);
+          await S.save('purchases', { // eslint-disable-line no-await-in-loop
+            id: EOS.uid('pu'), date, sid: s.id, qty: r.qty, from: f.from, fin: { unitCost }, ...(receipt ? { receipt } : {}),
+          });
+          moves.push({ sid: s.id, delta: r.qty });
+          if (f.updatePrice && r.cost !== '') { const fresh = S.get('supplies', s.id); await S.save('supplies', { ...fresh, fin: { ...(fresh.fin || {}), unitCost } }); } // eslint-disable-line no-await-in-loop
+        }
+        await S.stock(moves);
+        UI.toast(`已進貨 ${rows.length} 樣`);
+      },
+    });
+    const tbody = form.querySelector('[data-rows]');
+    const msg = form.querySelector('[data-rmsg]');
+    form.querySelector('[data-radd]').addEventListener('click', () => tbody.insertAdjacentHTML('beforeend', buyRow()));
+    tbody.addEventListener('click', (e) => { if (e.target.closest('[data-rdel]')) { e.target.closest('tr').remove(); if (!tbody.children.length) tbody.insertAdjacentHTML('beforeend', buyRow()); } });
+    form.querySelector('[data-rcpt]').addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const prev = form.querySelector('[data-rprev]');
+      prev.src = URL.createObjectURL(file); prev.hidden = false;
+      if (!ai) { msg.textContent = '照片會跟這次進貨一起存，品項請自己填。'; return; }
+      msg.textContent = 'AI 讀取中…（大約 10 秒）';
+      try {
+        const r = await S.scan(file, 'buy');
+        if (!r.items.length) { msg.textContent = '讀不到品項，請自己填（照片還是會存）。'; return; }
+        tbody.innerHTML = r.items.map(buyRow).join('');
+        if (r.from && !form.elements.from.value) form.elements.from.value = r.from;
+        if (r.date) form.elements.date.value = r.date;
+        const miss = r.items.filter((x) => !x.sid).length;
+        msg.textContent = `讀到 ${r.items.length} 樣${miss ? `，其中 ${miss} 樣對不到物資要自己選` : ''}。請核對數量和單價再按「全部進貨」。`;
+      } catch (ex) { msg.textContent = `${ex.message}（照片還是會存，品項請自己填）`; }
+    });
+  };
+
+  /* ---------- 快速盤點：一次盤很多樣；有接資料庫＋AI 可以拍架上照片幫忙數 ---------- */
+  const CNT = {}; // 盤點表上填的數字（重畫時保留）
+  const CNT_AI = new Set();
+  const cntFilled = () => Object.keys(CNT).filter((id) => CNT[id] !== '' && S.get('supplies', id));
+  const cntLabel = () => { const f = cntFilled(); return `更新庫存（${f.length} 樣，${f.filter((id) => EOS.num(CNT[id]) !== EOS.num(S.get('supplies', id).stock)).length} 樣有差）`; };
+  const cntDiff = (v, s) => {
+    if (v === '' || v === undefined) return '';
+    const d = Math.round((EOS.num(v) - EOS.num(s.stock)) * 100) / 100;
+    return d === 0 ? '<small class="muted">一樣</small>' : `<b class="${d < 0 ? 'late' : ''}">${d > 0 ? '+' : ''}${d}</b>`;
+  };
+  function supplyCount() {
+    const list = S.list('supplies').filter((s) => (!Q.scat || s.cat === Q.scat) && hit('supplies', `${s.name} ${s.cat} ${s.place}`));
+    const filled = cntFilled();
+    const ai = S.canScan();
+    return `<section class="card"><h3>快速盤點</h3><p class="muted small">到倉庫邊數邊填「實際數量」，只有填了的會更新；沒填的保持原樣。${ai ? '也可以拍架上的照片，讓 AI 先幫你數一遍，再自己核對。' : (S.mode === 'local' ? '接上資料庫並登入以後，可以拍架上照片讓 AI 先幫忙數。' : '')}</p>
+      <p class="row-actions">${ai ? '<label class="btn">拍架上照片幫我數<input type="file" accept="image/*" capture="environment" data-cntimg hidden></label>' : ''}
+        <button class="primary" data-act="countSave"${filled.length ? '' : ' disabled'}>${cntLabel()}</button><button class="ghost" data-act="countClear">清空重填</button><span class="muted small" data-cntmsg></span></p></section>
+      <div class="filters">${searchBox('supplies', '搜尋物資、放置位置')}<select data-scat>${['', ...EOS.SUPPLY_CATS].map((c) => `<option value="${esc(c)}"${Q.scat === c ? ' selected' : ''}>${c || '全部類別'}</option>`).join('')}</select></div>
+      <section class="card"><div class="table-wrap"><table class="tbl countsheet"><thead><tr><th>物資</th><th>放哪裡</th><th class="r">系統記錄</th><th>實際數量</th><th class="r">差</th></tr></thead><tbody>
+      ${list.map((s) => {
+    const v = CNT[s.id] === undefined ? '' : CNT[s.id];
+    return `<tr class="${CNT_AI.has(s.id) ? 'ai' : ''}"><td><b>${esc(s.name)}</b> <small class="muted">${esc(s.cat)}</small></td><td><small>${esc(s.place || '')}</small></td><td class="r">${EOS.num(s.stock)} ${esc(s.unit)}</td>
+      <td><input type="number" step="any" inputmode="decimal" data-cnt="${esc(s.id)}" value="${esc(v)}" placeholder="${EOS.num(s.stock)}" aria-label="${esc(s.name)} 實際數量"></td><td class="r">${cntDiff(v, s)}</td></tr>`;
+  }).join('') || `<tr><td colspan="5">${UI.empty('沒有符合的物資')}</td></tr>`}</tbody></table></div></section>`;
+  }
+  // 邊打邊更新那一列的「差」和上面的按鈕，不重畫整頁（手機才不會跳掉）
+  document.addEventListener('input', (e) => {
+    const id = e.target.dataset && e.target.dataset.cnt;
+    const s = id && S.get('supplies', id);
+    if (!s) return;
+    CNT[id] = e.target.value === '' ? '' : EOS.num(e.target.value);
+    CNT_AI.delete(id);
+    const tr = e.target.closest('tr');
+    tr.classList.remove('ai');
+    tr.lastElementChild.innerHTML = cntDiff(CNT[id], s);
+    const btn = document.querySelector('[data-act="countSave"]');
+    if (btn) { btn.textContent = cntLabel(); btn.disabled = !cntFilled().length; }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || !(e.target.dataset && e.target.dataset.cnt)) return;
+    e.preventDefault();
+    const all = [...document.querySelectorAll('[data-cnt]')];
+    const nx = all[all.indexOf(e.target) + 1];
+    if (nx) nx.focus(); else e.target.blur();
+  });
+  document.addEventListener('change', async (e) => {
+    if (!(e.target.matches && e.target.matches('[data-cntimg]'))) return;
+    const file = e.target.files[0];
+    if (!file) return;
+    const msg = document.querySelector('[data-cntmsg]');
+    if (msg) msg.textContent = 'AI 數數中…（大約 10 秒）';
+    try {
+      const r = await S.scan(file, 'count');
+      const got = r.items.filter((x) => x.sid);
+      got.forEach((x) => { CNT[x.sid] = x.qty; CNT_AI.add(x.sid); });
+      UI.render();
+      UI.toast(got.length ? `AI 數到 ${got.length} 樣（黃色底），請核對後再更新庫存` : '照片裡認不出物資，請自己填', got.length ? '' : 'err');
+    } catch (ex) { if (msg) msg.textContent = ex.message; UI.toast(ex.message, 'err'); }
+  });
+  UI.acts.countClear = () => { Object.keys(CNT).forEach((k) => delete CNT[k]); CNT_AI.clear(); UI.render(); };
+  UI.acts.countSave = async () => {
+    const ids = Object.keys(CNT).filter((id) => CNT[id] !== '' && S.get('supplies', id));
+    const moves = ids.map((id) => ({ sid: id, delta: EOS.num(CNT[id]) - EOS.num(S.get('supplies', id).stock) })).filter((m) => m.delta);
+    if (!moves.length) { UI.toast('數量都跟系統一樣，不用更新'); UI.acts.countClear(); return; }
+    if (!(await UI.confirm('更新庫存', `有 ${moves.length} 樣物資的數量跟系統不一樣，要改成你數到的數量嗎？`, '更新'))) return;
+    await S.stock(moves);
+    UI.acts.countClear();
+    UI.toast(`已更新 ${moves.length} 樣物資的庫存`);
+  };
+
   UI.acts.countSupply = (el) => {
     const s = S.get('supplies', el.dataset.id);
     if (!s) return;
@@ -345,8 +480,7 @@
       <div class="cols"><section class="card"><h3>物資清單（${(t.supplies || []).length} 項）</h3><div class="table-wrap"><table class="tbl edit"><thead><tr><th>物資</th><th>數量</th><th>單位</th><th></th></tr></thead><tbody>${supplyRows}</tbody></table></div>
         ${ro ? '' : `<select id="tplAddSupply"><option value="">＋ 加一樣物資…</option>${Object.keys(byCat).map((k) => `<optgroup label="${esc(k)}">${byCat[k].map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</optgroup>`).join('')}</select>`}</section>
         <section class="card"><h3>流程表</h3>${rowsTable('rundown', [['t', '時間', { t: 'time' }], ['what', '內容'], ['who', '負責']], t.rundown || [], { t: '', what: '', who: '', note: '' })}</section></div>
-      <section class="card"><h3>需求單欄位</h3>${rowsTable('form', [['label', '欄位名稱'], ['t', '類型', { t: 'select', opts: [{ v: 'text', l: '一行文字' }, { v: 'textarea', l: '多行文字' }, { v: 'number', l: '數字' }, { v: 'date', l: '日期' }, { v: 'tel', l: '電話' }, { v: 'select', l: '選項' }] }]], t.form || [], { k: EOS.uid('x'), label: '', t: 'text' })}
-        <p class="muted small">「選項」類型的選項內容沿用原本的設定；新加的欄位建議用文字。</p></section>
+      <section class="card"><h3>需求單欄位 <small class="muted">（用這個範本開的活動，需求單就是這些欄位；選項用「、」隔開）</small></h3>${UI.formEditor('form', t.form || [], ro)}${saveBtn(ro)}</section>
       ${ro || !S.canDelete('templates') ? '' : '<p class="row-actions"><button class="danger ghost" data-act="delTemplate">刪除範本</button></p>'}`;
   };
   document.addEventListener('input', (e) => {

@@ -70,21 +70,28 @@
   };
 
   /* ---------- 照片牆 ---------- */
-  const G = { type: '', kind: '', q: '' };
+  const G = {
+    type: '', kind: '', q: '', pub: 'pub',
+  };
   UI.views.gallery = () => {
     let items = [];
     S.list('events').forEach((e) => (e.photos || []).forEach((p) => items.push({ p, e })));
     const types = [...new Set(items.map((x) => x.e.type))];
+    const all = items.length;
+    if (G.pub === 'pub') items = items.filter((x) => EOS.photoPublic(x.e, x.p));
+    const hidden = G.pub === 'pub' ? all - items.length : 0;
     if (G.type) items = items.filter((x) => x.e.type === G.type);
     if (G.kind) items = items.filter((x) => x.p.kind === G.kind);
     if (G.q) items = items.filter((x) => `${x.e.title} ${x.p.cap} ${(x.e.form || {}).theme || ''}`.includes(G.q));
     items.sort((a, b) => (a.e.date < b.e.date ? 1 : -1));
-    return `<div class="page-head"><div><h2>照片牆</h2><p class="muted">每一場的佈置長什麼樣子：給客戶挑風格、給同事參考。照片在活動頁的「照片」上傳。</p></div></div>
-      <div class="filters"><select data-g="type"><option value="">全部類型</option>${types.map((t) => `<option${G.type === t ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>
+    const badge = (e) => { const c = EOS.consentOf(e.consent); return `<small class="chip" style="--c:${c.color}">${esc(c.short)}</small>`; };
+    return `<div class="page-head"><div><h2>照片牆</h2><p class="muted">每一場的佈置長什麼樣子：給客戶挑風格、給同事參考。照片在活動頁的「照片」上傳；客人同意公開的才會出現在「可以給客人看」。</p></div></div>
+      <div class="filters"><select data-g="pub"><option value="pub"${G.pub === 'pub' ? ' selected' : ''}>可以給客人看的</option><option value="all"${G.pub === 'all' ? ' selected' : ''}>全部（只給同事參考）</option></select><select data-g="type"><option value="">全部類型</option>${types.map((t) => `<option${G.type === t ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>
         <select data-g="kind"><option value="">全部照片</option>${EOS.PHOTO_KINDS.map((k) => `<option${G.kind === k ? ' selected' : ''}>${k}</option>`).join('')}</select>
         <input type="search" data-g="q" placeholder="搜尋主題、活動" value="${esc(G.q)}"><span class="muted">${items.length} 張</span></div>
-      ${items.length ? `<div class="gallery">${items.map(({ p, e }) => `<figure data-act="lightbox" data-url="${esc(p.url)}" data-cap="${esc(`${p.cap || ''}｜${e.title}・${e.date}`)}" data-ev="${esc(e.id)}">${UI.img(p.url, p.cap)}
-        <figcaption><b>${esc(p.cap || e.title)}</b><small>${UI.typeChip(e.type)} ${esc(UI.md(e.date))}・${esc(p.kind || '')}</small></figcaption></figure>`).join('')}</div>` : UI.empty('還沒有照片。到活動頁的「照片」上傳佈置照，就會出現在這裡。')}`;
+      ${hidden ? `<p class="note small">另外有 ${hidden} 張照片客人還沒同意公開（或不公開、不能露臉的活動照），先藏起來了。要看可以切到「全部」；要公開，到那場活動的「概要」改「照片能不能公開」。</p>` : ''}
+      ${items.length ? `<div class="gallery">${items.map(({ p, e }) => `<figure data-act="lightbox" data-url="${esc(p.url)}" data-cap="${esc(`${p.cap || ''}｜${e.title}・${e.date}｜${EOS.photoPublic(e, p) ? '可以公開' : '不能公開'}`)}" data-ev="${esc(e.id)}">${UI.img(p.url, p.cap)}
+        <figcaption><b>${esc(p.cap || e.title)}</b><small>${UI.typeChip(e.type)} ${esc(UI.md(e.date))}・${esc(p.kind || '')}${G.pub === 'all' ? ` ${badge(e)}` : ''}</small></figcaption></figure>`).join('')}</div>` : UI.empty('還沒有照片。到活動頁的「照片」上傳佈置照，就會出現在這裡。')}`;
   };
   document.addEventListener('change', (e) => { const k = e.target.dataset && e.target.dataset.g; if (k && k !== 'q') { G[k] = e.target.value; UI.render(); } });
   document.addEventListener('input', (e) => {
@@ -96,7 +103,7 @@
   UI.acts.lightbox = async (el) => {
     const lb = document.getElementById('lightbox');
     const src = await S.photoSrc(el.dataset.url);
-    lb.innerHTML = `<button class="x" aria-label="關閉">×</button><img src="${esc(src)}" alt=""><p>${esc(el.dataset.cap)} <a href="#/event/${esc(el.dataset.ev)}/photos">看活動 →</a></p>`;
+    lb.innerHTML = `<button class="x" aria-label="關閉">×</button><img src="${esc(src)}" alt=""><p>${esc(el.dataset.cap)}${el.dataset.ev ? ` <a href="#/event/${esc(el.dataset.ev)}/photos">看活動 →</a>` : ''}</p>`;
     lb.hidden = false;
     lb.onclick = (e) => { if (e.target.tagName !== 'A') lb.hidden = true; };
   };

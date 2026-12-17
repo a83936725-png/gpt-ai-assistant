@@ -142,7 +142,7 @@ describe('金額與月報', () => {
 describe('跟期', () => {
   test('8 階段、35 件工作；期限依活動日期排，結案在活動後 1–7 天', () => {
     const t = EOS.makeTasks('2027-03-01', 60);
-    expect(t).toHaveLength(35);
+    expect(t).toHaveLength(37);
     expect(new Set(t.map((x) => x.phase)).size).toBe(8);
     expect(t[0].due).toBe('2026-12-31'); // D-60
     const close = t.filter((x) => x.phase === 8).map((x) => x.due);

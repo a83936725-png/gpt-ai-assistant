@@ -111,6 +111,18 @@ code{background:var(--soft);border:1px solid var(--line);border-radius:2px;paddi
 .flag.m{color:#7D5F1E;border-color:#D9C79E}
 .flag.p{color:#9E4330;border-color:#E2BFB4}
 .rel{color:var(--teal);font-size:12.5px}
+.dbt-v{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:22px;margin:14px 0 6px;align-items:start}
+.dbt-v .dg-shot{max-height:250px;object-fit:cover;object-position:top left}
+.dbt-v figure{margin:0}
+.dbt-v figcaption{font-size:12px;color:var(--muted);margin-top:6px;line-height:1.6}
+.dbt-i{margin:0;display:grid;grid-template-columns:84px minmax(0,1fr);gap:8px 12px;font-size:13.5px;align-items:start}
+.dbt-i dt{color:var(--muted);font-size:12.5px;padding-top:2px;letter-spacing:.04em}
+.dbt-i dd{margin:0}
+.dbt h4{font:600 14px/1.5 var(--serif);margin:16px 0 4px;letter-spacing:.06em}
+.dbt-s table{font-size:12.5px}
+.dbt-s td{white-space:nowrap;max-width:220px;overflow:hidden;text-overflow:ellipsis}
+.dbt-s th{font-size:11.5px}
+.dbt-s td.pv{color:#B2AA9C}
 footer{text-align:center;font-size:13px;color:var(--muted);padding:10px 18px 40px;letter-spacing:.06em}
 @media (max-width:640px){
   .hero{padding:44px 18px 32px}
@@ -134,6 +146,8 @@ footer{text-align:center;font-size:13px;color:var(--muted);padding:10px 18px 40p
   .dbt summary{grid-template-columns:1fr auto}
   .dbt summary code{grid-column:1/-1;order:-1}
   .dbt summary span{grid-column:1/-1}
+  .dbt-v{grid-template-columns:1fr;gap:14px}
+  .dbt-i{grid-template-columns:72px minmax(0,1fr)}
 }
 @media (min-width:641px){ td > b:first-child{white-space:nowrap} }
 @media print{
@@ -157,7 +171,7 @@ footer{text-align:center;font-size:13px;color:var(--muted);padding:10px 18px 40p
 </div></header>
 
 <nav class="toc" aria-label="目錄"><div class="in">
-  <a href="#overview">一頁看懂</a><a href="#position">定位與業務</a><a href="#team">組織團隊</a><a href="#vendors">外部資源庫</a><a href="#phases">活動跟期</a><a href="#supplies">物資與成本</a><a href="#staff">員工與權限</a><a href="#rundown">流程表與行事曆</a><a href="#finance">財務</a><a href="#system">營運系統</a><a href="#database">資料庫結構</a><a href="#todo">下一步</a><a href="#guides">圖文版</a>
+  <a href="#overview">一頁看懂</a><a href="#flow">流程架構</a><a href="#position">定位與業務</a><a href="#team">組織團隊</a><a href="#vendors">外部資源庫</a><a href="#phases">活動跟期</a><a href="#supplies">物資與成本</a><a href="#staff">員工與權限</a><a href="#rundown">流程表與行事曆</a><a href="#finance">財務</a><a href="#system">營運系統</a><a href="#screens">操作畫面</a><a href="#database">資料庫結構</a><a href="#todo">下一步</a><a href="#guides">圖文版</a>
 </div></nav>
 
 <noscript><p style="text-align:center;padding:20px">這個頁面需要開啟 JavaScript 才能顯示完整內容。</p></noscript>
@@ -170,15 +184,32 @@ footer{text-align:center;font-size:13px;color:var(--muted);padding:10px 18px 40p
   <p class="muted small">文中金額都是初期編列預算用的估算區間，不是正式報價；實際以廠商報價與自家帳目為準。</p>
 </section>
 
+<section class="sec" id="flow">
+  <h2><span class="no">02</span>營運流程架構</h2>
+  <p class="lead">一場活動從客戶詢問到結案月報，走 8 個階段：每個階段有人負責、在系統的某一頁填資料、寫進某幾張資料表，錢在三個節點進來。下面四張圖從不同角度看同一件事。</p>
+  <h3>營運流程圖</h3>
+  <p class="muted small">客戶確認報價才簽約；籌備期四件事同時進行，再一起定案。紅色「收」是收款節點。</p>
+  <div id="flowChart"></div>
+  <h3>每個階段誰做什麼</h3>
+  <p class="muted small">客戶在做什麼、我們誰負責、在系統哪一頁、寫進哪張資料表、收多少錢。點截圖可以放大，點表名跳到那張表的說明。</p>
+  <div id="flowLanes"></div>
+  <h3>系統架構</h3>
+  <p class="muted small">同事用手機或電腦打開網站，伺服器先確認是誰、能看什麼，再讀寫資料庫。還沒接資料庫時是單機模式，之後可以一鍵搬進資料庫。</p>
+  <div id="flowArch"></div>
+  <h3>一場活動的錢怎麼算</h3>
+  <p class="muted small" id="flowMoneyNote"></p>
+  <div id="flowMoney"></div>
+</section>
+
 <section class="sec" id="position">
-  <h2><span class="no">02</span>公司定位與業務線</h2>
+  <h2><span class="no">03</span>公司定位與業務線</h2>
   <p class="lead">已有實體空間和抓周客源，不必從零開始：原本的空間同時是活動基地、樣品間、客戶入口和營收來源。接到活動再從外部資源庫調配廠商與人力，不先養大量員工。</p>
   <div id="posRoles"></div>
   <div id="posLines"></div>
 </section>
 
 <section class="sec" id="team">
-  <h2><span class="no">03</span>組織與團隊</h2>
+  <h2><span class="no">04</span>組織與團隊</h2>
   <p class="lead">六個職能部門不等於六組人：初期只聘 2 位正職，加上老闆共 3 人，其餘依活動規模外包或調配。訂單穩定前不先拉高人事成本。</p>
   <div id="teamDept"></div>
   <div id="teamThree"></div>
@@ -186,7 +217,7 @@ footer{text-align:center;font-size:13px;color:var(--muted);padding:10px 18px 40p
 </section>
 
 <section class="sec" id="vendors">
-  <h2><span class="no">04</span>外部資源庫</h2>
+  <h2><span class="no">05</span>外部資源庫</h2>
   <p class="lead">資源庫分 12 類、目標 <b id="vdTarget"></b> 家（組），每個重要類別至少 2 家可互相替代。先補齊抓周最常用的主持、攝影、佈置、餐飲，再慢慢擴充。</p>
   <div id="vdCats"></div>
   <h3>每一家廠商要記錄的 14 個欄位</h3>
@@ -205,7 +236,7 @@ footer{text-align:center;font-size:13px;color:var(--muted);padding:10px 18px 40p
 </section>
 
 <section class="sec" id="phases">
-  <h2><span class="no">05</span>活動企劃跟期</h2>
+  <h2><span class="no">06</span>活動企劃跟期</h2>
   <p class="lead">每一場活動從詢問到結案走 <b id="phCount"></b> 個階段、<b id="phTasks"></b> 件工作，D 是活動日。大型活動從 D-60 開始；抓周、生日派對等小型活動從 D-30 開始，系統會按比例壓縮期限。</p>
   <div id="phChart"></div>
   <div id="phTable"></div>
@@ -213,7 +244,7 @@ footer{text-align:center;font-size:13px;color:var(--muted);padding:10px 18px 40p
 </section>
 
 <section class="sec" id="supplies">
-  <h2><span class="no">06</span>物資與成本控制</h2>
+  <h2><span class="no">07</span>物資與成本控制</h2>
   <p class="lead">系統內建 <b id="spCount"></b> 項物資，每一項記單價、庫存和安全量。活動出貨時自動扣消耗品，並把當時單價鎖進這場活動，之後物資漲價也不會改到舊帳。</p>
   <ul class="list">
     <li><b>消耗品</b>（原子筆、氣球、紙杯）用多少算多少錢，算進這場活動的成本。</li>
@@ -228,7 +259,7 @@ footer{text-align:center;font-size:13px;color:var(--muted);padding:10px 18px 40p
 </section>
 
 <section class="sec" id="staff">
-  <h2><span class="no">07</span>員工資料與權限</h2>
+  <h2><span class="no">08</span>員工資料與權限</h2>
   <p class="lead">每位員工要填 <b id="stCount"></b> 個欄位，其中 <b id="stReq"></b> 個列入完成度。系統分 7 種角色，各模組可設「可改／可看／看不到」，另有「看金額」「看個資」兩個開關；限制由伺服器把關，不只是畫面藏起來。</p>
   <h3>基本資料（同事之間看得到，排班和聯絡用）</h3>
   <div id="stBase"></div>
@@ -248,7 +279,7 @@ footer{text-align:center;font-size:13px;color:var(--muted);padding:10px 18px 40p
 </section>
 
 <section class="sec" id="rundown">
-  <h2><span class="no">08</span>流程表與行事曆</h2>
+  <h2><span class="no">09</span>流程表與行事曆</h2>
   <p class="lead">流程表在「確認定案」階段（D-14～D-7）定稿，活動前一天發給主持、攝影、接待與執行人員。系統裡每一場活動有自己的流程表，可列印成工作單。</p>
   <h3>抓周派對當天流程表範例</h3>
   <div id="rdTable"></div>
@@ -263,7 +294,7 @@ footer{text-align:center;font-size:13px;color:var(--muted);padding:10px 18px 40p
 </section>
 
 <section class="sec" id="finance">
-  <h2><span class="no">09</span>財務</h2>
+  <h2><span class="no">10</span>財務</h2>
   <p class="lead">開辦一次性花 <b id="fnOnce"></b> 元，之後每月固定成本 <b id="fnFixed"></b> 元（不含老闆薪資）。前提是已有場地、基本裝潢及抓周設備；若已有公司，先評估增加營業項目。</p>
   <div id="fnOnceChart"></div>
   <p class="muted small">政府規費不高：名稱預查 300 元，資本額 400 萬元以內的公司設立登記費 1,000 元，其餘主要是會計師及代辦費用。</p>
@@ -277,7 +308,7 @@ footer{text-align:center;font-size:13px;color:var(--muted);padding:10px 18px 40p
 </section>
 
 <section class="sec" id="system">
-  <h2><span class="no">10</span>營運系統</h2>
+  <h2><span class="no">11</span>營運系統</h2>
   <p class="lead">系統已上線：<a href="../">打開營運系統</a>。手機、電腦都能用，可「加到主畫面」當 App。</p>
   <div class="note" id="sysStatus">正在確認系統是否已接上資料庫…</div>
   <div id="sysPages"></div>
@@ -292,32 +323,42 @@ footer{text-align:center;font-size:13px;color:var(--muted);padding:10px 18px 40p
   <p class="muted small">沒設開通碼的話，接上資料庫後第一個打開系統的人就會成為負責人。</p>
 </section>
 
+<section class="sec" id="screens">
+  <h2><span class="no">12</span>系統操作畫面</h2>
+  <p class="lead">照一場活動的順序，系統每一頁長這樣（示範資料）。點圖片可以放大；圖下面的標籤是這一頁會寫進的資料表。</p>
+  <div id="scrGallery"></div>
+</section>
+
 <section class="sec" id="database">
-  <h2><span class="no">11</span>資料庫結構</h2>
+  <h2><span class="no">13</span>資料庫結構</h2>
   <p class="lead">系統裡的資料可以攤成 <b id="dbCount"></b> 張表、共 <b id="dbCols"></b> 個欄位。每一列都有編號，表和表之間用編號串起來（例如「活動」的客戶編號指向「客戶」），之後要搬進任何資料庫、Google 試算表、Airtable 或 Notion 都能直接匯入。</p>
   <div class="note">在系統的「設定 → 資料匯出」按「下載全部資料表（ZIP）」，會拿到這 <span id="dbCount2"></span> 張表的 CSV 檔，加上一份欄位說明。匯出只含你看得到的部分：看不到金額的人，不會拿到金額表與金額欄位。</div>
   <div class="kpis" id="dbKpis"></div>
+  <h3>資料表關係圖</h3>
+  <p class="muted small">箭頭從「記著編號的表」指向「被記的那張表」。點任一張表，跳到它在系統裡的畫面、上下游和範例資料。</p>
+  <div id="dbEr"></div>
   <h3>主檔與明細怎麼串</h3>
   <p class="muted small">左邊是主檔，右邊是記著它編號的表。刪改主檔前先看這張，就知道會牽動哪些資料。</p>
   <div id="dbRel"></div>
   <h3>每一張表的欄位</h3>
-  <p class="muted small">點表名展開。<span class="flag m">金額</span> 要有「看金額」權限　<span class="flag p">個資</span> 要有「看個資」權限　<span class="rel">→</span> 指向另一張表的編號</p>
+  <p class="muted small">點表名展開：每張表都有系統畫面、哪個階段會寫、上下游、三筆示範資料和全部欄位。<span class="flag m">金額</span> 要有「看金額」權限　<span class="flag p">個資</span> 要有「看個資」權限　<span class="rel">→</span> 指向另一張表的編號</p>
   <div id="dbTables"></div>
 </section>
 
 <section class="sec" id="todo">
-  <h2><span class="no">12</span>下一步待辦</h2>
+  <h2><span class="no">14</span>下一步待辦</h2>
   <p class="lead">最先做的是接上資料庫，其他事情才能全公司一起記在系統裡。勾選會記在這台裝置上。</p>
   <ul class="todo" id="todoList"></ul>
 </section>
 
 <section class="sec" id="guides">
-  <h2><span class="no">13</span>圖文版</h2>
-  <p class="lead">四張長圖文，每張寬 1080px，手機打開可以直接截圖或長按存圖分享。</p>
+  <h2><span class="no">15</span>圖文版</h2>
+  <p class="lead">五張長圖文，每張寬 1080px，手機打開可以直接截圖或長按存圖分享。</p>
   <div class="cards">
     <a class="card" href="resources.html"><div class="ico" style="background:var(--teal)">外</div><div><b>外部資源庫</b><span>12 類合作資源、目標數量、廠商資料卡欄位、備援原則、外包費用</span></div></a>
     <a class="card" href="timeline.html"><div class="ico" style="background:#9E4330">跟</div><div><b>活動企劃跟期</b><span>8 個階段、每一步要填的資料、收款節點、當天流程表</span></div></a>
     <a class="card" href="team.html"><div class="ico" style="background:var(--teal)">團</div><div><b>團隊、部門與權限</b><span>六大部門、核心團隊薪資、初期分工、權限表、員工資料</span></div></a>
+    <a class="card" href="flow.html"><div class="ico" style="background:var(--gold)">流</div><div><b>營運流程與系統架構</b><span>流程圖、每個階段誰做什麼、系統畫面、架構圖、資料表關係圖、金流</span></div></a>
     <a class="card" href="blueprint.html"><div class="ico" style="background:#2B2926">總</div><div><b>公司建置總彙整</b><span>定位、四大業務、開辦費、固定成本、損益兩平、成長路線</span></div></a>
   </div>
 </section>
@@ -327,6 +368,7 @@ footer{text-align:center;font-size:13px;color:var(--muted);padding:10px 18px 40p
 <script src="../js/core.js"></script>
 <script src="../js/seed.js"></script>
 <script src="../js/tables.js"></script>
+<script src="../js/diagrams.js"></script>
 <script>
 (function () {
   const E = window.EOS;
@@ -498,6 +540,7 @@ footer{text-align:center;font-size:13px;color:var(--muted);padding:10px 18px 40p
   /* 10 營運系統 */
   put('sysPages', table(['頁面', '用途'], PAGES.map(([a, b]) => [`<b>${a}</b>`, b])));
   fetch('../api/config', { headers: { Accept: 'application/json' } }).then((r) => r.json().then((d) => ({ ok: r.ok, d }))).then(({ ok, d }) => {
+    if (E.D) put('flowArch', E.D.arch({ db: ok ? 'ok' : 'none' }));
     const el = $('sysStatus');
     if (!el) return;
     if (ok && d.ready) el.innerHTML = `系統已接上資料庫，全公司共用中${d.company ? `（${esc(d.company)}）` : ''}。同事用名字＋PIN 登入。`;
@@ -505,7 +548,26 @@ footer{text-align:center;font-size:13px;color:var(--muted);padding:10px 18px 40p
     else el.innerHTML = '系統目前是<b>單機模式</b>：還沒接上資料庫，資料只存在每台裝置的瀏覽器裡，同事之間不共用。照下面的步驟接上資料庫後，就會變成全公司共用。';
   }).catch(() => { const el = $('sysStatus'); if (el) el.textContent = '暫時無法確認系統狀態，請直接打開營運系統查看。'; });
 
-  /* 11 資料庫結構：和系統匯出用的是同一份定義 */
+  /* 02 營運流程架構、12 系統操作畫面：圖都來自 diagrams.js，系統裡的公司藍圖也用同一份 */
+  const demoDb = { supplies: E.seedSupplies(), templates: E.seedTemplates(), settings: E.defaultSettings(), ...E.demoData() };
+  if (E.D) {
+    const D = E.D;
+    const href = (k) => `#t-${k}`;
+    put('flowChart', D.flow());
+    put('flowLanes', D.lanes({ img: 'img/', href }));
+    put('flowArch', D.arch({}));
+    const ev = demoDb.events.find((e) => e.id === 'e15') || demoDb.events.find((e) => e.fin);
+    const month = E.today().slice(0, 7);
+    const mr = E.monthReport(demoDb, month);
+    if (ev) {
+      put('flowMoneyNote', `用示範資料「${esc(ev.title)}」算一次給你看；最後一列是示範資料 ${Number(month.slice(5))} 月 ${mr.count} 場的加總。系統裡每一場、每個月都這樣自動算。`);
+      put('flowMoney', D.money({ m: E.money(ev, demoDb), month: mr }));
+    }
+    put('scrGallery', D.gallery({ img: 'img/', href }));
+    D.zoom();
+  }
+
+  /* 13 資料庫結構：和系統匯出用的是同一份定義 */
   if (E.TABLES) {
     const T = E.TABLES;
     const pad = (i) => String(i + 1).padStart(2, '0');
@@ -520,11 +582,38 @@ footer{text-align:center;font-size:13px;color:var(--muted);padding:10px 18px 40p
     put('dbRel', table(['主檔', '連到它的表（欄位）'], masters.map((m) => [`<b>${esc(m.name)}</b><br><span class="muted small">${esc(m.key)}</span>`,
       links.filter((l) => l.to === m.name).map((l) => `${esc(l.from.name)}<span class="muted small">（${esc(l.col.label)}）</span>`).join('、')])));
     const flags = (c) => `${c.money ? '<span class="flag m">金額</span>' : ''}${c.priv ? '<span class="flag p">個資</span>' : ''}`;
-    put('dbTables', T.map((t, i) => `<details class="dbt"><summary><code>${pad(i)}_${esc(t.key)}</code><b>${esc(t.name)}${t.money ? '<span class="flag m">金額表</span>' : ''}</b><i>${t.cols.length} 欄</i><span>${esc(t.desc)}</span></summary>${
+    const D = E.D;
+    const href = (k) => `#t-${k}`;
+    if (D) put('dbEr', D.er({ href }));
+    // 三筆示範資料：個資欄位不顯示
+    const sample = {};
+    try {
+      E.buildTables(demoDb, { money: true, priv: true }).forEach((t) => { sample[t.key] = t.rows.slice(0, 3); });
+    } catch (e) { /* 範例算不出來就不放 */ }
+    const cell = (v, c) => (c.priv ? '<td class="pv">（個資）</td>' : `<td title="${esc(v)}">${esc(String(v).slice(0, 40))}</td>`);
+    const sampleTable = (t) => {
+      const rows = sample[t.key] || [];
+      if (!rows.length) return '<p class="muted small">示範資料裡沒有這張表的資料。</p>';
+      return `<div class="tw dbt-s"><table><thead><tr>${t.cols.map((c) => `<th>${esc(c.label)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((v, j) => cell(v, t.cols[j])).join('')}</tr>`).join('')}</tbody></table></div>`;
+    };
+    const visual = (t) => (D ? `<div class="dbt-v"><figure>${D.tableShot('img/', t.key)}<figcaption>系統畫面（示範資料）・點圖放大</figcaption></figure>
+      <dl class="dbt-i"><dt>在系統哪裡</dt><dd>${esc((D.WHERE[t.key] || [])[1] || '')}</dd><dt>哪個階段寫</dt><dd>${D.tablePhases(t.key)}</dd><dt>上下游</dt><dd>${D.tableLinks(t.key, { href })}</dd></dl></div>` : '');
+    put('dbTables', T.map((t, i) => `<details class="dbt" id="t-${esc(t.key)}"><summary><code>${pad(i)}_${esc(t.key)}</code><b>${esc(t.name)}${t.money ? '<span class="flag m">金額表</span>' : ''}</b><i>${t.cols.length} 欄</i><span>${esc(t.desc)}</span></summary>
+      ${visual(t)}<h4>三筆示範資料</h4>${sampleTable(t)}<h4>全部欄位</h4>${
       table(['欄位', '代號', '類型', '說明'], t.cols.map((c) => [`<b>${esc(c.label)}</b>${flags(c)}`, `<code>${esc(c.k)}</code>`, esc(c.type), /^→/.test(c.note || '') ? `<span class="rel">${esc(c.note)}</span>` : esc(c.note || '')]), ['', '', 'nw', ''])}</details>`).join(''));
+    // 從關係圖或別的地方點進來（#t-表代號）：打開那張表再捲過去
+    const openHash = () => {
+      const m = /^#t-([a-z_]+)$/.exec(location.hash);
+      const d = m && document.getElementById(`t-${m[1]}`);
+      if (!d) return;
+      d.open = true;
+      requestAnimationFrame(() => d.scrollIntoView({ block: 'start' }));
+    };
+    window.addEventListener('hashchange', openHash);
+    openHash();
   }
 
-  /* 12 待辦（勾選記在這台裝置） */
+  /* 14 待辦（勾選記在這台裝置） */
   const KEY = 'eos:handbook:todo';
   let done = {};
   try { done = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { done = {}; }

@@ -179,27 +179,28 @@
       n: 2, name: '提案報價', from: -45, to: -35, fill: '報價單', tab: 'money', tasks: ['企劃提案（主題／風格／流程）', '製作報價單', '檔期保留 3 天'],
     },
     {
-      n: 3, name: '簽約收訂', from: -35, to: -30, fill: '合約、收款紀錄', tab: 'money', tasks: ['簽合約', '收訂金 30–50%', '建立活動檔、指派 PM', '問客人照片能不能公開（肖像權）', '傳方案頁給客人'],
+      n: 3, name: '簽約收訂', from: -35, to: -30, fill: '合約、收款紀錄', tab: 'money', tasks: ['簽合約', '收訂金 2,000（轉帳）', '建立活動檔、指派 PM', '問客人照片能不能公開（肖像權）', '傳方案頁給客人'],
     },
     {
       n: 4, name: '籌備規劃', from: -30, to: -14, fill: '廠商預訂、物資清單', tab: 'crew', tasks: ['主視覺設計', '預訂廠商（主持／攝影／佈置／餐飲）', '物資清點與採購', '流程表初稿'],
     },
     {
-      n: 5, name: '確認定案', from: -14, to: -7, fill: '流程表、排班', tab: 'rundown', tasks: ['流程表定稿', '廠商二次確認', '印刷品送印', '人力排班', '收第二期款'],
+      n: 5, name: '確認定案', from: -14, to: -7, fill: '流程表、排班', tab: 'rundown', tasks: ['流程表定稿', '廠商二次確認', '印刷品送印', '人力排班'],
     },
     {
-      n: 6, name: '行前準備', from: -7, to: -1, fill: '打包清單', tab: 'supplies', tasks: ['物資打包對照清單', '行前會議／彩排', '雨天與備援方案', '客戶最終確認', '前一天佈置'],
+      n: 6, name: '行前準備', from: -7, to: -1, fill: '打包清單', tab: 'supplies', tasks: ['物資打包對照清單', '行前會議／彩排', '雨天與備援方案', '客戶最終確認（人數、尾款金額）', '前一天佈置'],
     },
     {
-      n: 7, name: '活動執行', from: 0, to: 0, fill: '佈置照片、物資歸還', tab: 'photos', tasks: ['進場佈置', '照流程表場控', '拍佈置照', '撤場清點、物資歸位'],
+      n: 7, name: '活動執行', from: 0, to: 0, fill: '佈置照、尾款、歸還', tab: 'photos', tasks: ['進場佈置', '照流程表場控', '拍佈置照', '收尾款（現金／刷卡）', '撤場清點、物資歸位'],
     },
     {
-      n: 8, name: '結案追蹤', from: 1, to: 7, fill: '成本結算、回饋', tab: 'money', tasks: ['收尾款', '交付照片影片', '成本結算（實際 vs 預算）', '客戶回饋', '廠商評分', '照片上傳照片牆', '社群發文／邀請評論'],
+      n: 8, name: '結案追蹤', from: 1, to: 7, fill: '成本結算、回饋', tab: 'money', tasks: ['交付照片影片', '成本結算（實際 vs 預算）', '客戶回饋', '廠商評分', '照片上傳照片牆', '社群發文／邀請評論'],
     },
   ];
   // 每個工作會帶到活動的哪一頁
   const TASK_TAB = {
-    填寫客戶需求單: 'form', '確認日期、人數、預算': 'form', 製作報價單: 'money', '收訂金 30–50%': 'money', 收第二期款: 'money', 收尾款: 'money',
+    填寫客戶需求單: 'form', '確認日期、人數、預算': 'form', 製作報價單: 'money', '收訂金 2,000（轉帳）': 'money', '收尾款（現金／刷卡）': 'money', '客戶最終確認（人數、尾款金額）': 'money',
+    '收訂金 30–50%': 'money', 收第二期款: 'money', 收尾款: 'money', // 舊版的工作名稱
     '成本結算（實際 vs 預算）': 'money', '預訂廠商（主持／攝影／佈置／餐飲）': 'crew', 廠商二次確認: 'crew', 人力排班: 'crew', 廠商評分: 'crew',
     '問客人照片能不能公開（肖像權）': 'photos', 傳方案頁給客人: 'info', 物資清點與採購: 'supplies', 物資打包對照清單: 'supplies', '撤場清點、物資歸位': 'supplies', 流程表初稿: 'rundown', 流程表定稿: 'rundown',
     '照流程表場控': 'rundown', 拍佈置照: 'photos', 照片上傳照片牆: 'photos',
@@ -245,6 +246,14 @@
   /* ---------- 物資、成本、員工 ---------- */
   const SUPPLY_CATS = ['文具', '氣球佈置', '抓周道具', '派對餐具', '印刷紙品', '清潔耗材', '設備器材', '包材運輸'];
   const COST_CATS = ['廠商外包', '人力', '場地', '餐飲', '印刷製作', '交通運費', '其他'];
+  // 收款方式（設定裡可以改）：簽約收訂金（預設 2,000，轉帳），尾款活動當天現場付（現金或刷卡）
+  const DEPOSIT = 2000;
+  const BALANCE_NOTE = '活動當天付清（現金或刷卡）';
+  const payRule = (settings) => {
+    const f = (settings && settings.fin) || {};
+    const d = Number(f.deposit);
+    return { deposit: f.deposit === undefined || f.deposit === '' || !Number.isFinite(d) ? DEPOSIT : Math.max(0, d), balanceNote: String(f.balanceNote || '').trim() || BALANCE_NOTE };
+  };
   const PAY_KINDS = ['訂金', '期款', '尾款', '追加'];
   const PHOTO_KINDS = ['佈置', '活動', '參考', '場勘'];
   // 肖像權：客人同不同意照片公開使用（社群、官網、提案給別的客人看）
@@ -541,6 +550,7 @@
   }
 
   Object.assign(EOS, {
+    DEPOSIT, BALANCE_NOTE, payRule,
     ROLES, MODULES, defaultPerms, normPerms, roleOf, level, can, seesMoney, seesPriv, COLS, COL_NAMES, canRead, canWrite, canDelete, redact, mergeWrite,
     LINES, TYPES, typeLine, STATUS, statusOf, COUNTED, counted, PHASES, TASK_TAB, VENDOR_CATS, vcat, PRICE_REF, CREW_STATUS,
     SUPPLY_CATS, COST_CATS, PAY_KINDS, PHOTO_KINDS, CONSENT, consentOf, photoPublic, FORM_TYPES, SCHEDULE_KINDS, DEPTS, EMP_TYPES, SKILLS, AVAIL, PAY_TYPES, STAFF_FIELDS, staffCompletion,

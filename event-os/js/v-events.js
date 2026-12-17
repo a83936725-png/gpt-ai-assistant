@@ -234,7 +234,12 @@
         ${ro ? '' : '<button class="ghost small" data-act="add" data-path="fin.costs" data-row=\'{"cat":"廠商外包","name":"","amount":0,"vendorId":""}\'>＋ 成本項目</button>'}</section>
       <section class="card"><h3>收款紀錄</h3><div class="table-wrap"><table class="tbl edit"><thead><tr><th>日期</th><th>類型</th><th>金額</th><th>備註</th><th></th></tr></thead><tbody>${pays}</tbody>
         <tfoot><tr class="tot"><td colspan="2" class="r">已收</td><td class="r">${nt(m.paid)}</td><td>${m.unpaid ? `<span class="late">未收 ${nt(m.unpaid)}</span>` : '✓ 已收齊'}</td><td></td></tr></tfoot></table></div>
-        ${ro ? '' : `<button class="ghost small" data-act="add" data-path="fin.pays" data-row='${esc(JSON.stringify({ date: EOS.today(), kind: (f.pays || []).length ? '尾款' : '訂金', amount: 0, note: '' }))}'>＋ 收款</button>`}</section>
+        ${ro ? '' : `<button class="ghost small" data-act="add" data-path="fin.pays" data-row='${esc(JSON.stringify((f.pays || []).length ? {
+          date: EOS.today(), kind: '尾款', amount: m.unpaid, note: '',
+        } : {
+          date: EOS.today(), kind: '訂金', amount: Math.min(EOS.payRule(S.db.settings).deposit, m.revenue || EOS.payRule(S.db.settings).deposit), note: '轉帳',
+        }))}'>＋ 收款</button>`}
+        <p class="muted small">收款方式：簽約收訂金 ${nt(EOS.payRule(S.db.settings).deposit)}，尾款${esc(EOS.payRule(S.db.settings).balanceNote)}（在「設定」改）。按「＋ 收款」會自動帶入金額。</p></section>
     </div><div>
       <section class="card sticky"><h3>這場賺多少</h3>
         <dl class="pl"><dt>營收</dt><dd>${nt(m.revenue)}</dd><dt>− 成本</dt><dd>${nt(m.cost)}</dd><dt class="big">= 毛利</dt><dd class="big ${m.profit < 0 ? 'neg' : 'pos'}">${nt(m.profit)}</dd><dt>毛利率</dt><dd>${pct(m.margin)}</dd>
@@ -513,7 +518,7 @@
       <div class="grid2">${money ? UI.mf('prices', '顯示價格與付款', { t: 'check', v: true }) : ''}${UI.mf('rundown', '附上當天流程', { t: 'check', v: true })}
       ${UI.mf('form', '附上「我們記下的需求」讓客人核對', { t: 'check', v: true })}${UI.mf('photos', `附上風格參考照片（${own.length + wall.length} 張可以用）`, { t: 'check', v: own.length + wall.length > 0 })}
       <div class="full"><small class="muted">${esc(photoNote)}</small></div>
-      ${money ? UI.mf('payNote', '尾款怎麼付', { v: '活動當天付清', ph: '例如：活動當天付清、活動前 3 天匯款' }) : ''}${UI.mf('phone', '給客人的聯絡電話', { v: (pm && pm.phone) || settings.phone || '' })}
+      ${money ? UI.mf('payNote', '尾款怎麼付', { v: EOS.payRule(settings).balanceNote, ph: '例如：活動當天付清（現金或刷卡）' }) : ''}${UI.mf('phone', '給客人的聯絡電話', { v: (pm && pm.phone) || settings.phone || '' })}
       <div class="full">${UI.mf('note', '想對客人說的話', { t: 'textarea', v: '有任何想調整的地方，直接在 LINE 告訴我們就好。' })}</div></div>`, {
       ok: '產生連結',
       wide: true,

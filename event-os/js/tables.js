@@ -62,7 +62,7 @@
       rows: (db) => eventsOf(db).flatMap((e) => (fin(e).costs || []).map((c) => ({ eventId: e.id, cat: c.cat, item: c.name, amount: EOS.num(c.amount), vendorId: c.vendorId }))),
     },
     {
-      key: 'event_payments', name: '活動收款', desc: '訂金、二期款、尾款。', money: true,
+      key: 'event_payments', name: '活動收款', desc: '訂金（簽約時，預設 2,000）、尾款（活動當天），有追加也記在這裡。', money: true,
       cols: [ID('eventId', '活動編號', '→ 活動.活動編號'), ['date', '收款日', '日期'], ['kind', '款項'], ['amount', '金額', '金額', '', '$'], ['note', '備註']],
       rows: (db) => eventsOf(db).flatMap((e) => (fin(e).pays || []).map((p) => ({ eventId: e.id, ...p, amount: EOS.num(p.amount) }))),
     },

@@ -55,8 +55,11 @@
   /* ---------- 開通、登入 ---------- */
   function setupView() {
     const local = S.mode === 'local';
+    const nd = S.noDb || {};
+    const seen = Array.isArray(nd.seen) && nd.seen.length ? nd.seen.map(esc).join('、') : '沒有';
+    const at = nd.deployment ? `<br><small>這次部署：${esc(nd.project || '')} ${esc(nd.deployment)}｜讀到的資料庫設定：${seen}</small>` : '';
     const why = S.error === 'no_database'
-      ? '<p class="note warn">網站還沒接上資料庫，所以先用<b>單機模式</b>：資料只存在這台裝置。接上 Vercel 的資料庫（Upstash Redis）並重新部署後，就會變成全公司共用的雲端模式，到時候這台裝置的資料可以一鍵搬上去。</p>'
+      ? `<p class="note warn">網站還沒接上資料庫，所以先用<b>單機模式</b>：資料只存在這台裝置。接上 Vercel 的資料庫（Upstash Redis）並重新部署後，就會變成全公司共用的雲端模式，到時候這台裝置的資料可以一鍵搬上去。${at}</p>`
       : '';
     const li = !local ? S.localInfo() : null;
     const move = li ? `<div class="move full"><p><b>這台裝置上有單機模式的資料</b>：${esc(li.company || '（未命名）')}，活動 ${li.events} 場、客戶 ${li.clients} 位、廠商 ${li.vendors} 家、員工 ${li.staff} 位${li.photos ? `、照片 ${li.photos} 張` : ''}。</p>

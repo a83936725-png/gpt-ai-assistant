@@ -39,6 +39,19 @@
 
 沒接資料庫時，網頁會自動用「單機模式」：資料只存在這台裝置的瀏覽器，適合先試用；可以在「設定」切換「用誰的身分看」看各角色畫面。
 
+### 資料庫接不上時怎麼查
+
+開站畫面「還沒接上資料庫」的提醒最後一行（也可以直接開 `/event-os/api/config`）會寫：
+
+> 這次部署：ikigai-tw.vercel.app t1PjQWEH｜讀到的資料庫設定：沒有
+
+- **編號沒變**：新的設定還沒生效。Vercel 的環境變數只在「下一次部署」才會帶進去：到 Deployments，在最上面標 Production 的那一筆按 ⋯ → Redeploy，等到 Ready。合併任何東西到 main 也會重新部署。
+- **編號變了，但「讀到的資料庫設定：沒有」**：這個專案的 Production 環境沒有資料庫設定。檢查左上角的團隊是不是這個專案所在的團隊、Settings → Environment Variables 有沒有 `KV_REST_API_URL`／`KV_REST_API_TOKEN`（或 `UPSTASH_REDIS_REST_URL`／`_TOKEN`），環境要勾 Production。在 upstash.com 自己開的資料庫不會自動帶入，要把 REST URL 和 REST Token 手動加成這兩個變數。
+- **有讀到名稱，但還是沒接上**：網址要以 `https://` 開頭，而且同一組的 URL 和 TOKEN 都要有值。
+- **接上了**：提醒消失，開站畫面變成「名字＋PIN」的雲端開通。
+
+這一行只會顯示設定的「名稱」和部署編號，不會顯示任何值。
+
 ## 開發
 
 - 前端：`event-os/`（純 HTML／CSS／JS，不用 build）。規則引擎 `js/core.js` 前後端共用。

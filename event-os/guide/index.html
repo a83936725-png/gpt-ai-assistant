@@ -371,9 +371,9 @@ footer{text-align:center;font-size:13px;color:var(--muted);padding:10px 18px 40p
   <div id="sysPages"></div>
   <h3>接上資料庫，變成全公司共用</h3>
   <ol class="list">
-    <li>Vercel 的 gpt-ai-assistant 專案 → Storage → 連接 Upstash Redis，環境要勾選 <b>Production</b>。</li>
+    <li>Vercel 的 gpt-ai-assistant 專案（網址 ikigai-tw.vercel.app 就是這個專案）→ Storage → 連接 Upstash Redis，環境要勾選 <b>Production</b>。</li>
     <li>Settings → Environment Variables 新增 <code>EVENT_SETUP_KEY</code>（只有你知道的開通碼）；照片要放 Vercel Blob 再加 <code>BLOB_READ_WRITE_TOKEN</code>。</li>
-    <li>Deployments → 最新一次部署 → Redeploy。</li>
+    <li>Deployments → 最上面標 <b>Production</b>、<b>Current</b> 的那一筆 → ⋯ → Redeploy，等到 Ready。標 Preview 的那種重新部署不會換掉正式網站。</li>
     <li>打開系統，輸入開通碼、公司名稱、你的名字和 4–8 位數 PIN。可先載入示範資料試用，之後在設定一鍵清除。</li>
     <li>在員工資料新增同事、設 PIN；同事用名字＋PIN 登入。</li>
   </ol>

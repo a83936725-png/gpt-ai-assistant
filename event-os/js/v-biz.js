@@ -213,7 +213,7 @@
         ${S.me.role === 'owner' ? `<h4>示範資料</h4><p class="muted">示範的活動、客戶、廠商、員工都有標記，可以一鍵清掉，不會動到你自己輸入的資料。</p><div class="row-actions">
           ${S.hasDemo() ? '<button class="danger ghost" data-act="demoClear">清除示範資料</button>' : '<button class="ghost" data-act="demoLoad">載入示範資料</button>'}</div>` : ''}
         ${S.mode === 'local' ? `<h4>單機模式</h4><p class="muted">資料存在這台裝置的瀏覽器裡。網站接上資料庫後會自動變成雲端模式，開通時可以一鍵把這台裝置的資料（含照片）搬上去，不用重打。換裝置前記得先下載備份。</p>
-          <div class="row-actions">${localStorage.getItem('eos:mode') === 'local' ? '<button class="ghost" data-act="tryCloud">改回雲端模式</button>' : ''}<button class="danger ghost" data-act="wipeLocal">清除這台裝置上的資料</button></div>` : ''}</section>` : ''}
+          <div class="row-actions"><button class="danger ghost" data-act="wipeLocal">清除這台裝置上的資料</button></div>` : ''}</section>` : ''}
       <section class="card"><h3>關於</h3><p class="muted small">活動企劃營運系統：活動、客戶、外部資源庫、物資庫存、流程表、跟期、行事曆、月報、照片牆、員工與權限。<a href="guide/" target="_blank" rel="noopener">營運總彙整</a></p></section>`;
   };
   // 這台裝置還有單機模式的資料（雲端模式、負責人）→ 可以搬上來
@@ -267,5 +267,4 @@
     if (!(await UI.confirm('清除這台裝置上的資料', '所有資料和照片都會刪掉，找不回來。建議先下載備份。', '全部清除', true))) return;
     UI.draft = null; S.wipeLocal(); location.hash = '#/';
   };
-  UI.acts.tryCloud = () => { S.useLocal(false); location.reload(); };
 }(typeof globalThis !== 'undefined' ? globalThis : this));

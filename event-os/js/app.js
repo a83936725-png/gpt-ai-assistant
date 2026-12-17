@@ -73,14 +73,14 @@
       <form id="setupForm" class="grid2">
         ${move}
         ${UI.mf('company', '公司名稱', { v: li ? li.company : '', ph: '例如：小日子活動企劃', req: true })}
-        ${UI.mf('name', '負責人名字', { ph: '你的名字', req: true })}
+        ${UI.mf('name', '負責人名字', { v: li ? li.owner : '', ph: '你的名字', req: true })}
         ${local ? '' : UI.mf('pin', '登入 PIN（4–8 位數字）', { t: 'password', attrs: ' inputmode="numeric" autocomplete="new-password"', req: true })}
         ${!local && S.config && S.config.setupKey ? UI.mf('key', '開通碼', { hint: '部署時設定的 EVENT_SETUP_KEY' }) : ''}
         <div class="full demo-opt"${li && li.own ? ' hidden' : ''}>${UI.mf('demo', '先放示範資料（16 場活動、10 位客戶、22 家廠商、5 位員工），之後可以一鍵清除', { t: 'check', v: !li || !li.own })}</div>
         <p class="err full" hidden></p>
         <button class="primary full big">開始使用</button>
       </form>
-      ${!local ? '<p class="small">只是想先看看？<a href="#" data-act="trylocal">用單機模式試用</a></p>' : ''}
+      ${!local ? '<p class="small">只是想先看看？勾「先放示範資料」，之後在「設定」一鍵清除。</p>' : ''}
     </div></div></div>`;
   }
   function loginView() {
@@ -164,7 +164,6 @@
   UI.acts.nav = () => document.body.classList.toggle('nav-open');
   UI.acts.logout = async () => { UI.draft = null; await S.logout(); location.hash = '#/'; UI.render(); };
   UI.acts.unpreview = () => { S.preview(''); };
-  UI.acts.trylocal = () => { S.useLocal(true); location.reload(); };
 
   let last = location.hash;
   window.addEventListener('hashchange', () => {
@@ -184,6 +183,10 @@
   // 回到這個分頁時，雲端模式重新抓一次（看到同事剛改的）
   let lastPull = Date.now();
   document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && S.mode === 'local' && S.error === 'no_database' && !(UI.draft && UI.draft.dirty)) {
+      S.cloudAvailable().then((ok) => { if (ok) location.reload(); });
+      return;
+    }
     if (document.visibilityState !== 'visible' || S.mode !== 'cloud' || !S.loggedIn() || (UI.draft && UI.draft.dirty) || Date.now() - lastPull < 30e3) return;
     lastPull = Date.now();
     S.refresh().then(() => UI.render()).catch(() => {});

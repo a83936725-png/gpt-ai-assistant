@@ -257,10 +257,11 @@
   /* ---------- 開機、登入 ---------- */
   S.boot = async () => {
     S.error = '';
-    const forced = localStorage.getItem('eos:mode') === 'local';
-    if (!forced && /^https?:$/.test(location.protocol)) {
+    if (/^https?:$/.test(location.protocol)) {
       try {
         const cfg = await api('config');
+        // 網站有資料庫就一律用雲端：以前選過「單機試用」的裝置也一樣，單機資料在開通時（或「設定」）一鍵搬上去
+        localStorage.removeItem('eos:mode');
         S.mode = 'cloud'; S.config = cfg; S.ready = !!cfg.ready;
         if (S.ready && localStorage.getItem(LS_TOKEN)) await S.refresh();
         return;
@@ -306,7 +307,8 @@
     try { S.config = await api('config'); } catch (e) { /* 沒網路就用舊的名單 */ }
     emit();
   };
-  S.useLocal = (on) => { if (on) localStorage.setItem('eos:mode', 'local'); else localStorage.removeItem('eos:mode'); };
+  // 單機模式是因為網站還沒接資料庫：回到分頁時再問一次，接好了就換成雲端
+  S.cloudAvailable = async () => { try { await api('config'); return true; } catch (e) { return false; } };
   // 單機模式：用別的同事的身分看看（看權限設得對不對）
   S.preview = (staffId) => {
     if (S.mode !== 'local') return;
@@ -375,7 +377,7 @@
     // 只有示範資料（加上預設的物資、範本、負責人）的話，就不用預設勾選搬上去
     const own = ['clients', 'events', 'vendors', 'purchases', 'schedule'].some((c) => (d[c] || []).some((r) => !r.demo)) || (d.staff || []).some((s) => !s.demo && s.role !== 'owner');
     return {
-      company: d.settings.company || '', events: n('events'), clients: n('clients'), vendors: n('vendors'), staff: n('staff'), schedule: n('schedule'), photos, own,
+      company: d.settings.company || '', owner: ((d.staff || []).find((x) => x.role === 'owner' && !x.demo) || {}).name || '', events: n('events'), clients: n('clients'), vendors: n('vendors'), staff: n('staff'), schedule: n('schedule'), photos, own,
     };
   };
   S.migrateLocal = async ({ company, onStep = () => {} } = {}) => {

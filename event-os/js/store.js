@@ -254,6 +254,7 @@
       } catch (e) {
         // 沒有伺服器（靜態網站、直接開檔案）或伺服器沒接資料庫 → 單機模式
         S.error = e.status === 503 && e.data && e.data.error === 'no_database' ? 'no_database' : '';
+        S.noDb = S.error ? e.data : null;
       }
     }
     S.mode = 'local';

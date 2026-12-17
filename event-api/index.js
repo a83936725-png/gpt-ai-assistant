@@ -136,8 +136,12 @@ export function createEventRouter({
     res.status(500).json({ error: '伺服器出了點問題，請再試一次' });
   });
   router.use((req, res, next) => {
+    // seen：伺服器看到的資料庫相關設定「名稱」（不含值）；where：哪個 Vercel 專案、哪種環境、哪一次部署（重新部署就會變），都不是機密
     if (noDb) {
-      res.status(503).json({ ok: false, error: 'no_database', seen: databaseEnvNames(env) });
+      const where = { project: env.VERCEL_PROJECT_PRODUCTION_URL || '', env: env.VERCEL_ENV || '', deployment: String(env.VERCEL_DEPLOYMENT_ID || '').slice(-8) };
+      res.status(503).json({
+        ok: false, error: 'no_database', seen: databaseEnvNames(env), ...where,
+      });
       return;
     }
     next();

@@ -240,6 +240,22 @@ describe('正式主機沒接資料庫', () => {
     expect(r.data.error).toBe('no_database');
     await close(srv);
   });
+
+  test('一併回報讀到哪些設定「名稱」、哪個專案、哪一次部署，不露出任何值', async () => {
+    const env = {
+      VERCEL: '1', VERCEL_ENV: 'production', VERCEL_PROJECT_PRODUCTION_URL: 'event.vercel.app', VERCEL_DEPLOYMENT_ID: 'dpl_abcdefgh12345678', REDIS_URL: 'redis://secret',
+    };
+    const app = express();
+    app.use('/x', createEventRouter({ store: new MemoryStore(), env, EOS }));
+    const srv = await new Promise((resolve) => { const s = app.listen(0, () => resolve(s)); });
+    const r = await api.get(`http://127.0.0.1:${srv.address().port}/x/config`);
+    expect(r.status).toBe(503);
+    expect(r.data).toEqual({
+      ok: false, error: 'no_database', seen: ['REDIS_URL'], project: 'event.vercel.app', env: 'production', deployment: '12345678',
+    });
+    expect(JSON.stringify(r.data)).not.toMatch(/secret/);
+    await close(srv);
+  });
 });
 
 describe('單機資料搬上雲端：資料多也能寫進 Upstash', () => {

@@ -57,6 +57,6 @@
 - 前端：`event-os/`（純 HTML／CSS／JS，不用 build）。規則引擎 `js/core.js` 前後端共用。
 - 後端：`event-api/index.js`，掛在 `/event-os/api`。
 - 測試：`npx jest event-os`（規則＋API，記憶體和 Redis 兩種資料庫都跑）。
-- 營運總彙整網站：`event-os/guide/`（營運流程架構、定位、團隊、外部資源庫、跟期、物資成本、員工權限、流程表、財務、系統操作畫面、資料庫結構、待辦，物資／範本／權限直接讀系統設定）；五張長圖文在同一個資料夾（`flow.html` 是營運流程與系統架構），PNG 與文件在 `docs/event-planning/`。
+- 營運總彙整網站：`event-os/guide/`（營運流程架構、定位、現況與經營決策、團隊、外部資源庫（含統籌加價試算）、跟期、物資成本、員工權限、流程表、財務、系統操作畫面、資料庫結構、待辦，物資／範本／權限直接讀系統設定）；五張長圖文在同一個資料夾（`flow.html` 是營運流程與系統架構），PNG 與文件在 `docs/event-planning/`。
 - 圖解：`js/diagrams.js` 畫營運流程圖、每個階段誰做什麼、系統架構、資料表關係圖、金流和每張表的上下游，網站、圖文版和系統的「公司藍圖」共用。
 - 系統畫面截圖：`event-os/guide/img/`（`s-*.webp` 是每一步的畫面，`t-*.webp` 是每張資料表在系統裡的樣子）。畫面改版後重截：先開空的開發伺服器 `APP_PORT=3999 NODE_ENV=development node api/index.js`，再跑 `node event-os/tools/screens.cjs`。

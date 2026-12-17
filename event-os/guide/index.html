@@ -96,7 +96,15 @@ a.card .ico{flex:none;width:40px;height:40px;border-radius:3px;display:grid;plac
 a.card b{display:block;font:600 16px/1.5 var(--serif);letter-spacing:.06em}
 a.card span{font-size:13px;color:var(--muted);line-height:1.6;display:block}
 code{background:var(--soft);border:1px solid var(--line);border-radius:2px;padding:0 5px;font-size:13.5px}
+.calc{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px 18px;margin:12px 0 4px}
+.calc label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted);letter-spacing:.04em}
+.calc label span{color:var(--ink);font-size:14.5px}
+.calc input{width:96px;font:inherit;font-size:16px;padding:6px 8px;border:1px solid var(--line2);border-radius:2px;background:#FFFEFB;color:var(--ink);text-align:right;font-variant-numeric:tabular-nums}
+.calc input:focus{outline:2px solid var(--teal);outline-offset:1px}
+.calc-h{font:600 16px/1.5 var(--serif);margin:26px 0 0;letter-spacing:.04em}
+@media (max-width:560px){.calc{grid-template-columns:repeat(2,minmax(0,1fr))}.calc input{width:76px}}
 .formula{text-align:center;font:600 17px/1.6 var(--serif);border-top:1px solid var(--ink);border-bottom:1px solid var(--ink);padding:16px;margin:16px 0;letter-spacing:.06em}
+@media (max-width:560px){.formula{font-size:15px;letter-spacing:.02em;padding:14px 6px}}
 .dbt{border-top:1px solid var(--line2);padding:14px 0 6px}
 .dbt summary{cursor:pointer;display:grid;grid-template-columns:150px 1fr auto;gap:12px;align-items:baseline;list-style:none}
 .dbt summary::-webkit-details-marker{display:none}
@@ -171,7 +179,7 @@ footer{text-align:center;font-size:13px;color:var(--muted);padding:10px 18px 40p
 </div></header>
 
 <nav class="toc" aria-label="目錄"><div class="in">
-  <a href="#overview">一頁看懂</a><a href="#flow">流程架構</a><a href="#position">定位與業務</a><a href="#team">組織團隊</a><a href="#vendors">外部資源庫</a><a href="#phases">活動跟期</a><a href="#supplies">物資與成本</a><a href="#staff">員工與權限</a><a href="#rundown">流程表與行事曆</a><a href="#finance">財務</a><a href="#system">營運系統</a><a href="#screens">操作畫面</a><a href="#database">資料庫結構</a><a href="#todo">下一步</a><a href="#guides">圖文版</a>
+  <a href="#overview">一頁看懂</a><a href="#flow">流程架構</a><a href="#position">定位與業務</a><a href="#now">現況與決策</a><a href="#team">組織團隊</a><a href="#vendors">外部資源庫</a><a href="#phases">活動跟期</a><a href="#supplies">物資與成本</a><a href="#staff">員工與權限</a><a href="#rundown">流程表與行事曆</a><a href="#finance">財務</a><a href="#system">營運系統</a><a href="#screens">操作畫面</a><a href="#database">資料庫結構</a><a href="#todo">下一步</a><a href="#guides">圖文版</a>
 </div></nav>
 
 <noscript><p style="text-align:center;padding:20px">這個頁面需要開啟 JavaScript 才能顯示完整內容。</p></noscript>
@@ -208,8 +216,41 @@ footer{text-align:center;font-size:13px;color:var(--muted);padding:10px 18px 40p
   <div id="posLines"></div>
 </section>
 
+<section class="sec" id="now">
+  <h2><span class="no">04</span>現況與經營決策</h2>
+  <p class="lead">2026 年 12 月 17 日討論後定案：先搭配自己的場地，專心做抓周和性別派對，最多再加生日派對。主持、攝影找外部合作；細碎的溝通統籌先由負責人跑順，再交給熟悉的夥伴，負責人的時間留給談案和定方案。</p>
+  <h3>先做哪些活動</h3>
+  <div id="nowFocus"></div>
+  <div class="note">性別派對的客人，下一場通常就是抓周。新增活動時一起建好客戶資料，之後就能再聯繫。</div>
+  <h3>現在怎麼營運</h3>
+  <div id="nowOps"></div>
+  <h3>服務怎麼設計</h3>
+  <ul class="list">
+    <li><b>快速發包：</b>要有一條馬上能發包的管道，客人給一張參考圖，後面全部搞定。</li>
+    <li><b>攝影做成加購：</b>攝影師好找但費用較高，讓客人自己選要不要。</li>
+    <li><b>賺整合服務的錢：</b>主持、攝影、佈置由合作夥伴做，我們賺整合的差價。毛利比較高，投入的時間也比較多。</li>
+    <li><b>分工：</b>前期負責人自己跑順，之後交給熟悉的夥伴專做溝通統籌；現場人力補 PT，把夥伴騰出來。</li>
+    <li><b>給客人的方案說明：</b>付訂金後才給（很多詢問只是打聽價格），讓客人清楚方案包含什麼、活動前的流程，比較安心。</li>
+    <li><b>市場行情：</b>Threads 上看到的抓周全包方案 16,000 元，含物資、場地、攝影師、抓周主持人，只有固定選項。</li>
+  </ul>
+  <h3>照片與肖像權</h3>
+  <ul class="list">
+    <li>攝影師先把照片交給店家，店家再交給客人；店家可以先挑照片做宣傳。</li>
+    <li>沒簽肖像權同意的照片不能公開使用；客人想拍但不簽，照片只交給客人。</li>
+    <li>親友不用一個一個確認：挑關鍵畫面，親友盡量不要拍得太清楚，主要放媽媽和小孩。</li>
+  </ul>
+  <h3>庫存盤點</h3>
+  <ul class="list">
+    <li>文書工作是門市最大的卡關：店裡隨時有客人，表單太多同仁會受不了。</li>
+    <li>盤點排在比較閒的時段，由固定的人做；頻率（每月、每週或活動前）還沒定。</li>
+    <li>好處是不會在活動前一兩天才發現東西不夠。</li>
+  </ul>
+  <h3>對系統的需求（還沒做）</h3>
+  <div id="nowAsks"></div>
+</section>
+
 <section class="sec" id="team">
-  <h2><span class="no">04</span>組織與團隊</h2>
+  <h2><span class="no">05</span>組織與團隊</h2>
   <p class="lead">六個職能部門不等於六組人：初期只聘 2 位正職，加上老闆共 3 人，其餘依活動規模外包或調配。訂單穩定前不先拉高人事成本。</p>
   <div id="teamDept"></div>
   <div id="teamThree"></div>
@@ -217,7 +258,7 @@ footer{text-align:center;font-size:13px;color:var(--muted);padding:10px 18px 40p
 </section>
 
 <section class="sec" id="vendors">
-  <h2><span class="no">05</span>外部資源庫</h2>
+  <h2><span class="no">06</span>外部資源庫</h2>
   <p class="lead">資源庫分 12 類、目標 <b id="vdTarget"></b> 家（組），每個重要類別至少 2 家可互相替代。先補齊抓周最常用的主持、攝影、佈置、餐飲，再慢慢擴充。</p>
   <div id="vdCats"></div>
   <h3>每一家廠商要記錄的 14 個欄位</h3>
@@ -233,10 +274,24 @@ footer{text-align:center;font-size:13px;color:var(--muted);padding:10px 18px 40p
   </ol>
   <h3>外包費用參考（單次預估）</h3>
   <div id="vdPrice"></div>
+  <h3>誰來統籌：自己、員工，還是請主持人當總窗口</h3>
+  <p>目前不請總統籌：場地和餐點是自己的，佈置有合作窗口，缺的是主持和攝影，先請合作主持人協助這兩項。之後要把活動做到更完整（氣球、攝影、各種細節都有人盯），才需要決定細碎的統籌由誰做。</p>
+  <div id="vdCoord"></div>
+  <p class="muted small">業界做法：和這位主持人配合的一間場地只出場地，外燴、佈置、攝影都交給主持人統籌。場地向客人收一個總價，主持人每場另收 2,000 元統籌費。</p>
+  <h4 class="calc-h">加做統籌，至少要多收多少</h4>
+  <div class="formula">至少多收 ＝ 統籌成本 ÷（1 − 毛利率）</div>
+  <div class="calc" id="coordCalc">
+    <label>每場統籌要花<span><input type="number" id="cH" value="2" min="0" step="0.5" inputmode="decimal"> 小時</span></label>
+    <label>員工每小時成本<span><input type="number" id="cW" value="200" min="0" step="10" inputmode="numeric"> 元</span></label>
+    <label>負責人每小時的價值<span><input type="number" id="cO" value="600" min="0" step="50" inputmode="numeric"> 元</span></label>
+    <label>想留的毛利率<span><input type="number" id="cM" value="30" min="0" max="90" step="5" inputmode="numeric"> %</span></label>
+  </div>
+  <div id="coordOut"></div>
+  <p class="muted small">預設值：每場溝通約 1～2 小時（取 2 小時）；員工以月薪 35,000 元 ÷ 176 小時 ≈ 200 元；負責人的時間價值請自己估。負責人自己做還有算不進來的成本：時間被綁住，沒辦法談新案子。</p>
 </section>
 
 <section class="sec" id="phases">
-  <h2><span class="no">06</span>活動企劃跟期</h2>
+  <h2><span class="no">07</span>活動企劃跟期</h2>
   <p class="lead">每一場活動從詢問到結案走 <b id="phCount"></b> 個階段、<b id="phTasks"></b> 件工作，D 是活動日。大型活動從 D-60 開始；抓周、生日派對等小型活動從 D-30 開始，系統會按比例壓縮期限。</p>
   <div id="phChart"></div>
   <div id="phTable"></div>
@@ -244,7 +299,7 @@ footer{text-align:center;font-size:13px;color:var(--muted);padding:10px 18px 40p
 </section>
 
 <section class="sec" id="supplies">
-  <h2><span class="no">07</span>物資與成本控制</h2>
+  <h2><span class="no">08</span>物資與成本控制</h2>
   <p class="lead">系統內建 <b id="spCount"></b> 項物資，每一項記單價、庫存和安全量。活動出貨時自動扣消耗品，並把當時單價鎖進這場活動，之後物資漲價也不會改到舊帳。</p>
   <ul class="list">
     <li><b>消耗品</b>（原子筆、氣球、紙杯）用多少算多少錢，算進這場活動的成本。</li>
@@ -259,7 +314,7 @@ footer{text-align:center;font-size:13px;color:var(--muted);padding:10px 18px 40p
 </section>
 
 <section class="sec" id="staff">
-  <h2><span class="no">08</span>員工資料與權限</h2>
+  <h2><span class="no">09</span>員工資料與權限</h2>
   <p class="lead">每位員工要填 <b id="stCount"></b> 個欄位，其中 <b id="stReq"></b> 個列入完成度。系統分 7 種角色，各模組可設「可改／可看／看不到」，另有「看金額」「看個資」兩個開關；限制由伺服器把關，不只是畫面藏起來。</p>
   <h3>基本資料（同事之間看得到，排班和聯絡用）</h3>
   <div id="stBase"></div>
@@ -279,7 +334,7 @@ footer{text-align:center;font-size:13px;color:var(--muted);padding:10px 18px 40p
 </section>
 
 <section class="sec" id="rundown">
-  <h2><span class="no">09</span>流程表與行事曆</h2>
+  <h2><span class="no">10</span>流程表與行事曆</h2>
   <p class="lead">流程表在「確認定案」階段（D-14～D-7）定稿，活動前一天發給主持、攝影、接待與執行人員。系統裡每一場活動有自己的流程表，可列印成工作單。</p>
   <h3>抓周派對當天流程表範例</h3>
   <div id="rdTable"></div>
@@ -294,7 +349,7 @@ footer{text-align:center;font-size:13px;color:var(--muted);padding:10px 18px 40p
 </section>
 
 <section class="sec" id="finance">
-  <h2><span class="no">10</span>財務</h2>
+  <h2><span class="no">11</span>財務</h2>
   <p class="lead">開辦一次性花 <b id="fnOnce"></b> 元，之後每月固定成本 <b id="fnFixed"></b> 元（不含老闆薪資）。前提是已有場地、基本裝潢及抓周設備；若已有公司，先評估增加營業項目。</p>
   <div id="fnOnceChart"></div>
   <p class="muted small">政府規費不高：名稱預查 300 元，資本額 400 萬元以內的公司設立登記費 1,000 元，其餘主要是會計師及代辦費用。</p>
@@ -308,7 +363,7 @@ footer{text-align:center;font-size:13px;color:var(--muted);padding:10px 18px 40p
 </section>
 
 <section class="sec" id="system">
-  <h2><span class="no">11</span>營運系統</h2>
+  <h2><span class="no">12</span>營運系統</h2>
   <p class="lead">系統已上線：<a href="../">打開營運系統</a>。手機、電腦都能用，可「加到主畫面」當 App。</p>
   <div class="note" id="sysStatus">正在確認系統是否已接上資料庫…</div>
   <div id="sysPages"></div>
@@ -324,13 +379,13 @@ footer{text-align:center;font-size:13px;color:var(--muted);padding:10px 18px 40p
 </section>
 
 <section class="sec" id="screens">
-  <h2><span class="no">12</span>系統操作畫面</h2>
+  <h2><span class="no">13</span>系統操作畫面</h2>
   <p class="lead">照一場活動的順序，系統每一頁長這樣（示範資料）。點圖片可以放大；圖下面的標籤是這一頁會寫進的資料表。</p>
   <div id="scrGallery"></div>
 </section>
 
 <section class="sec" id="database">
-  <h2><span class="no">13</span>資料庫結構</h2>
+  <h2><span class="no">14</span>資料庫結構</h2>
   <p class="lead">系統裡的資料可以攤成 <b id="dbCount"></b> 張表、共 <b id="dbCols"></b> 個欄位。每一列都有編號，表和表之間用編號串起來（例如「活動」的客戶編號指向「客戶」），之後要搬進任何資料庫、Google 試算表、Airtable 或 Notion 都能直接匯入。</p>
   <div class="note">在系統的「設定 → 資料匯出」按「下載全部資料表（ZIP）」，會拿到這 <span id="dbCount2"></span> 張表的 CSV 檔，加上一份欄位說明。匯出只含你看得到的部分：看不到金額的人，不會拿到金額表與金額欄位。</div>
   <div class="kpis" id="dbKpis"></div>
@@ -346,13 +401,13 @@ footer{text-align:center;font-size:13px;color:var(--muted);padding:10px 18px 40p
 </section>
 
 <section class="sec" id="todo">
-  <h2><span class="no">14</span>下一步待辦</h2>
+  <h2><span class="no">15</span>下一步待辦</h2>
   <p class="lead">最先做的是接上資料庫，其他事情才能全公司一起記在系統裡。勾選會記在這台裝置上。</p>
   <ul class="todo" id="todoList"></ul>
 </section>
 
 <section class="sec" id="guides">
-  <h2><span class="no">15</span>圖文版</h2>
+  <h2><span class="no">16</span>圖文版</h2>
   <p class="lead">五張長圖文，每張寬 1080px，手機打開可以直接截圖或長按存圖分享。</p>
   <div class="cards">
     <a class="card" href="resources.html"><div class="ico" style="background:var(--teal)">外</div><div><b>外部資源庫</b><span>12 類合作資源、目標數量、廠商資料卡欄位、備援原則、外包費用</span></div></a>
@@ -404,7 +459,22 @@ footer{text-align:center;font-size:13px;color:var(--muted);padding:10px 18px 40p
   const BE = [['只做抓周', 8000], ['只做企業活動', 30000]];
   const STAGES = [['第 1–3 個月', '穩住本業', '抓周＋親子派對做穩；建外部資源庫（每類至少 2 家）；整理方案與報價；每一場都用系統記物資與成本'], ['第 4–6 個月', '往外接案', '接企業／品牌小型活動；補業務開發人員；累積作品集與照片牆；穩定合作廠商名單'], ['第 7–12 個月', '擴大營收', '場地出租、攝影棚；異業合作、品牌快閃；親子課程、手作課；看月報調整價格與方案']];
   const PAGES = [['總覽', '本月場次、營收、毛利、離損益兩平還差多少；接下來 30 天的活動；7 天內要跟的工作；該補貨的物資'], ['行事曆', '活動、行程、跟期工作的月曆與當天清單'], ['活動', '一場一頁：需求單、報價成本、物資清單、廠商人力、流程表、跟期、佈置照片、列印工作單'], ['客戶', '辦過哪些活動、總共花多少、我們賺多少、還有多少沒收'], ['外部資源庫', '12 類廠商、各類達成家數與備援、成本售價毛利、合作次數'], ['物資庫存', '庫存、安全量、進貨、盤點、每月用量'], ['活動範本', '7 個方案的預設物資、流程、人力與報價'], ['月報', '每月營收、成本結構、毛利、淨利、12 個月走勢、客戶排行，可匯出 CSV'], ['照片牆', '所有活動的佈置照片，可依類型篩選'], ['員工資料／權限', '員工資料與完成度；各角色的權限表'], ['公司藍圖', '定位、業務線、部門、薪資、開辦費、固定成本、成長路線'], ['設定', '公司資料、每月固定成本、備份還原、匯出、示範資料']];
-  const TODO = ['Vercel 接上 Upstash Redis（勾選 Production）、設定 EVENT_SETUP_KEY，重新部署', '開通系統，建立同事帳號與 PIN，請每位同事填完自己的資料', '在設定把每月固定成本改成實際數字', '主持、攝影、佈置、餐飲各找 2 家廠商，輸入外部資源庫', '盤點現有物資，把庫存、單價、安全量改成實際數字', '確認抓周、生日派對方案價格，調整活動範本', '確認公司登記：已有公司就評估增加營業項目', '每場活動結案做成本結算、上傳佈置照片、幫廠商評分', '每月看一次月報：營收、成本、毛利、還差幾場打平'];
+  const TODO = ['Vercel 接上 Upstash Redis（勾選 Production）、設定 EVENT_SETUP_KEY，重新部署', '開通系統，建立同事帳號與 PIN，請每位同事填完自己的資料', '在設定把每月固定成本改成實際數字', '主持、攝影、佈置、餐飲各找 2 家廠商，輸入外部資源庫', '盤點現有物資，把庫存、單價、安全量改成實際數字', '確認抓周、生日派對方案價格，調整活動範本', '確認公司登記：已有公司就評估增加營業項目', '每場活動結案做成本結算、上傳佈置照片、幫廠商評分', '每月看一次月報：營收、成本、毛利、還差幾場打平',
+    '12/21（一）前：確定主持、攝影、佈置等合作夥伴的價格', '用合作價格做出新的配套方案（原本只有場地＋buffet），做成方案網頁，再把細節放進活動範本',
+    '調查市場上抓周、派對全包方案的價格', '決定細碎統籌由誰做：自己、配員工，或請主持人當總窗口（每場 2,000 元）', '決定庫存盤點的頻率和負責的人'];
+  /* 04 現況與經營決策：2026-12-17 討論 */
+  const FOCUS = [['抓周、性別派對', '主力', '原本就熟悉。媽媽客群花錢心情愉快、要求相對少，也不用寫結案報告'], ['生日派對', '可以加', '同一群客人，流程相近'],
+    ['場外小型派對', '下一步', '和主持人配合穩定後，可以接不在自己場地辦的小型派對'],
+    ['企業活動、團建、企業內訓', '先不接', '預算緊、要求多，常改好幾版又回到第一版，還要寫報告；遇到颱風延期，善後很花人力']];
+  const OPS = [['自己有的', '場地、餐點（buffet）；場地佈置有固定合作窗口。原本的方案只有「場地＋buffet」的價格'], ['缺的', '主持、攝影：先請合作主持人協助'],
+    ['同時在跑', '包場活動、餐盒、一般外送'], ['交接方式', 'LINE 群組加上店內外送本（週曆）；同仁看日期，自己往前推 3～5 天準備。流程都有，只是還沒線上化'],
+    ['活動流程', '詢問 → 報價 → 收訂金 → 定案準備 → 活動執行，和系統的 8 個階段一樣，只是比較精簡；人力也是這樣安排'],
+    ['收款', '訂金請客人轉帳（約 2,000 元），尾款活動當天現場付現金或刷卡'], ['每場溝通', '每場約 1～2 小時把細節談好，中間客人還會來回詢問；每個假日都有活動']];
+  const ASKS = [['需求單欄位自己調整', '例如加一題「要不要投影回憶影片」'], ['一鍵複製到 LINE 交接群組', '需求單填完，直接貼到店裡的 LINE 群組'],
+    ['拍照自動填入', '盤點、進貨拍照就填好，減少同仁的文書工作'], ['肖像權標記', '每場記下客人有沒有同意公開使用照片，照片牆只放可以用的'],
+    ['給客人看的方案頁', '付訂金後給客人，看方案內容和活動前流程；照片牆要不要給客人看也一起決定'],
+    ['LINE 預約資料', '先分開：客人在 LINE 填的資料，確認成訂單後再輸入系統，之後再考慮串接'], ['新增活動時一起建客戶', '系統已經可以：新增活動時填新客戶，會自動建進客戶資料']];
+  const COORD = [['主持人只做主持', '只負責主持', '主持費（抓周／派對參考 2,500～5,000）'], ['主持人兼總窗口', '主持之外，幫忙統籌氣球佈置、攝影等其他外包', '主持費＋每場 2,000 統籌費']];
 
   /* ---------- 系統裡的資料 ---------- */
   const supplies = E.seedSupplies();
@@ -443,6 +513,11 @@ footer{text-align:center;font-size:13px;color:var(--muted);padding:10px 18px 40p
   put('posRoles', table(['空間的角色', '怎麼用'], ROLES_SPACE.map(([a, b]) => [`<b>${a}</b>`, b])));
   put('posLines', table(['業務線', '活動內容', '系統內建範本'], LINES.map(([n, d, ids]) => [`<b>${n}</b>`, d, ids.map((id) => esc((tplById(id) || {}).name || '')).join('<br>')])));
 
+  /* 04 現況與經營決策 */
+  put('nowFocus', table(['活動類型', '現在', '原因'], FOCUS.map(([a, b, c]) => [`<b>${a}</b>`, `<span class="chip ${b === '主力' ? 'e' : b === '先不接' ? 'x' : 'v'}">${b}</span>`, c]), ['', 'nw', '']));
+  put('nowOps', table(['項目', '現在的做法'], OPS.map(([a, b]) => [`<b>${a}</b>`, b]), ['nw', '']));
+  put('nowAsks', table(['需求', '說明'], ASKS.map(([a, b]) => [`<b>${a}</b>`, b]), ['', '']));
+
   /* 03 組織 */
   put('teamDept', table(['部門', '負責事項', '初期配置'], DEPT.map(([a, b, c]) => [`<b>${a}</b>`, b, c])));
   put('teamThree', table(['初期 3 人', '主要負責'], THREE.map(([a, b]) => [`<b>${a}</b>`, b])));
@@ -460,6 +535,16 @@ footer{text-align:center;font-size:13px;color:var(--muted);padding:10px 18px 40p
   put('vdCats', table(['#', '類別', '合作對象', '目標數量'], E.VENDOR_CATS.map((c, i) => [i + 1, `<b>${esc(c.name)}</b>`, esc(c.who), `${c.target} ${esc(c.unit)}`]), ['c', '', '', 'n'], ['', '合計', '', `${vendorTarget} 家（組）`]));
   put('vdFields', table(['分組', '欄位'], VENDOR_FIELDS.map(([a, b]) => [`<b>${a}</b>`, b])));
   put('vdPrice', table(['項目', '單次預估（元）', '類別'], E.PRICE_REF.map((p) => [esc(p.item), esc(p.range), esc(E.vcat(p.cat).name)]), ['', 'n', '']));
+
+  put('vdCoord', table(['合作方式', '主持人做什麼', '費用（元）'], COORD.map(([a, b, c]) => [`<b>${a}</b>`, b, c])));
+  function coordCalc() {
+    const v = (id) => Math.max(0, Number($(id).value) || 0);
+    const h = v('cH'); const m = Math.min(v('cM'), 90) / 100;
+    const rows = [['主持人當總窗口', 2000, '每場統籌費'], ['配一位員工', h * v('cW'), `${h} 小時 × ${nt(v('cW'))} 元`], ['負責人自己', h * v('cO'), `${h} 小時 × ${nt(v('cO'))} 元`]];
+    put('coordOut', table(['誰來做', '成本（元）', '至少多收（元）'], rows.map(([a, c, d]) => [`<b>${a}</b><br><span class="muted small">${d}</span>`, nt(Math.round(c)), `<b>${nt(Math.ceil(c / (1 - m) / 10) * 10)}</b>`]), ['', 'n', 'n']));
+  }
+  $('coordCalc').addEventListener('input', coordCalc);
+  coordCalc();
 
   /* 05 跟期 */
   put('phCount', E.PHASES.length); put('phTasks', taskCount);

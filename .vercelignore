@@ -13,3 +13,5 @@ restaurant-os/anim
 # 活動企劃營運系統：測試與內部文件不上線
 event-os/tests
 event-os/docs
+# 上線時才產生的公開檔案（scripts/vercel-static.js），不從本機上傳
+out-static

@@ -63,6 +63,17 @@ try {
   console.error('[event-api] disabled:', err && err.message);
   eventApi = (req, res) => res.status(503).json({ ok: false, error: 'unavailable' });
 }
+// 防護：別的網站不能把系統嵌進去（防點擊詐騙）、瀏覽器不亂猜檔案類型、連到外面不帶完整網址。
+// Vercel 上的靜態檔由 vercel.json 加同樣的標頭
+app.use('/event-os', (req, res, next) => {
+  res.set({
+    'X-Frame-Options': 'SAMEORIGIN',
+    'Content-Security-Policy': "frame-ancestors 'self'",
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+  });
+  next();
+});
 app.use('/event-os/api', eventApi);
 app.use('/event-os', (req, res, next) => {
   if (/^\/(tests|docs)(\/|$)|\.(md|cjs|mjs)$|(^|\/)\./i.test(req.path)) { res.sendStatus(404); return; }

@@ -5,7 +5,8 @@ import { db } from '@/lib/db';
 import { addMonths, currentMonth, isMonth } from '@/lib/dates';
 import { getSettings } from '@/lib/settings';
 import { quickPickLists, quickSheet } from '@/lib/queries/quick';
-import { demoCount } from '@/lib/queries/demo';
+import { demoSummary } from '@/lib/queries/demo';
+import { ensureAutoDemo } from '@/lib/domain/demo';
 import { DemoClearButton, DemoLoadButton } from '@/components/demo-client';
 import { PageHeader, btnClass } from '@/components/ui';
 import { QuickSheet, type QuickSupplier } from '@/components/quick-sheet';
@@ -14,6 +15,8 @@ export const metadata = { title: '快速報價表' };
 
 export default async function QuickPage({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
   const user = await requireUser();
+  // 正式網站第一次由管理者打開時，自動放一次示範資料（清除後不會再放）
+  await ensureAutoDemo(user);
   const sp = await searchParams;
   const showCost = canViewCost(user);
   const [suppliers, settings, picks, demo, anyRow] = await Promise.all([
@@ -21,7 +24,7 @@ export default async function QuickPage({ searchParams }: { searchParams: Promis
     db.q<QuickSupplier>('select id, name from suppliers where is_core and deleted_at is null order by sort_order, name'),
     getSettings(),
     quickPickLists(),
-    demoCount(),
+    demoSummary(),
     db.one<{ yes: boolean }>('select exists (select 1 from inquiries where deleted_at is null) as yes'),
   ]);
   const monthParam = sp.month === 'all' ? 'all' : isMonth(sp.month) ? sp.month : currentMonth();
@@ -56,9 +59,14 @@ export default async function QuickPage({ searchParams }: { searchParams: Promis
           {monthParam !== 'all' && <Link href={href({ month: 'all' })} className={btnClass('ghost', 'sm')}>全部月份</Link>}
         </div>
       </div>
-      {demo > 0 && (
+      {demo.n > 0 && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-          <span>這裡有 {demo} 筆<b>示範資料</b>（編號「示範-」開頭、客戶名稱有「（示範）」）。看完可以一鍵清除，你自己輸入的資料不受影響。</span>
+          <span>
+            這裡有 {demo.n} 筆<b>示範資料</b>（編號「示範-」開頭、客戶名稱有「（示範）」）。看完可以一鍵清除，你自己輸入的資料不受影響。
+            {demo.month && monthParam !== 'all' && monthParam !== demo.month && (
+              <> 示範資料在 <Link className="link font-medium" href={href({ month: demo.month })}>{Number(demo.month.slice(5))} 月</Link>。</>
+            )}
+          </span>
           {user.role === 'admin' && <DemoClearButton />}
         </div>
       )}

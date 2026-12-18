@@ -7,8 +7,11 @@ import { D } from '@/lib/calc';
 import { calendarEvents } from '@/lib/domain/calendar';
 import { getSettings } from '@/lib/settings';
 import { dashboardData } from '@/lib/queries/dashboard';
+import { demoSummary } from '@/lib/queries/demo';
+import { ensureAutoDemo } from '@/lib/domain/demo';
 import { Alert, Card, CardHeader, Empty, LinkButton, PageHeader, Stat, cn } from '@/components/ui';
 import { EventChip, NewEventButton } from '@/components/calendar-client';
+import { DemoClearButton } from '@/components/demo-client';
 
 export const metadata = { title: '首頁儀表板' };
 
@@ -22,16 +25,19 @@ function Amounts({ list, empty = '—' }: { list: { currency: string; outstandin
 
 export default async function Dashboard({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
   const user = await requireUser();
+  // 正式網站第一次由管理者打開時，自動放一次示範資料（清除後不會再放）
+  await ensureAutoDemo(user);
   const cost = canViewCost(user);
   const sp = await searchParams;
   const t = today();
   const m = t.slice(0, 7);
   const calStart = startOfWeek(monthStart(m));
   const calEnd = addDays(startOfWeek(monthEnd(m)), 6);
-  const [d, monthEvents, settings] = await Promise.all([
+  const [d, monthEvents, settings, demo] = await Promise.all([
     dashboardData(t, cost),
     calendarEvents(calStart < t ? calStart : t, addDays(t, 30) > calEnd ? addDays(t, 30) : calEnd, { cost, today: t }),
     getSettings(),
+    demoSummary(),
   ]);
   const { features } = settings;
   const todays = monthEvents.filter((e) => e.date === t && !e.done);
@@ -61,6 +67,20 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       />
       {sp.denied === 'cost' && <Alert tone="red" className="mb-3">您沒有檢視成本與廠商結帳的權限，請聯絡管理者。</Alert>}
       {sp.denied === 'admin' && <Alert tone="red" className="mb-3">這個功能只有管理者可以使用。</Alert>}
+      {demo.n > 0 && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <div>
+            <div className="font-medium">已經幫你放好 {demo.n} 筆示範資料，先看看怎麼用</div>
+            <div className="mt-0.5 text-xs text-amber-800">
+              范范、小小的價格並排、哪家比較便宜（綠色打勾）、貨物照片。編號「示範-」開頭、客戶名稱有「（示範）」；看完可以一鍵清除，你自己輸入的資料不受影響。
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <LinkButton href={demo.month && demo.month !== m ? `/quick?month=${demo.month}` : '/quick'} variant="primary">看示範：快速報價表 →</LinkButton>
+            {user.role === 'admin' && <DemoClearButton />}
+          </div>
+        </div>
+      )}
 
       <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-6">
         <Stat label="今日待辦事項" value={todays.length} tone={todays.length ? 'amber' : 'slate'} href={`/calendar?view=day&date=${t}`} sub="點開看今天的行事曆" />

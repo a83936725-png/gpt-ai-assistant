@@ -1,6 +1,6 @@
 import 'server-only';
 import { db } from '../db';
-import { cargoTotals, computeChargeable, suggestChargeQty } from '../calc';
+import { inquiryCargoTotals, computeChargeable, suggestChargeQty } from '../calc';
 import { resolveRule } from '../domain/rules';
 import { getSettings } from '../settings';
 import { supplierQuotesFor } from './costs';
@@ -12,7 +12,7 @@ export async function quotationFormData(inquiryId: string, withCost: boolean) {
   );
   if (!inq) return null;
   const items = await db.q<any>('select * from cargo_items where inquiry_id = $1 order by line_no', [inquiryId]);
-  const totals = cargoTotals(items);
+  const totals = inquiryCargoTotals(items, inq);
   const rule = await resolveRule(db, null, inq.transport_mode);
   const ch = computeChargeable(totals, rule);
   const suggest = {

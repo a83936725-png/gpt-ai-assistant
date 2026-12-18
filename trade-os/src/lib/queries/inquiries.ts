@@ -34,9 +34,9 @@ export async function listInquiries(f: InquiryFilters, limit = 50, offset = 0) {
   const [rows, count] = await Promise.all([
     db.q<any>(
       `select i.*, c.name as customer_name, u.display_name as created_by_name,
-          coalesce((select sum(quantity) from cargo_items ci where ci.inquiry_id = i.id), 0)::int as pieces,
-          (select sum(total_weight_kg) from cargo_items ci where ci.inquiry_id = i.id) as total_weight_kg,
-          (select sum(total_cbm) from cargo_items ci where ci.inquiry_id = i.id) as total_cbm,
+          coalesce((select sum(quantity) from cargo_items ci where ci.inquiry_id = i.id), i.bulk_pieces, 0)::int as pieces,
+          coalesce((select sum(total_weight_kg) from cargo_items ci where ci.inquiry_id = i.id), i.bulk_weight_kg) as total_weight_kg,
+          coalesce((select sum(total_cbm) from cargo_items ci where ci.inquiry_id = i.id), i.bulk_cbm) as total_cbm,
           (select count(*)::int from cargo_attachments a where a.inquiry_id = i.id and a.deleted_at is null) as photo_count,
           (select string_agg(distinct s.name, '、') from supplier_quotes sq join suppliers s on s.id = sq.supplier_id
             where sq.inquiry_id = i.id and sq.deleted_at is null) as supplier_names,

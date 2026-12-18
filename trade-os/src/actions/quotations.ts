@@ -4,7 +4,7 @@ import { tx } from '@/lib/db';
 import { act } from '@/lib/act';
 import { audit } from '@/lib/audit';
 import { actionUser, canViewCost } from '@/lib/auth';
-import { cargoTotals, computeChargeable, profit, quoteTotal, toTwd, D } from '@/lib/calc';
+import { inquiryCargoTotals, computeChargeable, profit, quoteTotal, toTwd, D } from '@/lib/calc';
 import { QUOTATION_STATUS } from '@/lib/constants';
 import { UserError } from '@/lib/errors';
 import { nextNo } from '@/lib/numbering';
@@ -48,7 +48,7 @@ export async function saveQuotation(quotationId: string | null, inquiryId: strin
       if (await t.one('select 1 from orders where inquiry_id = $1 and deleted_at is null', [inquiryId])) throw new UserError('此詢價已成交，不能再修改報價');
       if (['cancelled'].includes(inq.status)) throw new UserError('此詢價已取消');
       const items = await t.q<any>('select * from cargo_items where inquiry_id = $1 order by line_no', [inquiryId]);
-      const totals = cargoTotals(items);
+      const totals = inquiryCargoTotals(items, inq);
       const rule = await resolveRule(t, null, inq.transport_mode);
       const ch = computeChargeable(totals, rule);
       const priced = quoteTotal(d);

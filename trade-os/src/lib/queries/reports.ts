@@ -164,7 +164,7 @@ export async function runReport(key: string, from: string, to: string, today: st
     case 'shipments': {
       const rows = await db.q<any>(
         `select to_char(sh.actual_ship_date, 'YYYY-MM') as month, i.transport_mode, count(*)::int as n,
-                sum(coalesce(si.q, ci.q))::int as pieces, sum(coalesce(si.w, ci.w)) as weight, sum(coalesce(si.c, ci.c)) as cbm
+                sum(coalesce(si.q, ci.q, i.bulk_pieces))::int as pieces, sum(coalesce(si.w, ci.w, i.bulk_weight_kg)) as weight, sum(coalesce(si.c, ci.c, i.bulk_cbm)) as cbm
            from orders o join inquiries i on i.id = o.inquiry_id join shipments sh on sh.order_id = o.id
            left join lateral (select sum(quantity) as q, sum(total_weight_kg) as w, sum(total_cbm) as c, count(*) as k from shipment_items where shipment_id = sh.id) si on si.k > 0
            left join lateral (select sum(quantity) as q, sum(total_weight_kg) as w, sum(total_cbm) as c from cargo_items where inquiry_id = i.id) ci on true

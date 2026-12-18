@@ -2,11 +2,11 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { canViewCost, requireUser } from '@/lib/auth';
 import { db } from '@/lib/db';
-import { cargoTotals, computeChargeable, D } from '@/lib/calc';
+import { inquiryCargoTotals, computeChargeable, D } from '@/lib/calc';
 import {
   DIRECTIONS, INQUIRY_STATUS, PRE_DEAL_STATUSES, PRICING_METHODS, PRICING_UNITS, QUOTATION_STATUS, SOURCES,
 } from '@/lib/constants';
-import { dims, fmtCbm, fmtDateTime, fmtKg, fmtMoney, fmtNum, fmtPct } from '@/lib/format';
+import { dims, fmtCbm, fmtDate, fmtDateTime, fmtKg, fmtMoney, fmtNum, fmtPct } from '@/lib/format';
 import { today } from '@/lib/dates';
 import { getSettings } from '@/lib/settings';
 import { resolveRule } from '@/lib/domain/rules';
@@ -28,7 +28,7 @@ export default async function InquiryPage({ params }: { params: Promise<{ id: st
   const { id } = await params;
   if (!isUuid(id)) notFound();
   const inq = await db.one<any>(
-    `select i.*, c.name as customer_name, c.phone as customer_phone, u.display_name as created_by_name, u2.display_name as updated_by_name
+    `select i.*, c.name as customer_name, c.phone as customer_phone, (select name from suppliers where id = i.supplier_id) as supplier_name, u.display_name as created_by_name, u2.display_name as updated_by_name
        from inquiries i join customers c on c.id = i.customer_id left join users u on u.id = i.created_by left join users u2 on u2.id = i.updated_by
       where i.id = $1`,
     [id],
@@ -45,13 +45,13 @@ export default async function InquiryPage({ params }: { params: Promise<{ id: st
         where q.inquiry_id = $1 and q.deleted_at is null order by q.created_at desc`, [id]),
     db.one<any>('select o.*, s.name as supplier_name from orders o join suppliers s on s.id = o.supplier_id where o.inquiry_id = $1 and o.deleted_at is null', [id]),
   ]);
-  const totals = cargoTotals(items);
+  const totals = inquiryCargoTotals(items, inq);
   const rule = await resolveRule(db, null, inq.transport_mode);
   const chargeable = computeChargeable(totals, rule);
   const quotes = cost ? await supplierQuotesFor(id) : [];
   const current = quotes.filter((q) => !q.superseded_at);
   const history = quotes.filter((q) => q.superseded_at);
-  const supplierOptions = cost ? await supplierOptionsFor(inq.transport_mode, items) : [];
+  const supplierOptions = cost ? await supplierOptionsFor(inq.transport_mode, items, inq) : [];
   const replyFiles = cost ? await loadAttachments('supplier_quote_id', quotes.map((q) => q.id)) : [];
   const coreWithout = supplierOptions.filter((s) => !current.some((q) => q.supplier_id === s.id)).slice(0, 4);
   const cheapest = current.length > 1 ? current.reduce((a, b) => (D(a.total_twd).lte(D(b.total_twd)) ? a : b)) : null;
@@ -132,6 +132,8 @@ export default async function InquiryPage({ params }: { params: Promise<{ id: st
             ['詢價日期', inq.inquiry_date], ['客戶', <Link key="c" className="link" href={`/customers/${inq.customer_id}`}>{inq.customer_name}</Link>],
             ['客戶聯絡人', inq.customer_contact], ['詢價來源', SOURCES[inq.source]],
             ['進出口方向', DIRECTIONS[inq.direction]], ['運輸方式', inq.transport_mode], ['起運地', inq.origin], ['目的地', inq.destination],
+            ['提貨時間', inq.pickup_date ? fmtDate(inq.pickup_date) : '—'], ['ETA', inq.eta_date ? fmtDate(inq.eta_date) : '—'],
+            ['詢價廠商', inq.supplier_name ?? '—'], ['賣價（快速報價表）', inq.sell_price != null ? fmtMoney(inq.sell_price, inq.sell_currency) : '—'],
             ['建檔人員', `${inq.created_by_name ?? '—'}（${fmtDateTime(inq.created_at)}）`], ['最後修改', `${inq.updated_by_name ?? '—'}（${fmtDateTime(inq.updated_at)}）`],
             ['備註', <span key="n" className="whitespace-pre-line">{inq.notes ?? '—'}</span>],
           ]} />
@@ -143,7 +145,9 @@ export default async function InquiryPage({ params }: { params: Promise<{ id: st
         <TableWrap>
           <table className="tbl">
             <thead><tr><th>#</th><th>品名</th><th>包裝</th><th>長×寬×高 (cm)</th><th className="num">單件重 KG</th><th className="num">件數</th><th className="num">單件材積</th><th className="num">總材積 CBM</th><th className="num">總重量 KG</th></tr></thead>
-            <tbody>{items.map((it) => (
+            <tbody>{!items.length && (
+              <tr><td colSpan={9} className="text-slate-500">沒有逐件尺寸，從快速報價表直接填整批：{totals.pieces ? `${totals.pieces} 件・` : ''}{fmtKg(totals.total_weight_kg)} KG・{fmtCbm(totals.total_cbm)} CBM（要改成逐件明細請按「修改詢價」）</td></tr>
+            )}{items.map((it) => (
               <tr key={it.id}>
                 <td>{it.line_no}</td><td>{it.name}</td><td>{it.packaging ?? '—'}</td><td>{dims(it.length_cm, it.width_cm, it.height_cm)}</td>
                 <td className="num">{fmtKg(it.unit_weight_kg)}</td><td className="num">{it.quantity}</td><td className="num">{fmtCbm(it.unit_cbm)}</td>

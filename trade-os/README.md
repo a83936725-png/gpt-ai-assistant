@@ -11,6 +11,7 @@
 
 | 模組 | 重點 |
 | --- | --- |
+| 快速報價表 | 仿照原本的 Excel 報價表：一列一筆，欄位「客戶、品名、詢價時間、提貨時間、貨重／材積、進口、出口、ETA、賣價」；依范范／小小／其他廠商分頁、依月份切換；點一列就能用按鈕快速填寫；可下載同樣格式的 Excel。資料就是一般的詢價，之後一樣可以轉報價、成交 |
 | 首頁儀表板 | 今日待辦、本月詢價／成交、待出貨／已出貨、待請款／已請款未收／逾期、范范／小小待結帳、本月營收／成本／毛利、近期結帳請款日、月曆；每張卡片都可點進明細 |
 | 詢價管理 | 自動編號、多張照片、來源（LINE／Teams／電話／其他）、進出口、運輸方式（可自訂）、多筆不同尺寸貨物，材積 CBM＝長×寬×高÷1,000,000 自動試算；預估尺寸與實際尺寸分開保存 |
 | 廠商成本比價 | 同一筆詢價可記錄多家廠商成本、保留歷史版本，並排比較；由您自行決定合作廠商（系統不會自動選、不會自動寄出） |
@@ -92,6 +93,12 @@ npm test            # 單元測試：材積、計費重量、進位、報價、�
 DATABASE_URL=postgres://postgres@localhost:5432/tradeos node scripts/reset-local-db.mjs --yes
 npm run dev                                   # 另一個終端機
 BASE_URL=http://localhost:3000 npm run e2e
+```
+
+快速報價表與左側選單測試（需先跑過上面的完整流程，會另存截圖與範例 Excel）：
+
+```bash
+BASE_URL=http://localhost:3000 DATABASE_URL=postgres://postgres@localhost:5432/tradeos node tests/e2e/quick-sheet.mjs
 ```
 
 Email 設定測試（用本機假的寄信伺服器，不會真的寄信）：

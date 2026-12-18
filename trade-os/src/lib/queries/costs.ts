@@ -1,12 +1,12 @@
 import 'server-only';
 import { db } from '../db';
-import { cargoTotals, computeChargeable, suggestChargeQty, toTwd } from '../calc';
+import { inquiryCargoTotals, type BulkCargo, computeChargeable, suggestChargeQty, toTwd } from '../calc';
 import { resolveRule } from '../domain/rules';
 import type { SupplierOption } from '@/components/forms/supplier-quote-form';
 
-export async function supplierOptionsFor(transportMode: string, items: any[]): Promise<SupplierOption[]> {
+export async function supplierOptionsFor(transportMode: string, items: any[], bulk?: BulkCargo | null): Promise<SupplierOption[]> {
   const suppliers = await db.q<any>('select * from suppliers where deleted_at is null order by is_core desc, sort_order, name');
-  const totals = cargoTotals(items);
+  const totals = inquiryCargoTotals(items, bulk);
   const out: SupplierOption[] = [];
   for (const s of suppliers) {
     const rule = await resolveRule(db, s.id, transportMode);

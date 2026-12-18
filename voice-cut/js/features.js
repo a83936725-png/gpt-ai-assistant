@@ -57,7 +57,7 @@ export const FEATURES = [
       { name: '大標題', status: 'done', say: ['加標題 今天的早餐'] },
       { name: '修改／刪除字幕', status: 'done', say: ['字幕改成 歡迎光臨', '刪掉字幕', '刪除所有字幕'] },
       { name: '字幕樣式', status: 'done', say: ['字幕放上面', '字幕大一點', '字幕改成黃色'] },
-      { name: '自動字幕（識別字幕）', status: 'done', say: ['自動上字幕'], note: '網站版、伺服器開通後可用' },
+      { name: '自動字幕（識別字幕）', status: 'done', say: ['自動上字幕'], note: '網站版可用，免費在瀏覽器裡辨識' },
       { name: '文字朗讀', status: 'later' },
       { name: '文字動畫／花字範本', status: 'later' },
     ],

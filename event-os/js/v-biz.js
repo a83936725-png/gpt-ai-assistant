@@ -189,7 +189,8 @@
     const fixed = (s.fin && s.fin.fixed) || [];
     return `<div class="page-head"><div><h2>設定</h2><p class="muted">${S.mode === 'cloud' ? '雲端模式：全公司共用一份資料' : '單機模式：資料只存在這台裝置'}</p></div>
       <div class="actions"><a class="btn" href="#/perms">權限分配</a></div></div>
-      <section class="card"><h3>公司資料</h3><div class="grid2">${UI.ff(s, 'company', '公司名稱', { ro })}${UI.ff(s, 'taxId', '統一編號', { ro })}${UI.ff(s, 'phone', '電話', { ro })}${UI.ff(s, 'address', '地址', { ro })}</div></section>
+      <section class="card"><h3>公司資料</h3><div class="grid2">${UI.ff(s, 'company', '公司名稱', { ro })}${UI.ff(s, 'taxId', '統一編號', { ro })}${UI.ff(s, 'phone', '電話', { ro })}${UI.ff(s, 'address', '地址', { ro })}
+        <div class="full">${UI.ff(s, 'reviewUrl', 'Google 評論連結（客人填完滿意度問卷會看到「到 Google 寫評論」）', { ro, ph: 'https://g.page/r/…/review' })}</div></div></section>
       ${money ? `<section class="card"><h3>每月固定成本 <small class="muted">（月報的淨利、損益兩平用這個算）</small></h3><div class="table-wrap"><table class="tbl edit"><tbody>
         ${fixed.map((x, i) => `<tr><td>${UI.field({ f: `fin.fixed.${i}.name`, v: x.name, ro, label: '' })}</td><td class="n">${UI.field({
     f: `fin.fixed.${i}.amount`, v: x.amount, t: 'number', ro, rr: 1, label: '',
@@ -202,6 +203,7 @@
   })}${UI.field({
     f: 'fin.balanceNote', v: EOS.payRule(s).balanceNote, ro, label: '尾款怎麼收', ph: EOS.BALANCE_NOTE,
   })}</div></section>` : ''}
+      ${bookingCard(s, ro)}
       ${ro ? '' : '<p class="muted small">改完按畫面下方的「儲存」。</p>'}
       ${migrateCard()}
       <section class="card"><h3>資料匯出</h3>
@@ -216,6 +218,23 @@
           <div class="row-actions"><button class="danger ghost" data-act="wipeLocal">清除這台裝置上的資料</button></div>` : ''}</section>` : ''}
       <section class="card"><h3>關於</h3><p class="muted small">活動企劃營運系統：活動、客戶、外部資源庫、物資庫存、流程表、跟期、行事曆、月報、照片牆、員工與權限。<a href="guide/" target="_blank" rel="noopener">營運總彙整</a></p></section>`;
   };
+  // 預約排程的營業時間：算「還可以約的時間」、傳空檔給客人用
+  function bookingCard(s, ro) {
+    const r = EOS.bookRule(s);
+    return `<section class="card" id="booking"><h3>預約時段 <small class="muted">（預約排程算「還可以約的時間」、傳空檔給客人用）</small></h3><div class="grid3">
+      ${UI.field({
+    f: 'booking.open', v: r.open, t: 'time', ro, label: '幾點開始',
+  })}${UI.field({
+    f: 'booking.close', v: r.close, t: 'time', ro, label: '幾點結束',
+  })}${UI.field({
+    f: 'booking.slot', v: String(r.slot), t: 'select', opts: [{ v: '15', l: '15 分鐘' }, { v: '30', l: '30 分鐘' }, { v: '60', l: '1 小時' }], ro, label: '時段一格',
+  })}${UI.field({
+    f: 'booking.dur', v: r.dur, t: 'number', ro, label: '一次預約預設多久（分鐘）',
+  })}
+      <div class="span2">${UI.field({
+    f: 'booking.off', v: r.off.map(String), t: 'multi', opts: EOS.WEEK.map((w, i) => ({ v: String(i), l: `週${w}` })), ro, label: '公休日',
+  })}</div></div></section>`;
+  }
   // 這台裝置還有單機模式的資料（雲端模式、負責人）→ 可以搬上來
   function migrateCard() {
     if (S.mode !== 'cloud' || S.me.role !== 'owner') return '';

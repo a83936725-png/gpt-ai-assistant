@@ -710,7 +710,7 @@
     supplies: `name, cat(${(EOS.SUPPLY_CATS || []).join('/')}), unit, kind(消耗/重複使用), stock, safety, place, unitCost, note`,
     staff: 'name, nick, title, dept, empType(正職/兼職/工讀/外包), hireDate, phone, email, line, skills(陣列), certs',
     events: 'title, type, status(詢問中/已報價/已簽約/籌備中/活動完成/已結案/已取消), date(YYYY-MM-DD), start(HH:MM), end, client(客戶名稱), clientPhone, venue, address, adults, kids, amount(總金額), deposit(訂金), notes',
-    schedule: 'date(YYYY-MM-DD), time(HH:MM), end, title, kind(場勘/會議/拍攝/採購/休假/其他), place, note',
+    schedule: 'date(YYYY-MM-DD), time(HH:MM), end, title, kind(場勘/會議/拍攝/採購/休假/其他/諮詢/參觀場地/簽約), place, note',
   };
   function extractPrompt(kind, name, todayStr) {
     const what = kind === 'image' ? '一張照片或截圖（可能是名片、收據、報價單、手寫單、LINE 對話、表格截圖）' : '一份文件的文字';

@@ -283,6 +283,7 @@
   const SCHEDULE_KINDS = [
     { k: '場勘', color: '#A57F2C' }, { k: '會議', color: '#2F6E7A' }, { k: '拍攝', color: '#7D4F68' },
     { k: '採購', color: '#6A5D8E' }, { k: '休假', color: '#8C8780' }, { k: '其他', color: '#2E4C6D' },
+    { k: '諮詢', color: '#B9533A' }, { k: '參觀場地', color: '#4E7254' }, { k: '簽約', color: '#3F5E8C' },
   ];
   const DEPTS = ['經營管理', '業務開發部', '活動企劃部', '執行營運部', '品牌行銷部', '設計製作部', '行政管理部'];
   const EMP_TYPES = ['正職', '兼職', '工讀', '外包'];
@@ -504,6 +505,209 @@
   }
   const vendorUses = (db, id) => (db.events || []).filter((e) => (e.crew || []).some((c) => c.vendorId === id)).length;
 
+  /* ---------- 預約（跟客人約的行程：諮詢、參觀場地、簽約…） ---------- */
+  // 行程有選客戶（clientId）就是預約。狀態：待確認 → 已確認 → 已完成／沒來／已取消
+  const BOOK_KINDS = ['諮詢', '參觀場地', '簽約', '場勘', '拍攝', '會議', '其他'];
+  const BOOK_STATUS = [
+    { k: '', name: '待確認', color: '#A57F2C' },
+    { k: 'ok', name: '已確認', color: '#2F6E7A' },
+    { k: 'done', name: '已完成', color: '#4E7254' },
+    { k: 'noshow', name: '沒來', color: '#8C8780' },
+    { k: 'cancel', name: '已取消', color: '#A8342F' },
+  ];
+  const bookStatusOf = (k) => BOOK_STATUS.find((s) => s.k === (k || '')) || BOOK_STATUS[0];
+  const isBooking = (x) => !!(x && x.clientId);
+  const liveBooking = (x) => isBooking(x) && !['cancel', 'noshow'].includes(x.status || '');
+  // 營業時間（設定裡可以改）：幾點到幾點、時段一格幾分鐘、一次預約預設多久、哪幾天公休（0＝週日）
+  const BOOK_RULE = {
+    open: '10:00', close: '19:00', slot: 30, dur: 60, off: [],
+  };
+  const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const toMin = (t) => (HHMM.test(t || '') ? Number(t.slice(0, 2)) * 60 + Number(t.slice(3)) : null);
+  const fromMin = (m) => `${pad(Math.floor(m / 60) % 24)}:${pad(m % 60)}`;
+  function bookRule(settings) {
+    const b = (settings && settings.booking) || {};
+    const open = toMin(b.open) !== null ? b.open : BOOK_RULE.open;
+    let close = toMin(b.close) !== null ? b.close : BOOK_RULE.close;
+    if (toMin(close) <= toMin(open)) close = '23:59';
+    const slot = [15, 30, 60].includes(Number(b.slot)) ? Number(b.slot) : BOOK_RULE.slot;
+    const dur = Math.min(480, Math.max(15, Math.round(num(b.dur) / 15) * 15 || BOOK_RULE.dur));
+    const off = Array.isArray(b.off) ? [...new Set(b.off.map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))] : [];
+    return {
+      open, close, slot, dur, off,
+    };
+  }
+  // 一筆活動／行程佔用的時間（分鐘）；沒填時間就算整天
+  function spanOf(start, end, dflt) {
+    const a = toMin(start);
+    if (a === null) return { all: true, a: 0, b: 24 * 60 };
+    const b = toMin(end);
+    return { all: false, a, b: b !== null && b > a ? b : Math.min(24 * 60, a + dflt) };
+  }
+  const overlap = (x, y) => x.a < y.b && y.a < x.b;
+  // 這一天有哪些東西：活動（沒取消的）、預約（沒取消、沒爽約的）、同事的其他行程；ignore＝正在改的那筆
+  function dayBusy(db, date, { ignore = '', rule = BOOK_RULE } = {}) {
+    const out = [];
+    ((db && db.events) || []).filter((e) => e.date === date && e.status !== 'cancel').forEach((e) => {
+      out.push({
+        kind: 'event', id: e.id, title: e.title, ...spanOf(e.start, e.end, 180), staff: [e.pmId, ...(e.staffIds || [])].filter(Boolean),
+      });
+    });
+    ((db && db.schedule) || []).filter((x) => x.date === date && x.id !== ignore).forEach((x) => {
+      if (isBooking(x) && !liveBooking(x)) return;
+      out.push({
+        kind: isBooking(x) ? 'booking' : 'schedule', id: x.id, title: x.title, ...spanOf(x.time, x.end, rule.dur), staff: x.staffIds || [],
+      });
+    });
+    return out.sort((p, q) => p.a - q.a);
+  }
+  // 一筆預約跟誰撞到：同時段的活動或其他預約（場地只有一個）；或參加的同事那時候有別的行程
+  function bookConflicts(db, b, rule = BOOK_RULE) {
+    if (!b || !b.date) return [];
+    const me = spanOf(b.time, b.end, rule.dur);
+    const mine = new Set(b.staffIds || []);
+    return dayBusy(db, b.date, { ignore: b.id, rule })
+      .filter((x) => overlap(me, x) && (x.kind !== 'schedule' || x.staff.some((s) => mine.has(s))))
+      .map((x) => ({ ...x, why: ({ event: '有活動', booking: '已經有預約', schedule: '同事有別的行程' })[x.kind] }));
+  }
+  // 這一天還空著的時段（營業時間內，扣掉活動和預約；同事自己的行程不算佔場地）；from：幾點以後（分鐘）
+  function freeRanges(db, date, rule = BOOK_RULE, { dur = rule.dur, from = 0 } = {}) {
+    if (rule.off.includes(new Date(`${date}T00:00:00Z`).getUTCDay())) return [];
+    const start = Math.max(toMin(rule.open), from);
+    const end = toMin(rule.close);
+    if (start >= end) return [];
+    let free = [{ a: start, b: end }];
+    dayBusy(db, date, { rule }).filter((x) => x.kind !== 'schedule').forEach((x) => {
+      free = free.flatMap((f) => (overlap(f, x) ? [{ a: f.a, b: x.a }, { a: x.b, b: f.b }] : [f])).filter((g) => g.b > g.a);
+    });
+    return free.filter((f) => f.b - f.a >= dur);
+  }
+  // 可以開始的時間（照時段一格一格排，例如 10:00、10:30…）
+  function freeSlots(db, date, rule = BOOK_RULE, o = {}) {
+    const dur = o.dur || rule.dur;
+    const out = [];
+    freeRanges(db, date, rule, { ...o, dur }).forEach((f) => {
+      for (let t = Math.ceil(f.a / rule.slot) * rule.slot; t + dur <= f.b; t += rule.slot) out.push(fromMin(t));
+    });
+    return out;
+  }
+
+  /* ---------- 問卷（每場活動的需求單）：填了幾題、客人能填哪些、客人送回來的答案怎麼整理 ---------- */
+  const INTERNAL_FORM = ['source']; // 內部用的題目（從哪裡知道我們），不給客人填
+  const formDefOf = (ev) => (ev && Array.isArray(ev.formDef) && ev.formDef.length ? ev.formDef : (EOS.BASE_FORM || []));
+  const hasValue = (v) => (Array.isArray(v) ? v.length > 0 : v !== undefined && v !== null && String(v).trim() !== '');
+  function formProgress(ev) {
+    const def = formDefOf(ev).filter((fd) => fd && fd.k);
+    const form = (ev && ev.form) || {};
+    const missing = def.filter((fd) => !hasValue(form[fd.k]));
+    const done = def.length - missing.length;
+    return {
+      total: def.length, filled: done, missing: missing.map((fd) => fd.label), pct: def.length ? Math.round((done / def.length) * 100) : 100,
+    };
+  }
+  const clientFormDef = (ev) => formDefOf(ev).filter((fd) => fd && fd.k && !INTERNAL_FORM.includes(fd.k)).slice(0, 80);
+  // 還能讓客人填嗎（取消、結案的不行）
+  const formOpen = (ev) => !!ev && !['cancel', 'closed'].includes(ev.status);
+  function cleanAnswers(def, answers) {
+    const src = answers && typeof answers === 'object' && !Array.isArray(answers) ? answers : {};
+    const out = {};
+    (def || []).forEach((fd) => {
+      if (!fd || !fd.k || !Object.prototype.hasOwnProperty.call(src, fd.k)) return;
+      const v = src[fd.k];
+      // eslint-disable-next-line no-control-regex -- 換行、tab 以外的控制字元拿掉
+      const s = (Array.isArray(v) || (v && typeof v === 'object') ? '' : String(v == null ? '' : v)).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim();
+      const opts = Array.isArray(fd.opts) ? fd.opts.map(String) : [];
+      if (fd.t === 'textarea') out[fd.k] = s.slice(0, 2000);
+      else if (fd.t === 'number') out[fd.k] = s === '' || !Number.isFinite(Number(s)) ? '' : Math.max(-1e9, Math.min(1e9, Number(s)));
+      else if (fd.t === 'date') out[fd.k] = /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : '';
+      else if (fd.t === 'yesno') out[fd.k] = ['是', '否'].includes(s) ? s : '';
+      else if (fd.t === 'select') out[fd.k] = !s || !opts.length || opts.includes(s) ? s.slice(0, 200) : '';
+      else if (fd.t === 'multi') out[fd.k] = [...new Set((Array.isArray(v) ? v : []).map(String))].filter((x) => opts.includes(x)).slice(0, 40);
+      else if (fd.t === 'stars' || fd.t === 'nps') {
+        const n = Number(s);
+        const [lo, hi] = fd.t === 'stars' ? [1, 5] : [0, 10];
+        out[fd.k] = s !== '' && Number.isInteger(n) && n >= lo && n <= hi ? n : '';
+      } else out[fd.k] = s.slice(0, 300);
+    });
+    return out;
+  }
+
+  /* ---------- 滿意度問卷（活動結束後傳給客人） ---------- */
+  // 照片要不要公開：客人的回答對到活動的「照片能不能公開」
+  const SURVEY_PHOTO = [
+    { o: '可以，照片都可以公開', c: 'public' },
+    { o: '可以，但只放沒拍到臉的', c: 'noface' },
+    { o: '不要公開', c: 'private' },
+  ];
+  const SURVEY_NEXT = ['生日派對', '抓周／收涎', '親子聚會', '求婚／周年紀念', '公司活動', '場地租借', '暫時沒有'];
+  const SURVEY = [
+    {
+      k: 'overall', label: '整體來說，這次活動您滿意嗎？', t: 'stars', req: true,
+    },
+    { k: 'decor', label: '佈置', t: 'stars' },
+    { k: 'flow', label: '活動流程、主持', t: 'stars' },
+    { k: 'service', label: '溝通和服務', t: 'stars' },
+    { k: 'value', label: '價格划算', t: 'stars' },
+    {
+      k: 'nps', label: '您會推薦我們給親友嗎？', t: 'nps', hint: '0 是完全不會，10 是一定會',
+    },
+    { k: 'like', label: '最喜歡的地方', t: 'textarea' },
+    { k: 'better', label: '我們可以做得更好的地方', t: 'textarea' },
+    { k: 'share', label: '您的意見可以（不寫全名）放在我們的網站或社群嗎？', t: 'yesno' },
+    {
+      k: 'photo', label: '這次活動的照片可以讓我們公開當作品嗎？', t: 'select', opts: SURVEY_PHOTO.map((x) => x.o),
+    },
+    {
+      k: 'next', label: '之後還想辦什麼活動嗎？', t: 'multi', opts: SURVEY_NEXT,
+    },
+    { k: 'nextWhen', label: '大概什麼時候？', t: 'text' },
+  ];
+  // 結果頁用的短名稱（星星題）
+  const SURVEY_DIMS = [
+    { k: 'overall', name: '整體' }, { k: 'decor', name: '佈置' }, { k: 'flow', name: '流程主持' }, { k: 'service', name: '服務' }, { k: 'value', name: '價格' },
+  ];
+  const STAR_WORDS = ['', '很不滿意', '不滿意', '普通', '滿意', '非常滿意'];
+  // 活動那天（或之後）才能傳；取消的不行。結案了也可以傳
+  const surveyOpen = (ev, day = today()) => !!ev && ev.status !== 'cancel' && /^\d{4}-\d{2}-\d{2}$/.test(ev.date || '') && ev.date <= day;
+  const surveyOf = (ev) => (ev && ev.surveyAt && ev.survey && typeof ev.survey === 'object' ? ev.survey : null);
+  const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+  // 推薦意願：9–10 推薦、7–8 中立、0–6 不推薦
+  const npsGroup = (n) => (!isNum(n) ? '' : n >= 9 ? 'pro' : n >= 7 ? 'mid' : 'low');
+  // 要關心的回覆：整體 3 顆星以下，或推薦意願 6 分以下
+  const surveyLow = (ev) => {
+    const a = surveyOf(ev);
+    return !!a && ((isNum(a.overall) && a.overall <= 3) || npsGroup(a.nps) === 'low');
+  };
+  const surveyConsent = (ev) => {
+    const a = surveyOf(ev);
+    const x = a && SURVEY_PHOTO.find((p) => p.o === a.photo);
+    return x ? x.c : '';
+  };
+  // 該傳滿意度問卷了：活動結束 30 天內、還沒傳也還沒填
+  const surveyDue = (events, day = today(), days = 30) => (events || []).filter((e) => surveyOpen(e, day) && e.date < day && e.date >= addDays(day, -days) && !e.sk && !e.surveyAt);
+  function surveyStats(events) {
+    const list = (events || []).filter(surveyOf);
+    const sent = (events || []).filter((e) => e.sk || e.surveyAt).length;
+    const avg = {};
+    SURVEY_DIMS.forEach((d) => {
+      const v = list.map((e) => surveyOf(e)[d.k]).filter(isNum);
+      avg[d.k] = { n: v.length, avg: v.length ? Math.round((v.reduce((x, y) => x + y, 0) / v.length) * 10) / 10 : 0 };
+    });
+    const g = list.map((e) => npsGroup(surveyOf(e).nps)).filter(Boolean);
+    const cnt = (k) => g.filter((x) => x === k).length;
+    return {
+      n: list.length,
+      sent,
+      rate: sent ? Math.round((list.length / sent) * 100) : 0,
+      avg,
+      nps: {
+        n: g.length, pro: cnt('pro'), mid: cnt('mid'), low: cnt('low'), score: g.length ? Math.round(((cnt('pro') - cnt('low')) / g.length) * 100) : 0,
+      },
+      low: list.filter(surveyLow).length,
+    };
+  }
+  const starsText = (n) => (isNum(n) && n >= 1 && n <= 5 ? '★'.repeat(n) + '☆'.repeat(5 - n) : '');
+
   /* ---------- 清洗（伺服器收資料時用） ---------- */
   const LIMITS = {
     str: 300, text: 3000, arr: 300, photos: 200,
@@ -549,6 +753,7 @@
     if (col === 'events' && !CONSENT.some((c) => c.k === (out.consent || ''))) out.consent = '';
     if (col === 'purchases' && out.receipt !== undefined && !okPhoto({ url: out.receipt })) delete out.receipt;
     if (col === 'staff' && !ROLES.some((r) => r.k === out.role)) out.role = 'part';
+    if (col === 'schedule' && !BOOK_STATUS.some((b) => b.k === (out.status || ''))) out.status = '';
     if (col === 'settings' && out.perms) out.perms = normPerms(out.perms);
     return out;
   }
@@ -560,5 +765,8 @@
     SUPPLY_CATS, COST_CATS, PAY_KINDS, PHOTO_KINDS, CONSENT, consentOf, photoPublic, FORM_TYPES, SCHEDULE_KINDS, DEPTS, EMP_TYPES, SKILLS, AVAIL, PAY_TYPES, STAFF_FIELDS, staffCompletion,
     pad, today, addDays, diffDays, ym, addMonths, weekday, WEEK, uid, makeTasks, phaseNow, taskStats,
     num, sum, money, fixedTotal, monthReport, breakEven, clientStats, supplyNeed, vendorCoverage, vendorUses, clean, cleanValue, ID,
+    BOOK_KINDS, BOOK_STATUS, bookStatusOf, isBooking, liveBooking, BOOK_RULE, bookRule, toMin, fromMin, spanOf, dayBusy, bookConflicts, freeRanges, freeSlots,
+    INTERNAL_FORM, formDefOf, hasValue, formProgress, clientFormDef, formOpen, cleanAnswers,
+    SURVEY, SURVEY_PHOTO, SURVEY_NEXT, SURVEY_DIMS, STAR_WORDS, surveyOpen, surveyOf, npsGroup, surveyLow, surveyConsent, surveyDue, surveyStats, starsText,
   });
 }(typeof globalThis !== 'undefined' ? globalThis : this));

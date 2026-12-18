@@ -159,12 +159,14 @@
       <div class="full">${UI.ff(ev, 'staffIds', '工作人員', { t: 'multi', opts: staff, ro })}</div>
       <div class="full">${UI.ff(ev, 'notes', '備註', { t: 'textarea', ro })}</div></div>
       ${ro ? '' : `<p class="row-actions"><button class="ghost" data-act="dupEvent">複製成新活動</button>${S.canDelete('events') ? '<button class="danger ghost" data-act="delEvent">刪除活動</button>' : ''}</p>`}
-      <p class="muted small">日期改了以後，到「跟期」按「依新日期重排」就會重新排期限。</p></section>`;
+      <p class="muted small">日期改了以後，到「跟期」按「依新日期重排」就會重新排期限。</p></section>
+      ${UI.surveyBlock ? UI.surveyBlock(ev, ro) : ''}`;
   }
 
   let formEdit = false; // 需求單：調整欄位模式
   function tabForm(ev, ro) {
     const def = ev.formDef && ev.formDef.length ? ev.formDef : EOS.BASE_FORM;
+    if (UI.formSeen) UI.formSeen(ev);
     const tpl = ev.templateId ? S.get('templates', ev.templateId) : null;
     if (formEdit && !ro) {
       if (!(ev.formDef && ev.formDef.length)) ev.formDef = JSON.parse(JSON.stringify(EOS.BASE_FORM)); // 草稿裡先複製一份再改
@@ -176,7 +178,8 @@
     return `<section class="card"><h3>客戶需求單 <small class="muted">（接洽時跟客戶確認、填這裡；列印工作單、複製到 LINE 都會帶出來）</small></h3>
       <div class="grid2">${def.map((fd) => UI.formField(ev, fd, ro)).join('')}
       ${S.money() ? UI.ff(ev, 'fin.budget', '客戶預算（元）', { t: 'number', ro }) : ''}</div>
-      ${ro ? '' : '<p class="row-actions"><button class="ghost" data-act="formEdit">調整欄位</button></p>'}</section>`;
+      ${ev.formBy === 'client' ? `<p class="note small">客人在 ${esc(UI.stamp(ev.formAt))} 用問卷連結填過。這裡改的答案會蓋掉客人填的。</p>` : ''}
+      ${ro ? '' : `<p class="row-actions"><button class="ghost" data-act="formEdit">調整欄位</button>${S.mode === 'cloud' && EOS.formOpen(ev) ? `<button class="ghost" data-act="formLink" data-id="${esc(ev.id)}">傳問卷給客人填</button>` : ''}</p>`}</section>`;
   }
   UI.acts.formEdit = () => { formEdit = true; UI.render(); };
   UI.acts.formEditDone = () => {
@@ -508,9 +511,9 @@
     const ev = UI.draft && UI.draft.col === 'events' ? UI.draft.rec : null;
     if (!ev) return;
     const money = S.money() && !!ev.fin;
-    const own = (ev.photos || []).filter((p) => /^https:/.test(p.url) && EOS.photoPublic(ev, p));
+    const own = (ev.photos || []).filter((p) => EOS.photoRef(p.url) && EOS.photoPublic(ev, p));
     const wall = [];
-    S.list('events').filter((e) => e.id !== ev.id && e.type === ev.type).forEach((e) => (e.photos || []).forEach((p) => { if (/^https:/.test(p.url) && p.kind === '佈置' && EOS.photoPublic(e, p)) wall.push(p); }));
+    S.list('events').filter((e) => e.id !== ev.id && e.type === ev.type).forEach((e) => (e.photos || []).forEach((p) => { if (EOS.photoRef(p.url) && p.kind === '佈置' && EOS.photoPublic(e, p)) wall.push(p); }));
     const pm = S.get('staff', ev.pmId);
     const settings = S.db.settings || {};
     const photoNote = own.length + wall.length ? `這場可以公開的 ${own.length} 張，加上同類型活動可以公開的佈置照 ${wall.length} 張（最多放 12 張）` : '沒有可以放的照片：照片要先接上資料庫（存在雲端）、而且客人同意公開，才能給別人看';

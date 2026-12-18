@@ -1,0 +1,11 @@
+# 用 Vercel CLI 上傳時排除的本機檔案
+node_modules
+.next
+.vercel
+.env
+.env.*
+!.env.example
+*.tsbuildinfo
+next-env.d.ts
+tests/e2e/output
+test-results

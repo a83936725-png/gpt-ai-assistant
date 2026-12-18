@@ -160,3 +160,18 @@ export async function readFile(t: Db, att: AttRow, variant: 'full' | 'thumb' = '
   if (!p) return null;
   return att.storage === 'blob' ? blobRead(p) : supabaseRead(p);
 }
+
+/** 刪除已存的檔案本體（Vercel Blob／Supabase）。資料庫裡的檔案會跟著 cargo_attachments 一起刪除。盡力而為，失敗只記錄。 */
+export async function removeStoredFiles(rows: { storage: string; storage_path: string | null; thumb_path?: string | null }[]) {
+  const blobPaths = rows.filter((r) => r.storage === 'blob').flatMap((r) => [r.storage_path, r.thumb_path]).filter((x): x is string => !!x);
+  if (blobPaths.length) await blobDel(blobPaths).catch((err) => console.error('[blob] 刪除失敗', (err as Error)?.message));
+  const supa = rows.filter((r) => r.storage === 'supabase').flatMap((r) => [r.storage_path, r.thumb_path]).filter((x): x is string => !!x);
+  const cfg = supabaseConfig();
+  if (supa.length && cfg) {
+    await fetch(`${cfg.url}/storage/v1/object/${cfg.bucket}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${cfg.key}`, apikey: cfg.key, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prefixes: supa }),
+    }).catch((err) => console.error('[supabase] 刪除失敗', (err as Error)?.message));
+  }
+}

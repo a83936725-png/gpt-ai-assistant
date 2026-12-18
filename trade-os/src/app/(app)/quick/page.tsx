@@ -5,6 +5,8 @@ import { db } from '@/lib/db';
 import { addMonths, currentMonth, isMonth } from '@/lib/dates';
 import { getSettings } from '@/lib/settings';
 import { quickPickLists, quickSheet } from '@/lib/queries/quick';
+import { demoCount } from '@/lib/queries/demo';
+import { DemoClearButton, DemoLoadButton } from '@/components/demo-client';
 import { PageHeader, btnClass } from '@/components/ui';
 import { QuickSheet, type QuickSupplier } from '@/components/quick-sheet';
 
@@ -14,11 +16,13 @@ export default async function QuickPage({ searchParams }: { searchParams: Promis
   const user = await requireUser();
   const sp = await searchParams;
   const showCost = canViewCost(user);
-  const [suppliers, settings, picks] = await Promise.all([
+  const [suppliers, settings, picks, demo, anyRow] = await Promise.all([
     // 表上並排的廠商：核心廠商（范范、小小…）
     db.q<QuickSupplier>('select id, name from suppliers where is_core and deleted_at is null order by sort_order, name'),
     getSettings(),
     quickPickLists(),
+    demoCount(),
+    db.one<{ yes: boolean }>('select exists (select 1 from inquiries where deleted_at is null) as yes'),
   ]);
   const monthParam = sp.month === 'all' ? 'all' : isMonth(sp.month) ? sp.month : currentMonth();
   const { rows, month } = await quickSheet({ month: monthParam, q: sp.q, showCost });
@@ -35,7 +39,7 @@ export default async function QuickPage({ searchParams }: { searchParams: Promis
     <>
       <PageHeader
         title="快速報價表"
-        sub={`一列一筆貨：填好貨重／材積，${names}的價格並排填在同一列，系統標出哪家比較便宜。點一列就能修改。`}
+        sub={`一列一筆貨：填好貨重／材積，${names}的價格並排填在同一列，系統標出哪家比較便宜。點一列就能修改、上傳貨物照片。`}
         actions={<a href={`/api/export/quick?${new URLSearchParams({ month: monthParam, ...(sp.q ? { q: sp.q } : {}) })}`} className={btnClass('secondary', 'sm')}><Download size={14} />下載 Excel</a>}
       />
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -52,6 +56,21 @@ export default async function QuickPage({ searchParams }: { searchParams: Promis
           {monthParam !== 'all' && <Link href={href({ month: 'all' })} className={btnClass('ghost', 'sm')}>全部月份</Link>}
         </div>
       </div>
+      {demo > 0 && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <span>這裡有 {demo} 筆<b>示範資料</b>（編號「示範-」開頭、客戶名稱有「（示範）」）。看完可以一鍵清除，你自己輸入的資料不受影響。</span>
+          {user.role === 'admin' && <DemoClearButton />}
+        </div>
+      )}
+      {!anyRow?.yes && user.role === 'admin' && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-200 bg-blue-50/60 px-4 py-3 text-sm text-slate-700">
+          <div>
+            <div className="font-medium text-slate-900">第一次用？先放幾筆示範資料看看</div>
+            <div className="mt-0.5 text-xs text-slate-500">范范、小小的價格怎麼並排、哪家比較便宜、貨物照片長什麼樣子。看完可以一鍵清除。</div>
+          </div>
+          <DemoLoadButton />
+        </div>
+      )}
       <QuickSheet
         title={monthParam === 'all' ? title : `${title}（${Number(mo)} 月）`}
         rows={rows}
@@ -66,7 +85,7 @@ export default async function QuickPage({ searchParams }: { searchParams: Promis
       />
       <p className="mt-3 text-xs text-slate-500">
         {showCost ? `${names}欄是廠商報的整筆金額，人民幣、美元會另外顯示約合台幣；綠色打勾的是換算台幣後比較便宜的那家。` : `${names}欄的 ✓ 表示那家已經報價。`}
-        要上傳貨物照片或看價格修改紀錄，按每列最右邊的箭頭開啟詳細頁。
+        點一列就能上傳貨物照片（手機可以直接拍照）；要看價格修改紀錄，按每列最右邊的箭頭開啟詳細頁。
       </p>
     </>
   );

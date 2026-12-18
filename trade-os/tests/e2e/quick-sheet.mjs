@@ -114,6 +114,7 @@ try {
   ok(await editor().getByLabel('范范 價格').isVisible() && await editor().getByLabel('小小 價格').isVisible(), '直接打開空白列，范范、小小的價格放在一起填');
   await btn(editor(), '取消').click();
   await see('這個月還沒有資料');
+  ok(await page.getByText('第一次用？先放幾筆示範資料看看').isVisible() && await btn(page, '放入示範資料').isVisible(), '第一次用（還沒有任何資料）時，提示可以「放入示範資料」');
   const head = await sheet().locator('thead tr').nth(1).innerText();
   ok(['客戶', '品名', '貨重 / 材積', '范范', '小小', 'ETA', '賣價'].every((h) => head.includes(h)), '表頭：客戶、品名…范范、小小並排，後面是 ETA、賣價');
   ok((await sheet().locator('thead tr').first().innerText()).includes('范范／小小 價格'), '表格標題「范范／小小 價格（N 月）」');
@@ -248,6 +249,7 @@ try {
   const phone = await browser.newContext({ ...devices['iPhone 13'], locale: 'zh-TW', timezoneId: 'Asia/Taipei', storageState: await ctx.storageState() });
   const mp = await phone.newPage();
   await mp.goto(`${BASE}/quick`);
+  await mp.locator('table').waitFor({ state: 'detached' }); // 手機先畫桌機表格、再換成卡片
   const card = mp.getByRole('button', { name: /五金零件/ }).first();
   await card.waitFor();
   const ct = await card.innerText();

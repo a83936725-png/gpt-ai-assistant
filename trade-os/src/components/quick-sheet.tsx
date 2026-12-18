@@ -2,15 +2,16 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { Fragment, useEffect, useState } from 'react';
-import { Eye, Pencil, Plus, ExternalLink, FileText } from 'lucide-react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Eye, Pencil, Plus, ExternalLink, FileText, X } from 'lucide-react';
 import { saveQuickRow } from '@/actions/quick';
+import { softDelete } from '@/actions/master';
 import { INQUIRY_STATUS } from '@/lib/constants';
 import { fmtMoney, fmtNum } from '@/lib/format';
 import { cheapestOf, toTwdAmount } from '@/lib/quick-cost';
-import type { QuickRow } from '@/lib/queries/quick';
+import type { QuickPhoto, QuickRow } from '@/lib/queries/quick';
 import { Badge, Button, Field, Input, Textarea, cn } from './ui';
-import { ErrorText, useAction } from './client';
+import { ErrorText, FileUploader, uploadFile, useAction, useTouchDevice } from './client';
 import { Chips, DateQuick, Segmented, todayTaipei } from './quick';
 import { QuickRowPreview } from './quote-preview';
 
@@ -56,6 +57,23 @@ function PriceCell({ r, s, cheapest, showCost }: { r: QuickRow; s: QuickSupplier
   );
 }
 
+/** 列上的貨物照片小縮圖：點開看原圖（不會觸發「編輯這一列」） */
+function PhotoStrip({ photos, max = 3, size = 'h-9 w-9' }: { photos: QuickPhoto[]; max?: number; size?: string }) {
+  if (!photos.length) return null;
+  const more = photos.length - max;
+  return (
+    <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+      {photos.slice(0, max).map((p) => (
+        <a key={p.id} href={`/api/files/${p.id}`} target="_blank" rel="noreferrer" title={p.file_name} aria-label={`看照片 ${p.file_name}`}
+          className={cn('block shrink-0 overflow-hidden rounded border border-slate-200 bg-slate-50 hover:border-blue-400', size)}>
+          <img src={`/api/files/${p.id}?v=thumb`} alt="" loading="lazy" className="h-full w-full object-cover" />
+        </a>
+      ))}
+      {more > 0 && <span className="text-[11px] text-slate-500">+{more}</span>}
+    </div>
+  );
+}
+
 /** 還沒有正式報價單、也還沒成交／取消的列，可以直接做報價單 */
 const canQuote = (r: QuickRow) => !r.quotation_id && ['pending_cost', 'costed', 'quoted', 'awaiting_customer'].includes(r.status);
 
@@ -93,6 +111,8 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
     router.replace(rest.size ? `${pathname}?${rest}` : pathname, { scroll: false });
   }, [sp, canAdd, router, pathname]);
   const [previewing, setPreviewing] = useState<QuickRow | null>(null);
+  // 新增的列已經存好、但有照片沒傳成功時，改打開那一列並顯示提醒
+  const [notice, setNotice] = useState<{ id: string; text: string } | null>(null);
   const narrow = useNarrow();
   const ids = suppliers.map((s) => s.id);
   const cheapest = (r: QuickRow) => (showCost && r.costs ? cheapestOf(r.costs, ids) : null);
@@ -108,6 +128,8 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
       customers={customers}
       products={products}
       quotations={quotations}
+      notice={r && notice?.id === r.id ? notice.text : undefined}
+      onSavedWithIssue={(id, text) => { setNotice({ id, text }); setEditing(id); }}
       onDone={() => setEditing(null)}
       onPreview={r && quotations ? () => setPreviewing(r) : undefined}
     />
@@ -150,6 +172,7 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
                   ))}
                 </div>
               </button>
+              {editing !== r.id && r.photos.length > 0 && <div className="px-3 pb-2.5"><PhotoStrip photos={r.photos} max={5} size="h-12 w-12" /></div>}
               {editing !== r.id && quotations && (
                 <div className="flex justify-end border-t border-slate-100 px-2 py-1">
                   <button type="button" onClick={() => setPreviewing(r)} aria-label={`預覽 ${r.customer_name} ${r.product_name}`}
@@ -167,7 +190,7 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
             <tr><th colSpan={cols} className="border-b border-slate-300 bg-slate-50 py-2 text-center text-base font-semibold tracking-wide text-slate-800">{title}</th></tr>
             <tr className="bg-navy-900 text-left text-[13px] text-white">
               {['客戶', '品名', '詢價時間', '提貨時間', '貨重 / 材積', '進／出口'].map((h) => (
-                <th key={h} className="whitespace-nowrap border-r border-white/10 px-3 py-2 font-medium">{h}</th>
+                <th key={h} className={cn('whitespace-nowrap border-r border-white/10 px-3 py-2 font-medium', h === '品名' && 'min-w-[9rem]')}>{h}</th>
               ))}
               {suppliers.map((s) => <th key={s.id} className="whitespace-nowrap border-r border-white/10 bg-white/5 px-3 py-2 text-right font-semibold">{s.name}</th>)}
               <th className="whitespace-nowrap border-r border-white/10 px-3 py-2 font-medium">ETA</th>
@@ -191,6 +214,7 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
                     <td className="border-r border-slate-100 px-3 py-2">
                       <div>{r.product_name}</div>
                       <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-slate-400"><span className="whitespace-nowrap">{r.inquiry_no}</span>{status(r)}</div>
+                      {r.photos.length > 0 && <div className="mt-1.5"><PhotoStrip photos={r.photos} /></div>}
                     </td>
                     <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2">{md(r.inquiry_date)}</td>
                     <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2">{md(r.pickup_date)}</td>
@@ -233,7 +257,7 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
 
 type CostForm = { amount: string; currency: string; rate: string };
 
-function RowEditor({ row, suppliers, showCost, transportModes, rates, customers, products, quotations, onDone, onPreview }: {
+function RowEditor({ row, suppliers, showCost, transportModes, rates, customers, products, quotations, notice, onSavedWithIssue, onDone, onPreview }: {
   row: QuickRow | null;
   suppliers: QuickSupplier[];
   showCost: boolean;
@@ -242,10 +266,15 @@ function RowEditor({ row, suppliers, showCost, transportModes, rates, customers,
   customers: { id: string; name: string }[];
   products: string[];
   quotations: boolean;
+  notice?: string;
+  onSavedWithIssue: (id: string, text: string) => void;
   onDone: () => void;
   onPreview?: () => void;
 }) {
   const today = todayTaipei();
+  // 新增的列：先選好照片，按「儲存」後自動上傳
+  const [files, setFiles] = useState<File[]>([]);
+  const [upMsg, setUpMsg] = useState<string | null>(null);
   const [f, setF] = useState({
     customer_name: row?.customer_name ?? '',
     product_name: row?.product_name ?? '',
@@ -277,16 +306,34 @@ function RowEditor({ row, suppliers, showCost, transportModes, rates, customers,
 
   const submit = () => {
     const match = customers.find((c) => c.name.trim().toLowerCase() === f.customer_name.trim().toLowerCase());
-    run(() => saveQuickRow(row?.id ?? null, {
-      ...f,
-      customer_id: match?.id ?? null,
-      customer_name: f.customer_name.trim(),
-      costs: showCost ? suppliers.map((s) => ({ supplier_id: s.id, amount: costs[s.id].amount, currency: costs[s.id].currency, rate: rateOf(costs[s.id]) })) : [],
-    }), { onOk: onDone });
+    const failed: string[] = [];
+    run(async () => {
+      const r = await saveQuickRow(row?.id ?? null, {
+        ...f,
+        customer_id: match?.id ?? null,
+        customer_name: f.customer_name.trim(),
+        costs: showCost ? suppliers.map((s) => ({ supplier_id: s.id, amount: costs[s.id].amount, currency: costs[s.id].currency, rate: rateOf(costs[s.id]) })) : [],
+      });
+      if (r.ok && r.data && files.length) {
+        for (let i = 0; i < files.length; i += 1) {
+          setUpMsg(`上傳照片 ${i + 1}/${files.length}…`);
+          const err = await uploadFile(files[i], { inquiry_id: r.data.id, category: 'photo' });
+          if (err) failed.push(`「${files[i].name}」${err}`);
+        }
+        setUpMsg(null);
+      }
+      return r;
+    }, {
+      onOk: (data) => {
+        if (data && failed.length) onSavedWithIssue(data.id, `已儲存，但 ${failed.length} 張照片沒有上傳成功（${failed.join('；')}），請在下面再上傳一次`);
+        else onDone();
+      },
+    });
   };
 
   return (
     <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+      {notice && <div role="status" className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">{notice}</div>}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Field label="客戶" required>
           <Input list="quick-customers" value={f.customer_name} onChange={(e) => set('customer_name', e.target.value)} placeholder="輸入或點下面的客戶" autoFocus={!row} />
@@ -361,6 +408,8 @@ function RowEditor({ row, suppliers, showCost, transportModes, rates, customers,
         </div>
       )}
 
+      <RowPhotos row={row} files={files} setFiles={setFiles} />
+
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Field label="賣價" hint={row?.quote_total != null ? `已有正式報價單 ${row.quotation_no}，表上顯示報價單金額` : '給客戶的價格'}>
           <Input inputMode="decimal" aria-label="賣價" placeholder="例如 2500" value={f.sell_price} onChange={(e) => set('sell_price', e.target.value)} />
@@ -378,13 +427,73 @@ function RowEditor({ row, suppliers, showCost, transportModes, rates, customers,
 
       <ErrorText error={error} />
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" disabled={pending}>{pending ? '儲存中…' : '儲存'}</Button>
+        <Button type="submit" disabled={pending}>{pending ? (upMsg ?? '儲存中…') : '儲存'}</Button>
         <Button type="button" variant="ghost" onClick={onDone}>取消</Button>
         {row && onPreview && <Button type="button" variant="secondary" onClick={onPreview}><Eye size={15} />預覽報價單</Button>}
         {row && quotations && canQuote(row) && <Link href={`/quotations/new?inquiry=${row.id}`} className="ml-auto text-sm font-medium text-blue-700 hover:underline">做正式報價單 →</Link>}
-        {row && <Link href={`/inquiries/${row.id}`} className={cn('text-sm text-blue-700 hover:underline', !(quotations && canQuote(row)) && 'ml-auto')}>開啟詳細頁（貨物照片、價格紀錄）→</Link>}
+        {row && <Link href={`/inquiries/${row.id}`} className={cn('text-sm text-blue-700 hover:underline', !(quotations && canQuote(row)) && 'ml-auto')}>開啟詳細頁（價格紀錄、其他附件）→</Link>}
       </div>
       {!row && <p className="text-xs text-slate-400">只有客戶、品名必填，其他可以之後再補。</p>}
     </form>
+  );
+}
+
+const pickBtn = 'inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-dashed border-blue-300 bg-blue-50 px-2.5 text-xs font-medium text-blue-700 hover:bg-blue-100';
+
+/** 編輯列裡的「貨物照片」：已存的列直接上傳／刪除；新增的列先選照片，儲存後自動上傳 */
+function RowPhotos({ row, files, setFiles }: { row: QuickRow | null; files: File[]; setFiles: (f: File[]) => void }) {
+  const touch = useTouchDevice();
+  const previews = useMemo(() => files.map((f) => URL.createObjectURL(f)), [files]);
+  useEffect(() => () => previews.forEach((u) => URL.revokeObjectURL(u)), [previews]);
+  const add = (list: FileList | null) => setFiles([...files, ...Array.from(list ?? []).filter((f) => f.type.startsWith('image/') || /\.(heic|heif)$/i.test(f.name))]);
+  const box = 'block h-20 w-20 overflow-hidden rounded-md border border-slate-200 bg-slate-50';
+  return (
+    <div className="rounded-md border border-slate-200 bg-white p-3">
+      <div className="mb-2 flex flex-wrap items-baseline gap-x-2 text-sm font-medium text-slate-700">
+        貨物照片<span className="text-xs font-normal text-slate-400">手機可以直接拍照；照片會自動壓縮，永久保存在系統內</span>
+      </div>
+      <div className="flex flex-wrap items-start gap-2">
+        {row?.photos.map((p) => (
+          <div key={p.id} className="relative">
+            <a href={`/api/files/${p.id}`} target="_blank" rel="noreferrer" title={p.file_name} className={cn(box, 'hover:border-blue-400')}>
+              <img src={`/api/files/${p.id}?v=thumb`} alt={p.file_name} loading="lazy" className="h-full w-full object-cover" />
+            </a>
+            <DeletePhoto id={p.id} name={p.file_name} />
+          </div>
+        ))}
+        {!row && files.map((f, i) => (
+          <div key={previews[i]} className="relative">
+            <span className={box}><img src={previews[i]} alt={f.name} className="h-full w-full object-cover" /></span>
+            <button type="button" aria-label={`拿掉照片 ${f.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}
+              className="absolute -right-1.5 -top-1.5 rounded-full border border-slate-200 bg-white p-0.5 text-slate-500 shadow-sm hover:text-red-600"><X size={13} /></button>
+          </div>
+        ))}
+        <div className="flex h-20 items-center">
+          {row ? (
+            <FileUploader refs={{ inquiry_id: row.id }} category="photo" label="上傳照片" accept="image/*" />
+          ) : (
+            <div className="flex flex-wrap gap-1.5">
+              {touch && (
+                <label className={pickBtn}>拍照<input type="file" accept="image/*" capture="environment" className="sr-only" onChange={(e) => { add(e.target.files); e.target.value = ''; }} /></label>
+              )}
+              <label className={pickBtn} title="可一次選多張">＋ 選照片<input type="file" multiple accept="image/*" className="sr-only" onChange={(e) => { add(e.target.files); e.target.value = ''; }} /></label>
+            </div>
+          )}
+        </div>
+      </div>
+      {!row && files.length > 0 && <p className="mt-1.5 text-xs text-slate-500">按「儲存」後會自動上傳這 {files.length} 張照片。</p>}
+    </div>
+  );
+}
+
+function DeletePhoto({ id, name }: { id: string; name: string }) {
+  const { pending, error, run } = useAction();
+  return (
+    <>
+      <button type="button" aria-label={`刪除照片 ${name}`} disabled={pending} title="刪除（可在資源回收筒復原）"
+        onClick={() => { if (window.confirm(`刪除這張照片？（可在系統設定的資源回收筒復原）`)) run(() => softDelete('attachment', id)); }}
+        className="absolute -right-1.5 -top-1.5 rounded-full border border-slate-200 bg-white p-0.5 text-slate-500 shadow-sm hover:text-red-600 disabled:opacity-50"><X size={13} /></button>
+      {error && <span className="absolute left-0 top-full w-40 text-[11px] text-red-600">{error}</span>}
+    </>
   );
 }

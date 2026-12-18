@@ -188,7 +188,7 @@ export async function uploadFile(f: File, fields: Record<string, string>): Promi
 }
 
 /** 手機／平板（觸控螢幕）才顯示「拍照」按鈕 */
-function useTouchDevice() {
+export function useTouchDevice() {
   const [touch, setTouch] = useState(false);
   useEffect(() => { setTouch(window.matchMedia('(pointer: coarse)').matches); }, []);
   return touch;

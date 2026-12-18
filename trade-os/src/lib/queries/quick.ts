@@ -5,6 +5,9 @@ import { currentMonth, isMonth, monthEnd, monthStart } from '../dates';
 /** 一家廠商在這一列的最新報價（只有可看成本的人拿得到金額） */
 export interface QuickCost { id: string; total: string; currency: string; rate: string }
 
+/** 貨物照片（只有「貨物照片」類別，不含廠商回覆截圖） */
+export interface QuickPhoto { id: string; file_name: string }
+
 export interface QuickRow {
   id: string;
   inquiry_no: string;
@@ -30,6 +33,7 @@ export interface QuickRow {
   costs: Record<string, QuickCost> | null;
   /** 有報價的廠商 id（沒有成本權限也看得到「有沒有報價」） */
   quoted: string[];
+  photos: QuickPhoto[];
   sell_price: string | null;
   sell_currency: string;
   quotation_id: string | null;
@@ -66,6 +70,8 @@ export async function quickSheet(opts: { month?: string; q?: string; showCost: b
         i.bulk_pieces, i.bulk_weight_kg, i.bulk_cbm,
         ${costCol}
         array(select distinct x.supplier_id::text from supplier_quotes x where x.inquiry_id = i.id and x.deleted_at is null and x.superseded_at is null) as quoted,
+        (select coalesce(json_agg(json_build_object('id', a.id, 'file_name', a.file_name) order by a.created_at), '[]'::json)
+           from cargo_attachments a where a.inquiry_id = i.id and a.deleted_at is null and a.category = 'photo' and a.mime_type like 'image/%') as photos,
         i.sell_price, i.sell_currency,
         qv.quotation_id, qv.quotation_no, qv.total_amount as quote_total, qv.currency as quote_currency,
         (select o.id from orders o where o.inquiry_id = i.id and o.deleted_at is null limit 1) as order_id

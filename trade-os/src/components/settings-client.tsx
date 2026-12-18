@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react';
 import {
   resetUserPassword, runRemindersNow, saveCompany, saveDefaultRates, saveNotifyEmails, saveNumbering, saveQuotationDefaults, saveReminderRule,
   saveSecurity, saveSettlementConfig, saveTransportModes, saveUser, sendTestEmail, signOutUserEverywhere, unlockUser,
-  saveMailAccount, deleteMailAccount, saveDefaultQuoteStyle,
+  saveMailAccount, deleteMailAccount, saveDefaultQuoteStyle, saveFeatures,
 } from '@/actions/settings';
 import { changePassword } from '@/actions/auth';
 import { saveChargeRule } from '@/actions/master';
@@ -15,6 +15,7 @@ import { ActionButton, ErrorText, Modal, useAction } from './client';
 import { MultiPick, NumberQuick, Segmented, TagList, Toggle } from './quick';
 import { QuoteStylePicker } from './quote-preview';
 import type { QuoteStyle } from '@/lib/quote-style';
+import type { Features } from '@/lib/features';
 
 /** 小表單：送出 → 顯示「已儲存」 */
 function MiniForm({ onSubmit, children, label = '儲存' }: { onSubmit: () => Promise<ActionResult<any>>; children: ReactNode; label?: string }) {
@@ -76,6 +77,26 @@ export function QuotationDefaultsForm({ days, terms, companyLine, bankInfo }: { 
       <Field label="匯款資訊" hint="報價單樣式勾選「匯款資訊」時才會印出來">
         <Textarea rows={3} maxLength={1000} value={f.bank_info} onChange={(e) => setF({ ...f, bank_info: e.target.value })} placeholder={'銀行：○○銀行 ○○分行（代碼 000）\n帳號：0000-0000-0000\n戶名：○○○'} />
       </Field>
+    </MiniForm>
+  );
+}
+
+/** 功能開關：目前只記成本，詢價管理、報價單先藏起來（資料都保留，打開就回來） */
+export function FeaturesForm({ value }: { value: Features }) {
+  const [f, setF] = useState(value);
+  return (
+    <MiniForm onSubmit={() => saveFeatures(f)}>
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div><div className="text-sm font-medium">詢價管理</div><div className="text-xs text-slate-500">左側選單的「詢價管理」、上方的「新增詢價」</div></div>
+          <Toggle label="詢價管理" value={f.inquiries} onChange={(v) => setF({ ...f, inquiries: v })} on="顯示" off="隱藏" />
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div><div className="text-sm font-medium">報價單</div><div className="text-xs text-slate-500">報價管理、做報價單、報價單預覽（成交要從報價單轉，所以要成交時請打開）</div></div>
+          <Toggle label="報價單" value={f.quotations} onChange={(v) => setF({ ...f, quotations: v })} on="顯示" off="隱藏" />
+        </div>
+      </div>
+      <p className="text-xs text-slate-500">隱藏只是不顯示，已經存的資料都還在；之後打開就會回來。</p>
     </MiniForm>
   );
 }

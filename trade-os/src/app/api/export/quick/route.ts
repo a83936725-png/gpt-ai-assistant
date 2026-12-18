@@ -1,4 +1,4 @@
-/** 快速報價表匯出：版面跟「小三通報價.xlsx」一樣（第一列廠商名稱置中、欄位與欄寬相同） */
+/** 快速報價表匯出：一列一筆，范范、小小價格並排（比較便宜的標綠色），第一列標題合併置中 */
 import ExcelJS from 'exceljs';
 import { canViewCost } from '@/lib/auth';
 import { db } from '@/lib/db';
@@ -6,12 +6,10 @@ import { today } from '@/lib/dates';
 import { contentDisposition } from '@/lib/http';
 import { exportGuard, logExport } from '@/lib/export-guard';
 import { quickSheet } from '@/lib/queries/quick';
-import { isUuid } from '@/lib/validate';
+import { cheapestOf } from '@/lib/quick-cost';
 
 export const dynamic = 'force-dynamic';
 
-const HEAD = ['客戶', '品名', '詢價時間', '提貨時間', '貨重 / 材積', '進口', '出口', 'ETA', '賣價'];
-const WIDTH = [13.6, 36, 12, 12, 22, 31.9, 34, 21, 20];
 const moneyFmt = (cur: string | null | undefined) => (cur === 'TWD' || !cur ? '"TWD "#,##0' : `"${cur} "#,##0.00`);
 const asDate = (s: string | null) => (s ? new Date(`${s}T00:00:00Z`) : null);
 
@@ -19,14 +17,18 @@ export async function GET(req: Request) {
   const g = await exportGuard(req);
   if (g instanceof Response) return g;
   const showCost = canViewCost(g.user);
-  const tab = g.sp.tab || 'all';
-  const sup = isUuid(tab) ? await db.one<{ name: string }>('select name from suppliers where id = $1', [tab]) : null;
-  const title = sup?.name ?? ({ other: '其他廠商', none: '未指定廠商', all: '全部' } as Record<string, string>)[tab] ?? '全部';
-  const { rows, month } = await quickSheet({ tab, month: g.sp.month, q: g.sp.q, showCost, limit: 5000 });
+  const suppliers = await db.q<{ id: string; name: string }>('select id, name from suppliers where is_core and deleted_at is null order by sort_order, name');
+  const { rows, month } = await quickSheet({ month: g.sp.month, q: g.sp.q, showCost, limit: 5000 });
+  const title = `${suppliers.map((s) => s.name).join('／') || '廠商'} 價格`;
+  const HEAD = ['客戶', '品名', '詢價時間', '提貨時間', '貨重 / 材積', '進／出口', ...suppliers.map((s) => s.name), 'ETA', '賣價'];
+  const WIDTH = [13.6, 36, 12, 12, 22, 9, ...suppliers.map(() => 18), 12, 16];
+  const supCol = (i: number) => 7 + i;
+  const etaCol = 7 + suppliers.length;
+  const sellCol = etaCol + 1;
 
   const wb = new ExcelJS.Workbook();
   wb.created = new Date();
-  const ws = wb.addWorksheet(title.slice(0, 31).replace(/[\\/*?:[\]]/g, '_'));
+  const ws = wb.addWorksheet('快速報價表');
   ws.mergeCells(1, 1, 1, HEAD.length);
   const t = ws.getCell(1, 1);
   t.value = month ? `${title}（${month}）` : title;
@@ -55,24 +57,37 @@ export async function GET(req: Request) {
     row.getCell(3).value = asDate(x.inquiry_date);
     row.getCell(4).value = asDate(x.pickup_date);
     row.getCell(5).value = cargo || null;
-    const costCol = x.direction === 'import' ? 6 : 7;
-    const cc = row.getCell(costCol);
-    if (showCost && x.cost_total != null) { cc.value = Number(x.cost_total); cc.numFmt = moneyFmt(x.cost_currency); } else cc.value = '✓';
-    cc.alignment = { horizontal: 'center' };
-    row.getCell(8).value = asDate(x.eta_date);
+    row.getCell(6).value = x.direction === 'import' ? '進口' : '出口';
+    const best = showCost && x.costs ? cheapestOf(x.costs, suppliers.map((s) => s.id)) : null;
+    suppliers.forEach((s, i) => {
+      const cc = row.getCell(supCol(i));
+      const c = x.costs?.[s.id];
+      if (showCost && c) {
+        cc.value = Number(c.total);
+        cc.numFmt = moneyFmt(c.currency);
+        if (best === s.id) {
+          cc.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDCFCE7' } };
+          cc.font = { bold: true, color: { argb: 'FF15803D' } };
+        }
+      } else if (x.quoted.includes(s.id)) {
+        cc.value = '✓';
+        cc.alignment = { horizontal: 'center' };
+      }
+    });
+    row.getCell(etaCol).value = asDate(x.eta_date);
     const sell = x.quote_total ?? x.sell_price;
-    if (sell != null) { row.getCell(9).value = Number(sell); row.getCell(9).numFmt = moneyFmt(x.quote_total != null ? x.quote_currency : x.sell_currency); }
-    for (const c of [3, 4, 8]) row.getCell(c).numFmt = 'm/d';
+    if (sell != null) { row.getCell(sellCol).value = Number(sell); row.getCell(sellCol).numFmt = moneyFmt(x.quote_total != null ? x.quote_currency : x.sell_currency); }
+    for (const c of [3, 4, etaCol]) row.getCell(c).numFmt = 'm/d';
     r += 1;
   }
   ws.views = [{ state: 'frozen', ySplit: 2 }];
 
-  await logExport(g.user, 'inquiry', `匯出快速報價表「${title}」${rows.length} 筆`);
+  await logExport(g.user, 'inquiry', `匯出快速報價表 ${month ?? '全部月份'} ${rows.length} 筆`);
   const buf = await wb.xlsx.writeBuffer();
   return new Response(buf as ArrayBuffer, {
     headers: {
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      'Content-Disposition': contentDisposition('attachment', `小三通報價_${title}_${month ?? today()}.xlsx`),
+      'Content-Disposition': contentDisposition('attachment', `小三通報價_${month ?? today()}.xlsx`),
       'Cache-Control': 'no-store',
     },
   });

@@ -98,6 +98,17 @@ async function main() {
   ok(true, '開通後進入首頁儀表板');
   await shot('dashboard-empty');
 
+  /* 1b. 完整流程要用詢價、報價：先在功能開關打開（預設只記成本，這兩個藏起來） */
+  console.log('1b. 功能開關：打開詢價管理、報價單');
+  await go('/settings/general');
+  for (const name of ['詢價管理', '報價單']) {
+    const sw = page.getByRole('switch', { name });
+    if ((await sw.getAttribute('aria-checked')) !== 'true') await sw.click();
+  }
+  await page.getByRole('switch', { name: '報價單' }).locator('xpath=ancestor::form[1]').getByRole('button', { name: '儲存' }).click();
+  await page.locator('aside').getByRole('button', { name: '詢價／報價' }).waitFor();
+  ok(true, '打開後選單出現「詢價／報價」');
+
   /* 2. 建立第二個帳號（不能看成本） */
   console.log('2. 建立業務帳號（無成本權限）');
   await go('/settings/users');

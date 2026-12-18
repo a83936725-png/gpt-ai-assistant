@@ -19,11 +19,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <div id="app-shell" className="min-h-screen" style={{ '--nav-w': mini ? NAV_WIDTH.mini : NAV_WIDTH.full } as CSSProperties}>
       {/* 不包 Suspense：選單跟版面一起完成載入，避免頁面已經切換、選單還停在上一頁的狀態 */}
-      <Sidebar appName={appName(settings)} suppliers={suppliers} canCost={canViewCost(user)} userName={user.display_name} initialMini={mini} />
+      <Sidebar appName={appName(settings)} suppliers={suppliers} canCost={canViewCost(user)} userName={user.display_name} initialMini={mini} features={settings.features} />
       <div className="transition-[padding] lg:pl-[var(--nav-w)]">
-        <Topbar userName={user.display_name} />
+        <Topbar userName={user.display_name} features={settings.features} />
         <main className="mx-auto max-w-[1400px] p-3 sm:p-5 lg:p-6">
-          <MobileBar />
+          <MobileBar features={settings.features} />
           {children}
         </main>
       </div>

@@ -1,6 +1,7 @@
 import 'server-only';
 import { db, type Db } from './db';
 import { DEFAULT_QUOTE_STYLE, normalizeStyle, type QuoteBrand, type QuoteStyle } from './quote-style';
+import { DEFAULT_FEATURES, normalizeFeatures, type Features } from './features';
 
 export interface Settings {
   company: { name: string | null };
@@ -17,6 +18,7 @@ export interface Settings {
   transport_modes: string[];
   default_rates: { CNY: string | null; USD: string | null };
   security: { max_failed: number; lock_minutes: number; session_days: number };
+  features: Features;
 }
 
 export const DEFAULTS: Settings = {
@@ -28,6 +30,7 @@ export const DEFAULTS: Settings = {
   transport_modes: ['海運', '快遞'],
   default_rates: { CNY: null, USD: null },
   security: { max_failed: 5, lock_minutes: 15, session_days: 14 },
+  features: DEFAULT_FEATURES,
 };
 
 export async function getSettings(t: Db = db): Promise<Settings> {
@@ -39,6 +42,7 @@ export async function getSettings(t: Db = db): Promise<Settings> {
     }
   }
   out.quotation.style = normalizeStyle(out.quotation.style);
+  out.features = normalizeFeatures(out.features);
   return out as Settings;
 }
 

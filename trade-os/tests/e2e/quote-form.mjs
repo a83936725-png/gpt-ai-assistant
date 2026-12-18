@@ -49,6 +49,15 @@ try {
   await li.nth(1).fill('Demo1234x');
   await btn('登入').click();
   await page.waitForURL((u) => !u.pathname.startsWith('/login'));
+  // 預設只記成本，報價單藏起來；要做報價單先到「系統設定 → 一般設定 → 功能開關」打開
+  await page.goto(`${BASE}/quick`);
+  ok(await page.locator('table tbody tr', { hasText: '五金零件' }).first().getByRole('link', { name: '做報價單' }).count() === 0, '報價單藏起來時，快速報價表沒有「做報價單」');
+  await page.goto(`${BASE}/settings/general`);
+  const qs = page.getByRole('switch', { name: '報價單' });
+  await qs.click();
+  await qs.locator('xpath=ancestor::form[1]').getByRole('button', { name: '儲存' }).click();
+  await page.locator('aside').getByRole('button', { name: '報價' }).waitFor();
+  ok(true, '在功能開關打開「報價單」，選單出現「報價」');
   await page.goto(`${BASE}/quick`);
   const row = page.locator('table tbody tr', { hasText: '五金零件' }).first();
   await row.getByRole('link', { name: '做報價單' }).click();

@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/components/ui';
 import { NAV_COOKIE, NAV_WIDTH } from '@/lib/nav';
+import type { Features } from '@/lib/features';
 
 export interface NavSupplier { id: string; name: string }
 type Icon = ComponentType<{ size?: number; strokeWidth?: number; className?: string }>;
@@ -16,8 +17,8 @@ interface Entry { key: string; label: string; icon: Icon; href?: string; exact?:
 
 
 /** 左側選單：分組、可展開子項目；桌機可縮成只有圖示 */
-export function Sidebar({ appName, suppliers, canCost, userName, initialMini }: {
-  appName: string; suppliers: NavSupplier[]; canCost: boolean; userName: string; initialMini: boolean;
+export function Sidebar({ appName, suppliers, canCost, userName, initialMini, features }: {
+  appName: string; suppliers: NavSupplier[]; canCost: boolean; userName: string; initialMini: boolean; features: Features;
 }) {
   const path = usePathname();
   const sp = useSearchParams();
@@ -27,7 +28,11 @@ export function Sidebar({ appName, suppliers, canCost, userName, initialMini }: 
   const entries: Entry[] = [
     { key: 'home', label: '首頁', icon: LayoutDashboard, href: '/', exact: true },
     { key: 'quick', label: '快速報價表', icon: Table2, href: '/quick' },
-    { key: 'sales', label: '詢價／報價', icon: MessageSquareText, children: [{ href: '/inquiries', label: '詢價管理' }, { href: '/quotations', label: '報價管理' }] },
+    // 詢價管理、報價管理可以在「系統設定 → 一般設定 → 功能開關」打開或藏起來
+    ...(features.inquiries || features.quotations ? [{
+      key: 'sales', label: features.inquiries && features.quotations ? '詢價／報價' : features.inquiries ? '詢價' : '報價', icon: MessageSquareText,
+      children: [...(features.inquiries ? [{ href: '/inquiries', label: '詢價管理' }] : []), ...(features.quotations ? [{ href: '/quotations', label: '報價管理' }] : [])],
+    }] : []),
     { key: 'deal', label: '成交／出貨', icon: Truck, children: [{ href: '/orders', label: '成交案件' }, { href: '/shipments', label: '出貨管理' }] },
     {
       key: 'money', label: '請款／結帳', icon: Wallet,

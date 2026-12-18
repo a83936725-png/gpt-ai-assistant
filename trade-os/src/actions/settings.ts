@@ -13,6 +13,7 @@ import { runReminders } from '@/lib/domain/reminders';
 import { appName, appUrl, getSettings, setSetting, notifyEmails, type Settings } from '@/lib/settings';
 import { parse, z, reqText, optText, int, decimal, oneOf } from '@/lib/validate';
 import { normalizeStyle } from '@/lib/quote-style';
+import { normalizeFeatures } from '@/lib/features';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const emails = (label: string) => z.array(z.string().trim().toLowerCase()).max(10).transform((list, ctx) => {
@@ -115,6 +116,15 @@ export async function saveSecurity(input: unknown) {
       session_days: int('保持登入天數', { min: 1, max: 90, required: true }),
     }), input);
     await saveKey('security', { max_failed: d.max_failed!, lock_minutes: d.lock_minutes!, session_days: d.session_days! }, '修改登入安全設定');
+  }, { message: '已儲存' });
+}
+
+/** 功能開關：詢價管理、報價單要不要顯示（資料都保留） */
+export async function saveFeatures(input: unknown) {
+  return act(async () => {
+    const f = normalizeFeatures(input);
+    const on = (b: boolean) => (b ? '顯示' : '隱藏');
+    await saveKey('features', f, `功能開關：詢價管理${on(f.inquiries)}、報價單${on(f.quotations)}`);
   }, { message: '已儲存' });
 }
 

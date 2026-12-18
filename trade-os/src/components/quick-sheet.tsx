@@ -1,18 +1,21 @@
 'use client';
 
 import Link from 'next/link';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Fragment, useEffect, useState } from 'react';
 import { Eye, Pencil, Plus, ExternalLink, FileText } from 'lucide-react';
 import { saveQuickRow } from '@/actions/quick';
 import { INQUIRY_STATUS } from '@/lib/constants';
 import { fmtMoney, fmtNum } from '@/lib/format';
+import { cheapestOf, toTwdAmount } from '@/lib/quick-cost';
 import type { QuickRow } from '@/lib/queries/quick';
 import { Badge, Button, Field, Input, Textarea, cn } from './ui';
 import { ErrorText, useAction } from './client';
 import { Chips, DateQuick, Segmented, todayTaipei } from './quick';
 import { QuickRowPreview } from './quote-preview';
 
-export interface QuickSupplier { id: string; name: string; is_core: boolean }
+/** 表上並排的廠商（范范、小小…） */
+export interface QuickSupplier { id: string; name: string }
 
 /** 手機（窄螢幕）改用卡片顯示，表格太寬 */
 function useNarrow() {
@@ -29,6 +32,7 @@ function useNarrow() {
 
 const md = (d: string | null) => (d ? `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}` : '');
 const trim = (v: string | number | null | undefined, dp: number) => (v === null || v === undefined || v === '' ? '' : fmtNum(v, dp, true));
+const CURRENCIES: [string, string][] = [['TWD', '台幣 TWD'], ['CNY', '人民幣 CNY'], ['USD', '美元 USD']];
 
 /** 「貨重 / 材積」欄：350 KG / 2.3 CBM（5 件） */
 function cargoText(r: QuickRow) {
@@ -38,11 +42,18 @@ function cargoText(r: QuickRow) {
   return parts.join(' / ');
 }
 
-function costCell(r: QuickRow, dir: 'import' | 'export', showCost: boolean) {
-  if (r.direction !== dir) return null;
-  if (showCost && r.cost_total != null) return <span className="font-medium">{fmtMoney(r.cost_total, r.cost_currency)}</span>;
-  if (!showCost && r.quote_count > 0) return <span className="text-teal-700">✓ 已報價</span>;
-  return <span className="text-slate-400">✓ 待報價</span>;
+/** 一家廠商的價格格子：便宜的那家打勾；沒有成本權限只看得到「有沒有報價」 */
+function PriceCell({ r, s, cheapest, showCost }: { r: QuickRow; s: QuickSupplier; cheapest: string | null; showCost: boolean }) {
+  if (!showCost) return r.quoted.includes(s.id) ? <span className="text-teal-700">✓ 已報價</span> : <span className="text-slate-300">—</span>;
+  const c = r.costs?.[s.id];
+  if (!c) return <span className="text-slate-300">—</span>;
+  const best = cheapest === s.id;
+  return (
+    <span className={cn('inline-flex flex-col items-end', best && 'text-green-700')}>
+      <span className="font-medium">{best && <span aria-label="比較便宜">✓ </span>}{fmtMoney(c.total, c.currency)}</span>
+      {c.currency !== 'TWD' && toTwdAmount(c) && <span className="text-[11px] text-slate-400">≈ TWD {fmtNum(toTwdAmount(c)!, 0)}</span>}
+    </span>
+  );
 }
 
 /** 還沒有正式報價單、也還沒成交／取消的列，可以直接做報價單 */
@@ -56,38 +67,52 @@ function sellCell(r: QuickRow) {
   return null;
 }
 
-export function QuickSheet({ title, rows, suppliers, defaultSupplierId, showCost, transportModes, rates, customers, products, canAdd }: {
+export function QuickSheet({ title, rows, suppliers, showCost, transportModes, rates, customers, products, canAdd, quotations }: {
   title: string;
   rows: QuickRow[];
   suppliers: QuickSupplier[];
-  defaultSupplierId: string | null;
   showCost: boolean;
   transportModes: string[];
   rates: Record<string, string | null>;
   customers: { id: string; name: string }[];
   products: string[];
   canAdd: boolean;
+  /** 報價單功能有沒有打開（系統設定 → 功能開關） */
+  quotations: boolean;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
+  // 上方／首頁的「新增一列」連到 /quick?new=1：打開空白列後把 new=1 拿掉，下次再按一樣會打開
+  const sp = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  useEffect(() => {
+    if (sp.get('new') !== '1') return;
+    if (canAdd) setEditing('new');
+    const rest = new URLSearchParams(sp.toString());
+    rest.delete('new');
+    router.replace(rest.size ? `${pathname}?${rest}` : pathname, { scroll: false });
+  }, [sp, canAdd, router, pathname]);
   const [previewing, setPreviewing] = useState<QuickRow | null>(null);
   const narrow = useNarrow();
-  const cols = 10;
+  const ids = suppliers.map((s) => s.id);
+  const cheapest = (r: QuickRow) => (showCost && r.costs ? cheapestOf(r.costs, ids) : null);
+  const cols = 9 + suppliers.length;
   const editor = (r: QuickRow | null) => (
     <RowEditor
       key={r?.id ?? 'new'}
       row={r}
       suppliers={suppliers}
-      defaultSupplierId={defaultSupplierId}
       showCost={showCost}
       transportModes={transportModes}
       rates={rates}
       customers={customers}
       products={products}
+      quotations={quotations}
       onDone={() => setEditing(null)}
-      onPreview={r ? () => setPreviewing(r) : undefined}
+      onPreview={r && quotations ? () => setPreviewing(r) : undefined}
     />
   );
-  const previewLabel = (r: QuickRow) => (r.quotation_id ? `預覽報價單 ${r.quotation_no}` : '預覽報價單（草稿）');
+  const status = (r: QuickRow) => (r.status !== 'pending_cost' && r.status !== 'costed' ? <Badge tone={INQUIRY_STATUS[r.status]?.tone}>{INQUIRY_STATUS[r.status]?.label}</Badge> : null);
   return (
     <div>
       {canAdd && editing !== 'new' && (
@@ -106,7 +131,7 @@ export function QuickSheet({ title, rows, suppliers, defaultSupplierId, showCost
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="font-medium">{r.customer_name}<span className="mx-1 text-slate-300">｜</span>{r.product_name}</div>
-                    <div className="mt-0.5 text-[11px] text-slate-400">{r.inquiry_no}{!defaultSupplierId && (r.cost_supplier_name || r.supplier_name) ? `・${r.cost_supplier_name || r.supplier_name}` : ''}</div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-slate-400">{r.inquiry_no}・{r.direction === 'import' ? '進口' : '出口'}{status(r)}</div>
                   </div>
                   <div className="shrink-0 text-right">{sellCell(r) ?? <span className="text-xs text-slate-400">未填賣價</span>}</div>
                 </div>
@@ -114,11 +139,18 @@ export function QuickSheet({ title, rows, suppliers, defaultSupplierId, showCost
                   <span><span className="text-slate-400">詢價 </span>{md(r.inquiry_date)}</span>
                   <span><span className="text-slate-400">提貨 </span>{md(r.pickup_date) || '—'}</span>
                   <span><span className="text-slate-400">ETA </span>{md(r.eta_date) || '—'}</span>
-                  <span className="col-span-2">{cargoText(r) || '—'}{r.pieces ? `（${r.pieces} 件）` : ''}</span>
-                  <span><span className="text-slate-400">{r.direction === 'import' ? '進口 ' : '出口 '}</span>{costCell(r, r.direction, showCost)}</span>
+                  <span className="col-span-3">{cargoText(r) || '—'}{r.pieces ? `（${r.pieces} 件）` : ''}</span>
+                </div>
+                <div className={cn('mt-2 grid gap-1.5 text-xs', suppliers.length > 1 ? 'grid-cols-2' : 'grid-cols-1')}>
+                  {suppliers.map((s) => (
+                    <div key={s.id} className={cn('flex items-start justify-between gap-1 rounded-md border px-2 py-1.5', cheapest(r) === s.id ? 'border-green-300 bg-green-50' : 'border-slate-200 bg-slate-50')}>
+                      <span className="font-medium text-slate-500">{s.name}</span>
+                      <PriceCell r={r} s={s} cheapest={cheapest(r)} showCost={showCost} />
+                    </div>
+                  ))}
                 </div>
               </button>
-              {editing !== r.id && (
+              {editing !== r.id && quotations && (
                 <div className="flex justify-end border-t border-slate-100 px-2 py-1">
                   <button type="button" onClick={() => setPreviewing(r)} aria-label={`預覽 ${r.customer_name} ${r.product_name}`}
                     className="inline-flex h-7 items-center gap-1 rounded px-2 text-xs text-blue-700 hover:bg-blue-50"><Eye size={14} aria-hidden />{r.quotation_id ? '預覽報價單' : '預覽（草稿）'}</button>
@@ -130,56 +162,63 @@ export function QuickSheet({ title, rows, suppliers, defaultSupplierId, showCost
         </div>
       ) : (
       <div className="overflow-x-auto rounded-lg border border-slate-300 bg-white shadow-sm">
-        <table className="w-full min-w-[960px] border-collapse text-sm">
+        <table className="w-full min-w-[1040px] border-collapse text-sm">
           <thead>
             <tr><th colSpan={cols} className="border-b border-slate-300 bg-slate-50 py-2 text-center text-base font-semibold tracking-wide text-slate-800">{title}</th></tr>
             <tr className="bg-navy-900 text-left text-[13px] text-white">
-              {['客戶', '品名', '詢價時間', '提貨時間', '貨重 / 材積', '進口', '出口', 'ETA', '賣價', ''].map((h, i) => (
-                <th key={i} className={cn('whitespace-nowrap border-r border-white/10 px-3 py-2 font-medium last:border-r-0', i >= 5 && i <= 6 && 'text-center', i === 8 && 'text-right')}>{h}</th>
+              {['客戶', '品名', '詢價時間', '提貨時間', '貨重 / 材積', '進／出口'].map((h) => (
+                <th key={h} className="whitespace-nowrap border-r border-white/10 px-3 py-2 font-medium">{h}</th>
               ))}
+              {suppliers.map((s) => <th key={s.id} className="whitespace-nowrap border-r border-white/10 bg-white/5 px-3 py-2 text-right font-semibold">{s.name}</th>)}
+              <th className="whitespace-nowrap border-r border-white/10 px-3 py-2 font-medium">ETA</th>
+              <th className="whitespace-nowrap border-r border-white/10 px-3 py-2 text-right font-medium">賣價</th>
+              <th className="px-3 py-2" aria-label="操作" />
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 && (
               <tr><td colSpan={cols} className="px-3 py-10 text-center text-slate-400">這個月還沒有資料，按「新增一列」開始記</td></tr>
             )}
-            {rows.map((r) => (
-              <Fragment key={r.id}>
-                <tr
-                  onClick={() => setEditing(editing === r.id ? null : r.id)}
-                  className={cn('cursor-pointer border-b border-slate-200 align-top hover:bg-blue-50/50', editing === r.id && 'bg-blue-50', ['lost', 'cancelled'].includes(r.status) && 'text-slate-400')}
-                >
-                  <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2 font-medium">{r.customer_name}</td>
-                  <td className="border-r border-slate-100 px-3 py-2">
-                    <div>{r.product_name}</div>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-slate-400">
-                      <span>{r.inquiry_no}</span>
-                      {r.status !== 'pending_cost' && r.status !== 'costed' && <Badge tone={INQUIRY_STATUS[r.status]?.tone}>{INQUIRY_STATUS[r.status]?.label}</Badge>}
-                      {!defaultSupplierId && (r.cost_supplier_name || r.supplier_name) && <Badge tone="blue">{r.cost_supplier_name || r.supplier_name}</Badge>}
-                    </div>
-                  </td>
-                  <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2">{md(r.inquiry_date)}</td>
-                  <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2">{md(r.pickup_date)}</td>
-                  <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2">
-                    {cargoText(r)}
-                    {r.pieces ? <span className="ml-1 text-xs text-slate-400">（{r.pieces} 件）</span> : null}
-                  </td>
-                  <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2 text-center">{costCell(r, 'import', showCost)}</td>
-                  <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2 text-center">{costCell(r, 'export', showCost)}</td>
-                  <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2">{md(r.eta_date)}</td>
-                  <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2 text-right">{sellCell(r)}</td>
-                  <td className="whitespace-nowrap px-2 py-1.5 text-right" onClick={(e) => e.stopPropagation()}>
-                    <button type="button" aria-label={`預覽 ${r.customer_name} ${r.product_name}`} title={previewLabel(r)} onClick={() => setPreviewing(r)} className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-blue-700"><Eye size={15} /></button>
-                    <button type="button" aria-label="編輯這一列" title="編輯" onClick={() => setEditing(editing === r.id ? null : r.id)} className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-blue-700"><Pencil size={15} /></button>
-                    {canQuote(r) && <Link aria-label="做報價單" title="做正式報價單（帶入這列的賣價）" href={`/quotations/new?inquiry=${r.id}`} className="inline-block rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-blue-700"><FileText size={15} /></Link>}
-                    <Link aria-label="開啟詳細頁" title="詳細頁（比價、報價單、成交）" href={`/inquiries/${r.id}`} className="inline-block rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-blue-700"><ExternalLink size={15} /></Link>
-                  </td>
-                </tr>
-                {editing === r.id && (
-                  <tr className="border-b border-blue-200 bg-blue-50/40"><td colSpan={cols} className="p-3">{editor(r)}</td></tr>
-                )}
-              </Fragment>
-            ))}
+            {rows.map((r) => {
+              const best = cheapest(r);
+              return (
+                <Fragment key={r.id}>
+                  <tr
+                    onClick={() => setEditing(editing === r.id ? null : r.id)}
+                    className={cn('cursor-pointer border-b border-slate-200 align-top hover:bg-blue-50/50', editing === r.id && 'bg-blue-50', ['lost', 'cancelled'].includes(r.status) && 'text-slate-400')}
+                  >
+                    <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2 font-medium">{r.customer_name}</td>
+                    <td className="border-r border-slate-100 px-3 py-2">
+                      <div>{r.product_name}</div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-slate-400"><span className="whitespace-nowrap">{r.inquiry_no}</span>{status(r)}</div>
+                    </td>
+                    <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2">{md(r.inquiry_date)}</td>
+                    <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2">{md(r.pickup_date)}</td>
+                    <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2">
+                      {cargoText(r)}
+                      {r.pieces ? <span className="ml-1 text-xs text-slate-400">（{r.pieces} 件）</span> : null}
+                    </td>
+                    <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2">{r.direction === 'import' ? '進口' : '出口'}</td>
+                    {suppliers.map((s) => (
+                      <td key={s.id} className={cn('whitespace-nowrap border-r border-slate-100 px-3 py-2 text-right', best === s.id && 'bg-green-50')}>
+                        <PriceCell r={r} s={s} cheapest={best} showCost={showCost} />
+                      </td>
+                    ))}
+                    <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2">{md(r.eta_date)}</td>
+                    <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2 text-right">{sellCell(r)}</td>
+                    <td className="whitespace-nowrap px-2 py-1.5 text-right" onClick={(e) => e.stopPropagation()}>
+                      {quotations && <button type="button" aria-label={`預覽 ${r.customer_name} ${r.product_name}`} title={r.quotation_id ? `預覽報價單 ${r.quotation_no}` : '預覽報價單（草稿）'} onClick={() => setPreviewing(r)} className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-blue-700"><Eye size={15} /></button>}
+                      <button type="button" aria-label="編輯這一列" title="編輯" onClick={() => setEditing(editing === r.id ? null : r.id)} className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-blue-700"><Pencil size={15} /></button>
+                      {quotations && canQuote(r) && <Link aria-label="做報價單" title="做正式報價單（帶入這列的賣價）" href={`/quotations/new?inquiry=${r.id}`} className="inline-block rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-blue-700"><FileText size={15} /></Link>}
+                      <Link aria-label="開啟詳細頁" title="詳細頁（貨物照片、價格紀錄）" href={`/inquiries/${r.id}`} className="inline-block rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-blue-700"><ExternalLink size={15} /></Link>
+                    </td>
+                  </tr>
+                  {editing === r.id && (
+                    <tr className="border-b border-blue-200 bg-blue-50/40"><td colSpan={cols} className="p-3">{editor(r)}</td></tr>
+                  )}
+                </Fragment>
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -192,15 +231,17 @@ export function QuickSheet({ title, rows, suppliers, defaultSupplierId, showCost
   );
 }
 
-function RowEditor({ row, suppliers, defaultSupplierId, showCost, transportModes, rates, customers, products, onDone, onPreview }: {
+type CostForm = { amount: string; currency: string; rate: string };
+
+function RowEditor({ row, suppliers, showCost, transportModes, rates, customers, products, quotations, onDone, onPreview }: {
   row: QuickRow | null;
   suppliers: QuickSupplier[];
-  defaultSupplierId: string | null;
   showCost: boolean;
   transportModes: string[];
   rates: Record<string, string | null>;
   customers: { id: string; name: string }[];
   products: string[];
+  quotations: boolean;
   onDone: () => void;
   onPreview?: () => void;
 }) {
@@ -212,26 +253,27 @@ function RowEditor({ row, suppliers, defaultSupplierId, showCost, transportModes
     pickup_date: row?.pickup_date ?? '',
     eta_date: row?.eta_date ?? '',
     direction: row?.direction ?? 'import',
-    supplier_id: row?.supplier_id ?? row?.cost_supplier_id ?? defaultSupplierId ?? '',
     bulk_pieces: row?.bulk_pieces != null ? String(row.bulk_pieces) : '',
     bulk_weight_kg: row?.bulk_weight_kg != null ? trim(row.bulk_weight_kg, 3).replace(/,/g, '') : '',
     bulk_cbm: row?.bulk_cbm != null ? trim(row.bulk_cbm, 6).replace(/,/g, '') : '',
-    cost: row?.cost_total != null ? String(Number(row.cost_total)) : '',
-    cost_currency: row?.cost_currency ?? 'TWD',
-    cost_rate: '',
     sell_price: row?.sell_price != null ? String(Number(row.sell_price)) : '',
     sell_currency: row?.sell_currency ?? 'TWD',
     transport_mode: row?.transport_mode ?? transportModes[0] ?? '海運',
     source: row?.source ?? 'line',
     notes: row?.notes ?? '',
   });
+  const [costs, setCosts] = useState<Record<string, CostForm>>(() => Object.fromEntries(suppliers.map((s) => {
+    const c = row?.costs?.[s.id];
+    return [s.id, c ? { amount: String(Number(c.total)), currency: c.currency, rate: c.currency === 'TWD' ? '' : String(Number(c.rate)) } : { amount: '', currency: 'TWD', rate: '' }];
+  })));
   const set = (k: keyof typeof f, v: string) => setF((p) => ({ ...p, [k]: v }));
+  const setCost = (id: string, k: keyof CostForm, v: string) => setCosts((p) => ({ ...p, [id]: { ...p[id], [k]: v } }));
+  const rateOf = (c: CostForm) => (c.currency === 'TWD' ? '1' : c.rate || rates[c.currency] || '');
   const { pending, error, run } = useAction();
   const hasItems = (row?.item_count ?? 0) > 0;
-  const core = suppliers.filter((s) => s.is_core);
-  const others = suppliers.filter((s) => !s.is_core);
   const recentCustomers = customers.slice(0, 6).map((c) => c.name);
-  const rate = f.cost_rate || (f.cost_currency !== 'TWD' ? rates[f.cost_currency] ?? '' : '1');
+  const live = Object.fromEntries(suppliers.map((s) => [s.id, costs[s.id]?.amount.trim() ? { total: costs[s.id].amount.trim(), currency: costs[s.id].currency, rate: rateOf(costs[s.id]) } : null]));
+  const best = showCost ? cheapestOf(live, suppliers.map((s) => s.id)) : null;
 
   const submit = () => {
     const match = customers.find((c) => c.name.trim().toLowerCase() === f.customer_name.trim().toLowerCase());
@@ -239,8 +281,7 @@ function RowEditor({ row, suppliers, defaultSupplierId, showCost, transportModes
       ...f,
       customer_id: match?.id ?? null,
       customer_name: f.customer_name.trim(),
-      cost: showCost ? f.cost : '',
-      cost_rate: f.cost_currency === 'TWD' ? '1' : rate,
+      costs: showCost ? suppliers.map((s) => ({ supplier_id: s.id, amount: costs[s.id].amount, currency: costs[s.id].currency, rate: rateOf(costs[s.id]) })) : [],
     }), { onOk: onDone });
   };
 
@@ -266,7 +307,7 @@ function RowEditor({ row, suppliers, defaultSupplierId, showCost, transportModes
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Field label="貨重 / 材積" hint={hasItems ? '這筆有逐件尺寸明細，要改請到詳細頁' : '不用填尺寸，直接填整批'}>
+        <Field label="貨重 / 材積" hint={hasItems ? '這筆有逐件尺寸明細，要改請到詳細頁' : '不用填尺寸，直接填整批'} className="lg:col-span-2">
           {hasItems ? (
             <div className="flex h-9 items-center rounded-md border border-slate-200 bg-slate-50 px-2.5 text-sm text-slate-600">{row ? cargoText(row) || '—' : ''}{row?.pieces ? `（${row.pieces} 件）` : ''}</div>
           ) : (
@@ -283,39 +324,49 @@ function RowEditor({ row, suppliers, defaultSupplierId, showCost, transportModes
         <Field label="進口 / 出口" required>
           <Segmented name="進口／出口" value={f.direction} onChange={(v) => set('direction', v)} options={[['import', '進口'], ['export', '出口']]} />
         </Field>
-        <Field label="廠商">
-          <Segmented name="廠商" allowEmpty value={core.some((s) => s.id === f.supplier_id) ? f.supplier_id : ''} onChange={(v) => set('supplier_id', v)}
-            options={core.map((s) => [s.id, s.name] as [string, string])} />
-          {others.length > 0 && (
-            <select aria-label="其他廠商" className="mt-1.5 h-8 w-full rounded-md border border-slate-300 bg-white px-2 text-sm" value={others.some((s) => s.id === f.supplier_id) ? f.supplier_id : ''} onChange={(e) => set('supplier_id', e.target.value)}>
-              <option value="">其他廠商…</option>
-              {others.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
-          )}
-        </Field>
         <Field label="ETA">
           <DateQuick ariaLabel="ETA" value={f.eta_date} onChange={(v) => set('eta_date', v)} base={f.pickup_date || today} quick={[['+3 天', 3], ['+5 天', 5], ['+7 天', 7]]} clear />
         </Field>
       </div>
 
+      {showCost && (
+        <div className="rounded-md border border-slate-200 bg-white p-3">
+          <div className="mb-2 flex flex-wrap items-baseline gap-x-2 text-sm font-medium text-slate-700">
+            廠商價格<span className="text-xs font-normal text-slate-400">整筆金額；沒報價就空白。只有可看成本的人看得到，改金額會另存新版本</span>
+          </div>
+          <div className={cn('grid gap-3', suppliers.length > 1 && 'sm:grid-cols-2')}>
+            {suppliers.map((s) => {
+              const c = costs[s.id];
+              const twd = toTwdAmount(live[s.id]);
+              return (
+                <div key={s.id} className={cn('rounded-md border p-2.5', best === s.id ? 'border-green-400 bg-green-50' : 'border-slate-200')}>
+                  <div className="mb-1.5 flex items-center justify-between text-sm">
+                    <span className="font-semibold">{s.name}</span>
+                    {best === s.id && <span className="text-xs font-medium text-green-700">✓ 比較便宜</span>}
+                  </div>
+                  <Input inputMode="decimal" aria-label={`${s.name} 價格`} placeholder="例如 1500" value={c.amount} onChange={(e) => setCost(s.id, 'amount', e.target.value)} />
+                  <div className="mt-1.5"><Segmented name={`${s.name} 幣別`} size="sm" value={c.currency} onChange={(v) => setCost(s.id, 'currency', v)} options={CURRENCIES} /></div>
+                  {c.currency !== 'TWD' && (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                      匯率 1 {c.currency} =
+                      <Input inputMode="decimal" aria-label={`${s.name} 匯率`} className="h-7 w-24" value={c.rate || rates[c.currency] || ''} onChange={(e) => setCost(s.id, 'rate', e.target.value)} /> TWD
+                      {twd && <span>≈ TWD {fmtNum(twd, 0)}</span>}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          {suppliers.length > 1 && <p className="mt-2 text-xs text-slate-400">兩家都填時，系統換算台幣後標出比較便宜的那家（只是標示，不會自動選廠商）。</p>}
+        </div>
+      )}
+
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {showCost && (
-          <Field label={`成本（${f.direction === 'import' ? '進口' : '出口'}，廠商報的整筆金額）`} hint="只有可看成本的人看得到；改金額會另存新版本">
-            <Input inputMode="decimal" aria-label="成本" placeholder="例如 1500" value={f.cost} onChange={(e) => set('cost', e.target.value)} />
-            <div className="mt-1.5"><Segmented name="成本幣別" size="sm" value={f.cost_currency} onChange={(v) => set('cost_currency', v)} options={[['TWD', '台幣 TWD'], ['CNY', '人民幣 CNY'], ['USD', '美元 USD']]} /></div>
-            {f.cost_currency !== 'TWD' && (
-              <div className="mt-1.5 flex items-center gap-1.5 text-xs text-slate-500">
-                匯率 1 {f.cost_currency} =
-                <Input inputMode="decimal" aria-label="匯率" className="h-7 w-24" value={rate} onChange={(e) => set('cost_rate', e.target.value)} /> TWD
-              </div>
-            )}
-          </Field>
-        )}
-        <Field label="賣價" hint={row?.quote_total != null ? `已有正式報價單 ${row.quotation_no}，表上顯示報價單金額` : '給客戶的價格（之後可再做正式報價單）'}>
+        <Field label="賣價" hint={row?.quote_total != null ? `已有正式報價單 ${row.quotation_no}，表上顯示報價單金額` : '給客戶的價格'}>
           <Input inputMode="decimal" aria-label="賣價" placeholder="例如 2500" value={f.sell_price} onChange={(e) => set('sell_price', e.target.value)} />
-          <div className="mt-1.5"><Segmented name="賣價幣別" size="sm" value={f.sell_currency} onChange={(v) => set('sell_currency', v)} options={[['TWD', '台幣 TWD'], ['CNY', '人民幣 CNY'], ['USD', '美元 USD']]} /></div>
+          <div className="mt-1.5"><Segmented name="賣價幣別" size="sm" value={f.sell_currency} onChange={(v) => set('sell_currency', v)} options={CURRENCIES} /></div>
         </Field>
-        <details className="sm:col-span-2" open={!!row?.notes}>
+        <details className="sm:col-span-2 lg:col-span-3" open={!!row?.notes}>
           <summary className="cursor-pointer text-sm text-slate-500">更多（運輸方式、來源、備註）</summary>
           <div className="mt-2 grid gap-3 sm:grid-cols-2">
             <Field label="運輸方式"><Segmented name="運輸方式" value={f.transport_mode} onChange={(v) => set('transport_mode', v)} options={transportModes.map((m) => [m, m] as [string, string])} /></Field>
@@ -330,10 +381,10 @@ function RowEditor({ row, suppliers, defaultSupplierId, showCost, transportModes
         <Button type="submit" disabled={pending}>{pending ? '儲存中…' : '儲存'}</Button>
         <Button type="button" variant="ghost" onClick={onDone}>取消</Button>
         {row && onPreview && <Button type="button" variant="secondary" onClick={onPreview}><Eye size={15} />預覽報價單</Button>}
-        {row && canQuote(row) && <Link href={`/quotations/new?inquiry=${row.id}`} className="ml-auto text-sm font-medium text-blue-700 hover:underline">做正式報價單 →</Link>}
-        {row && <Link href={`/inquiries/${row.id}`} className={cn('text-sm text-blue-700 hover:underline', !canQuote(row) && 'ml-auto')}>開啟詳細頁（貨物照片、比價）→</Link>}
+        {row && quotations && canQuote(row) && <Link href={`/quotations/new?inquiry=${row.id}`} className="ml-auto text-sm font-medium text-blue-700 hover:underline">做正式報價單 →</Link>}
+        {row && <Link href={`/inquiries/${row.id}`} className={cn('text-sm text-blue-700 hover:underline', !(quotations && canQuote(row)) && 'ml-auto')}>開啟詳細頁（貨物照片、價格紀錄）→</Link>}
       </div>
-      {!row && <p className="text-xs text-slate-400">只有客戶、品名必填，其他可以之後再補。存檔後會自動產生詢價編號，跟「詢價管理」是同一筆資料。</p>}
+      {!row && <p className="text-xs text-slate-400">只有客戶、品名必填，其他可以之後再補。</p>}
     </form>
   );
 }

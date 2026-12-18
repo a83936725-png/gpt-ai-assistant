@@ -5,6 +5,7 @@ import { EVENT_TYPES } from '@/lib/constants';
 import { fmtMoney, fmtPct } from '@/lib/format';
 import { D } from '@/lib/calc';
 import { calendarEvents } from '@/lib/domain/calendar';
+import { getSettings } from '@/lib/settings';
 import { dashboardData } from '@/lib/queries/dashboard';
 import { Alert, Card, CardHeader, Empty, LinkButton, PageHeader, Stat, cn } from '@/components/ui';
 import { EventChip, NewEventButton } from '@/components/calendar-client';
@@ -27,10 +28,12 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const m = t.slice(0, 7);
   const calStart = startOfWeek(monthStart(m));
   const calEnd = addDays(startOfWeek(monthEnd(m)), 6);
-  const [d, monthEvents] = await Promise.all([
+  const [d, monthEvents, settings] = await Promise.all([
     dashboardData(t, cost),
     calendarEvents(calStart < t ? calStart : t, addDays(t, 30) > calEnd ? addDays(t, 30) : calEnd, { cost, today: t }),
+    getSettings(),
   ]);
+  const { features } = settings;
   const todays = monthEvents.filter((e) => e.date === t && !e.done);
   const upcoming = monthEvents.filter((e) => e.date > t && e.date <= addDays(t, 14) && DUE_TYPES.includes(e.type));
   const overdueBill = d.ar.toBill.byCurrency.length;
@@ -49,8 +52,10 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         sub={`${t}・${user.display_name} 您好`}
         actions={(
           <>
-            <LinkButton href="/inquiries/new" size="lg">＋ 新增詢價</LinkButton>
-            <LinkButton href="/quotations/new" size="lg" variant="teal">＋ 新增報價</LinkButton>
+            {features.inquiries
+              ? <LinkButton href="/inquiries/new" size="lg">＋ 新增詢價</LinkButton>
+              : <LinkButton href="/quick?new=1" size="lg">＋ 新增一列（記成本）</LinkButton>}
+            {features.quotations && <LinkButton href="/quotations/new" size="lg" variant="teal">＋ 新增報價</LinkButton>}
           </>
         )}
       />

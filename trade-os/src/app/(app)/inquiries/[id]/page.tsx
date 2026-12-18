@@ -58,6 +58,8 @@ export default async function InquiryPage({ params }: { params: Promise<{ id: st
   const rates = { TWD: '1', CNY: settings.default_rates.CNY, USD: settings.default_rates.USD };
   const deleted = !!inq.deleted_at;
   const preDeal = PRE_DEAL_STATUSES.includes(inq.status) && !order;
+  const quoteOn = settings.features.quotations; // 報價單功能關掉時不顯示「建立報價」
+  const backTo = settings.features.inquiries ? { href: '/inquiries', label: '詢價管理' } : { href: '/quick', label: '快速報價表' };
 
   const blank = (supplierId: string) => {
     const s = supplierOptions.find((x) => x.id === supplierId);
@@ -102,10 +104,10 @@ export default async function InquiryPage({ params }: { params: Promise<{ id: st
       <PageHeader
         title={<>{inq.inquiry_no} <StatusBadge map={INQUIRY_STATUS} value={inq.status} /></>}
         sub={`${inq.customer_name}・${inq.product_name}`}
-        back={{ href: '/inquiries', label: '詢價管理' }}
+        back={backTo}
         actions={!deleted && (
           <>
-            {preDeal && <LinkButton href={`/quotations/new?inquiry=${id}`} variant="teal">建立客戶報價</LinkButton>}
+            {preDeal && quoteOn && <LinkButton href={`/quotations/new?inquiry=${id}`} variant="teal">建立客戶報價</LinkButton>}
             <LinkButton href={`/inquiries/${id}/edit`} variant="secondary">編輯</LinkButton>
             <DuplicateButton id={id} />
             {preDeal && <ActionButton size="md" variant="dangerOutline" confirm="確定刪除這筆詢價？（可在資源回收筒復原）" action={softDelete.bind(null, 'inquiry', id)}>刪除</ActionButton>}
@@ -237,8 +239,8 @@ export default async function InquiryPage({ params }: { params: Promise<{ id: st
         </Card>
       )}
 
-      <Card className="mb-4">
-        <CardHeader title="客戶報價" actions={preDeal && !deleted && <LinkButton size="sm" variant="teal" href={`/quotations/new?inquiry=${id}`}>＋ 建立報價</LinkButton>} />
+      {(quoteOn || quotations.length > 0) && <Card className="mb-4">
+        <CardHeader title="客戶報價" actions={preDeal && !deleted && quoteOn && <LinkButton size="sm" variant="teal" href={`/quotations/new?inquiry=${id}`}>＋ 建立報價</LinkButton>} />
         <TableWrap>
           <table className="tbl">
             <thead><tr><th>報價單號</th><th>報價日期</th><th>有效期限</th><th>版本</th><th className="num">報價總金額</th>{cost && <th>採用廠商</th>}{cost && <th className="num">預估毛利</th>}{cost && <th className="num">毛利率</th>}<th>狀態</th></tr></thead>
@@ -255,7 +257,7 @@ export default async function InquiryPage({ params }: { params: Promise<{ id: st
           </table>
           {!quotations.length && <Empty>尚未建立報價</Empty>}
         </TableWrap>
-      </Card>
+      </Card>}
       <AuditTrail entity={['inquiry', 'supplier_quote']} ids={[id, ...quotes.map((q) => q.id)]} />
     </>
   );

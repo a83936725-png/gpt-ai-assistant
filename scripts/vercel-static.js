@@ -1,7 +1,7 @@
 /* 上線用：只把「網頁 App 本身」放進 Vercel 的公開檔案（out-static/）。
  *
  * 為什麼：Vercel 沒有指定公開資料夾時，會把整個專案（伺服器程式、設定、內部文件、客服知識庫）
- * 都當成公開檔案，知道網址就能下載。改成只公開下面三個 App 的資料夾，其餘一律不公開；
+ * 都當成公開檔案，知道網址就能下載。改成只公開下面幾個 App 的資料夾，其餘一律不公開；
  * 不在這裡的網址會交給伺服器（api/index.js），伺服器只回應它認得的路徑。
  *
  * 規則和 api/index.js 的 express.static 一樣：測試（tests/）、文件（docs/）、
@@ -12,7 +12,7 @@
 import fs from 'fs';
 import path from 'path';
 
-export const APPS = ['event-os', 'mom-app', 'restaurant-os'];
+export const APPS = ['event-os', 'mom-app', 'restaurant-os', 'voice-cut'];
 export const OUT = 'out-static';
 // 和 api/index.js 擋掉的一樣；anim 是在自己電腦產生影片的工具
 const PRIVATE = /^(tests|docs|anim)(\/|$)|\.(md|cjs|mjs)$|(^|\/)\./i;

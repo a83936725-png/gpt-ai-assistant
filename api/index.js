@@ -10,6 +10,7 @@ import { getStoredImage, setPublicOrigin } from '../utils/upload-image.js';
 import { createMomRouter } from '../mom-api/index.js';
 import { createRestaurantRouter } from '../restaurant-api/index.js';
 import { createEventRouter } from '../event-api/index.js';
+import { createVoiceRouter } from '../voice-api/index.js';
 import instagram from '../instagram/index.js';
 import ikigai, { sendPage, servesHome } from '../web/ikigai.js';
 
@@ -85,6 +86,14 @@ app.use('/event-os', (req, res, next) => {
   next();
 });
 app.use('/event-os', express.static(path.join(process.cwd(), 'event-os')));
+
+// 語音剪輯：用講的剪影片。影片在瀏覽器裡剪，伺服器只負責（預設關閉的）自動字幕辨識
+app.use('/voice-cut/api', createVoiceRouter());
+app.use('/voice-cut', (req, res, next) => {
+  if (/^\/(tests|docs)(\/|$)|\.(md|cjs|mjs)$|(^|\/)\./i.test(req.path)) { res.sendStatus(404); return; }
+  next();
+});
+app.use('/voice-cut', express.static(path.join(process.cwd(), 'voice-cut')));
 
 // The customer service knowledge base, for the staff Q&A page on the expo SOP site. It holds only
 // what the bot already tells customers, so any site may read it.

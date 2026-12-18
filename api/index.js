@@ -75,6 +75,11 @@ app.use('/event-os', (req, res, next) => {
   next();
 });
 app.use('/event-os/api', eventApi);
+// 營運總彙整（有成本和價格）要登入才看得到；API 沒載入時網頁一律不給看
+app.use('/event-os/guide', eventApi.guide || ((req, res, next) => {
+  if (/^\/(?:[\w-]+\.html)?$/i.test(req.path)) { res.sendStatus(503); return; }
+  next();
+}));
 app.use('/event-os', (req, res, next) => {
   if (/^\/(tests|docs)(\/|$)|\.(md|cjs|mjs)$|(^|\/)\./i.test(req.path)) { res.sendStatus(404); return; }
   next();

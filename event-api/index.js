@@ -41,6 +41,39 @@ const AUTH = 'eos:auth';
 const LOCK = 'eos:lock';
 const col = (c) => `eos:c:${c}`;
 const TTL = 30 * 86400;
+// 營運總彙整（guide/ 的網頁）有成本和價格，要登入才看得到：用登入的 token 換一張只能看總彙整的通行證，
+// 放在 HttpOnly cookie（網頁程式讀不到，也不能拿去呼叫 API）
+const GUIDE_COOKIE = 'eos_guide';
+const GUIDE_PATH = '/event-os/guide';
+const GUIDE_TTL = 12 * 3600;
+const GUIDE_PAGE = /^\/(?:[a-z0-9-]+\.html)?$/i;
+// 營運總彙整沒登入時的頁面
+const GUIDE_GATE = `<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>營運總彙整｜請先登入</title>
+<style>body{margin:0;font-family:-apple-system,"PingFang TC","Noto Sans TC",sans-serif;background:#f3f0e9;color:#2b2a27;display:grid;place-items:center;min-height:100vh}
+main{max-width:420px;padding:32px 28px;background:#fffdf8;border:1px solid #ded7c9;border-radius:6px;margin:16px}h1{font-size:22px;margin:0 0 12px;letter-spacing:.08em}
+p{line-height:1.8;margin:0 0 18px;color:#5b574f}a{display:inline-block;background:#2e4c6d;color:#fff;text-decoration:none;padding:10px 20px;border-radius:4px}</style></head>
+<body><main><h1>營運總彙整</h1><p id="msg">確認登入中…</p><a href="/event-os/">到活動系統登入</a></main>
+<script>
+(async () => {
+  const msg = document.getElementById('msg');
+  const token = localStorage.getItem('eos:token');
+  // 一分鐘內最多自動換兩次（瀏覽器不收 cookie 時才不會一直重新整理）
+  let tries = { n: 0, at: 0 };
+  try { tries = JSON.parse(sessionStorage.getItem('eos:guide-try')) || tries; } catch (e) { /* 舊格式 */ }
+  if (Date.now() - tries.at > 60000) tries = { n: 0, at: Date.now() };
+  if (token && tries.n < 2) {
+    sessionStorage.setItem('eos:guide-try', JSON.stringify({ n: tries.n + 1, at: tries.at }));
+    try {
+      const r = await fetch('/event-os/api/guide-pass', { method: 'POST', headers: { Authorization: 'Bearer ' + token } });
+      if (r.ok) { location.reload(); return; }
+    } catch (e) { /* 沒網路 */ }
+  }
+  msg.textContent = '這裡是公司內部的資料，要先登入活動系統才看得到。登入後回到這一頁重新整理就好。';
+})();
+</script></body></html>
+`;
 const PIN = /^\d{4,8}$/;
 const COLS = ['clients', 'events', 'vendors', 'supplies', 'purchases', 'templates', 'staff', 'schedule'];
 const MAX_RECORDS = 5000; // 每個資料表最多幾筆（避免被灌爆）
@@ -189,13 +222,13 @@ export function createEventRouter({
   const all = async (c) => Object.values(await store.hgetAllJson(col(c)));
   const perms = async () => plain(EOS.normPerms(((await store.getJson(SETTINGS)) || {}).perms));
 
-  // 登入的人：token 對、人還在、沒停用、PIN 沒被重設、公司沒被重新開通
-  async function who(req) {
-    const m = /^Bearer (.+)$/.exec(req.get('authorization') || '');
+  // 登入的人：token 對、人還在、沒停用、PIN 沒被重設、公司沒被重新開通。
+  // use：一般登入是 ''；看總彙整的通行證是 'guide'（兩種不能互換）
+  async function viewerOf(token, use) {
     const gone = () => { throw new HttpError(401, '請重新登入'); };
-    if (!m) gone();
-    const t = (await tokens()).verify(m[1]);
-    if (!t) gone();
+    if (!token) gone();
+    const t = (await tokens()).verify(token);
+    if (!t || (t.u || '') !== use) gone();
     const meta = await store.getJson(META);
     if (!meta || meta.epoch !== t.c) gone();
     const [s, a] = await Promise.all([store.hgetJson(col('staff'), t.sid), store.hgetJson(AUTH, t.sid)]);
@@ -203,6 +236,10 @@ export function createEventRouter({
     return {
       viewer: { id: s.id, name: s.name, role: s.role }, staff: s, auth: a, meta, perms: await perms(),
     };
+  }
+  async function who(req) {
+    const m = /^Bearer (.+)$/.exec(req.get('authorization') || '');
+    return viewerOf(m && m[1], '');
   }
   const issue = async (sid, tv, meta) => (await tokens()).issue({ sid, tv, c: meta.epoch }, TTL);
 
@@ -332,6 +369,23 @@ export function createEventRouter({
     await store.hsetJson(AUTH, s.id, { hash: await hashPassword(pin), tv: ((old && old.tv) || 0) + 1 });
     res.json({ ok: true });
   }));
+
+  /* ---------- 營運總彙整的通行證 ---------- */
+  const https = (req) => req.secure || (req.get('x-forwarded-proto') || '').split(',')[0].trim() === 'https';
+  const guideCookie = (req, value, maxAge) => `${GUIDE_COOKIE}=${value}; Path=${GUIDE_PATH}; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${https(req) ? '; Secure' : ''}`;
+  router.post('/guide-pass', h(async (req, res) => {
+    const a = await who(req);
+    const pass = (await tokens()).issue({
+      sid: a.viewer.id, tv: a.auth.tv || 1, c: a.meta.epoch, u: 'guide',
+    }, GUIDE_TTL);
+    res.append('Set-Cookie', guideCookie(req, pass, GUIDE_TTL));
+    res.json({ ok: true });
+  }));
+  // 登出：通行證一起清掉（不用登入也能清）
+  router.post('/guide-pass/clear', (req, res) => {
+    res.append('Set-Cookie', guideCookie(req, '', 0));
+    res.json({ ok: true });
+  });
 
   /* ---------- 讀資料 ---------- */
   async function view(a) {
@@ -794,6 +848,23 @@ export function createEventRouter({
     if (!x) throw new HttpError(502, 'AI 讀不出資料，這個檔案先只保存原檔');
     res.json({ ok: true, ...x });
   }));
+
+  /* ---------- 營運總彙整：要登入才看得到 ----------
+   * 掛在 /event-os/guide（api/index.js）。只管網頁（/、xxx.html）；圖片、樣式交給後面的靜態檔。
+   * 沒有通行證：回一頁「請先登入」，那頁會用這台裝置上的登入換通行證再重新整理。 */
+  router.guide = async (req, res, next) => {
+    if ((req.method !== 'GET' && req.method !== 'HEAD') || !GUIDE_PAGE.test(req.path)) { next(); return; }
+    res.set({ 'Cache-Control': 'private, no-store', Vary: 'Cookie' });
+    const m = new RegExp(`(?:^|;\\s*)${GUIDE_COOKIE}=([^;]+)`).exec(req.get('cookie') || '');
+    try {
+      await viewerOf(m && m[1], 'guide');
+      next();
+      return;
+    } catch (e) {
+      if (!(e instanceof HttpError) && env.NODE_ENV !== 'test') console.error('[event-api] guide', e && e.message);
+    }
+    res.status(401).type('html').send(GUIDE_GATE);
+  };
 
   return router;
 }

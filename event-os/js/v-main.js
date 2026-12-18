@@ -13,7 +13,7 @@
     const m = S.money() ? EOS.money(ev, S.db) : null;
     return `<a class="ecard" href="#/event/${esc(ev.id)}" style="--c:${EOS.typeLine(ev.type).color}">
       <div class="when"><b>${esc(UI.md(ev.date))}</b><small>週${EOS.weekday(ev.date)}</small>${dday(ev.date)}</div>
-      <div class="what"><h4>${esc(ev.title)}</h4><p>${UI.typeChip(ev.type)} ${UI.statusChip(ev.status)} <span class="muted">${esc(UI.clientName(ev.clientId) || (ev.form && ev.form.contact) || '')}</span></p>
+      <div class="what"><h4>${esc(ev.title)}${UI.demoTag(ev)}</h4><p>${UI.typeChip(ev.type)} ${UI.statusChip(ev.status)} <span class="muted">${esc(UI.clientName(ev.clientId) || (ev.form && ev.form.contact) || '')}</span></p>
       <p class="phase">現在：<b>${esc(ph.name)}</b>　跟期 ${ts.done}/${ts.total}${ts.late ? ` <span class="late">逾期 ${ts.late}</span>` : ''}</p>${UI.bar(ts.pct)}</div>
       ${m ? `<div class="num"><small>報價</small><b>${nt(m.revenue)}</b><small>毛利 ${nt(m.profit)}</small></div>` : ''}
     </a>`;
@@ -68,6 +68,7 @@
       ${dueSv.length ? `<div class="note">活動結束了，記得傳滿意度問卷：${dueSv.slice(0, 3).map((e) => `<a href="#/event/${esc(e.id)}">${esc(e.title)}</a>`).join('、')}${dueSv.length > 3 ? ` 等 ${dueSv.length} 場` : ''}　<a href="#/survey">到滿意度 →</a></div>` : ''}
       ${comp.pct < 100 ? `<div class="note warn">你的員工資料填了 ${comp.pct}%，還差：${esc(comp.missing.join('、'))}。<a href="#/me">去填寫 →</a></div>` : ''}
       ${S.mode === 'local' && !S.hasDemo() && !evs.length ? '<div class="note">還沒有資料。可以到「設定」載入示範資料看看，或直接「＋ 新增活動」。</div>' : ''}
+      ${S.hasDemo() ? `<div class="note demo-note">現在系統裡有<b>示範資料</b>：標${UI.demoTag({ demo: true })} 的活動、客戶、廠商、員工、行程、進貨都是示範用的，可以隨便點、隨便改，看看系統怎麼運作。正式開始用之前，${S.me.role === 'owner' ? '到<a href="#/settings">設定</a>按「清除示範資料」一次刪光' : '請負責人到「設定」一次清除'}，你自己輸入的資料不會被刪。</div>` : ''}
       ${kpis}
       <div class="cols">
         <div>
@@ -110,12 +111,12 @@
     const add = (date, it) => { (items[date] = items[date] || []).push(it); };
     if (SHOW.ev) {
       S.list('events').filter((e) => e.status !== 'cancel').forEach((e) => add(e.date, {
-        k: 'ev', t: e.start || '', title: e.title, color: EOS.typeLine(e.type).color, href: `#/event/${e.id}`, sub: `${EOS.statusOf(e.status).name}・${UI.staffName(e.pmId) || ''}`, e,
+        k: 'ev', t: e.start || '', title: e.title, color: EOS.typeLine(e.type).color, href: `#/event/${e.id}`, sub: `${EOS.statusOf(e.status).name}・${UI.staffName(e.pmId) || ''}`, e, demo: e.demo,
       }));
     }
     if (SHOW.sc) {
       S.list('schedule').filter((x) => !EOS.isBooking(x) || EOS.liveBooking(x)).forEach((x) => add(x.date, {
-        k: 'sc', t: x.time || '', title: x.title, color: (EOS.SCHEDULE_KINDS.find((k) => k.k === x.kind) || {}).color, act: x.id, sub: `${x.kind}${x.place ? `・${x.place}` : ''}・${(x.staffIds || []).map(UI.staffName).filter(Boolean).join('、')}`,
+        k: 'sc', t: x.time || '', title: x.title, demo: x.demo, color: (EOS.SCHEDULE_KINDS.find((k) => k.k === x.kind) || {}).color, act: x.id, sub: `${x.kind}${x.place ? `・${x.place}` : ''}・${(x.staffIds || []).map(UI.staffName).filter(Boolean).join('、')}`,
       }));
     }
     if (SHOW.task) {
@@ -142,10 +143,10 @@
       <div class="cal"><div class="wk">${EOS.WEEK.map((w) => `<b>${w}</b>`).join('')}</div><div class="grid">${cells.join('')}</div></div>
       <div class="cols">
         <section class="card"><h3>${esc(dateW(pick))}</h3>
-          ${dayList.length ? `<ul class="agenda">${dayList.map((x) => `<li style="--c:${x.color}">${x.href ? `<a href="${esc(x.href)}">` : `<a href="#" data-act="editSchedule" data-id="${esc(x.act)}">`}<b>${esc(x.t)}</b> ${esc(x.title)}<small>${esc(x.sub)}</small></a></li>`).join('')}</ul>` : UI.empty('這天沒有安排')}
+          ${dayList.length ? `<ul class="agenda">${dayList.map((x) => `<li style="--c:${x.color}">${x.href ? `<a href="${esc(x.href)}">` : `<a href="#" data-act="editSchedule" data-id="${esc(x.act)}">`}<b>${esc(x.t)}</b> ${esc(x.title)}${UI.demoTag(x)}<small>${esc(x.sub)}</small></a></li>`).join('')}</ul>` : UI.empty('這天沒有安排')}
         </section>
         <section class="card"><h3>${monthName(month)}的活動（${monthEvents.length} 場）</h3>
-          ${monthEvents.length ? `<ul class="agenda">${monthEvents.map((e) => `<li style="--c:${EOS.typeLine(e.type).color}"><a href="#/event/${esc(e.id)}"><b>${esc(dateW(e.date))}</b> ${esc(e.title)}<small>${esc(EOS.statusOf(e.status).name)}・${esc(e.start || '')}・${esc(e.venue || '')}</small></a></li>`).join('')}</ul>` : UI.empty('這個月還沒有活動')}
+          ${monthEvents.length ? `<ul class="agenda">${monthEvents.map((e) => `<li style="--c:${EOS.typeLine(e.type).color}"><a href="#/event/${esc(e.id)}"><b>${esc(dateW(e.date))}</b> ${esc(e.title)}${UI.demoTag(e)}<small>${esc(EOS.statusOf(e.status).name)}・${esc(e.start || '')}・${esc(e.venue || '')}</small></a></li>`).join('')}</ul>` : UI.empty('這個月還沒有活動')}
         </section>
       </div>`;
   };

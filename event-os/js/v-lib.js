@@ -256,10 +256,12 @@
   };
 
   // 各項目的資料頁：這筆是從哪個檔案來的
+  // 示範資料也在這裡標出來
   UI.srcFrom = (rec) => {
-    if (!rec || !rec.src || !S.lib.on()) return '';
+    const demo = rec && rec.demo ? `<p class="src-from small demo-note">${UI.demoTag(rec)} 這是示範資料，可以隨便點、隨便改；${S.me && S.me.role === 'owner' ? '正式使用前到<a href="#/settings">設定</a>按「清除示範資料」' : '負責人在「設定」可以'}一次刪光。</p>` : '';
+    if (!rec || !rec.src || !S.lib.on()) return demo;
     const src = (S.db.sources || []).find((s) => s.id === rec.src);
-    return src ? `<p class="src-from small">來自總資料庫：<a href="#/source/${esc(src.id)}">${esc(src.name)}</a></p>` : '';
+    return demo + (src ? `<p class="src-from small">來自總資料庫：<a href="#/source/${esc(src.id)}">${esc(src.name)}</a></p>` : '');
   };
 
 }(typeof globalThis !== 'undefined' ? globalThis : this));

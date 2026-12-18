@@ -22,7 +22,7 @@
     const c = EOS.staffCompletion(s);
     const r = EOS.roleOf(s.role);
     return `<a class="person${s.active === false ? ' off' : ''}" href="#/staff/${esc(s.id)}"><span class="avatar">${esc((s.name || '?').slice(0, 1))}</span>
-      <span class="info"><b>${esc(s.name)}</b> ${UI.chip(r.name, s.role === 'owner' ? '#2E4C6D' : '#6A5D8E', 'solid')}${s.active === false ? ' <small>已停用</small>' : ''}
+      <span class="info"><b>${esc(s.name)}</b>${UI.demoTag(s)} ${UI.chip(r.name, s.role === 'owner' ? '#2E4C6D' : '#6A5D8E', 'solid')}${s.active === false ? ' <small>已停用</small>' : ''}
       <small>${esc(s.title || '')}${s.dept ? `・${esc(s.dept)}` : ''}${s.empType ? `・${esc(s.empType)}` : ''}</small>
       <small>手機 ${esc(s.phone || '—')}${s.line ? `　LINE ${esc(s.line)}` : ''}</small>
       <span class="skills">${(s.skills || []).map((k) => `<i>${esc(k)}</i>`).join('')}</span>

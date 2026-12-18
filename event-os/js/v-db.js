@@ -33,7 +33,7 @@
       ${money ? `${UI.kpi('客戶總消費', nt(EOS.sum(all, (s) => s.spend)))}${UI.kpi('未收款', nt(EOS.sum(all, (s) => s.unpaid)))}` : ''}</section>
       <div class="filters">${searchBox('clients', '搜尋名字、電話、來源')}</div>
       ${rows.length ? `<div class="table-wrap"><table class="tbl click"><thead><tr><th>客戶</th><th>聯絡人／電話</th><th>來源</th><th class="r">場次</th>${money ? '<th class="r">總消費</th><th class="r">幫我們賺</th>' : ''}<th>最近一場</th></tr></thead><tbody>
-      ${rows.map(({ c, st }) => `<tr data-go="#/client/${esc(c.id)}"><td><b>${esc(c.name)}</b><br><small class="muted">${esc(c.kind || '')}</small>${followChip(c)}</td><td>${esc(c.contact || '')}<br><small>${esc(c.phone || '')}</small></td><td>${esc(c.source || '')}</td>
+      ${rows.map(({ c, st }) => `<tr data-go="#/client/${esc(c.id)}"><td><b>${esc(c.name)}</b>${UI.demoTag(c)}<br><small class="muted">${esc(c.kind || '')}</small>${followChip(c)}</td><td>${esc(c.contact || '')}<br><small>${esc(c.phone || '')}</small></td><td>${esc(c.source || '')}</td>
         <td class="r">${st.count}</td>${money ? `<td class="r"><b>${nt(st.spend)}</b>${st.unpaid ? `<br><small class="late">未收 ${nt(st.unpaid)}</small>` : ''}</td><td class="r">${nt(st.profit)}</td>` : ''}<td>${esc(UI.md(st.last))}</td></tr>`).join('')}
       </tbody></table></div>` : UI.empty('還沒有客戶')}`;
   };
@@ -43,17 +43,42 @@
     return ` ${UI.chip(`${c.next < EOS.today() ? '跟進逾期' : '要跟進'} ${UI.md(c.next)}`, c.next <= EOS.today() ? '#A8342F' : '#A57F2C', 'solid')}`;
   };
   const clientFields = (c, ro) => `<div class="grid3">${UI.ff(c, 'name', '客戶名稱', { ro, req: true })}${UI.ff(c, 'kind', '類型', { t: 'select', opts: ['個人', '企業', '團體'], ro })}${UI.ff(c, 'source', '從哪裡來', { t: 'select', opts: EOS.SOURCES, ro })}
-    ${UI.ff(c, 'contact', '聯絡人', { ro })}${UI.ff(c, 'phone', '電話', { t: 'tel', ro })}${UI.ff(c, 'line', 'LINE', { ro })}
+    ${UI.ff(c, 'srcNote', '來源注記（誰介紹、哪篇貼文）', { ro, w: 'span2' })}${UI.ff(c, 'contact', '聯絡人', { ro })}${UI.ff(c, 'phone', '電話', { t: 'tel', ro })}${UI.ff(c, 'line', 'LINE', { ro })}
     ${UI.ff(c, 'email', 'Email', { t: 'email', ro })}${UI.ff(c, 'taxId', '統一編號', { ro })}${UI.ff(c, 'address', '地址', { ro })}
     <div class="full">${UI.ff(c, 'note', '備註（家庭成員、喜好、注意事項）', { t: 'textarea', ro })}</div>
     <div class="full">${UI.ff(c, 'noRepeat', '不要提醒回購（客人說不用再聯絡、或不適合再推活動）', { t: 'check', ro })}</div></div>`;
+  // 新增客戶：基本資料、從哪裡來、想辦什麼活動、要的設備與服務，可以順便開一筆「洽詢中」的活動
   UI.acts.newClient = () => {
-    UI.modal('新增客戶', `<div class="grid2">${UI.mf('name', '客戶名稱', { req: true })}${UI.mf('kind', '類型', { t: 'select', opts: ['個人', '企業', '團體'], v: '個人', noBlank: true })}
-      ${UI.mf('contact', '聯絡人')}${UI.mf('phone', '電話', { t: 'tel' })}${UI.mf('source', '從哪裡來', { t: 'select', opts: EOS.SOURCES })}${UI.mf('line', 'LINE')}<div class="full">${UI.mf('note', '備註', { t: 'textarea' })}</div></div>`, {
+    const canEv = S.can('events', 2);
+    const tpls = S.list('templates');
+    UI.modal('新增客戶', `<h4 class="mh">基本資料</h4><div class="grid2">${UI.mf('name', '客戶名稱', { req: true, ph: '例如：林小姐、好日子建設' })}${UI.mf('kind', '類型', { t: 'select', opts: ['個人', '企業', '團體'], v: '個人', noBlank: true })}
+      ${UI.mf('contact', '聯絡人', { ph: '跟客戶名稱一樣可以不填' })}${UI.mf('phone', '電話', { t: 'tel' })}${UI.mf('line', 'LINE')}${UI.mf('email', 'Email', { t: 'email' })}</div>
+      <h4 class="mh">從哪裡來</h4><div class="grid2">${UI.mf('source', '從哪裡知道我們', { t: 'select', opts: EOS.SOURCES })}${UI.mf('srcNote', '來源注記', { ph: '誰介紹的、哪篇貼文、哪一場展' })}</div>
+      <h4 class="mh">想辦什麼活動</h4><div class="grid2">${UI.mf('wantType', '活動類型', { t: 'select', opts: EOS.TYPES.map((t) => t.k), ph: '還不確定' })}${UI.mf('wantDate', '預計日期', { t: 'date' })}
+      ${UI.mf('wantAdults', '大人（約）', { t: 'number' })}${UI.mf('wantKids', '小孩（約）', { t: 'number' })}
+      ${UI.mf('wantVenue', '地點', { ph: '本館／外場（寫地點）' })}${S.money() ? UI.mf('budget', '預算（元）', { t: 'number' }) : ''}</div>
+      <h4 class="mh">要的設備與服務 <small class="muted">勾要的，旁邊寫數量、規格</small></h4>${UI.needsPick()}
+      ${UI.mf('note', '備註', { t: 'textarea', ph: '其他要記的：風格、忌諱、要注意的事' })}
+      ${canEv ? UI.mf('mkEvent', '同時開一筆「洽詢中」的活動（選了活動類型才會開；會出現在活動列表、行事曆，需求和設備一起帶過去）', { t: 'check', v: true }) : ''}`, {
       ok: '新增',
+      wide: true,
       onSubmit: async (f) => {
         UI.need(f.name, '請填客戶名稱');
-        const c = await S.save('clients', { ...f, id: EOS.uid('c') });
+        if (f.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email)) throw new Error('Email 的格式不對');
+        const rec = {
+          id: EOS.uid('c'), name: f.name, kind: f.kind, contact: f.contact || f.name, phone: f.phone, line: f.line, email: f.email, source: f.source, srcNote: f.srcNote,
+          wantType: f.wantType, wantDate: f.wantDate, wantAdults: f.wantAdults, wantKids: f.wantKids, wantVenue: f.wantVenue, note: f.note, ...UI.needsFrom(f),
+        };
+        if (S.money() && f.budget !== '') rec.fin = { budget: EOS.num(f.budget) }; // 預算放在 fin：看不到金額的角色看不到
+        const c = await S.save('clients', rec);
+        if (canEv && f.mkEvent && f.wantType) {
+          const tpl = tpls.find((t) => t.type === f.wantType);
+          const ev = await UI.makeEvent({
+            tplId: tpl ? tpl.id : '', type: f.wantType, title: `${f.name} ${f.wantType}`, date: f.wantDate || EOS.addDays(EOS.today(), 30), clientId: c.id, status: 'inquiry',
+            venue: f.wantVenue || '本館', adults: f.wantAdults, kids: f.wantKids, notes: [f.wantDate ? '' : '日期還沒定（先排在 30 天後）', f.note].filter(Boolean).join('\n'),
+          });
+          UI.toast(`已新增客戶，也開了一筆洽詢中的活動「${ev.title}」`);
+        } else UI.toast('已新增客戶');
         UI.go(`#/client/${c.id}`);
       },
     });
@@ -71,6 +96,10 @@
       ${contactBar(c0)}
       <section class="kpis">${UI.kpi('辦過', `${st.count} 場`, st.last ? `最近 ${UI.md(st.last)}` : '')}${money ? `${UI.kpi('總消費', nt(st.spend), st.count ? `平均每場 ${nt(st.spend / st.count)}` : '')}${UI.kpi('幫我們賺', nt(st.profit), st.spend ? `毛利率 ${pct(st.profit / st.spend)}` : '')}${UI.kpi('未收款', nt(st.unpaid))}` : ''}</section>
       ${clientWork(c0, st)}
+      <section class="card"><h3>想辦的活動與需求 <small class="muted">（「＋ 幫他開新活動」會帶入這些）</small></h3><div class="grid3">
+        ${UI.ff(c, 'wantType', '活動類型', { t: 'select', opts: EOS.TYPES.map((t) => t.k), ph: '還不確定', ro })}${UI.ff(c, 'wantDate', '預計日期', { t: 'date', ro })}${UI.ff(c, 'wantVenue', '地點', { ro, ph: '本館／外場' })}
+        ${UI.ff(c, 'wantAdults', '大人（約）', { t: 'number', ro })}${UI.ff(c, 'wantKids', '小孩（約）', { t: 'number', ro })}${money ? UI.ff(c, 'fin.budget', '預算（元）', { t: 'number', ro }) : ''}</div>
+        <h4>要的設備與服務</h4>${UI.needsField(c, ro)}${saveBtn(ro)}</section>
       <section class="card"><h3>客戶資料</h3>${clientFields(c, ro)}${saveBtn(ro)}
       ${ro || !S.canDelete('clients') ? '' : '<p class="row-actions"><button class="danger ghost" data-act="delClient">刪除客戶</button></p>'}</section>
       <section class="card"><h3>活動紀錄</h3>${st.events.length ? `<div class="table-wrap"><table class="tbl click"><thead><tr><th>日期</th><th>活動</th><th>狀態</th>${money ? '<th class="r">花了</th><th class="r">我們賺</th>' : ''}</tr></thead><tbody>
@@ -192,7 +221,7 @@
         <span class="cnt">${c.count}/${c.target} ${esc(c.unit)}</span><span class="flag">${c.ok ? '✓ 達標' : c.backup ? '有備援' : '缺備援'}</span></a>`).join('')}</div></section>
       <div class="filters">${searchBox('vendors', '搜尋廠商、地區')}${c0 ? `<span class="chip solid" style="--c:#2E4C6D">${esc(c0.name)}</span> <a href="#/vendors">看全部</a>` : ''}</div>
       ${list.length ? `<div class="table-wrap"><table class="tbl click"><thead><tr><th>廠商</th><th>類別</th><th>服務區域</th>${money ? '<th class="r">合作價（成本）</th><th class="r">對外售價</th><th class="r">我們賺</th>' : ''}<th>評分</th><th class="r">合作</th><th>付款</th></tr></thead><tbody>
-      ${list.map((v) => { const f = v.fin || {}; return `<tr data-go="#/vendor/${esc(v.id)}" class="${v.active === false ? 'off' : ''}"><td><b>${esc(v.name)}</b>${v.backupId ? `<br><small class="muted">備援：${esc(UI.vendorName(v.backupId))}</small>` : ''}</td><td class="nowrap">${esc(EOS.vcat(v.cat).name)}</td><td>${esc(v.area || '')}</td>
+      ${list.map((v) => { const f = v.fin || {}; return `<tr data-go="#/vendor/${esc(v.id)}" class="${v.active === false ? 'off' : ''}"><td><b>${esc(v.name)}</b>${UI.demoTag(v)}${v.backupId ? `<br><small class="muted">備援：${esc(UI.vendorName(v.backupId))}</small>` : ''}</td><td class="nowrap">${esc(EOS.vcat(v.cat).name)}</td><td>${esc(v.area || '')}</td>
         ${money ? `<td class="r">${nt(f.cost)}<small>${esc(f.unit ? `／${f.unit.replace('每', '')}` : '')}</small></td><td class="r">${f.price ? nt(f.price) : '—'}</td><td class="r">${f.price ? nt(EOS.num(f.price) - EOS.num(f.cost)) : '—'}</td>` : ''}
         <td class="stars">${vendorStars(v)}</td><td class="r">${EOS.vendorUses(S.db, v.id)} 次</td><td><small>${esc(v.payTerms || '')}</small></td></tr>`; }).join('')}
       </tbody></table></div>` : UI.empty(c0 ? `「${esc(c0.name)}」還沒有廠商` : '還沒有廠商')}
@@ -304,7 +333,7 @@
   function supplyBuy() {
     const list = S.list('purchases').slice().sort((a, b) => (a.date < b.date ? 1 : -1));
     return list.length ? `<section class="card"><div class="table-wrap"><table class="tbl"><thead><tr><th>日期</th><th>物資</th><th class="r">數量</th><th class="r">單價</th><th class="r">金額</th><th>跟誰買</th><th></th></tr></thead><tbody>
-      ${list.map((p) => { const s = UI.supply(p.sid) || {}; const u = EOS.num((p.fin || {}).unitCost); return `<tr><td>${esc(dateW(p.date))}</td><td>${esc(s.name || '（已刪除）')}</td><td class="r">${EOS.num(p.qty)} ${esc(s.unit || '')}</td><td class="r">${UI.ntu(u)}</td><td class="r">${nt(u * EOS.num(p.qty))}</td><td>${esc(p.from || '')}${p.receipt ? ` <button class="small ghost" data-act="lightbox" data-url="${esc(p.receipt)}" data-cap="${esc(`收據｜${p.from || ''} ${p.date}`)}">收據</button>` : ''}</td>
+      ${list.map((p) => { const s = UI.supply(p.sid) || {}; const u = EOS.num((p.fin || {}).unitCost); return `<tr><td>${esc(dateW(p.date))}</td><td>${esc(s.name || '（已刪除）')}${UI.demoTag(p)}</td><td class="r">${EOS.num(p.qty)} ${esc(s.unit || '')}</td><td class="r">${UI.ntu(u)}</td><td class="r">${nt(u * EOS.num(p.qty))}</td><td>${esc(p.from || '')}${p.receipt ? ` <button class="small ghost" data-act="lightbox" data-url="${esc(p.receipt)}" data-cap="${esc(`收據｜${p.from || ''} ${p.date}`)}">收據</button>` : ''}</td>
         <td>${S.canDelete('purchases') ? `<button class="icon" data-act="delPurchase" data-id="${esc(p.id)}" title="刪除（庫存會扣回來）">✕</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div></section>` : UI.empty('還沒有進貨紀錄');
   }
   UI.acts.delPurchase = async (el) => {

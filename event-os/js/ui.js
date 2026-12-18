@@ -33,6 +33,30 @@
     return `${d.getUTCMonth() + 1}/${d.getUTCDate()} ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
   };
   UI.chip = (text, color, cls = '') => `<span class="chip ${cls}" style="--c:${color || '#888'}">${esc(text)}</span>`;
+  // 設備與服務需求：勾選＋每一項的注記
+  //   UI.needsField：資料頁（客戶、活動需求單），改了要按「儲存」
+  //   UI.needsPick／UI.needsFrom：對話框（新增客戶）
+  const needKeys = (rec) => [...new Set([...EOS.NEEDS, ...EOS.needsOf(rec).map((x) => x.k)])];
+  const needPh = (k) => (k === '其他' ? '寫下其他需求' : '注記：數量、規格（例如 2 支無線）');
+  UI.needsField = (rec, ro) => {
+    const on = new Set(Array.isArray(rec.needs) ? rec.needs : []);
+    const note = (rec.needNote && typeof rec.needNote === 'object') ? rec.needNote : {};
+    return `<div class="needs">${needKeys(rec).map((k) => `<div class="need"><label class="check"><input type="checkbox" data-multi="needs" value="${esc(k)}"${on.has(k) ? ' checked' : ''}${ro ? ' disabled' : ''}> ${esc(k)}</label>
+      <input type="text" data-f="needNote.${esc(k)}" value="${esc(note[k] || '')}" placeholder="${esc(needPh(k))}" aria-label="${esc(k)} 注記" maxlength="100"${ro ? ' disabled' : ''}></div>`).join('')}</div>`;
+  };
+  UI.needsPick = (rec = {}) => {
+    const on = new Set(Array.isArray(rec.needs) ? rec.needs : []);
+    const note = rec.needNote || {};
+    return `<div class="needs">${EOS.NEEDS.map((k, i) => `<div class="need"><label class="check"><input type="checkbox" name="needs" data-many="1" value="${esc(k)}"${on.has(k) ? ' checked' : ''}> ${esc(k)}</label>
+      <input type="text" name="nn${i}" value="${esc(note[k] || '')}" placeholder="${esc(needPh(k))}" aria-label="${esc(k)} 注記" maxlength="100"></div>`).join('')}</div>`;
+  };
+  UI.needsFrom = (f) => {
+    const needNote = {};
+    EOS.NEEDS.forEach((k, i) => { const n = String(f[`nn${i}`] || '').trim(); if (n) needNote[k] = n; });
+    return EOS.needsCopy({ needs: f.needs || [], needNote });
+  };
+  // 示範資料的「範例」標籤（設定裡可以一鍵清除）
+  UI.demoTag = (r) => (r && r.demo ? ' <span class="chip demo-tag" title="示範資料：負責人可以在「設定」一鍵清除">範例</span>' : '');
   // 印章風的小方塊（一個字），代替圖示
   UI.seal = (t, color) => `<span class="seal"${color ? ` style="--c:${color}"` : ''} aria-hidden="true">${esc(String(t || '').slice(0, 1))}</span>`;
   UI.typeChip = (t) => UI.chip(t || '其他', EOS.typeLine(t).color);

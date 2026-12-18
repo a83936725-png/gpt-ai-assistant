@@ -14,9 +14,12 @@
  *   GET    /backup、POST /restore、POST /demo → 只有負責人：備份、還原、載入或清除示範資料
  * 問卷（客人自己填需求單）：
  *   POST   /qlink         → 能改活動的人：產生這場活動的問卷連結 {id, mode:''|'renew'|'off', kind:'form'|'survey'} → {token}；renew 換新連結（舊的失效）、off 停用
- *                            kind 'form' 是活動前的需求問卷，'survey' 是活動後的滿意度問卷（活動那天以後才能傳）
- *   POST   /q/load        → 不用登入：{t} → 題目和已經填的答案（只有這一場的問卷，沒有金額）
- *   POST   /q/save        → 不用登入：{t, answers} → 只收這份問卷有的題目、照題目類型整理，記下客人填的時間
+ *                            kind 'form' 是活動前的需求問卷，'survey' 是活動後的滿意度問卷（活動那天以後才能傳），
+ *                            'sign' 是報價單與合約的線上確認（要看得到金額的人才能傳；要有報價項目）
+ *   POST   /q/load        → 不用登入：{t} → 題目和已經填的答案（只有這一場的問卷，沒有金額）；合約連結回傳報價項目、金額、條款
+ *   POST   /q/save        → 不用登入：{t, answers} → 只收這份問卷有的題目、照題目類型整理，記下客人填的時間；
+ *                            合約連結是 {t, name, agree:true, ver}：記下客人姓名、時間、確認的是哪一版內容（之後內容改過系統會提醒）
+ *   GET    /menu          → 不用登入：方案價目表（活動範本勾「放上價目表」的方案，只有名稱、價格、內容）
  * 總資料庫（匯入的原始檔案；只有看得到金額和個資、而且有「總資料庫」權限的人）：
  *   POST   /sources            → 匯入一個檔案：原檔內容（表格／文字）存起來不能改，裡面的資料自動分類，加進客戶、廠商、物資、員工、活動、行程
  *   GET    /sources/:id        → 原檔內容＋每一筆資料分到哪裡
@@ -404,14 +407,18 @@ export function createEventRouter({
     survey: {
       key: 'sk', open: (ev) => EOS.surveyOpen(ev), closed: '活動那天以後才能傳滿意度問卷（取消的活動不行）', gone: '這場活動取消了，問卷關閉了',
     },
+    sign: {
+      key: 'gk', open: (ev) => EOS.signOpen(ev), closed: '要先有報價項目，而且活動沒取消、沒結案，才能傳合約', gone: '這場活動已經結束或取消，合約確認關閉了',
+    },
   };
   router.post('/qlink', h(async (req, res) => {
     const a = await who(req);
     if (!EOS.can(a.perms, a.viewer, 'events', 2)) throw new HttpError(403, '你沒有修改活動的權限');
     const id = String((req.body && req.body.id) || '');
     const mode = ['renew', 'off'].includes(req.body && req.body.mode) ? req.body.mode : '';
-    const kind = (req.body && req.body.kind) === 'survey' ? 'survey' : 'form';
+    const kind = ['survey', 'sign'].includes(req.body && req.body.kind) ? req.body.kind : 'form';
     const L = LINKS[kind];
+    if (kind === 'sign' && !EOS.seesMoney(a.perms, a.viewer)) throw new HttpError(403, '你看不到金額，不能傳報價單和合約');
     if (!EOS.ID.test(id)) throw new HttpError(404, '找不到這場活動');
     await limit(`qlink:${a.viewer.id}`, 120, 3600);
     const ev = await locked(async () => {
@@ -456,8 +463,23 @@ export function createEventRouter({
     const u = String(st.reviewUrl || '').trim();
     return /^https:\/\/[^\s"'<>]{4,500}$/.test(u) ? u : '';
   }
+  // 報價單／合約的內容：在伺服器上照最新的報價、設定算（客人看到和確認的是同一份）
+  async function contractOf(ev, meta) {
+    const settings = (await store.getJson(SETTINGS)) || {};
+    const client = ev.clientId && EOS.ID.test(ev.clientId) ? await store.hgetJson(col('clients'), ev.clientId) : null;
+    const d = plain(EOS.contractData(ev, { settings, clients: client ? [client] : [] }));
+    if (!d.co) d.co = meta.company || '';
+    return { d, ver: EOS.contractVer(d) };
+  }
   // 給客人看的：公司、活動名稱和日期、題目、已經填的答案（需求問卷不給內部用的題目）
   async function formView(ev, meta, kind) {
+    if (kind === 'sign') {
+      const { d, ver } = await contractOf(ev, meta);
+      const sg = ev.sign && ev.sign.at ? { name: ev.sign.name || '', at: ev.sign.at, same: ev.sign.ver === ver } : null;
+      return {
+        kind, company: d.co, title: ev.title || '', date: ev.date || '', type: ev.type || '', contract: d, ver, sign: sg, fields: [], answers: {}, at: sg ? sg.at : 0,
+      };
+    }
     const survey = kind === 'survey';
     const def = plain(survey ? EOS.SURVEY : EOS.clientFormDef(ev));
     const src = (survey ? ev.survey : ev.form) || {};
@@ -484,6 +506,34 @@ export function createEventRouter({
       const base = {
         ...old, rev: (old.rev || 0) + 1, updatedAt: now(), updatedBy: 'client',
       };
+      if (kind === 'sign') {
+        const b = req.body || {};
+        // eslint-disable-next-line no-control-regex -- 控制字元拿掉
+        const name = String(b.name || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40);
+        if (!name) throw new HttpError(400, '請填您的姓名');
+        if (b.agree !== true) throw new HttpError(400, '請勾選「我已閱讀並同意」');
+        const { d, ver } = await contractOf(old, meta);
+        if (b.ver && b.ver !== ver) throw new HttpError(409, '合約內容剛剛有更新，請重新整理後再確認一次');
+        if (old.sign && old.sign.at && old.sign.ver === ver) return old; // 同一版已經確認過
+        const prev = old.sign && old.sign.at ? {
+          name: old.sign.name, at: old.sign.at, ver: old.sign.ver,
+        } : null;
+        const tasks = Array.isArray(old.tasks) ? old.tasks.map((x) => (x && x.title === '簽合約' && !x.done ? {
+          ...x, done: true, by: 'client', doneAt: EOS.today(now()),
+        } : x)) : old.tasks;
+        const next = {
+          ...base,
+          sign: {
+            name, at: now(), ver, total: d.r,
+          },
+          signDoc: d,
+          signLog: [...(Array.isArray(old.signLog) ? old.signLog : []), ...(prev ? [prev] : [])].slice(-5),
+          tasks,
+          status: ['inquiry', 'quoted'].includes(old.status) ? 'signed' : old.status,
+        };
+        await store.hsetJson(col('events'), t.e, next);
+        return next;
+      }
       if (kind === 'survey') {
         const answers = plain(EOS.cleanAnswers(EOS.SURVEY, req.body && req.body.answers));
         const survey = { ...(old.survey || {}), ...answers };
@@ -646,6 +696,15 @@ export function createEventRouter({
       throw new HttpError(502, 'AI 現在讀不了照片，請稍後再試，或直接手動填');
     }
     res.json({ ok: true, mode, ...parseScan(text, supplies, mode) });
+  }));
+
+  // 方案價目表（給客人看的網頁用，不用登入）：只有勾「放上價目表」的方案的名稱、價格、內容
+  router.get('/menu', h(async (req, res) => {
+    await limit(`menu:${bucket(req)}`, 600, 3600);
+    const settings = (await store.getJson(SETTINGS)) || {};
+    const templates = await all('templates');
+    res.set('Cache-Control', 'public, max-age=60');
+    res.json({ ok: true, ...plain(EOS.menuData({ settings, templates })) });
   }));
 
   router.get('/img/:id', h(async (req, res) => {

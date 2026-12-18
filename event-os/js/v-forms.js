@@ -139,6 +139,13 @@
       intro: '客人點星星打分數、推不推薦、最喜歡和可以更好的地方、照片能不能公開。填好會記在這場活動和客戶頁，「滿意度」頁看得到全部。連結 30 天有效。',
       msg: (hi, ev, url) => `${hi}謝謝您讓我們參與「${ev.title}」！想請您花 1 分鐘幫我們填一下滿意度問卷（點星星就可以）：\n${url}\n每一則意見我們都會認真看，謝謝您！`,
     },
+    sign: {
+      title: '傳報價與合約給客人確認',
+      what: '合約確認',
+      page: 'sign/',
+      intro: '客人打開連結會看到這場活動的報價項目、金額、付款方式和合約條款，填姓名、勾「同意」就完成確認（系統記下姓名和時間），跟期的「簽合約」會自動打勾。之後改了報價，客人打開會看到最新內容、要再確認一次。連結 30 天有效。',
+      msg: (hi, ev, url) => `${hi}這是「${ev.title}」的報價與合約，麻煩您看一下內容，沒問題的話在最下面填姓名、按「確認」就完成了：\n${url}\n有想調整的地方直接跟我說，我們再幫您修改。謝謝！`,
+    },
   };
   async function sendLink(el, kind) {
     const L = LINK[kind];
@@ -146,7 +153,7 @@
     const ev = S.get('events', id);
     if (!ev) return;
     if (UI.draft && UI.draft.key === `events:${id}` && UI.draft.dirty) throw new Error(`這場活動有還沒儲存的修改，請先按「儲存」再傳${L.what}`);
-    const base = `${location.origin}${location.pathname.replace(/[^/]*$/, '')}q/`;
+    const base = `${location.origin}${location.pathname.replace(/[^/]*$/, '')}${L.page || 'q/'}`;
     const show = (token) => {
       const url = `${base}#t=${token}`;
       const c = S.get('clients', ev.clientId);
@@ -168,4 +175,5 @@
   }
   UI.acts.formLink = (el) => sendLink(el, 'form');
   UI.acts.surveyLink = (el) => sendLink(el, 'survey');
+  UI.acts.signLink = (el) => sendLink(el, 'sign');
 }(typeof globalThis !== 'undefined' ? globalThis : this));

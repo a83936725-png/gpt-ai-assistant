@@ -203,6 +203,7 @@
   })}${UI.field({
     f: 'fin.balanceNote', v: EOS.payRule(s).balanceNote, ro, label: '尾款怎麼收', ph: EOS.BALANCE_NOTE,
   })}</div></section>` : ''}
+      ${money && UI.contractSettings ? UI.contractSettings(s, ro) : ''}
       ${bookingCard(s, ro)}
       ${ro ? '' : '<p class="muted small">改完按畫面下方的「儲存」。</p>'}
       ${migrateCard()}

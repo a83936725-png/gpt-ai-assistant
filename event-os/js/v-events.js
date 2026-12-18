@@ -244,6 +244,7 @@
         }))}'>＋ 收款</button>`}
         <p class="muted small">收款方式：簽約收訂金 ${nt(EOS.payRule(S.db.settings).deposit)}，尾款${esc(EOS.payRule(S.db.settings).balanceNote)}（在「設定」改）。按「＋ 收款」會自動帶入金額。</p></section>
     </div><div>
+      ${UI.contractCard ? UI.contractCard(ev) : ''}
       <section class="card sticky"><h3>這場賺多少</h3>
         <dl class="pl"><dt>營收</dt><dd>${nt(m.revenue)}</dd><dt>− 成本</dt><dd>${nt(m.cost)}</dd><dt class="big">= 毛利</dt><dd class="big ${m.profit < 0 ? 'neg' : 'pos'}">${nt(m.profit)}</dd><dt>毛利率</dt><dd>${pct(m.margin)}</dd>
         ${budget ? `<dt>客戶預算</dt><dd>${nt(budget)}${m.revenue > budget ? ` <small class="late">超出 ${nt(m.revenue - budget)}</small>` : ''}</dd>` : ''}</dl>
@@ -338,6 +339,7 @@
       <div class="table-wrap"><table class="tbl edit"><thead><tr><th>服務</th><th>廠商</th><th>狀態</th><th>備註</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
       ${ro ? '' : '<button class="ghost small" data-act="add" data-path="crew" data-row=\'{"role":"","vendorId":"","status":"洽詢中","note":""}\'>＋ 廠商</button>'}
       ${money ? '<p class="muted small">廠商的費用請記在「報價成本」的成本裡，選同一家廠商就能對得起來。</p>' : ''}</section>
+      ${UI.vrateCard ? UI.vrateCard(ev) : ''}
       <section class="card"><h3>我們的人 <small class="muted">（在「概要」選負責 PM 和工作人員）</small></h3>
       ${team.length ? `<div class="people">${team.map((s) => `<a class="person" href="#/staff/${esc(s.id)}"><span class="avatar">${esc(s.name.slice(0, 1))}</span><span><b>${esc(s.name)}</b>${s.id === ev.pmId ? ' <small class="chip solid" style="--c:#2E4C6D">PM</small>' : ''}<small>${esc(s.title || '')}・${esc(s.phone || '')}</small></span></a>`).join('')}</div>` : UI.empty('還沒有指派工作人員')}</section>`;
   }

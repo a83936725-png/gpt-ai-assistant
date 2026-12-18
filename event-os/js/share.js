@@ -326,8 +326,82 @@
     return [`您好，${company ? `${company} ` : ''}這幾天可以預約的時段（每次大約 ${len}）：`, ...rows, '', '看哪個時間方便，回覆我們就幫您保留。'].join('\n');
   }
 
+  /* ---------- 報價單／合約（系統存 PDF 和客人線上確認的頁面共用） ---------- */
+  const nt$ = (n) => `NT$ ${EOS.comma(n)}`;
+  const dLong = (d) => (okDate(d) ? `${Number(d.slice(0, 4))} 年 ${Number(d.slice(5, 7))} 月 ${Number(d.slice(8, 10))} 日（${EOS.weekday(d)}）` : '');
+  const dSlash = (d) => (okDate(d) ? d.replace(/-/g, '/') : '');
+  const stampText = (ms) => {
+    if (!ms) return '';
+    const t = new Date(Number(ms) + 8 * 3600e3).toISOString();
+    return `${t.slice(0, 10).replace(/-/g, '/')} ${t.slice(11, 16)}`;
+  };
+  // o：{ mode:'quote'|'contract', sign:{name,at}, changed }
+  function contractHtml(x, o = {}) {
+    const arr = (a) => (Array.isArray(a) ? a : []);
+    const contract = o.mode !== 'quote';
+    const items = arr(x.it);
+    const who = [x.cl, x.cc ? `（聯絡人 ${x.cc}）` : ''].join('');
+    const meta = [
+      ['客戶', who], ['電話', x.cp], ['活動', [x.t, x.ty ? `（${x.ty}）` : ''].join('')], ['日期', [dLong(x.d), x.tm].filter(Boolean).join(' ')],
+      ['地點', [x.vn, x.ad].filter(Boolean).join('｜')], ['人數', EOS.num(x.a) || EOS.num(x.k) ? `大人 ${EOS.num(x.a)} 位、小孩 ${EOS.num(x.k)} 位` : ''],
+    ].filter(([, v]) => v);
+    const sign = o.sign && o.sign.at ? o.sign : null;
+    return `<header class="ct-head"><div class="ct-co"><p class="co">${esc(x.co || '活動企劃')}</p>
+        <p class="co-sub">${[x.tax ? `統一編號 ${esc(x.tax)}` : '', x.cph ? `電話 ${esc(x.cph)}` : '', esc(x.cad)].filter(Boolean).join('<br>')}</p></div>
+      <div class="ct-no"><h1>${contract ? '活動合約書' : '報價單'}</h1><p>單號 ${esc(x.no)}<br>開立日期 ${esc(dSlash(x.at))}${contract ? '' : `<br>報價有效至 ${esc(dSlash(x.valid))}`}</p></div></header>
+      <dl class="ct-meta">${meta.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+      <table class="ct-items"><thead><tr><th class="no">#</th><th>項目</th><th class="n">數量</th><th class="n">單價</th><th class="n">金額</th></tr></thead>
+        <tbody>${items.map((i, k) => `<tr><td class="no">${k + 1}</td><td>${esc(i.n)}</td><td class="n">${EOS.num(i.q)}</td><td class="n">${EOS.comma(i.p)}</td><td class="n">${EOS.comma(EOS.num(i.q) * EOS.num(i.p))}</td></tr>`).join('')}</tbody>
+        <tfoot>${EOS.num(x.dc) ? `<tr><td colspan="4">小計</td><td class="n">${EOS.comma(x.g)}</td></tr><tr><td colspan="4">折扣</td><td class="n">−${EOS.comma(x.dc)}</td></tr>` : ''}
+          <tr class="tot"><td colspan="4">總計（新台幣）</td><td class="n">${nt$(x.r)}</td></tr></tfoot></table>
+      <section class="ct-pay"><h2>付款方式</h2><table><tbody><tr><th>訂金</th><td>簽約時支付</td><td class="n">${nt$(x.dep)}</td></tr>
+        <tr><th>尾款</th><td>${esc(x.bn)}</td><td class="n">${nt$(x.bal)}</td></tr></tbody></table></section>
+      ${contract ? `<section class="ct-terms"><h2>合約條款</h2><ol>${arr(x.terms).map((t) => `<li>${esc(t)}</li>`).join('')}</ol></section>
+      <section class="ct-sign"><div><h3>甲方（客戶）</h3>${sign ? `<p class="signed">${esc(sign.name)}<small>已於 ${esc(stampText(sign.at))} 線上確認${o.changed ? '（確認後內容有更新，需要重新確認）' : ''}</small></p>` : '<p class="line">簽名</p><p class="line">日期</p>'}</div>
+        <div><h3>乙方</h3><p class="signed co">${esc(x.co)}</p><p class="line">經辦</p></div></section>`
+    : `<p class="ct-foot">這份報價有效到 ${esc(dSlash(x.valid))}。確認方案後，我們會再傳合約給您，收到訂金就幫您保留檔期。</p>`}`;
+  }
+
+  /* ---------- 方案價目表（給客人看的網頁，系統裡也看得到預覽） ---------- */
+  // o：{ ask:(item) => 網址 }
+  function menuHtml(x, o = {}) {
+    const items = Array.isArray(x.items) ? x.items : [];
+    const price = (p, from) => (EOS.num(p) ? `<b>${nt$(p)}</b>${from ? '<small>起</small>' : ''}` : '<b class="ask-price">價格請洽詢</b>');
+    const card = (it) => `<article class="mn-card" id="m-${esc(it.id)}">${it.ph ? `<img src="${esc(it.ph)}" alt="${esc(it.n)}" loading="lazy" referrerpolicy="no-referrer">` : ''}
+      <div class="mn-body">${it.tag ? `<span class="mn-tag">${esc(it.tag)}</span>` : ''}<h2>${esc(it.n)}</h2>
+      <p class="mn-sub">${[it.ty, it.dur, it.ppl].filter(Boolean).map(esc).join('・')}</p><p class="mn-price">${price(it.p, it.from)}</p>
+      ${it.desc ? `<p class="mn-desc">${esc(it.desc)}</p>` : ''}
+      ${it.inc && it.inc.length ? `<h3>方案包含</h3><ul class="mn-inc">${it.inc.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
+      ${it.add && it.add.length ? `<h3>可以加購</h3><ul class="mn-add">${it.add.map((a) => `<li><span>${esc(a.n)}</span><em>${EOS.num(a.p) ? `＋${EOS.comma(a.p)}${a.from ? ' 起' : ''}` : '請洽詢'}</em></li>`).join('')}</ul>` : ''}
+      ${o.ask ? `<a class="mn-ask" href="${esc(o.ask(it))}" target="_blank" rel="noopener noreferrer">用 LINE 問這個方案</a>` : ''}</div></article>`;
+    return `<header class="mn-head"><p class="co">${esc(x.co || '活動企劃')}</p><h1>${esc(x.title)}</h1>${x.intro ? `<p class="intro">${esc(x.intro)}</p>` : ''}</header>
+      ${items.length ? `<div class="mn-grid">${items.map(card).join('')}</div>` : '<p class="mn-empty">方案整理中，歡迎直接跟我們聯絡。</p>'}
+      <section class="mn-note"><h2>預約方式</h2><p>確認方案後簽約，支付訂金 ${nt$(x.dep)} 保留檔期；尾款${esc(x.bn)}。</p>${x.note ? `<p>${esc(x.note)}</p>` : ''}
+        <p>${x.line ? `<a class="mn-ask" href="${esc(x.line)}" target="_blank" rel="noopener noreferrer">加 LINE 詢問</a>` : ''}${x.ph ? ` <a class="mn-tel" href="tel:${esc(String(x.ph).replace(/[^\d+]/g, ''))}">電話 ${esc(x.ph)}</a>` : ''}</p></section>
+      <footer>價格更新於 ${esc(dSlash(x.at))}；實際內容與金額以報價單為準。</footer>`;
+  }
+  // 「用 LINE 問」：連到公司的 LINE 官方帳號（沒設定就不放按鈕）
+  const menuAsk = (x) => x.line || '';
+
+  /* ---------- 回購提醒：傳給老客人的 LINE 訊息 ---------- */
+  function repeatText(it, db) {
+    const settings = (db && db.settings) || {};
+    const c = by(db, 'clients', it.clientId) || {};
+    const name = str(c.contact) || str(c.name);
+    const co = str(settings.company) || '我們';
+    const hi = `${name ? `${name} 您好` : '您好'}，我是${co}！`;
+    const day = it.due ? md(it.due) : '';
+    if (it.kind === 'baby') {
+      if (it.suggest === '抓周') return `${hi}${it.who} ${day} 就要滿一歲了 🎉 抓周是很值得紀念的日子，如果想幫${it.who}辦抓周，我們可以幫您規劃佈置、流程和主持，也可以先幫您保留檔期。有興趣再跟我說喔！`;
+      return `${hi}還記得之前幫${it.who}辦的${it.type}嗎？${it.who} ${day} 就要${it.age ? `滿 ${it.age} 歲` : '生日'}了 🎂 今年想辦生日派對的話，我們可以幫您規劃佈置和流程，也可以先幫您保留檔期，有需要再跟我說喔！`;
+    }
+    if (it.kind === 'yearly') return `${hi}謝謝您去年把${it.type}交給我們。今年的${it.type}有開始規劃了嗎？我們可以照去年的經驗幫您調整流程和預算，也可以先保留檔期，方便的時候再跟我說。`;
+    return `${hi}謝謝您上次填滿意度問卷，您提到之後想辦${(it.want || []).join('、')}${it.when ? `（${it.when}）` : ''}，想跟您聊聊時間和想法。我們可以先幫您保留檔期，也可以先傳幾個方案給您參考 😊`;
+  }
+
   Object.assign(EOS, {
     HANDOVER_PARTS, handoverText, lineShareUrl, CLIENT_STEPS, clientSteps, planData, planEncode, planDecode, planHtml,
     photoRef, photoSrc, LETTERS, FOLIO_MAX, folioData, folioNo, folioDecode, folioHtml, folioPickText, bookingText, freeText,
+    contractHtml, menuHtml, menuAsk, repeatText, stampText,
   });
 }(typeof globalThis !== 'undefined' ? globalThis : this));

@@ -4,15 +4,16 @@
   const { S, UI } = EOS;
   const { esc } = UI;
 
-  // 選單：照一場活動的先後分組（活動前 → 活動中 → 活動後），只顯示有權限的
+  // 選單：工作照一場活動的先後分組（活動前 → 活動中 → 活動後），查資料的庫放在「資源庫」，只顯示有權限的
   // 一組：[組名, 項目, 小字說明（選填）, 第幾階段（選填，畫成編號）]
   // 一項：[頁面, 網址, 用哪個模組的權限（預設同頁面）, 名稱（預設模組名稱）]
   const NAV = [
     ['每天', [['dash', '#/'], ['calendar', '#/calendar']]],
-    ['活動前', [['clients', '#/clients'], ['bookings', '#/bookings', 'calendar', '預約排程'], ['forms', '#/forms', 'events', '需求問卷'], ['portfolio', '#/portfolio', 'gallery', '作品集'], ['menu', '#/menu', 'templates', '方案價目表']], '接洽・提案・簽約', 1],
-    ['活動中', [['events', '#/events'], ['templates', '#/templates'], ['supplies', '#/supplies'], ['vendors', '#/vendors']], '籌備・執行', 2],
+    ['活動前', [['clients', '#/clients'], ['bookings', '#/bookings', 'calendar', '預約排程'], ['forms', '#/forms', 'events', '需求問卷'], ['portfolio', '#/portfolio', 'gallery', '作品集']], '接洽・提案・簽約', 1],
+    ['活動中', [['events', '#/events']], '籌備・執行', 2],
     ['活動後', [['survey', '#/survey', 'events', '滿意度'], ['gallery', '#/gallery'], ['repeat', '#/repeat', 'clients', '回購提醒']], '回饋・回購', 3],
-    ['公司', [['reports', '#/reports'], ['blueprint', '#/blueprint'], ['library', '#/library'], ['staff', '#/staff'], ['settings', '#/settings']], '經營・團隊'],
+    ['資源庫', [['vendors', '#/vendors'], ['supplies', '#/supplies'], ['templates', '#/templates'], ['menu', '#/menu', 'templates', '方案價目表'], ['library', '#/library']], '廠商・物資・範本'],
+    ['公司', [['reports', '#/reports'], ['blueprint', '#/blueprint'], ['staff', '#/staff'], ['settings', '#/settings']], '經營・團隊'],
   ];
   // 哪一頁需要哪個模組
   const PAGE_MOD = {
@@ -41,19 +42,30 @@
     const sel = document.getElementById('previewSel');
     if (sel) sel.addEventListener('change', () => { S.preview(sel.value); UI.toast(`現在用「${EOS.roleOf(S.me.role).name}」的權限看`); });
   }
-  function drawNav(page) {
+  // 在外部資源庫時，下面展開 12 類廠商（照固定順序，附家數）
+  function vendorSub(page, a) {
+    const n = {};
+    S.list('vendors').forEach((v) => { n[v.cat] = (n[v.cat] || 0) + 1; });
+    const on = page === 'vendor' ? (S.get('vendors', a) || {}).cat : a;
+    return `<div class="sub">${EOS.VENDOR_CATS.map((c) => `<a href="#/vendors/${c.k}" class="${on === c.k ? 'on' : ''}${n[c.k] ? '' : ' none'}">${esc(c.name)}<small>${n[c.k] || 0}</small></a>`).join('')}</div>`;
+  }
+  function drawNav(page, a) {
     const nav = document.getElementById('nav');
     if (!S.loggedIn()) { nav.innerHTML = ''; return; }
     const cur = {
       event: 'events', client: 'clients', vendor: 'vendors', supply: 'supplies', template: 'templates', perms: 'settings', print: 'events', source: 'library', folioprint: 'portfolio', contract: 'events',
     }[page] || page;
+    const sub = cur === 'vendors' && S.can('vendors') ? vendorSub(page, a) : '';
+    // 選了某一類廠商時，亮的是那一類，外部資源庫只加粗
+    const subOn = sub.includes('class="on');
     nav.innerHTML = NAV.map(([group, items, hint, step]) => {
       const vis = items.filter(([k, , mod]) => S.can(mod || k));
       if (!vis.length) return '';
       const head = `<h4>${step ? `<i>${step}</i>` : ''}${group}${hint ? `<small>${hint}</small>` : ''}</h4>`;
       return `<div class="grp${step ? ` step s${step}` : ''}">${head}${vis.map(([k, href, , name]) => {
         const m = EOS.MODULES.find((x) => x.k === k);
-        return `<a href="${href}" class="${cur === k ? 'on' : ''}">${name || m.name}</a>`;
+        const cls = cur === k ? (k === 'vendors' && subOn ? 'open' : 'on') : '';
+        return `<a href="${href}" class="${cls}">${name || m.name}</a>${k === 'vendors' ? sub : ''}`;
       }).join('')}</div>`;
     }).join('') + `<div class="grp foot"><a href="#/me" class="${page === 'me' ? 'on' : ''}">我的資料</a><a href="guide/" target="_blank" rel="noopener">營運總彙整 <small>↗</small></a>${S.mode === 'cloud' ? '<a href="#" data-act="logout">登出</a>' : ''}</div>`;
   }
@@ -147,12 +159,12 @@
     const { page, a, b } = UI.parse();
     document.body.dataset.page = page;
     if (!S.ready || !S.loggedIn()) {
-      drawTop(); drawNav(page);
+      drawTop(); drawNav(page, a);
       main.innerHTML = !S.ready ? setupView() : loginView();
       bindAuth();
       return;
     }
-    drawTop(); drawNav(page);
+    drawTop(); drawNav(page, a);
     const mod = PAGE_MOD[page];
     const view = UI.views[page];
     let html;

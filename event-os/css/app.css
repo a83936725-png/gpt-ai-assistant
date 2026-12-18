@@ -83,6 +83,13 @@ b, strong { font-weight: 600; }
 #nav .step a { position: relative; padding-left: 36px; }
 #nav .step a.on { border-left-color: transparent; }
 #nav .step a.on::before { content: ""; position: absolute; left: 23px; top: 7px; bottom: 7px; width: 4px; border-radius: 2px; background: var(--c); }
+/* 外部資源庫底下的 12 類廠商 */
+#nav a.open { color: var(--ink); font-weight: 600; }
+#nav .sub { margin: 0 0 6px; }
+#nav .sub a { justify-content: space-between; padding: 3px 22px 3px 40px; font-size: 13.5px; color: var(--ink2); letter-spacing: .04em; }
+#nav .sub a small { font-size: 12px; color: var(--muted); }
+#nav .sub a.none { color: var(--muted); }
+#nav .sub a.on { border-left-color: var(--ai); color: var(--ink); font-weight: 600; background: rgba(255, 255, 255, .55); }
 #nav a { display: flex; align-items: center; gap: 6px; padding: 6px 24px 6px 22px; border-left: 2px solid transparent; color: var(--ink2); text-decoration: none; font-size: 14.5px; letter-spacing: .06em; }
 #nav a small { color: var(--muted); }
 #nav a:hover { color: var(--ai); background: rgba(255, 255, 255, .4); }

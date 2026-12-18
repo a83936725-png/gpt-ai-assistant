@@ -95,7 +95,7 @@
       <p class="lead">活動企劃營運系統</p></div>
       <div class="side"><p class="lead">選你的名字，輸入 PIN 登入。</p>
       <form id="loginForm">
-        <label class="field"><span>我是</span><select name="sid">${list.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}　${esc(s.title || '')}</option>`).join('')}</select></label>
+        <label class="field"><span>我是</span><select name="sid">${list.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}　${esc(s.title || '')}${s.demo ? '（範例）' : ''}</option>`).join('')}</select></label>
         ${UI.mf('pin', 'PIN', { t: 'password', attrs: ' inputmode="numeric" autocomplete="current-password"', req: true })}
         <p class="err" hidden></p>
         <button class="primary big">登入</button>

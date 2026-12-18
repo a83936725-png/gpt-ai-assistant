@@ -120,6 +120,21 @@
     keep(); UI.render();
     if (on && pickedN() >= EOS.FOLIO_MAX) UI.toast(`最多放 ${EOS.FOLIO_MAX} 張，多的沒有選進去`);
   };
+  // 從活動頁來：同類型、客人同意公開的照片先挑好（這場的排前面，最多 12 張），「給誰」先填好
+  UI.folioForEvent = (ev) => {
+    const c = S.get('clients', ev.clientId);
+    const pool = photos().filter((x) => x.e.type === ev.type);
+    const mine = pool.filter((x) => x.e.id === ev.id);
+    const pick = [...mine, ...pool.filter((x) => x.e.id !== ev.id)].slice(0, 12);
+    P.to = (ev.form && ev.form.contact) || (c && (c.contact || c.name)) || '';
+    P.fType = ev.type; P.fKind = ''; P.group = 'type';
+    P.picks = Object.fromEntries(pick.map((x) => [x.k, true]));
+    keep();
+    const online = data(true).s.reduce((n, s) => n + s.it.length, 0);
+    return {
+      n: pick.length, mine: Math.min(mine.length, 12), online, to: P.to,
+    };
+  };
   // 從客戶頁來：「給誰」先填好
   UI.acts.folioFor = (el) => {
     const c = S.get('clients', el.dataset.client);

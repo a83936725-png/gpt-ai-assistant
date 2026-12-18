@@ -37,6 +37,7 @@
     const others = team.filter((s) => s.id !== ev.pmId);
     if (others.length) L.push(`工作人員：${others.map((s) => s.name).join('、')}`);
     L.push(`照片：${EOS.consentOf(ev.consent).name}`);
+    if (EOS.needsText && EOS.needsText(ev)) L.push(`設備與服務：${EOS.needsText(ev)}`);
     if (on('form')) {
       const rows = formDef(ev).filter((fd) => !['contact', 'phone'].includes(fd.k)).map((fd) => [fd.label, val(form[fd.k])]).filter(([, v]) => v);
       if (rows.length) L.push('', '【需求單】', ...rows.map(([k, v]) => `${k}：${v}`));

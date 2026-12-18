@@ -114,6 +114,30 @@ body:not(:has(#top:not(:empty))) #app { grid-template-columns: 1fr; }
 .kpi small { color: var(--muted); font-size: 12px; }
 .chip { display: inline-block; border: 1px solid color-mix(in srgb, var(--c) 55%, transparent); color: var(--c); border-radius: 2px; padding: 0 7px; font-size: 11.5px; line-height: 19px; white-space: nowrap; font-weight: 500; letter-spacing: .06em; background: var(--card); }
 .chip.solid { background: color-mix(in srgb, var(--c) 11%, #fff); border-color: color-mix(in srgb, var(--c) 30%, transparent); }
+/* 示範資料的「範例」標籤 */
+.chip.demo-tag { --c: #8A5A0B; border-style: dashed; background: #FBF3DF; margin-left: 4px; vertical-align: 1px; font-weight: 500; }
+h4 .chip.demo-tag, h2 .chip.demo-tag { font-family: var(--sans); font-size: 11.5px; letter-spacing: .06em; }
+.note.demo-note .chip.demo-tag { margin: 0 4px; }
+/* 設備與服務需求：勾選＋注記 */
+.needs { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 6px 12px; margin: 6px 0 12px; }
+.need { display: grid; grid-template-columns: minmax(7.5em, auto) 1fr; align-items: center; gap: 8px; padding: 4px 6px 4px 10px; border: 1px solid var(--line); border-radius: 3px; background: var(--card); }
+.need:has(input[type=checkbox]:checked) { border-color: color-mix(in srgb, var(--ai) 45%, transparent); background: color-mix(in srgb, var(--ai) 5%, #fff); }
+.need label.check { margin: 0; white-space: nowrap; font-size: 14px; }
+.need input[type=text] { padding: 5px 9px; font-size: 13.5px; }
+.dialog h4.mh { margin: 16px 0 6px; font-size: 14px; letter-spacing: .12em; }
+.dialog h4.mh:first-child { margin-top: 0; }
+.dialog h4.mh small { font-weight: 400; letter-spacing: .04em; margin-left: 6px; }
+/* 活動頁「匯出／分享」選單 */
+.menu-dd { position: relative; display: inline-block; }
+.menu-dd > summary { list-style: none; }
+.menu-dd > summary::-webkit-details-marker { display: none; }
+.menu-dd .dd { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; min-width: 250px; max-width: calc(100vw - 32px); background: var(--card); border: 1px solid var(--line); box-shadow: 0 10px 28px rgba(43, 41, 38, .12); padding: 6px; display: grid; }
+.menu-dd .dd a, .menu-dd .dd button { display: block; width: 100%; text-align: left; padding: 9px 12px; min-height: 0; border: 0; background: none; color: var(--ink); font-size: 14px; letter-spacing: .04em; border-radius: 2px; text-decoration: none; white-space: normal; }
+.menu-dd .dd a:hover, .menu-dd .dd button:hover { background: var(--tint); }
+.menu-dd .dd small { display: block; color: var(--muted); font-size: 12px; }
+.menu-dd .dd .off { color: var(--muted); }
+.menu-dd .dd hr { border: 0; border-top: 1px solid var(--line); margin: 4px 6px; }
+@media (max-width: 720px) { .menu-dd .dd { right: auto; left: 0; } }
 .bar { height: 4px; background: #ECE6DA; overflow: hidden; margin: 6px 0; }
 .bar i { display: block; height: 100%; background: var(--ai); }
 .dd { font-size: 12px; color: var(--ai); letter-spacing: .04em; }

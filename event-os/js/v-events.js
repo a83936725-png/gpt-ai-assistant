@@ -31,7 +31,7 @@
       <div class="chips-row"><button class="chipbtn${!F.status ? ' on' : ''}" data-act="evStatus" data-k="">全部</button>${EOS.STATUS.map((s) => `<button class="chipbtn${F.status === s.k ? ' on' : ''}" data-act="evStatus" data-k="${s.k}" style="--c:${s.color}">${s.name} ${S.list('events').filter((e) => e.status === s.k).length}</button>`).join('')}</div>
       ${tot ? `<p class="muted sum">篩選結果 ${list.length} 場，算進營收的 ${live.length} 場：營收 <b>${nt(tot.r)}</b>、毛利 <b>${nt(tot.p)}</b>（${pct(tot.r ? tot.p / tot.r : 0)}）</p>` : ''}
       ${rows.length ? `<div class="table-wrap"><table class="tbl click"><thead><tr><th>日期</th><th>活動</th><th>客戶</th><th>狀態</th><th>跟期</th>${money ? '<th class="r">營收</th><th class="r">成本</th><th class="r">毛利</th>' : ''}</tr></thead><tbody>
-        ${rows.map(({ e, m }) => { const ts = EOS.taskStats(e); return `<tr data-go="#/event/${esc(e.id)}"><td>${esc(dateW(e.date))}<br>${dday(e.date)}</td><td><b>${esc(e.title)}</b><br>${UI.typeChip(e.type)} <small class="muted">${esc(e.venue || '')}</small></td>
+        ${rows.map(({ e, m }) => { const ts = EOS.taskStats(e); return `<tr data-go="#/event/${esc(e.id)}"><td>${esc(dateW(e.date))}<br>${dday(e.date)}</td><td><b>${esc(e.title)}</b>${UI.demoTag(e)}<br>${UI.typeChip(e.type)} <small class="muted">${esc(e.venue || '')}</small></td>
           <td>${esc(UI.clientName(e.clientId) || (e.form && e.form.contact) || '')}</td><td>${UI.statusChip(e.status)}<br><small class="muted">${esc(EOS.phaseNow(e).name)}</small></td><td style="min-width:90px">${ts.done}/${ts.total}${ts.late ? ` <span class="late">逾期${ts.late}</span>` : ''}${UI.bar(ts.pct)}</td>
           ${m ? `<td class="r">${nt(m.revenue)}</td><td class="r">${nt(m.cost)}</td><td class="r ${m.profit < 0 ? 'neg' : ''}"><b>${nt(m.profit)}</b><br><small>${pct(m.margin)}</small></td>` : ''}</tr>`; }).join('')}
       </tbody></table></div>` : UI.empty('沒有符合的活動', S.can('events', 2) ? '<button class="primary" data-act="newEvent">＋ 新增活動</button>' : '')}`;
@@ -63,22 +63,24 @@
     const clients = S.list('clients').slice().sort((a, b) => (a.name < b.name ? -1 : 1));
     const staff = S.list('staff').filter((s) => s.active !== false);
     const pre = el.dataset.client || '';
+    const pc = pre ? S.get('clients', pre) : null; // 從客戶頁來：帶入他想辦的活動、日期、人數
+    const preTpl = (pc && pc.wantType && tpls.find((t) => t.type === pc.wantType)) || tpls[0] || {};
     const tplOpts = tpls.map((t) => {
       const total = S.money() && t.fin ? EOS.sum(t.fin.quote, (x) => x.qty * x.price) : 0;
       return { v: t.id, l: `${t.name}${total ? `（${nt(total)}）` : ''}` };
     });
     UI.modal('新增活動', `<div class="grid2">
       <div class="full">${UI.mf('tpl', '從哪個方案開始', {
-    t: 'select', opts: [...tplOpts, { v: '', l: '空白活動（自己填）' }], v: (tpls[0] || {}).id || '', noBlank: true, hint: '會自動帶入需求單欄位、物資清單、流程表、報價、成本和 8 階段跟期工作',
+    t: 'select', opts: [...tplOpts, { v: '', l: '空白活動（自己填）' }], v: preTpl.id || '', noBlank: true, hint: '會自動帶入需求單欄位、物資清單、流程表、報價、成本和 8 階段跟期工作',
   })}</div>
-      ${UI.mf('title', '活動名稱', { req: true, ph: '例如：林小恩 抓周派對' })}
-      ${UI.mf('date', '活動日期', { t: 'date', v: el.dataset.date || EOS.addDays(EOS.today(), 30), req: true })}
+      ${UI.mf('title', '活動名稱', { req: true, ph: '例如：林小恩 抓周派對', v: pc ? `${pc.name} ${pc.wantType || ''}`.trim() : '' })}
+      ${UI.mf('date', '活動日期', { t: 'date', v: el.dataset.date || (pc && pc.wantDate) || EOS.addDays(EOS.today(), 30), req: true })}
       ${UI.mf('client', '客戶', { t: 'select', v: pre, opts: [{ v: '__new', l: '＋ 新客戶（填下面兩格）' }, ...clients.map((c) => ({ v: c.id, l: c.name }))], ph: '（之後再選）' })}
       ${UI.mf('status', '狀態', { t: 'select', v: 'inquiry', opts: EOS.STATUS.map((s) => ({ v: s.k, l: s.name })), noBlank: true })}
       ${UI.mf('newName', '新客戶名稱', { ph: '選「＋ 新客戶」才要填' })}${UI.mf('newPhone', '新客戶電話', { t: 'tel' })}
-      ${UI.mf('venue', '地點', { v: '本館', ph: '本館／外場地點' })}${UI.mf('pmId', '負責 PM', { t: 'select', v: S.me.id, opts: staff.map((s) => ({ v: s.id, l: s.name })) })}
-      ${UI.mf('adults', '大人', { t: 'number', v: '' })}${UI.mf('kids', '小孩', { t: 'number', v: '' })}
-    </div>`, {
+      ${UI.mf('venue', '地點', { v: (pc && pc.wantVenue) || '本館', ph: '本館／外場地點' })}${UI.mf('pmId', '負責 PM', { t: 'select', v: S.me.id, opts: staff.map((s) => ({ v: s.id, l: s.name })) })}
+      ${UI.mf('adults', '大人', { t: 'number', v: (pc && pc.wantAdults) || '' })}${UI.mf('kids', '小孩', { t: 'number', v: (pc && pc.wantKids) || '' })}
+    </div>${pc && EOS.needsText(pc) ? `<p class="muted small">會一起帶入他要的設備與服務：${esc(EOS.needsText(pc))}</p>` : ''}`, {
       ok: '建立活動',
       wide: true,
       onSubmit: async (f) => {
@@ -91,21 +93,33 @@
           });
           clientId = c.id;
         }
-        const tpl = S.get('templates', f.tpl) || {
-          id: '', name: f.title, type: '其他', lead: 30, form: EOS.BASE_FORM, supplies: [], rundown: [], crewRoles: [], fin: { quote: [], costs: [] },
-        };
-        const ev = EOS.fromTemplate(tpl, {
-          title: f.title, date: f.date, clientId, status: f.status, venue: f.venue, pmId: f.pmId, adults: EOS.num(f.adults), kids: EOS.num(f.kids),
+        const saved = await UI.makeEvent({
+          tplId: f.tpl, title: f.title, date: f.date, clientId, status: f.status, venue: f.venue, pmId: f.pmId, adults: f.adults, kids: f.kids,
         });
-        const cl = S.get('clients', clientId);
-        if (cl) Object.assign(ev.form, { contact: cl.contact || cl.name, phone: cl.phone || '', source: cl.source || '' });
-        if (!S.money()) delete ev.fin;
-        const saved = await S.save('events', ev);
         UI.toast('活動已建立，跟期工作已經排好');
-        UI.draft = null;
         UI.go(`#/event/${saved.id}`);
       },
     });
+  };
+
+  // 從方案建立一場活動：帶入客戶的聯絡人、電話、來源、要的設備與服務
+  UI.makeEvent = async (o) => {
+    const tpl = S.get('templates', o.tplId) || {
+      id: '', name: o.title, type: o.type || '其他', lead: 30, form: EOS.BASE_FORM, supplies: [], rundown: [], crewRoles: [], fin: { quote: [], costs: [] },
+    };
+    const ev = EOS.fromTemplate(tpl, {
+      title: o.title, date: o.date, clientId: o.clientId || '', status: o.status || 'inquiry', venue: o.venue, pmId: o.pmId || S.me.id, adults: EOS.num(o.adults), kids: EOS.num(o.kids),
+    });
+    const cl = S.get('clients', o.clientId);
+    if (cl) {
+      Object.assign(ev.form, { contact: cl.contact || cl.name, phone: cl.phone || '', source: cl.source || '' });
+      Object.assign(ev, EOS.needsCopy(cl));
+      if (cl.fin && cl.fin.budget && ev.fin) ev.fin.budget = EOS.num(cl.fin.budget);
+    }
+    if (o.notes) ev.notes = o.notes;
+    if (!S.money()) delete ev.fin;
+    UI.draft = null;
+    return S.save('events', ev);
   };
 
   /* ---------- 活動頁 ---------- */
@@ -132,13 +146,58 @@
         <h2>${esc(ev.title || '（未命名活動）')}</h2>
         <p>${UI.typeChip(ev.type)} ${UI.statusChip(ev.status)} <span class="muted">${esc(dateW(ev.date))} ${esc(ev.start || '')}${ev.end ? `–${esc(ev.end)}` : ''}・${esc(ev.venue || '')}</span> ${dday(ev.date)}
         ${ev.clientId ? `・<a href="#/client/${esc(ev.clientId)}">${esc(UI.clientName(ev.clientId))}</a>` : ''}</p>${UI.srcFrom(ev)}</div>
-        <div class="actions"><button class="ghost" data-act="lineCopy">複製到 LINE</button>${ro ? '' : '<button class="ghost" data-act="planLink">給客人的方案頁</button>'}<a class="btn ghost" href="#/print/${esc(ev.id)}" target="_blank" rel="noopener">列印工作單</a></div></div>
+        <div class="actions">${exportMenu(ev, ro)}<button class="ghost" data-act="lineCopy">複製到 LINE</button></div></div>
       <ol class="steps">${steps}</ol>
       <div class="kpis small">${m ? `${UI.kpi('營收', nt(m.revenue), m.discount ? `折扣 ${nt(m.discount)}` : '')}${UI.kpi('成本', nt(m.cost), `物資 ${nt(m.supply)}`)}${UI.kpi('毛利', nt(m.profit), pct(m.margin), m.profit >= 0 ? 'good' : 'bad')}${UI.kpi('收款', nt(m.paid), m.unpaid ? `未收 ${nt(m.unpaid)}` : '已收齊')}` : ''}
         ${UI.kpi('跟期進度', `${ts.done}/${ts.total}`, ts.late ? `<span class="late">逾期 ${ts.late} 件</span>` : `現在：${esc(ph.name)}`)}${UI.kpi('人數', `${EOS.num(ev.adults) + EOS.num(ev.kids)} 人`, `大人 ${EOS.num(ev.adults)}・小孩 ${EOS.num(ev.kids)}`)}</div>
       <nav class="tabs">${tabs.map(([k, l]) => `<a href="#/event/${esc(ev.id)}/${k}" class="${k === tab ? 'on' : ''}">${l}${k === 'photos' && (ev.photos || []).length ? ` <small>${ev.photos.length}</small>` : ''}${k === 'tasks' && ts.late ? ' <small class="late">!</small>' : ''}</a>`).join('')}</nav>
       ${ro ? '<p class="note">你的角色只能檢視活動，不能修改。</p>' : ''}
       <div class="tabbody">${body}</div>`;
+  };
+
+  // 活動頁上方的「匯出／分享」：報價單、合約、線上確認、作品集、方案頁、工作單、複製成新活動
+  function exportMenu(ev, ro) {
+    const id = esc(ev.id);
+    const has = S.money() && EOS.hasQuote(ev);
+    const it = [];
+    if (S.money()) {
+      it.push(has ? `<a href="#/contract/${id}/quote">報價單 PDF</a><a href="#/contract/${id}">合約書 PDF</a>`
+        : `<a class="off" href="#/event/${id}/money">報價單 PDF <small>先到「報價成本」加項目</small></a>`);
+      if (has && !ro && S.mode === 'cloud' && EOS.signOpen(ev)) it.push(`<button type="button" data-act="signLink" data-id="${id}">傳報價給客人線上確認</button>`);
+      it.push('<hr>');
+    }
+    if (S.can('gallery')) it.push(`<button type="button" data-act="evFolio" data-id="${id}">傳作品集給客人看</button>`);
+    if (!ro) it.push('<button type="button" data-act="planLink">給客人的方案頁</button>');
+    it.push(`<a href="#/print/${id}" target="_blank" rel="noopener">列印工作單</a>`);
+    if (!ro) it.push('<hr><button type="button" data-act="dupEvent">複製成新活動 <small>同樣內容，改日期就好</small></button>');
+    return `<details class="menu-dd"><summary class="btn primary">匯出／分享 ▾</summary><div class="dd" role="menu">${it.join('')}</div></details>`;
+  }
+  // 選單：點了裡面的項目、或點外面，就收起來
+  document.addEventListener('click', (e) => {
+    document.querySelectorAll('details.menu-dd[open]').forEach((d) => {
+      if (!d.contains(e.target) || e.target.closest('.dd a, .dd button')) d.removeAttribute('open');
+    });
+  });
+  // 傳作品集給客人：同類型、客人同意公開的照片先挑好（這場的排前面），可以直接產生連結、存 PDF，或到作品集增減
+  UI.acts.evFolio = (el) => {
+    const ev = S.get('events', el.dataset.id);
+    if (!ev || !UI.folioForEvent) return;
+    const r = UI.folioForEvent(ev);
+    if (!r.n) {
+      UI.modal('傳作品集給客人看', `<p>還沒有「${esc(ev.type)}」可以公開的照片（客人同意公開的活動照，或不露臉的佈置、場勘照）。</p><p class="muted small">可以到作品集挑其他類型的照片給他看。</p>
+        <p class="row-actions"><a class="btn primary" href="#/portfolio" data-close>到作品集挑照片</a></p>`, { cancel: '關閉' });
+      return;
+    }
+    const { form, close } = UI.modal('傳作品集給客人看', `<p>已經幫你挑好 <b>${r.n}</b> 張「${esc(ev.type)}」的照片${r.mine ? `（這場 ${r.mine} 張排前面）` : ''}，只放客人同意公開的${r.to ? `，給：<b>${esc(r.to)}</b>` : ''}。</p>
+      ${r.online < r.n ? `<p class="note small">其中 ${r.n - r.online} 張是示範圖或只存在這台裝置，線上連結放不了，存成 PDF 可以。</p>` : ''}
+      <div class="row-actions"><button type="button" class="primary" data-fx="link">產生連結傳給客人</button><button type="button" data-fx="pdf">存成 PDF</button><button type="button" class="ghost" data-fx="edit">到作品集增減照片</button></div>
+      <p class="muted small">連結：客人不用登入，點愛心挑喜歡的，挑好會用 LINE 傳給我們。PDF：排好版，印表機選「另存為 PDF」。</p>`, { cancel: '關閉' });
+    const err = form.querySelector('.err');
+    form.querySelector('[data-fx=link]').addEventListener('click', async () => {
+      try { await UI.acts.folioLink(); } catch (ex) { err.hidden = false; err.textContent = ex.message; }
+    });
+    form.querySelector('[data-fx=pdf]').addEventListener('click', () => { close(); UI.go('#/folioprint'); });
+    form.querySelector('[data-fx=edit]').addEventListener('click', () => { close(); UI.go('#/portfolio'); });
   };
 
   // 肖像權：客人同不同意照片公開（照片牆、方案頁只放可以公開的）
@@ -158,6 +217,7 @@
       ${UI.ff(ev, 'pmId', '負責 PM', { t: 'select', opts: staff, ro })}${consentField(ev, ro)}
       <div class="full">${UI.ff(ev, 'staffIds', '工作人員', { t: 'multi', opts: staff, ro })}</div>
       <div class="full">${UI.ff(ev, 'notes', '備註', { t: 'textarea', ro })}</div></div>
+      <p class="small">設備與服務：${EOS.needsText(ev) ? `<b>${esc(EOS.needsText(ev))}</b>` : '<span class="muted">還沒填</span>'} <a href="#/event/${esc(ev.id)}/form">${ro ? '看' : '勾選、注記'} →</a></p>
       ${ro ? '' : `<p class="row-actions"><button class="ghost" data-act="dupEvent">複製成新活動</button>${S.canDelete('events') ? '<button class="danger ghost" data-act="delEvent">刪除活動</button>' : ''}</p>`}
       <p class="muted small">日期改了以後，到「跟期」按「依新日期重排」就會重新排期限。</p></section>
       ${UI.surveyBlock ? UI.surveyBlock(ev, ro) : ''}`;
@@ -179,7 +239,8 @@
       <div class="grid2">${def.map((fd) => UI.formField(ev, fd, ro)).join('')}
       ${S.money() ? UI.ff(ev, 'fin.budget', '客戶預算（元）', { t: 'number', ro }) : ''}</div>
       ${ev.formBy === 'client' ? `<p class="note small">客人在 ${esc(UI.stamp(ev.formAt))} 用問卷連結填過。這裡改的答案會蓋掉客人填的。</p>` : ''}
-      ${ro ? '' : `<p class="row-actions"><button class="ghost" data-act="formEdit">調整欄位</button>${S.mode === 'cloud' && EOS.formOpen(ev) ? `<button class="ghost" data-act="formLink" data-id="${esc(ev.id)}">傳問卷給客人填</button>` : ''}</p>`}</section>`;
+      ${ro ? '' : `<p class="row-actions"><button class="ghost" data-act="formEdit">調整欄位</button>${S.mode === 'cloud' && EOS.formOpen(ev) ? `<button class="ghost" data-act="formLink" data-id="${esc(ev.id)}">傳問卷給客人填</button>` : ''}</p>`}</section>
+      <section class="card"><h3>設備與服務需求 <small class="muted">（勾要的，旁邊寫數量、規格；列印工作單、複製到 LINE 都會帶出來）</small></h3>${UI.needsField(ev, ro)}</section>`;
   }
   UI.acts.formEdit = () => { formEdit = true; UI.render(); };
   UI.acts.formEditDone = () => {
@@ -562,7 +623,8 @@
     return `<div class="printdoc"><p class="noprint"><button class="primary" data-act="print">列印／存成 PDF</button> <a href="#/event/${esc(ev.id)}">← 回活動</a></p>
       <h1>${esc(ev.title)}</h1><p>${esc(dateW(ev.date))} ${esc(ev.start || '')}${ev.end ? `–${esc(ev.end)}` : ''}｜${esc(ev.venue || '')} ${esc(ev.address || '')}｜${esc(ev.type)}｜大人 ${EOS.num(ev.adults)}、小孩 ${EOS.num(ev.kids)}｜客戶：${esc(UI.clientName(ev.clientId) || (ev.form && ev.form.contact) || '')} ${esc((ev.form && ev.form.phone) || '')}</p>
       <p>PM：${esc(UI.staffName(ev.pmId))}｜工作人員：${team.map((s) => `${esc(s.name)} ${esc(s.phone || '')}`).join('、')}｜照片：${esc(EOS.consentOf(ev.consent).name)}</p>
-      <h2>需求單</h2><table class="tbl">${def.map((fd) => `<tr><th>${esc(fd.label)}</th><td>${esc(UI.formValue((ev.form || {})[fd.k]))}</td></tr>`).join('')}</table>
+      <h2>需求單</h2><table class="tbl">${def.map((fd) => `<tr><th>${esc(fd.label)}</th><td>${esc(UI.formValue((ev.form || {})[fd.k]))}</td></tr>`).join('')}
+      <tr><th>設備與服務</th><td>${esc(EOS.needsText(ev) || '—')}</td></tr></table>
       <h2>流程表</h2><table class="tbl"><tr><th>時間</th><th>內容</th><th>負責</th><th>備註</th></tr>${(ev.rundown || []).map((r) => `<tr><td>${esc(r.t)}</td><td>${esc(r.what)}</td><td>${esc(r.who)}</td><td>${esc(r.note)}</td></tr>`).join('')}</table>
       <h2>廠商</h2><table class="tbl"><tr><th>服務</th><th>廠商</th><th>電話</th><th>狀態</th><th>備註</th></tr>${(ev.crew || []).map((c) => { const v = S.get('vendors', c.vendorId) || {}; return `<tr><td>${esc(c.role)}</td><td>${esc(v.name || '')}</td><td>${esc(v.phone || '')}</td><td>${esc(c.status)}</td><td>${esc(c.note)}</td></tr>`; }).join('')}</table>
       <h2>物資打包清單</h2><table class="tbl"><tr><th>☐</th><th>物資</th><th>數量</th><th>類型</th><th>歸還</th></tr>${(ev.supplies || []).map((l) => { const s = UI.supply(l.sid) || {}; return `<tr><td>${l.packed ? '☑' : '☐'}</td><td>${esc(s.name || '')}</td><td>${EOS.num(l.qty)} ${esc(s.unit || '')}</td><td>${esc(s.kind || '')}</td><td>${s.kind === '重複使用' ? '☐' : ''}</td></tr>`; }).join('')}</table>

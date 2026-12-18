@@ -1088,7 +1088,26 @@
     return out;
   }
 
+  /* ---------- 客人的設備與服務需求（新增客戶、活動的需求單都用） ---------- */
+  // r.needs：勾了哪些（陣列）；r.needNote：每一項的注記，例如 { 麥克風: '2 支無線' }。有寫注記的也算要。
+  const NEEDS = ['投影機', '布幕', '麥克風', '音響喇叭', '桌椅', '帳篷／遮陽', '主持人', '攝影', '錄影', '氣球佈置', '背板／拍照區', '餐點／外燴', '蛋糕甜點', '停車位', '嬰兒車／無障礙', '其他'];
+  function needsOf(r) {
+    const on = Array.isArray(r && r.needs) ? r.needs.map((x) => String(x).trim()).filter(Boolean) : [];
+    const note = r && r.needNote && typeof r.needNote === 'object' && !Array.isArray(r.needNote) ? r.needNote : {};
+    const noted = Object.keys(note).filter((k) => String(note[k] == null ? '' : note[k]).trim());
+    const idx = (k) => { const i = NEEDS.indexOf(k); return i < 0 ? NEEDS.length - 1 : i; };
+    return [...new Set([...on, ...noted])].sort((a, b) => idx(a) - idx(b))
+      .map((k) => ({ k, n: String(note[k] == null ? '' : note[k]).trim() }));
+  }
+  const needsText = (r) => needsOf(r).map((x) => (x.k === '其他' && x.n ? x.n : x.n ? `${x.k}（${x.n}）` : x.k)).join('、');
+  // 客戶 → 活動：帶過去的需求（客戶頁「幫他開新活動」、新增客戶時順便開的洽詢）
+  const needsCopy = (r) => {
+    const list = needsOf(r);
+    return { needs: list.map((x) => x.k), needNote: Object.fromEntries(list.filter((x) => x.n).map((x) => [x.k, x.n])) };
+  };
+
   Object.assign(EOS, {
+    NEEDS, needsOf, needsText, needsCopy,
     DEPOSIT, BALANCE_NOTE, payRule,
     ROLES, MODULES, defaultPerms, normPerms, roleOf, level, can, seesMoney, seesPriv, COLS, COL_NAMES, canRead, canWrite, canDelete, redact, mergeWrite,
     LINES, TYPES, typeLine, STATUS, statusOf, COUNTED, counted, PHASES, TASK_TAB, VENDOR_CATS, vcat, PRICE_REF, CREW_STATUS,

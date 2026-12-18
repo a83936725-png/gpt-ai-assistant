@@ -302,7 +302,9 @@ export function createEventRouter({
       });
       return;
     }
-    const staff = (await all('staff')).filter((s) => s.active !== false).map((s) => ({ id: s.id, name: s.name, title: s.title || EOS.roleOf(s.role).name }));
+    const staff = (await all('staff')).filter((s) => s.active !== false).map((s) => ({
+      id: s.id, name: s.name, title: s.title || EOS.roleOf(s.role).name, ...(s.demo ? { demo: true } : {}),
+    }));
     res.json({
       ok: true, ready: true, company: meta.company, staff, photos: blobToken ? 'blob' : 'db', ai: aiOn,
     });

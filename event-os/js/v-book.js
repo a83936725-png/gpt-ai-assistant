@@ -36,7 +36,7 @@
     const staff = (x.staffIds || []).map(UI.staffName).filter(Boolean).join('、');
     return `<tr><td class="nowrap"><b>${esc(UI.md(x.date))}</b>（${EOS.weekday(x.date)}）<br><small>${esc(when(x))}</small></td>
         <td>${c ? `<a href="#/client/${esc(c.id)}"><b>${esc(c.name)}</b></a>${c.phone ? `<br><small><a href="tel:${esc(tel(c.phone))}">${esc(c.phone)}</a></small>` : ''}` : `<b>${esc(String(x.title || '').split('・')[0])}</b>`}</td>
-        <td>${UI.chip(x.kind || '諮詢', kindColor(x.kind))}${x.note ? `<br><small class="muted">${esc(x.note)}</small>` : ''}</td>
+        <td>${UI.chip(x.kind || '諮詢', kindColor(x.kind))}${UI.demoTag(x)}${x.note ? `<br><small class="muted">${esc(x.note)}</small>` : ''}</td>
         <td><small>${esc(staff || '—')}</small></td><td>${statusChip(x.status)}</td>
         <td class="nowrap acts">${canEdit ? quick(x) : ''}<button class="ghost small" data-act="editBooking" data-id="${esc(x.id)}">${canEdit ? '改' : '看'}</button></td></tr>`;
   }).join('')}</tbody></table></div>`;
@@ -50,7 +50,7 @@
       const c = S.get('clients', x.clientId);
       const name = c ? `<a href="#/client/${esc(c.id)}"><b>${esc(c.name)}</b></a>` : `<b>${esc(String(x.title || '').split('・')[0])}</b>`;
       return `<li><div><b>${esc(UI.md(x.date))}</b>（${EOS.weekday(x.date)}）<small>${esc(when(x))}</small></div>
-        <div>${name} ${UI.chip(x.kind || '諮詢', kindColor(x.kind))}${c && c.phone ? ` <small><a href="tel:${esc(tel(c.phone))}">${esc(c.phone)}</a></small>` : ''}</div>
+        <div>${name} ${UI.chip(x.kind || '諮詢', kindColor(x.kind))}${UI.demoTag(x)}${c && c.phone ? ` <small><a href="tel:${esc(tel(c.phone))}">${esc(c.phone)}</a></small>` : ''}</div>
         <div class="acts">${canEdit ? quick(x) : ''}<button class="ghost small" data-act="editBooking" data-id="${esc(x.id)}">${canEdit ? '改' : '看'}</button></div></li>`;
     }).join('')}</ul>`;
   }

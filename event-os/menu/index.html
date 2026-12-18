@@ -36,6 +36,10 @@ main { max-width: 1040px; margin: 0 auto; padding: 40px 20px 64px; }
     box.innerHTML = EOS.menuHtml(x, { ask: x.line ? (it) => EOS.menuAsk(x, it) : null });
     document.title = `${x.title}${x.co ? `｜${x.co}` : ''}`;
     if (location.hash.length > 1) { const el = document.getElementById(decodeURIComponent(location.hash.slice(1))); if (el) el.scrollIntoView(); }
+    // 「看作品集」：打開作品集頁（照片、愛心挑選、用 LINE 告訴我們）
+    EOS.menuFolioLinks(box, x, '../folio/').catch(() => {
+      box.querySelectorAll('.mn-works').forEach((el) => { el.hidden = true; });
+    });
   } catch (e) {
     box.innerHTML = '<div class="err-page"><h1>價目表暫時打不開</h1><p>請稍後再試，或直接跟我們聯絡。</p></div>';
   }

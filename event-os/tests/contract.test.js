@@ -15,7 +15,9 @@ import { MemoryStore } from '../../mom-api/store.js';
 
 const EOS = loadCore();
 // 畫面（share.js）是瀏覽器用的，另外載入
-const ctx = vm.createContext({ console, URL, TextEncoder, TextDecoder });
+const ctx = vm.createContext({
+  console, URL, TextEncoder, TextDecoder, Buffer,
+});
 ctx.globalThis = ctx;
 ['core.js', 'seed.js', 'share.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(process.cwd(), 'event-os/js', f), 'utf8'), ctx, { filename: f }));
 const VIEW = ctx.EOS;
@@ -294,6 +296,68 @@ describe('方案價目表（公開）', () => {
     expect(d.line).toBe('');
     expect(d.title).toBe('活動方案與價格');
     expect(VIEW.menuHtml(d)).toMatch(/價格請洽詢[\s\S]*NT\$ 6,800/);
+    expect(VIEW.menuHtml(d)).not.toMatch(/看作品集/);
+  });
+
+  const img = (n) => `/event-os/api/img/${String(n).padStart(32, 'a')}`;
+  const works = () => [
+    {
+      id: 'e1', type: '抓周', title: '王家小寶 抓周', date: '2026-11-01', consent: 'public',
+      photos: [{ id: 'p1', url: img(1), kind: '佈置', cap: '王家小寶的氣球' }, { id: 'p2', url: img(2), kind: '活動' }, { id: 'p3', url: img(3), kind: '參考' }, { id: 'p4', url: 'data:image/png;base64,AAAA', kind: '佈置' }],
+    },
+    {
+      id: 'e2', type: '抓周', title: '李家 抓周', date: '2026-12-05', consent: 'noface', photos: [{ id: 'p5', url: img(5), kind: '佈置' }, { id: 'p6', url: img(6), kind: '活動' }],
+    },
+    {
+      id: 'e3', type: '抓周', title: '陳家 抓周', date: '2026-10-01', consent: 'private', photos: [{ id: 'p7', url: img(7), kind: '佈置' }],
+    },
+    {
+      id: 'e4', type: '求婚', title: '求婚', date: '2026-10-02', consent: 'public', photos: [{ id: 'p8', url: 'https://cdn.example.com/a.jpg', kind: '佈置' }],
+    },
+    {
+      id: 'e5', type: '抓周', title: '取消的', date: '2026-12-10', status: 'cancelled', consent: 'public', photos: [{ id: 'p9', url: img(9), kind: '佈置' }],
+    },
+  ];
+  test('作品集：同類型、客人同意公開的佈置照和活動照，新的在前；分區只寫類型和年月', () => {
+    const events = works();
+    const t = {
+      id: 't1', name: '經典抓周', type: '抓周', menu: { pub: true, price: 8800, inc: '抓周道具\n主持人' },
+    };
+    const db = { templates: [t], events };
+    // 不露臉的只放佈置照；不公開、參考圖、只在裝置上的照片、取消的活動、別的類型都不放
+    expect(EOS.menuWorks(db, t)).toEqual([
+      { u: img(5), c: '佈置', g: '抓周・2026 年 12 月' }, { u: img(1), c: '佈置', g: '抓周・2026 年 11 月' }, { u: img(2), c: '活動', g: '抓周・2026 年 11 月' },
+    ]);
+    const d = EOS.menuData(db);
+    expect(d.items[0].ph).toBe(img(5));
+    expect(JSON.stringify(d)).not.toMatch(/王家|李家|陳家|氣球|e1|e2/);
+    // 自己挑：照挑的順序、去掉重複和不能公開的；不放：沒有
+    expect(EOS.menuWorks(db, { ...t, menu: { works: 'pick', wpick: ['e1:p2', 'e3:p7', 'e1:p2', 'x:y', 'e2:p5'] } }).map((p) => p.u)).toEqual([img(2), img(5)]);
+    expect(EOS.menuWorks(db, { ...t, menu: { works: 'off' } })).toEqual([]);
+    // 自己挑的封面優先；縮圖不重複放封面
+    const own = EOS.menuData({ templates: [{ ...t, menu: { ...t.menu, photo: 'https://cdn.example.com/cover.jpg' } }], events });
+    expect(own.items[0].ph).toBe('https://cdn.example.com/cover.jpg');
+    const html = VIEW.menuHtml(own);
+    expect(html).toMatch(/看作品集（3 張）/);
+    expect(html.match(/data-folio="t1"/g)).toHaveLength(4);
+    expect(VIEW.menuHtml(d).match(/data-folio="t1"/g)).toHaveLength(3);
+  });
+
+  test('作品集連結：打開 folio/ 是同一份照片（依年月分區）和這個方案', async () => {
+    const t = {
+      id: 't1', name: '經典抓周', type: '抓周', hours: 3, menu: { pub: true, price: 8800, inc: '抓周道具\n主持人' },
+    };
+    const d = EOS.menuData({ settings: { company: '小日子活動企劃', phone: '04-1234' }, templates: [t], events: works() });
+    const url = await VIEW.menuFolioUrl(d, d.items[0], '../folio/');
+    expect(url).toMatch(/^\.\.\/folio\/#d=[zj][A-Za-z0-9_-]+$/);
+    const f = await VIEW.folioDecode(url.split('#d=')[1]);
+    expect(f).toMatchObject({
+      v: 2, co: '小日子活動企劃', t: '經典抓周 作品集', sb: '抓周・3 小時', ph: '04-1234',
+    });
+    expect(f.s.map((x) => [x.n, x.it.length])).toEqual([['抓周・2026 年 12 月', 1], ['抓周・2026 年 11 月', 2]]);
+    expect(f.s[0].it[0]).toEqual({ i: '5'.padStart(32, 'a'), c: '佈置' });
+    expect(f.pk).toEqual([{ n: '經典抓周', d: '抓周道具、主持人', p: 8800 }]);
+    expect(VIEW.folioHtml(f)).toMatch(/A1[\s\S]*B2/);
   });
 
   test('不用登入就能看；不給成本、不給沒勾的方案', async () => {
@@ -318,5 +382,25 @@ describe('方案價目表（公開）', () => {
       n: '經典抓周', p: 8800, ty: '抓周', dur: '3 小時', desc: '給客人看的介紹', inc: ['抓周道具 12 樣', '主持人'],
     });
     expect(JSON.stringify(r.data)).not.toMatch(/777|氣球|內部|1234|costs/);
+  });
+
+  test('公開價目表帶作品照片，但不帶活動名稱、客人、照片說明', async () => {
+    const put = (rec) => api.put(`${base}/api/rec/events/${rec.id}`, { rec }, auth(owner));
+    expect((await put({
+      id: 'ev-w1', type: '抓周', title: '王家小寶 抓周', date: '2026-11-08', clientId: 'c-x', consent: 'public', photos: [{ id: 'pw1', url: img(11), kind: '佈置', cap: '王家小寶的氣球' }],
+    })).status).toBe(200);
+    expect((await put({
+      id: 'ev-w2', type: '抓周', title: '陳家 抓周', date: '2026-11-09', consent: 'private', photos: [{ id: 'pw2', url: img(12), kind: '佈置' }],
+    })).status).toBe(200);
+    const r = await api.get(`${base}/api/menu`);
+    expect(r.data.items[0].w).toEqual([{ u: img(11), c: '佈置', g: '抓周・2026 年 11 月' }]);
+    expect(r.data.items[0].ph).toBe(img(11));
+    expect(JSON.stringify(r.data)).not.toMatch(/王家|陳家|c-x|ev-w|pw1/);
+    // 改成不放
+    const tp = (await api.get(`${base}/api/data`, auth(owner))).data.data.templates.find((t) => t.id === 'tp-1');
+    expect((await putT({ ...tp, menu: { ...tp.menu, works: 'off' } })).status).toBe(200);
+    const r2 = await api.get(`${base}/api/menu`);
+    expect(r2.data.items[0].w).toEqual([]);
+    expect(r2.data.items[0].ph).toBe('');
   });
 });

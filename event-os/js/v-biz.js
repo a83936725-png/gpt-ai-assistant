@@ -189,7 +189,8 @@
     const fixed = (s.fin && s.fin.fixed) || [];
     return `<div class="page-head"><div><h2>設定</h2><p class="muted">${S.mode === 'cloud' ? '雲端模式：全公司共用一份資料' : '單機模式：資料只存在這台裝置'}</p></div>
       <div class="actions"><a class="btn" href="#/perms">權限分配</a></div></div>
-      <section class="card"><h3>公司資料</h3><div class="grid2">${UI.ff(s, 'company', '公司名稱', { ro })}${UI.ff(s, 'taxId', '統一編號', { ro })}${UI.ff(s, 'phone', '電話', { ro })}${UI.ff(s, 'address', '地址', { ro })}</div></section>
+      <section class="card"><h3>公司資料</h3><div class="grid2">${UI.ff(s, 'company', '公司名稱', { ro })}${UI.ff(s, 'taxId', '統一編號', { ro })}${UI.ff(s, 'phone', '電話', { ro })}${UI.ff(s, 'address', '地址', { ro })}
+        <div class="full">${UI.ff(s, 'reviewUrl', 'Google 評論連結（客人填完滿意度問卷會看到「到 Google 寫評論」）', { ro, ph: 'https://g.page/r/…/review' })}</div></div></section>
       ${money ? `<section class="card"><h3>每月固定成本 <small class="muted">（月報的淨利、損益兩平用這個算）</small></h3><div class="table-wrap"><table class="tbl edit"><tbody>
         ${fixed.map((x, i) => `<tr><td>${UI.field({ f: `fin.fixed.${i}.name`, v: x.name, ro, label: '' })}</td><td class="n">${UI.field({
     f: `fin.fixed.${i}.amount`, v: x.amount, t: 'number', ro, rr: 1, label: '',

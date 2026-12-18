@@ -13,8 +13,9 @@
  *   POST   /pin           → 改自己的 PIN；POST /staff-pin → 負責人／行政會計幫同事設 PIN（同事要重新登入）
  *   GET    /backup、POST /restore、POST /demo → 只有負責人：備份、還原、載入或清除示範資料
  * 問卷（客人自己填需求單）：
- *   POST   /qlink         → 能改活動的人：產生這場活動的問卷連結 {id, mode:''|'renew'|'off'} → {token}；renew 換新連結（舊的失效）、off 停用
- *   POST   /q/load        → 不用登入：{t} → 題目和已經填的答案（只有這一場的需求單，沒有金額）
+ *   POST   /qlink         → 能改活動的人：產生這場活動的問卷連結 {id, mode:''|'renew'|'off', kind:'form'|'survey'} → {token}；renew 換新連結（舊的失效）、off 停用
+ *                            kind 'form' 是活動前的需求問卷，'survey' 是活動後的滿意度問卷（活動那天以後才能傳）
+ *   POST   /q/load        → 不用登入：{t} → 題目和已經填的答案（只有這一場的問卷，沒有金額）
  *   POST   /q/save        → 不用登入：{t, answers} → 只收這份問卷有的題目、照題目類型整理，記下客人填的時間
  * 總資料庫（匯入的原始檔案；只有看得到金額和個資、而且有「總資料庫」權限的人）：
  *   POST   /sources            → 匯入一個檔案：原檔內容（表格／文字）存起來不能改，裡面的資料自動分類，加進客戶、廠商、物資、員工、活動、行程
@@ -393,79 +394,118 @@ export function createEventRouter({
     res.json({ ok: true });
   });
 
-  /* ---------- 問卷：傳連結給客人自己填需求單 ---------- */
-  // 連結裡的 token：{ e: 活動, k: 這場活動現在的問卷鑰匙（qk）, c: 這次開通的代號, u: 'form' }，30 天。
-  // 重新產生或停用連結就換掉 qk，舊連結立刻失效；拿到連結的人只看得到、改得到這一場的需求單（沒有金額、沒有其他活動）
+  /* ---------- 問卷：傳連結給客人自己填（活動前的需求問卷、活動後的滿意度問卷） ---------- */
+  // 連結裡的 token：{ e: 活動, k: 這場活動現在的問卷鑰匙, c: 這次開通的代號, u: 'form' 或 'survey' }，30 天。
+  // 重新產生或停用連結就換掉鑰匙，舊連結立刻失效；拿到連結的人只看得到、改得到這一場的這份問卷（沒有金額、沒有其他活動）
+  const LINKS = {
+    form: {
+      key: 'qk', open: (ev) => EOS.formOpen(ev), closed: '取消或結案的活動不能傳問卷', gone: '這場活動已經結束或取消，問卷關閉了',
+    },
+    survey: {
+      key: 'sk', open: (ev) => EOS.surveyOpen(ev), closed: '活動那天以後才能傳滿意度問卷（取消的活動不行）', gone: '這場活動取消了，問卷關閉了',
+    },
+  };
   router.post('/qlink', h(async (req, res) => {
     const a = await who(req);
     if (!EOS.can(a.perms, a.viewer, 'events', 2)) throw new HttpError(403, '你沒有修改活動的權限');
     const id = String((req.body && req.body.id) || '');
     const mode = ['renew', 'off'].includes(req.body && req.body.mode) ? req.body.mode : '';
+    const kind = (req.body && req.body.kind) === 'survey' ? 'survey' : 'form';
+    const L = LINKS[kind];
     if (!EOS.ID.test(id)) throw new HttpError(404, '找不到這場活動');
     await limit(`qlink:${a.viewer.id}`, 120, 3600);
     const ev = await locked(async () => {
       const old = await store.hgetJson(col('events'), id);
       if (!old) throw new HttpError(404, '找不到這場活動');
-      if (mode !== 'off' && !EOS.formOpen(old)) throw new HttpError(400, '取消或結案的活動不能傳問卷');
-      if (mode === '' && old.qk) return old; // 已經有連結就沿用（同一把鑰匙，期限重新算 30 天）
-      if (mode === 'off' && !old.qk) return old;
+      if (mode !== 'off' && !L.open(old)) throw new HttpError(400, L.closed);
+      if (mode === '' && old[L.key]) return old; // 已經有連結就沿用（同一把鑰匙，期限重新算 30 天）
+      if (mode === 'off' && !old[L.key]) return old;
       const next = {
-        ...old, qk: mode === 'off' ? '' : crypto.randomBytes(9).toString('base64url'), rev: (old.rev || 0) + 1, updatedAt: now(), updatedBy: a.viewer.id,
+        ...old, [L.key]: mode === 'off' ? '' : crypto.randomBytes(9).toString('base64url'), rev: (old.rev || 0) + 1, updatedAt: now(), updatedBy: a.viewer.id,
       };
+      if (kind === 'survey' && mode !== 'off' && !old.surveySent) next.surveySent = now();
       await store.hsetJson(col('events'), id, next);
       return next;
     });
-    const token = ev.qk ? (await tokens()).issue({
-      e: id, k: ev.qk, c: a.meta.epoch, u: 'form',
+    const token = ev[L.key] ? (await tokens()).issue({
+      e: id, k: ev[L.key], c: a.meta.epoch, u: kind,
     }, FORM_TTL) : '';
     res.json({ ok: true, token, rec: plain(EOS.redact('events', ev, a.perms, a.viewer)) });
   }));
-  // 客人那邊（不用登入）：用連結裡的 token 找到那一場活動
+  // 客人那邊（不用登入）：用連結裡的 token 找到那一場活動和是哪一份問卷
   async function formOf(req) {
     await limit(`q:${bucket(req)}`, 120, 3600);
     const token = String((req.body && req.body.t) || '');
     const gone = () => { throw new HttpError(404, '這個問卷連結已經失效，請跟我們要一次新的連結'); };
     if (!token || token.length > 600) gone();
     const t = (await tokens()).verify(token);
-    if (!t || t.u !== 'form' || !EOS.ID.test(String(t.e || ''))) gone();
+    if (!t || !LINKS[t.u] || !EOS.ID.test(String(t.e || ''))) gone();
+    const L = LINKS[t.u];
     const meta = await store.getJson(META);
     if (!meta || meta.epoch !== t.c) gone();
     const ev = await store.hgetJson(col('events'), t.e);
-    if (!ev || !ev.qk || !safeEqual(ev.qk, String(t.k || ''))) gone();
-    if (!EOS.formOpen(ev)) throw new HttpError(410, '這場活動已經結束或取消，問卷關閉了');
-    return { t, ev, meta };
+    if (!ev || !ev[L.key] || !safeEqual(ev[L.key], String(t.k || ''))) gone();
+    if (!L.open(ev)) throw new HttpError(410, L.gone);
+    return {
+      t, ev, meta, kind: t.u,
+    };
   }
-  // 給客人看的：公司、活動名稱和日期、題目、已經填的答案（不給內部用的題目）
-  function formView(ev, meta) {
-    const def = plain(EOS.clientFormDef(ev));
-    const form = ev.form || {};
+  // 客人的評論連結（設定裡填的，只收 https）
+  async function reviewUrl() {
+    const st = (await store.getJson(SETTINGS)) || {};
+    const u = String(st.reviewUrl || '').trim();
+    return /^https:\/\/[^\s"'<>]{4,500}$/.test(u) ? u : '';
+  }
+  // 給客人看的：公司、活動名稱和日期、題目、已經填的答案（需求問卷不給內部用的題目）
+  async function formView(ev, meta, kind) {
+    const survey = kind === 'survey';
+    const def = plain(survey ? EOS.SURVEY : EOS.clientFormDef(ev));
+    const src = (survey ? ev.survey : ev.form) || {};
     const answers = {};
-    def.forEach((fd) => { if (form[fd.k] !== undefined) answers[fd.k] = form[fd.k]; });
+    def.forEach((fd) => { if (src[fd.k] !== undefined) answers[fd.k] = src[fd.k]; });
     const fields = def.map((fd) => ({
-      k: fd.k, label: fd.label, t: fd.t || 'text', opts: Array.isArray(fd.opts) ? fd.opts : [],
+      k: fd.k, label: fd.label, t: fd.t || 'text', opts: Array.isArray(fd.opts) ? fd.opts : [], req: !!fd.req, hint: fd.hint || '',
     }));
     return {
-      company: meta.company || '', title: ev.title || '', date: ev.date || '', type: ev.type || '', fields, answers, at: ev.formAt || 0,
+      kind, company: meta.company || '', title: ev.title || '', date: ev.date || '', type: ev.type || '', fields, answers, at: (survey ? ev.surveyAt : ev.formAt) || 0, review: survey ? await reviewUrl() : '',
     };
   }
   router.post('/q/load', h(async (req, res) => {
-    const { ev, meta } = await formOf(req);
-    res.json({ ok: true, ...formView(ev, meta) });
+    const { ev, meta, kind } = await formOf(req);
+    res.json({ ok: true, ...(await formView(ev, meta, kind)) });
   }));
   router.post('/q/save', h(async (req, res) => {
-    const { t, meta } = await formOf(req);
+    const { t, meta, kind } = await formOf(req);
+    const L = LINKS[kind];
     await limit(`qs:${t.e}`, 30, 3600);
     const saved = await locked(async () => {
       const old = await store.hgetJson(col('events'), t.e);
-      if (!old || !old.qk || old.qk !== t.k || !EOS.formOpen(old)) throw new HttpError(404, '這個問卷連結已經失效，請跟我們要一次新的連結');
+      if (!old || !old[L.key] || old[L.key] !== t.k || !L.open(old)) throw new HttpError(404, '這個問卷連結已經失效，請跟我們要一次新的連結');
+      const base = {
+        ...old, rev: (old.rev || 0) + 1, updatedAt: now(), updatedBy: 'client',
+      };
+      if (kind === 'survey') {
+        const answers = plain(EOS.cleanAnswers(EOS.SURVEY, req.body && req.body.answers));
+        const survey = { ...(old.survey || {}), ...answers };
+        if (!survey.overall) throw new HttpError(400, '請先點星星，告訴我們整體滿不滿意');
+        // 跟期裡的「客戶回饋」順便打勾
+        const tasks = Array.isArray(old.tasks) ? old.tasks.map((x) => (x && x.title === '客戶回饋' && !x.done ? {
+          ...x, done: true, by: 'client', doneAt: EOS.today(),
+        } : x)) : old.tasks;
+        const next = {
+          ...base, survey, surveyAt: now(), tasks,
+        };
+        await store.hsetJson(col('events'), t.e, next);
+        return next;
+      }
       const answers = plain(EOS.cleanAnswers(EOS.clientFormDef(old), req.body && req.body.answers));
       const next = {
-        ...old, form: { ...(old.form || {}), ...answers }, formAt: now(), formBy: 'client', rev: (old.rev || 0) + 1, updatedAt: now(), updatedBy: 'client',
+        ...base, form: { ...(old.form || {}), ...answers }, formAt: now(), formBy: 'client',
       };
       await store.hsetJson(col('events'), t.e, next);
       return next;
     });
-    res.json({ ok: true, ...formView(saved, meta) });
+    res.json({ ok: true, ...(await formView(saved, meta, kind)) });
   }));
 
   /* ---------- 讀資料 ---------- */

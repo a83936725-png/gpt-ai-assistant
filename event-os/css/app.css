@@ -614,3 +614,35 @@ body.folio-printing #main { background: #E9E4DA; }
   .filters select { flex: 1 1 40%; min-width: 0; }
 }
 .filters .check { white-space: nowrap; }
+
+/* ---------- 滿意度 ---------- */
+.starline { color: #C29A3C; letter-spacing: .08em; font-size: 15px; white-space: nowrap; }
+.sv { border-top: 1px solid var(--line); padding: 14px 0 12px; }
+.card > h3 + .sv, .card > .sv:first-child { border-top: 0; padding-top: 4px; }
+.sv.low { border-left: 3px solid var(--beni); padding-left: 14px; background: linear-gradient(90deg, #FBF1EF, transparent 60%); }
+.sv header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 4px; }
+.sv header .right { margin-left: auto; }
+.sv-score { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.sv-score .starline { font-size: 19px; }
+.sv-dims { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 4px 0; font-size: 12.5px; color: var(--ink2); }
+.sv-dims span { white-space: nowrap; }
+.sv blockquote { margin: 8px 0; padding: 6px 12px; border-left: 2px solid var(--line2); background: var(--tint); font-size: 14px; color: var(--ink2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.sv blockquote small { display: block; color: var(--muted); font-size: 11.5px; letter-spacing: .12em; }
+.sv blockquote.good { border-left-color: var(--matsu); }
+.sv blockquote.better { border-left-color: var(--kin); }
+.sv-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 0; }
+.sv-tags:empty { display: none; }
+.sv-acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
+.sv-acts:empty { display: none; }
+.tbl.sv-avg th { width: 6.5em; font-weight: 500; white-space: nowrap; }
+.tbl.sv-avg td .bar { height: 8px; margin: 0; min-width: 60px; }
+.quotes { list-style: none; margin: 0; padding: 0; }
+.quotes li { padding: 10px 0; border-bottom: 1px dotted var(--line2); }
+.quotes blockquote { margin: 0 0 4px; font: 500 15px/1.8 var(--serif); color: var(--ink); overflow-wrap: anywhere; }
+.quotes blockquote::before { content: "「"; }
+.quotes blockquote::after { content: "」"; }
+@media (max-width: 760px) {
+  .sv.low { padding-left: 10px; }
+  .sv header .right { margin-left: 0; flex: 1 1 100%; }
+  .tbl.sv-avg th { width: 5.5em; }
+}

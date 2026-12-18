@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#F5F2EB">
-<title>活動需求問卷</title>
+<title>活動問卷</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='8' fill='%23B9533A'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -44,6 +44,24 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--ai); outlin
 .opts span { display: inline-block; border: 1px solid var(--line2); border-radius: 3px; padding: 7px 14px; background: #fff; font-size: 15px; }
 .opts input:checked + span { background: var(--ai); border-color: var(--ai); color: #fff; }
 .opts input:focus-visible + span { outline: 2px solid var(--ai); outline-offset: 2px; }
+.q .req { color: var(--shu); margin-left: 4px; }
+.q .hint { display: block; margin: -4px 0 8px; color: var(--muted); font-size: 13px; }
+.stars { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.stars label { position: relative; cursor: pointer; }
+.stars input { position: absolute; opacity: 0; pointer-events: none; }
+.stars label span { display: block; font-size: 34px; line-height: 1; color: var(--line2); padding: 2px 3px; transition: color .1s; }
+.stars label.lit span { color: #D9A441; }
+.stars input:focus-visible + span { outline: 2px solid var(--ai); outline-offset: 1px; border-radius: 3px; }
+.stars .word { margin-left: 10px; font-size: 14px; color: var(--ink2); min-width: 5em; }
+.q.small-stars .stars label span { font-size: 28px; }
+.nps { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); gap: 4px; }
+.nps label { position: relative; cursor: pointer; }
+.nps input { position: absolute; opacity: 0; pointer-events: none; }
+.nps span { display: block; text-align: center; border: 1px solid var(--line2); border-radius: 3px; padding: 8px 0; background: #fff; font-size: 15px; font-variant-numeric: tabular-nums; }
+.nps input:checked + span { background: var(--ai); border-color: var(--ai); color: #fff; }
+.nps input:focus-visible + span { outline: 2px solid var(--ai); outline-offset: 2px; }
+.nps-ends { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+.review { display: inline-block; margin-top: 6px; padding: 11px 26px; border: 1px solid var(--shu); color: var(--shu); border-radius: 3px; text-decoration: none; letter-spacing: .1em; }
 .actions { margin-top: 24px; text-align: center; }
 button { font: inherit; font-size: 16px; letter-spacing: .12em; border: 1px solid var(--ai); background: var(--ai); color: #fff; border-radius: 3px; padding: 12px 36px; cursor: pointer; }
 button.ghost { background: var(--card); color: var(--ink); border-color: var(--line2); }
@@ -81,7 +99,7 @@ footer { margin-top: 28px; font-size: 12px; color: var(--muted); text-align: cen
   const el = (tag, attrs, ...kids) => {
     const n = document.createElement(tag);
     Object.entries(attrs || {}).forEach(([k, v]) => { if (v === true) n.setAttribute(k, ''); else if (v !== false && v != null) n.setAttribute(k, v); });
-    kids.flat().forEach((k) => { if (k != null && k !== false) n.append(k.nodeType ? k : document.createTextNode(String(k))); });
+    kids.flat(Infinity).forEach((k) => { if (k != null && k !== false) n.append(k.nodeType ? k : document.createTextNode(String(k))); });
     return n;
   };
   const md = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d || '') ? `${Number(d.slice(0, 4))} 年 ${Number(d.slice(5, 7))} 月 ${Number(d.slice(8, 10))} 日（${'日一二三四五六'[new Date(`${d}T00:00:00Z`).getUTCDay()]}）` : '');
@@ -96,13 +114,43 @@ footer { margin-top: 28px; font-size: 12px; color: var(--muted); text-align: cen
     if (!r.ok) { const e = new Error((data && data.error) || '連線失敗，請稍後再試'); e.status = r.status; throw e; }
     return data;
   }
-  const head = (d) => el('header', null, el('p', { class: 'co' }, d.company || '活動企劃'), el('p', { class: 'kicker' }, '活動需求問卷'),
+  const WORDS = ['', '很不滿意', '不滿意', '普通', '滿意', '非常滿意'];
+  const isSurvey = (d) => d.kind === 'survey';
+  const kicker = (d) => (isSurvey(d) ? '活動滿意度問卷' : '活動需求問卷');
+  const head = (d) => el('header', null, el('p', { class: 'co' }, d.company || '活動企劃'), el('p', { class: 'kicker' }, kicker(d)),
     el('h1', null, d.title || '活動'), d.date ? el('p', { class: 'when' }, md(d.date)) : null);
+  const starsText = (n) => (n >= 1 && n <= 5 ? `${'★'.repeat(n)}${'☆'.repeat(5 - n)}（${WORDS[n]}）` : '');
 
   // 一題
   function field(f, v) {
     const id = `q_${f.k}`;
-    const wrap = el('div', { class: 'q', 'data-k': f.k, 'data-t': f.t });
+    const wrap = el('div', { class: `q${f.t === 'stars' && !f.req ? ' small-stars' : ''}`, 'data-k': f.k, 'data-t': f.t, 'data-req': f.req ? '1' : null });
+    const lab = (tag, attrs) => el(tag, attrs, f.label, f.req ? el('span', { class: 'req', 'aria-hidden': 'true' }, '*') : null);
+    if (f.t === 'stars') {
+      const word = el('span', { class: 'word', 'aria-hidden': 'true' });
+      const group = el('div', { class: 'stars', role: 'radiogroup', 'aria-label': f.label }, [1, 2, 3, 4, 5].map((n) => el('label', { title: WORDS[n] },
+        el('input', {
+          type: 'radio', name: id, value: String(n), checked: Number(v) === n, 'aria-label': `${n} 顆星，${WORDS[n]}`,
+        }), el('span', { 'aria-hidden': 'true' }, '★'))), word);
+      const paint = () => {
+        const cur = Number((group.querySelector('input:checked') || {}).value || 0);
+        group.querySelectorAll('label').forEach((l, i) => l.classList.toggle('lit', i < cur));
+        word.textContent = WORDS[cur] || '';
+      };
+      group.addEventListener('change', paint);
+      paint();
+      wrap.append(lab('div', { class: 'lab' }), group);
+      return wrap;
+    }
+    if (f.t === 'nps') {
+      wrap.append(lab('div', { class: 'lab' }), f.hint ? el('span', { class: 'hint' }, f.hint) : null,
+        el('div', { class: 'nps', role: 'radiogroup', 'aria-label': f.label }, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => el('label', null,
+          el('input', {
+            type: 'radio', name: id, value: String(n), checked: v !== '' && v != null && Number(v) === n,
+          }), el('span', null, String(n))))),
+        el('div', { class: 'nps-ends', 'aria-hidden': 'true' }, el('span', null, '完全不會'), el('span', null, '一定會')));
+      return wrap;
+    }
     const choices = (opts, multi, cur) => el('div', { class: 'opts', role: multi ? 'group' : 'radiogroup', 'aria-label': f.label }, opts.map((o) => el('label', null,
       el('input', {
         type: multi ? 'checkbox' : 'radio', name: id, value: o, checked: multi ? (Array.isArray(cur) && cur.includes(o)) : cur === o,
@@ -139,13 +187,21 @@ footer { margin-top: 28px; font-size: 12px; color: var(--muted); text-align: cen
     });
     return out;
   }
+  const answerText = (f, v) => (f.t === 'stars' ? starsText(Number(v)) : f.t === 'nps' && v !== '' && v != null ? `${v} 分` : shown(v));
   function done(d) {
     try { localStorage.removeItem(draftKey); } catch (e) { /* 沒關係 */ }
-    const rows = d.fields.filter((f) => shown(d.answers[f.k]).trim());
+    const rows = d.fields.filter((f) => answerText(f, d.answers[f.k]).trim());
     const again = el('button', { type: 'button', class: 'ghost' }, '修改答案');
     again.addEventListener('click', () => show(d));
-    box.replaceChildren(head(d), el('div', { class: 'done' }, el('h2', null, '謝謝，已經收到了！'), el('p', null, '我們看過後會跟您聯絡確認細節。之後想改，再打開這個連結就可以修改。')),
-      rows.length ? el('dl', { class: 'sum' }, rows.map((f) => [el('dt', null, f.label), el('dd', null, shown(d.answers[f.k]))])) : null,
+    const survey = isSurvey(d);
+    const thanks = survey
+      ? el('div', { class: 'done' }, el('h2', null, '謝謝您的回饋！'), el('p', null, '每一則意見我們都會認真看，也會用來把下一場活動做得更好。之後想補充，再打開這個連結就可以修改。'),
+        d.review ? el('p', null, '如果方便，也歡迎到 Google 留下評論，讓更多家庭認識我們：', el('br'), el('a', {
+          class: 'review', href: d.review, target: '_blank', rel: 'noopener noreferrer',
+        }, '到 Google 寫評論')) : null)
+      : el('div', { class: 'done' }, el('h2', null, '謝謝，已經收到了！'), el('p', null, '我們看過後會跟您聯絡確認細節。之後想改，再打開這個連結就可以修改。'));
+    box.replaceChildren(head(d), thanks,
+      rows.length ? el('dl', { class: 'sum' }, rows.map((f) => [el('dt', null, f.label), el('dd', null, answerText(f, d.answers[f.k]))])) : null,
       el('p', { class: 'actions' }, again));
     window.scrollTo(0, 0);
   }
@@ -157,9 +213,18 @@ footer { margin-top: 28px; font-size: 12px; color: var(--muted); text-align: cen
     const msg = el('p', { class: 'msg', role: 'status', 'aria-live': 'polite' });
     const btn = el('button', { type: 'submit' }, d.at ? '更新答案' : '送出');
     form.append(el('p', { class: 'actions' }, btn), msg);
-    form.addEventListener('input', () => { try { localStorage.setItem(draftKey, JSON.stringify(collect(form))); } catch (e) { /* 存不了就算了 */ } });
+    form.addEventListener('input', () => {
+      if (msg.classList.contains('err')) { msg.className = 'msg'; msg.textContent = ''; }
+      try { localStorage.setItem(draftKey, JSON.stringify(collect(form))); } catch (e) { /* 存不了就算了 */ }
+    });
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
+      const need = [...form.querySelectorAll('.q[data-req]')].find((q) => !q.querySelector('input:checked') && !(q.querySelector('input:not([type=radio]):not([type=checkbox]),textarea,select') || {}).value);
+      if (need) {
+        msg.className = 'msg err'; msg.textContent = `請先回答「${need.querySelector('.lab, label').firstChild.textContent}」`;
+        need.scrollIntoView({ block: 'center' });
+        return;
+      }
       btn.disabled = true; msg.className = 'msg'; msg.textContent = '送出中…';
       try {
         done(await call('save', { answers: collect(form) }));
@@ -167,8 +232,11 @@ footer { margin-top: 28px; font-size: 12px; color: var(--muted); text-align: cen
         msg.className = 'msg err'; msg.textContent = ex.message;
       } finally { btn.disabled = false; }
     });
-    box.replaceChildren(head(d), el('p', { class: 'lead' }, d.at ? '您之前填過了，可以直接修改後按「更新答案」。' : '麻煩花幾分鐘告訴我們您的想法，不確定的可以先空著，之後我們會再跟您確認。'), form);
-    document.title = `${d.title || '活動'}｜活動需求問卷`;
+    const lead = d.at ? '您之前填過了，可以直接修改後按「更新答案」。'
+      : isSurvey(d) ? '謝謝您讓我們參與這場活動！花一分鐘告訴我們您的感受，點星星就可以，其他的想寫再寫。'
+        : '麻煩花幾分鐘告訴我們您的想法，不確定的可以先空著，之後我們會再跟您確認。';
+    box.replaceChildren(head(d), el('p', { class: 'lead' }, lead), form);
+    document.title = `${d.title || '活動'}｜${kicker(d)}`;
   }
   if (!token) { fail('打不開這份問卷', '這個連結不完整，請跟我們要一次新的連結。'); return; }
   call('load', {}).then(show).catch((e) => fail('打不開這份問卷', e.status ? e.message : '連線失敗，請確認網路後重新整理。'));

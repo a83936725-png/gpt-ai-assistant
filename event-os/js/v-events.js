@@ -159,7 +159,8 @@
       <div class="full">${UI.ff(ev, 'staffIds', '工作人員', { t: 'multi', opts: staff, ro })}</div>
       <div class="full">${UI.ff(ev, 'notes', '備註', { t: 'textarea', ro })}</div></div>
       ${ro ? '' : `<p class="row-actions"><button class="ghost" data-act="dupEvent">複製成新活動</button>${S.canDelete('events') ? '<button class="danger ghost" data-act="delEvent">刪除活動</button>' : ''}</p>`}
-      <p class="muted small">日期改了以後，到「跟期」按「依新日期重排」就會重新排期限。</p></section>`;
+      <p class="muted small">日期改了以後，到「跟期」按「依新日期重排」就會重新排期限。</p></section>
+      ${UI.surveyBlock ? UI.surveyBlock(ev, ro) : ''}`;
   }
 
   let formEdit = false; // 需求單：調整欄位模式

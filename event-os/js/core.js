@@ -623,10 +623,90 @@
       else if (fd.t === 'yesno') out[fd.k] = ['是', '否'].includes(s) ? s : '';
       else if (fd.t === 'select') out[fd.k] = !s || !opts.length || opts.includes(s) ? s.slice(0, 200) : '';
       else if (fd.t === 'multi') out[fd.k] = [...new Set((Array.isArray(v) ? v : []).map(String))].filter((x) => opts.includes(x)).slice(0, 40);
-      else out[fd.k] = s.slice(0, 300);
+      else if (fd.t === 'stars' || fd.t === 'nps') {
+        const n = Number(s);
+        const [lo, hi] = fd.t === 'stars' ? [1, 5] : [0, 10];
+        out[fd.k] = s !== '' && Number.isInteger(n) && n >= lo && n <= hi ? n : '';
+      } else out[fd.k] = s.slice(0, 300);
     });
     return out;
   }
+
+  /* ---------- 滿意度問卷（活動結束後傳給客人） ---------- */
+  // 照片要不要公開：客人的回答對到活動的「照片能不能公開」
+  const SURVEY_PHOTO = [
+    { o: '可以，照片都可以公開', c: 'public' },
+    { o: '可以，但只放沒拍到臉的', c: 'noface' },
+    { o: '不要公開', c: 'private' },
+  ];
+  const SURVEY_NEXT = ['生日派對', '抓周／收涎', '親子聚會', '求婚／周年紀念', '公司活動', '場地租借', '暫時沒有'];
+  const SURVEY = [
+    {
+      k: 'overall', label: '整體來說，這次活動您滿意嗎？', t: 'stars', req: true,
+    },
+    { k: 'decor', label: '佈置', t: 'stars' },
+    { k: 'flow', label: '活動流程、主持', t: 'stars' },
+    { k: 'service', label: '溝通和服務', t: 'stars' },
+    { k: 'value', label: '價格划算', t: 'stars' },
+    {
+      k: 'nps', label: '您會推薦我們給親友嗎？', t: 'nps', hint: '0 是完全不會，10 是一定會',
+    },
+    { k: 'like', label: '最喜歡的地方', t: 'textarea' },
+    { k: 'better', label: '我們可以做得更好的地方', t: 'textarea' },
+    { k: 'share', label: '您的意見可以（不寫全名）放在我們的網站或社群嗎？', t: 'yesno' },
+    {
+      k: 'photo', label: '這次活動的照片可以讓我們公開當作品嗎？', t: 'select', opts: SURVEY_PHOTO.map((x) => x.o),
+    },
+    {
+      k: 'next', label: '之後還想辦什麼活動嗎？', t: 'multi', opts: SURVEY_NEXT,
+    },
+    { k: 'nextWhen', label: '大概什麼時候？', t: 'text' },
+  ];
+  // 結果頁用的短名稱（星星題）
+  const SURVEY_DIMS = [
+    { k: 'overall', name: '整體' }, { k: 'decor', name: '佈置' }, { k: 'flow', name: '流程主持' }, { k: 'service', name: '服務' }, { k: 'value', name: '價格' },
+  ];
+  const STAR_WORDS = ['', '很不滿意', '不滿意', '普通', '滿意', '非常滿意'];
+  // 活動那天（或之後）才能傳；取消的不行。結案了也可以傳
+  const surveyOpen = (ev, day = today()) => !!ev && ev.status !== 'cancel' && /^\d{4}-\d{2}-\d{2}$/.test(ev.date || '') && ev.date <= day;
+  const surveyOf = (ev) => (ev && ev.surveyAt && ev.survey && typeof ev.survey === 'object' ? ev.survey : null);
+  const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+  // 推薦意願：9–10 推薦、7–8 中立、0–6 不推薦
+  const npsGroup = (n) => (!isNum(n) ? '' : n >= 9 ? 'pro' : n >= 7 ? 'mid' : 'low');
+  // 要關心的回覆：整體 3 顆星以下，或推薦意願 6 分以下
+  const surveyLow = (ev) => {
+    const a = surveyOf(ev);
+    return !!a && ((isNum(a.overall) && a.overall <= 3) || npsGroup(a.nps) === 'low');
+  };
+  const surveyConsent = (ev) => {
+    const a = surveyOf(ev);
+    const x = a && SURVEY_PHOTO.find((p) => p.o === a.photo);
+    return x ? x.c : '';
+  };
+  // 該傳滿意度問卷了：活動結束 30 天內、還沒傳也還沒填
+  const surveyDue = (events, day = today(), days = 30) => (events || []).filter((e) => surveyOpen(e, day) && e.date < day && e.date >= addDays(day, -days) && !e.sk && !e.surveyAt);
+  function surveyStats(events) {
+    const list = (events || []).filter(surveyOf);
+    const sent = (events || []).filter((e) => e.sk || e.surveyAt).length;
+    const avg = {};
+    SURVEY_DIMS.forEach((d) => {
+      const v = list.map((e) => surveyOf(e)[d.k]).filter(isNum);
+      avg[d.k] = { n: v.length, avg: v.length ? Math.round((v.reduce((x, y) => x + y, 0) / v.length) * 10) / 10 : 0 };
+    });
+    const g = list.map((e) => npsGroup(surveyOf(e).nps)).filter(Boolean);
+    const cnt = (k) => g.filter((x) => x === k).length;
+    return {
+      n: list.length,
+      sent,
+      rate: sent ? Math.round((list.length / sent) * 100) : 0,
+      avg,
+      nps: {
+        n: g.length, pro: cnt('pro'), mid: cnt('mid'), low: cnt('low'), score: g.length ? Math.round(((cnt('pro') - cnt('low')) / g.length) * 100) : 0,
+      },
+      low: list.filter(surveyLow).length,
+    };
+  }
+  const starsText = (n) => (isNum(n) && n >= 1 && n <= 5 ? '★'.repeat(n) + '☆'.repeat(5 - n) : '');
 
   /* ---------- 清洗（伺服器收資料時用） ---------- */
   const LIMITS = {
@@ -687,5 +767,6 @@
     num, sum, money, fixedTotal, monthReport, breakEven, clientStats, supplyNeed, vendorCoverage, vendorUses, clean, cleanValue, ID,
     BOOK_KINDS, BOOK_STATUS, bookStatusOf, isBooking, liveBooking, BOOK_RULE, bookRule, toMin, fromMin, spanOf, dayBusy, bookConflicts, freeRanges, freeSlots,
     INTERNAL_FORM, formDefOf, hasValue, formProgress, clientFormDef, formOpen, cleanAnswers,
+    SURVEY, SURVEY_PHOTO, SURVEY_NEXT, SURVEY_DIMS, STAR_WORDS, surveyOpen, surveyOf, npsGroup, surveyLow, surveyConsent, surveyDue, surveyStats, starsText,
   });
 }(typeof globalThis !== 'undefined' ? globalThis : this));

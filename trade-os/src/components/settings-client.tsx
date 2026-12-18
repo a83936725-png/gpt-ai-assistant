@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react';
 import {
   resetUserPassword, runRemindersNow, saveCompany, saveDefaultRates, saveNotifyEmails, saveNumbering, saveQuotationDefaults, saveReminderRule,
   saveSecurity, saveSettlementConfig, saveTransportModes, saveUser, sendTestEmail, signOutUserEverywhere, unlockUser,
+  saveMailAccount, deleteMailAccount,
 } from '@/actions/settings';
 import { changePassword } from '@/actions/auth';
 import { saveChargeRule } from '@/actions/master';
@@ -141,6 +142,89 @@ export function ReminderRuleForm({ type, label, hint, value }: { type: string; l
       {f.enabled && type !== 'todo' && <Field label="提醒時間（可多選）"><MultiPick name="提醒時間" options={leadOptions} value={f.lead_days} onChange={(v) => setF({ ...f, lead_days: v })} /></Field>}
       {f.enabled && <Field label="收件人（空白＝使用上方的通知 Email）"><TagList value={f.recipients} onChange={(v) => setF({ ...f, recipients: v })} type="email" placeholder="輸入 Email 後按 Enter" /></Field>}
     </MiniForm>
+  );
+}
+
+export interface MailAccountView { provider: 'gmail' | 'smtp'; username: string; from_name: string | null; host: string; port: number; verified_at: string | null }
+
+/** 寄信帳號：Gmail（應用程式密碼）或其他 SMTP。密碼只送到伺服器加密保存，不會再顯示。 */
+export function MailAccountForm({ account, envSource, canEncrypt, defaultFromName }: {
+  account: MailAccountView | null; envSource: string | null; canEncrypt: boolean; defaultFromName: string;
+}) {
+  const [editing, setEditing] = useState(!account);
+  const [f, setF] = useState({
+    provider: (account?.provider ?? 'gmail') as 'gmail' | 'smtp',
+    username: account?.username ?? '',
+    password: '',
+    host: account?.provider === 'smtp' ? account.host : '',
+    port: String(account?.provider === 'smtp' ? account.port : 465),
+    from_name: account?.from_name ?? defaultFromName,
+  });
+  const save = useAction();
+  const del = useAction();
+  const [msg, setMsg] = useState<string | null>(null);
+  const set = (k: keyof typeof f, v: string) => setF((p) => ({ ...p, [k]: v }));
+
+  if (!canEncrypt) return <div className="text-sm text-red-600">伺服器尚未設定 APP_SECRET，暫時不能保存寄信密碼。</div>;
+
+  return (
+    <div className="space-y-3">
+      {envSource && <div className="rounded-md bg-blue-50 px-3 py-2 text-sm text-blue-800">目前使用 {envSource} 寄信；下面的設定會在環境變數移除後才使用。</div>}
+      {account && !editing && (
+        <div className="flex flex-wrap items-center gap-3 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm">
+          <span className="font-medium text-green-800">✓ 已設定：{account.username}</span>
+          <span className="text-slate-600">{account.provider === 'gmail' ? 'Gmail' : `${account.host}:${account.port}`}・寄件人名稱「{account.from_name || account.username}」</span>
+          <Button size="sm" variant="secondary" onClick={() => { setEditing(true); setMsg(null); }}>修改</Button>
+          <Button size="sm" variant="ghost" disabled={del.pending} onClick={() => {
+            if (!window.confirm('確定要移除寄信帳號？移除後提醒信不會寄出。')) return;
+            del.run(() => deleteMailAccount(), { onOk: () => { setMsg('已移除寄信帳號'); setEditing(true); } });
+          }}>移除</Button>
+        </div>
+      )}
+      {editing && (
+        <form className="space-y-3" onSubmit={(e) => {
+          e.preventDefault();
+          setMsg(null);
+          save.run(() => saveMailAccount({ ...f, port: f.port }), { onOk: () => { setMsg('寄信帳號已儲存，登入測試成功。接著到下面「3. 寄測試信」寄一封看看。'); setEditing(false); setF((p) => ({ ...p, password: '' })); } });
+        }}>
+          <Segmented name="寄信方式" value={f.provider} onChange={(v) => set('provider', v as string)} options={[['gmail', 'Gmail（建議）'], ['smtp', '其他信箱（SMTP）']]} />
+          {f.provider === 'gmail' && (
+            <details className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700" open={!account}>
+              <summary className="cursor-pointer font-medium">怎麼拿到 Gmail「應用程式密碼」？（約 2 分鐘）</summary>
+              <ol className="mt-2 list-decimal space-y-1 pl-5">
+                <li>用要寄信的那個 Gmail 登入 Google，打開 <a className="text-blue-600 underline" href="https://myaccount.google.com/signinoptions/twosv" target="_blank" rel="noreferrer">兩步驟驗證</a>，確認是「開啟」。</li>
+                <li>打開 <a className="text-blue-600 underline" href="https://myaccount.google.com/apppasswords" target="_blank" rel="noreferrer">應用程式密碼</a>，名稱輸入「小三通系統」，按「建立」。</li>
+                <li>畫面會出現 16 個英文字母（四組，中間有空格），整串複製，貼到下面的「應用程式密碼」。</li>
+                <li>按「儲存並測試」。系統會先試著登入，成功才會保存。</li>
+              </ol>
+              <p className="mt-2 text-xs text-slate-500">應用程式密碼只能用來寄信，不能登入你的 Google 帳號；不想用了可以隨時在同一頁刪除。</p>
+            </details>
+          )}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label={f.provider === 'gmail' ? 'Gmail 地址' : '寄件 Email（登入帳號）'} required>
+              <Input type="email" autoComplete="off" placeholder={f.provider === 'gmail' ? 'xxx@gmail.com' : 'name@example.com'} value={f.username} onChange={(e) => set('username', e.target.value)} />
+            </Field>
+            <Field label={f.provider === 'gmail' ? '應用程式密碼（16 個字母）' : '密碼'} required={!account} hint={account ? '不改密碼就留空' : undefined}>
+              <Input type="password" autoComplete="new-password" placeholder={account ? '已設定（不改請留空）' : 'abcd efgh ijkl mnop'} value={f.password} onChange={(e) => set('password', e.target.value)} />
+            </Field>
+            {f.provider === 'smtp' && (
+              <>
+                <Field label="SMTP 主機" required><Input placeholder="smtp.example.com" value={f.host} onChange={(e) => set('host', e.target.value)} /></Field>
+                <Field label="連接埠"><Segmented name="連接埠" value={f.port} onChange={(v) => set('port', String(v))} options={[['465', '465（SSL）'], ['587', '587（STARTTLS）']]} /></Field>
+              </>
+            )}
+            <Field label="寄件人名稱" hint="收件人看到的寄件人"><Input value={f.from_name} onChange={(e) => set('from_name', e.target.value)} /></Field>
+          </div>
+          <ErrorText error={save.error} />
+          <div className="flex gap-2">
+            <Button type="submit" disabled={save.pending}>{save.pending ? '登入測試中…' : '儲存並測試'}</Button>
+            {account && <Button type="button" variant="ghost" onClick={() => setEditing(false)}>取消</Button>}
+          </div>
+        </form>
+      )}
+      <ErrorText error={del.error} />
+      {msg && <div className="rounded-md bg-green-50 px-3 py-2 text-sm text-green-700">{msg}</div>}
+    </div>
   );
 }
 

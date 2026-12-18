@@ -95,7 +95,7 @@ export async function runReminders(today: string): Promise<ReminderResult> {
   const fallback = notifyEmails(settings);
   const rules = await db.q<any>('select rule_type, recipients from reminder_rules');
   const batches = await collect(today);
-  const provider = mailConfigured();
+  const provider = await mailConfigured();
   const res: ReminderResult = { sent: 0, failed: 0, skipped: 0, duplicate: 0, batches: batches.map((b) => ({ rule: b.rule, lead: b.lead, items: b.items.length })), mail: provider };
   for (const b of batches) {
     const rule = rules.find((r) => r.rule_type === b.rule);
@@ -120,7 +120,7 @@ export async function runReminders(today: string): Promise<ReminderResult> {
       );
       if (!claim) { res.duplicate += 1; continue; }
       if (!provider) {
-        await db.q("update notifications set status = 'skipped', error = $2, updated_at = now() where id = $1", [claim.id, '尚未設定寄信服務（RESEND_API_KEY 或 SMTP）']);
+        await db.q("update notifications set status = 'skipped', error = $2, updated_at = now() where id = $1", [claim.id, '尚未設定寄信帳號（系統設定 → Email 提醒）']);
         res.skipped += 1;
         continue;
       }

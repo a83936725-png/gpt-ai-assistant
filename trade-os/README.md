@@ -43,11 +43,13 @@
 | `CRON_SECRET` | ✅ | 一串長亂碼，每日提醒排程驗證用 |
 | `APP_URL` | 建議 | 系統網址，例如 `https://xxx.vercel.app`（Email 連結用） |
 | `SETUP_KEY` | 建議 | 第一次開通時要輸入的開通碼，防止別人搶先開通 |
-| `RESEND_API_KEY`、`MAIL_FROM` | 建議 | Email 提醒（<https://resend.com>，需驗證寄件網域） |
+| `APP_SECRET` | ✅ | 一串長亂碼，用來加密保存在系統裡的寄信密碼（設定後不要更換，換了要重填寄信帳號） |
+| `BLOB_READ_WRITE_TOKEN` | 建議 | 連結 Vercel Blob 後自動產生；照片存 Vercel Blob 私人空間 |
+| `RESEND_API_KEY`、`MAIL_FROM` | 選填 | 改用 Resend 寄信（需驗證寄件網域）。一般直接在系統裡設定 Gmail 即可 |
 | `NOTIFY_EMAIL` | 選填 | 提醒收件人（也可在系統設定修改） |
 | `APP_NAME` | 選填 | 系統名稱（也可在開通畫面或系統設定修改） |
 | `SUPABASE_URL`、`SUPABASE_SERVICE_ROLE_KEY` | 選填 | 照片存 Supabase Storage |
-| `SMTP_HOST`、`SMTP_PORT`、`SMTP_USER`、`SMTP_PASS` | 選填 | 不用 Resend 時改用 SMTP |
+| `SMTP_HOST`、`SMTP_PORT`、`SMTP_USER`、`SMTP_PASS` | 選填 | 用環境變數指定 SMTP（會優先於系統裡填的寄信帳號） |
 
 4. 按 Deploy。建置時會自動建立／更新資料表（`npm run vercel-build` 會先執行資料庫 migration）。
 5. `vercel.json` 已設定每天 01:00 UTC（台灣 09:00）執行提醒排程。
@@ -57,6 +59,10 @@
 2. 填入系統名稱、管理者帳號、密碼、提醒通知 Email（以及 `SETUP_KEY` 開通碼，如果有設定）。
 3. 登入後到 **系統設定 → 帳號與權限** 新增另一位業務的帳號，並決定是否可以看成本與廠商結帳。
 4. 到 **系統設定 → 計費規則**、**結帳規則** 確認范范／小小的實際規則。
+5. 到 **系統設定 → Email 提醒**：
+   1. 「寄信帳號」選 Gmail，填 Gmail 地址與 16 個字母的**應用程式密碼**（Google 帳戶 → 兩步驟驗證開啟 → 應用程式密碼），按「儲存並測試」。系統會先登入確認，成功才保存；密碼加密保存，畫面不會再顯示。
+   2. 「通知 Email」填要收提醒的信箱。
+   3. 按「寄測試信」確認收得到。
 
 > 個人 Email、密碼、API Key 都只輸入在系統畫面或 Vercel 環境變數，不會寫進程式碼或 GitHub。
 
@@ -88,10 +94,18 @@ npm run dev                                   # 另一個終端機
 BASE_URL=http://localhost:3000 npm run e2e
 ```
 
+Email 設定測試（用本機假的寄信伺服器，不會真的寄信）：
+
+```bash
+python3 -m pip install aiosmtpd && python3 tests/e2e/fake_smtp.py /tmp/mail.jsonl   # 另一個終端機，使用 587 埠
+BASE_URL=http://localhost:3000 MAIL_LOG=/tmp/mail.jsonl DATABASE_URL=postgres://postgres@localhost:5432/tradeos node tests/e2e/mail-flow.mjs
+```
+
 ## 資料安全
 
 - 密碼以 bcrypt 雜湊保存；登入失敗多次會暫時鎖定；登入 Cookie 為 HttpOnly。
 - 資料庫連線字串、API Key 只在伺服器端使用，不會送到瀏覽器。
+- 在系統裡填的寄信密碼用 AES-256-GCM 加密（金鑰是 `APP_SECRET`），畫面不會再顯示，也不會出現在資料備份檔。
 - 沒有成本權限的帳號看不到廠商成本、毛利與廠商結帳，也不能匯出相關 Excel。
 - 所有新增、修改、刪除、匯出都有操作紀錄；報價版本、結帳調整、操作紀錄由資料庫強制不可修改。
 - 刪除採「軟刪除」，可在資源回收筒復原。

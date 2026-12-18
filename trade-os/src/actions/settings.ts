@@ -7,7 +7,8 @@ import { actionUser, checkPasswordStrength, hashPassword } from '@/lib/auth';
 import { REMINDER_TYPES, SETTLEMENT_BASIS } from '@/lib/constants';
 import { today } from '@/lib/dates';
 import { UserError } from '@/lib/errors';
-import { mailConfigured, sendMail } from '@/lib/mail';
+import { GMAIL, explainSmtpError, getMailAccount, mailConfigured, sendMail, smtpTransport } from '@/lib/mail';
+import { canEncrypt, open as openSecret, seal } from '@/lib/secret-box';
 import { runReminders } from '@/lib/domain/reminders';
 import { appName, appUrl, getSettings, setSetting, notifyEmails, type Settings } from '@/lib/settings';
 import { parse, z, reqText, optText, int, decimal, oneOf } from '@/lib/validate';
@@ -129,7 +130,7 @@ export async function sendTestEmail(to: string | undefined) {
     const s = await getSettings();
     const target = (to || '').trim() || notifyEmails(s)[0] || user.email;
     if (!target || !EMAIL.test(target)) throw new UserError('請輸入收件 Email');
-    if (!mailConfigured()) throw new UserError('尚未設定寄信服務：請在 Vercel 設定 RESEND_API_KEY 與 MAIL_FROM（或 SMTP_HOST / SMTP_USER / SMTP_PASS）');
+    if (!(await mailConfigured())) throw new UserError('尚未設定寄信帳號：請先在上方「寄信帳號」填寫 Gmail 與應用程式密碼');
     const name = appName(s);
     try {
       await sendMail({
@@ -144,6 +145,69 @@ export async function sendTestEmail(to: string | undefined) {
     await audit(db, user, { action: 'create', entity: 'notification', summary: `寄出測試信給 ${target}` });
     return { to: target };
   });
+}
+
+// ───────────── 寄信帳號（Gmail 應用程式密碼或其他 SMTP） ─────────────
+const mailAccountSchema = z.object({
+  provider: oneOf('寄信方式', ['gmail', 'smtp'] as const),
+  username: z.string().trim().toLowerCase().refine((v) => EMAIL.test(v), '請輸入寄件 Email（例如 xxx@gmail.com）'),
+  password: z.string().optional(),
+  host: optText(200),
+  port: int('連接埠', { min: 1, max: 65535 }),
+  from_name: optText(60),
+});
+
+/** 儲存前先實際登入寄信伺服器確認帳密正確；密碼加密保存，不會回傳到畫面 */
+export async function saveMailAccount(input: unknown) {
+  return act(async () => {
+    const user = await actionUser({ admin: true });
+    const d = parse(mailAccountSchema, input);
+    if (!canEncrypt()) throw new UserError('伺服器尚未設定 APP_SECRET，無法安全保存密碼');
+    const host = d.provider === 'gmail' ? GMAIL.host : (d.host || '').trim();
+    const port = d.provider === 'gmail' ? GMAIL.port : (d.port ?? 465);
+    if (!host) throw new UserError('請輸入寄信伺服器（SMTP 主機）');
+    const before = await getMailAccount();
+    // Gmail 顯示的應用程式密碼中間有空格，自動去掉
+    let pass = (d.password || '').replace(/\s+/g, '');
+    if (!pass) {
+      if (!before || before.username !== d.username) throw new UserError(d.provider === 'gmail' ? '請輸入 16 個字母的應用程式密碼' : '請輸入密碼');
+      pass = openSecret(before.secret_enc);
+    }
+    if (d.provider === 'gmail' && !/^[a-z]{16}$/i.test(pass)) {
+      throw new UserError('Gmail 應用程式密碼是 16 個英文字母（不是平常登入 Gmail 的密碼）');
+    }
+    try {
+      const transport = await smtpTransport({ host, port, user: d.username, pass });
+      await transport.verify();
+    } catch (e) {
+      throw new UserError(`無法登入寄信帳號：${explainSmtpError(e)}`);
+    }
+    await tx(async (t) => {
+      await t.q(
+        `insert into mail_account (id, provider, host, port, username, secret_enc, from_name, verified_at, updated_at, updated_by)
+         values (1, $1, $2, $3, $4, $5, $6, now(), now(), $7)
+         on conflict (id) do update set provider = excluded.provider, host = excluded.host, port = excluded.port, username = excluded.username,
+           secret_enc = excluded.secret_enc, from_name = excluded.from_name, verified_at = now(), updated_at = now(), updated_by = excluded.updated_by`,
+        [d.provider, host, port, d.username, seal(pass), d.from_name, user.id],
+      );
+      await audit(t, user, {
+        action: before ? 'update' : 'create', entity: 'setting', id: null, summary: `設定寄信帳號 ${d.username}（${d.provider === 'gmail' ? 'Gmail' : host}）`,
+        before: before ? { provider: before.provider, host: before.host, port: before.port, username: before.username, from_name: before.from_name } : undefined,
+        after: { provider: d.provider, host, port, username: d.username, from_name: d.from_name },
+      });
+    });
+    return { username: d.username };
+  }, { message: '寄信帳號已儲存，登入測試成功' });
+}
+
+export async function deleteMailAccount() {
+  return act(async () => {
+    const user = await actionUser({ admin: true });
+    await tx(async (t) => {
+      const before = await t.one<any>('delete from mail_account where id = 1 returning provider, host, port, username');
+      if (before) await audit(t, user, { action: 'delete', entity: 'setting', id: null, summary: `移除寄信帳號 ${before.username}`, before });
+    });
+  }, { message: '已移除寄信帳號' });
 }
 
 export async function runRemindersNow() {

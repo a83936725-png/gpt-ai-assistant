@@ -110,6 +110,21 @@ export function cargoTotals(items: CargoInput[]): CargoTotals {
   };
 }
 
+/** 整批數量（快速報價表沒填逐件尺寸時，直接填件數、總重、總材積） */
+export interface BulkCargo { bulk_pieces?: Num | null; bulk_weight_kg?: Num | null; bulk_cbm?: Num | null }
+
+/** 詢價的貨物合計：有逐件明細就用明細；沒有明細才用整批數量 */
+export function inquiryCargoTotals(items: CargoInput[], bulk?: BulkCargo | null): CargoTotals {
+  if (items.length || !bulk) return cargoTotals(items);
+  const cbm = isNum(bulk.bulk_cbm) ? D(bulk.bulk_cbm) : new Dec(0);
+  return {
+    pieces: isNum(bulk.bulk_pieces) ? D(bulk.bulk_pieces).toNumber() : 0,
+    total_weight_kg: (isNum(bulk.bulk_weight_kg) ? D(bulk.bulk_weight_kg) : new Dec(0)).toFixed(3),
+    total_cbm: cbm.toFixed(6),
+    volume_cm3: cbm.mul(1_000_000).toFixed(2),
+  };
+}
+
 // ───────────── 計費規則 ─────────────
 export interface ChargeRule {
   id?: string;

@@ -22,11 +22,11 @@ export default async function SettingsPage() {
     { href: '/settings/trash', icon: Trash2, title: '資源回收筒', sub: '復原刪除的資料', show: true },
     { href: '/settings/backup', icon: Archive, title: '備份與還原', sub: '下載完整備份、從備份還原', show: admin },
   ].filter((x) => x.show);
-  const mail = mailConfigured();
+  const mail = await mailConfigured();
   return (
     <>
       <PageHeader title="系統設定" />
-      {admin && !mail && <Alert className="mb-3">尚未設定寄信服務，Email 提醒不會寄出。請在 Vercel 環境變數設定 RESEND_API_KEY 與 MAIL_FROM（或 SMTP_HOST / SMTP_USER / SMTP_PASS）。</Alert>}
+      {admin && !mail && <Alert className="mb-3">尚未設定寄信帳號，Email 提醒不會寄出。請到「Email 提醒」填寫 Gmail 與應用程式密碼。</Alert>}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {items.map((it) => {
           const Icon = it.icon;

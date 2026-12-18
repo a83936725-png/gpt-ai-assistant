@@ -364,16 +364,27 @@
 
   /* ---------- 方案價目表（給客人看的網頁，系統裡也看得到預覽） ---------- */
   // o：{ ask:(item) => 網址 }
+  // 有作品照片的方案：封面下面放幾張縮圖和「看作品集」，連結（data-folio）由頁面算好再填進去（要壓縮，是非同步的）
   function menuHtml(x, o = {}) {
     const items = Array.isArray(x.items) ? x.items : [];
     const price = (p, from) => (EOS.num(p) ? `<b>${nt$(p)}</b>${from ? '<small>起</small>' : ''}` : '<b class="ask-price">價格請洽詢</b>');
+    const works = (it) => {
+      const w = (Array.isArray(it.w) ? it.w : []).filter((p) => p && EOS.MENU_PHOTO.test(p.u || ''));
+      if (!w.length) return '';
+      const thumbs = w.filter((p) => p.u !== it.ph).slice(0, 4);
+      const more = w.length - thumbs.length - (w.some((p) => p.u === it.ph) ? 1 : 0);
+      return `<div class="mn-works">${thumbs.length ? `<div class="mn-thumbs">${thumbs.map((p, i) => `<a href="#m-${esc(it.id)}" data-folio="${esc(it.id)}" aria-label="看 ${esc(it.n)} 的作品集">
+        <img src="${esc(p.u)}" alt="${esc(p.c)}" loading="lazy" referrerpolicy="no-referrer">${i === thumbs.length - 1 && more > 0 ? `<span>＋${more}</span>` : ''}</a>`).join('')}</div>` : ''}
+        <a class="mn-folio" href="#m-${esc(it.id)}" data-folio="${esc(it.id)}">看作品集（${w.length} 張）</a></div>`;
+    };
     const card = (it) => `<article class="mn-card" id="m-${esc(it.id)}">${it.ph ? `<img src="${esc(it.ph)}" alt="${esc(it.n)}" loading="lazy" referrerpolicy="no-referrer">` : ''}
       <div class="mn-body">${it.tag ? `<span class="mn-tag">${esc(it.tag)}</span>` : ''}<h2>${esc(it.n)}</h2>
       <p class="mn-sub">${[it.ty, it.dur, it.ppl].filter(Boolean).map(esc).join('・')}</p><p class="mn-price">${price(it.p, it.from)}</p>
       ${it.desc ? `<p class="mn-desc">${esc(it.desc)}</p>` : ''}
       ${it.inc && it.inc.length ? `<h3>方案包含</h3><ul class="mn-inc">${it.inc.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
       ${it.add && it.add.length ? `<h3>可以加購</h3><ul class="mn-add">${it.add.map((a) => `<li><span>${esc(a.n)}</span><em>${EOS.num(a.p) ? `＋${EOS.comma(a.p)}${a.from ? ' 起' : ''}` : '請洽詢'}</em></li>`).join('')}</ul>` : ''}
-      ${o.ask ? `<a class="mn-ask" href="${esc(o.ask(it))}" target="_blank" rel="noopener noreferrer">用 LINE 問這個方案</a>` : ''}</div></article>`;
+      ${works(it)}
+      ${o.ask ?`<a class="mn-ask" href="${esc(o.ask(it))}" target="_blank" rel="noopener noreferrer">用 LINE 問這個方案</a>` : ''}</div></article>`;
     return `<header class="mn-head"><p class="co">${esc(x.co || '活動企劃')}</p><h1>${esc(x.title)}</h1>${x.intro ? `<p class="intro">${esc(x.intro)}</p>` : ''}</header>
       ${items.length ? `<div class="mn-grid">${items.map(card).join('')}</div>` : '<p class="mn-empty">方案整理中，歡迎直接跟我們聯絡。</p>'}
       <section class="mn-note"><h2>預約方式</h2><p>確認方案後簽約，支付訂金 ${nt$(x.dep)} 保留檔期；尾款${esc(x.bn)}。</p>${x.note ? `<p>${esc(x.note)}</p>` : ''}
@@ -382,6 +393,37 @@
   }
   // 「用 LINE 問」：連到公司的 LINE 官方帳號（沒設定就不放按鈕）
   const menuAsk = (x) => x.line || '';
+  // 方案的作品集（給 folio/ 頁面用）：照片依活動年月分區，最後附上這個方案，客人可以點愛心挑、用 LINE 告訴我們
+  function menuFolio(x, it) {
+    const groups = new Map();
+    (Array.isArray(it.w) ? it.w : []).forEach((p) => {
+      if (!p || !p.u) return;
+      const g = str(p.g) || str(it.ty) || '作品';
+      if (!groups.has(g)) groups.set(g, { name: g, items: [] });
+      groups.get(g).items.push({ url: p.u, cap: p.c });
+    });
+    const inc = (Array.isArray(it.inc) ? it.inc : []).slice(0, 5).join('、');
+    return folioData({
+      co: x.co,
+      title: `${str(it.n)} 作品集`,
+      sub: [it.ty, it.dur].filter(Boolean).join('・'),
+      intro: '這些是我們辦過的同類型活動，照片都經過客人同意公開。喜歡哪種風格，點 ♡ 告訴我們，幫您配成專屬方案。',
+      phone: x.ph,
+      note: x.note,
+      sections: [...groups.values()],
+      packs: [{ n: it.n, d: inc || it.desc, p: it.p }],
+    }, { forLink: true, at: x.at });
+  }
+  // 「看作品集」的連結（base：folio/ 頁面的網址，例如 ../folio/）
+  const menuFolioUrl = async (x, it, base) => `${base}#d=${await planEncode(menuFolio(x, it))}`;
+  // 把頁面上「看作品集」的連結都填好（價目表網頁和系統裡的預覽共用）
+  async function menuFolioLinks(box, x, base) {
+    const items = Array.isArray(x.items) ? x.items : [];
+    await Promise.all(items.filter((it) => Array.isArray(it.w) && it.w.length).map(async (it) => {
+      const url = await menuFolioUrl(x, it, base);
+      box.querySelectorAll(`[data-folio="${String(it.id).replace(/["\\]/g, '')}"]`).forEach((a) => { a.href = url; a.target = '_blank'; a.rel = 'noopener'; });
+    }));
+  }
 
   /* ---------- 回購提醒：傳給老客人的 LINE 訊息 ---------- */
   function repeatText(it, db) {
@@ -402,6 +444,6 @@
   Object.assign(EOS, {
     HANDOVER_PARTS, handoverText, lineShareUrl, CLIENT_STEPS, clientSteps, planData, planEncode, planDecode, planHtml,
     photoRef, photoSrc, LETTERS, FOLIO_MAX, folioData, folioNo, folioDecode, folioHtml, folioPickText, bookingText, freeText,
-    contractHtml, menuHtml, menuAsk, repeatText, stampText,
+    contractHtml, menuHtml, menuAsk, menuFolio, menuFolioUrl, menuFolioLinks, repeatText, stampText,
   });
 }(typeof globalThis !== 'undefined' ? globalThis : this));

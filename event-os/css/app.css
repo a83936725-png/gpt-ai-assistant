@@ -675,6 +675,13 @@ body.ct-printing #main { background: #E9E4DA; }
 .mn-pick button { padding: 0; border: 2px solid transparent; border-radius: 4px; background: none; cursor: pointer; width: 88px; height: 66px; overflow: hidden; }
 .mn-pick button.on { border-color: var(--shu, #B9533A); }
 .mn-pick img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mn-wk { margin-top: 18px; padding-top: 14px; border-top: 1px dashed var(--line, #E4DED2); }
+.mn-wk h4 { margin: 0 0 8px; font-size: 15px; }
+.mn-pick.works button { position: relative; }
+.mn-pick.works button:not(.on) img { opacity: .55; }
+.mn-pick.works button i { position: absolute; right: 3px; top: 3px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--shu, #B9533A); color: #fff; font: 600 12px/20px system-ui, sans-serif; font-style: normal; }
+.mn-pick.view span { width: 66px; height: 50px; overflow: hidden; border-radius: 3px; display: block; }
+.mn-pick.view img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .tpl .pubmark { color: #4E7254; font-weight: 500; }
 
 /* ---------- 廠商評分、合作價格 ---------- */

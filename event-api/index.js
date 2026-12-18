@@ -19,7 +19,7 @@
  *   POST   /q/load        → 不用登入：{t} → 題目和已經填的答案（只有這一場的問卷，沒有金額）；合約連結回傳報價項目、金額、條款
  *   POST   /q/save        → 不用登入：{t, answers} → 只收這份問卷有的題目、照題目類型整理，記下客人填的時間；
  *                            合約連結是 {t, name, agree:true, ver}：記下客人姓名、時間、確認的是哪一版內容（之後內容改過系統會提醒）
- *   GET    /menu          → 不用登入：方案價目表（活動範本勾「放上價目表」的方案，只有名稱、價格、內容）
+ *   GET    /menu          → 不用登入：方案價目表（活動範本勾「放上價目表」的方案，只有名稱、價格、內容，加上同類型、客人同意公開的作品照片）
  * 總資料庫（匯入的原始檔案；只有看得到金額和個資、而且有「總資料庫」權限的人）：
  *   POST   /sources            → 匯入一個檔案：原檔內容（表格／文字）存起來不能改，裡面的資料自動分類，加進客戶、廠商、物資、員工、活動、行程
  *   GET    /sources/:id        → 原檔內容＋每一筆資料分到哪裡
@@ -702,9 +702,10 @@ export function createEventRouter({
   router.get('/menu', h(async (req, res) => {
     await limit(`menu:${bucket(req)}`, 600, 3600);
     const settings = (await store.getJson(SETTINGS)) || {};
-    const templates = await all('templates');
+    const [templates, events] = await Promise.all([all('templates'), all('events')]);
     res.set('Cache-Control', 'public, max-age=60');
-    res.json({ ok: true, ...plain(EOS.menuData({ settings, templates })) });
+    // 活動只拿來挑作品照片（同類型、客人同意公開的佈置照和活動照），不會傳出活動名稱、客人資料
+    res.json({ ok: true, ...plain(EOS.menuData({ settings, templates, events })) });
   }));
 
   router.get('/img/:id', h(async (req, res) => {

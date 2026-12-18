@@ -955,9 +955,43 @@
     const m = /^(.*?)[\s：:＄$]*([\d,]+)\s*元?(起)?$/.exec(l);
     return m && m[1].trim() ? { n: m[1].trim().slice(0, 60), p: num(m[2].replace(/,/g, '')), from: !!m[3] } : { n: l.slice(0, 60), p: 0, from: false };
   });
-  function menuItem(t) {
+  // 方案的作品集：同類型活動、客人同意公開的佈置照和活動照（參考圖、場勘照不是我們的作品；示範圖、只在某台裝置的照片不能用）
+  // menu.works：''＝自動放最新 12 張、'pick'＝自己挑（menu.wpick 記「活動編號:照片編號」，最多 24 張）、'off'＝不放
+  const MENU_WORKS = 12;
+  const MENU_WORKS_PICK = 24;
+  const WORK_KINDS = ['佈置', '活動'];
+  function menuWorkPool(db, t) {
+    const out = [];
+    ((db && db.events) || []).filter((e) => e && t && t.type && e.type === t.type && e.status !== 'cancelled')
+      .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
+      .forEach((e) => (Array.isArray(e.photos) ? e.photos : []).forEach((p) => {
+        if (!p || !p.id || !MENU_PHOTO.test(p.url || '')) return;
+        const kind = p.kind || '活動';
+        if (!WORK_KINDS.includes(kind) || !photoPublic(e, { ...p, kind })) return;
+        // 分區只寫類型和年月，不寫客人的名字、活動名稱
+        const d = String(e.date || '');
+        const g = /^\d{4}-\d{2}/.test(d) ? `${e.type}・${Number(d.slice(0, 4))} 年 ${Number(d.slice(5, 7))} 月` : e.type;
+        out.push({
+          k: `${e.id}:${p.id}`, u: p.url, c: kind, g, e, p,
+        });
+      }));
+    return out;
+  }
+  function menuWorks(db, t) {
+    const m = (t && t.menu) || {};
+    if (m.works === 'off') return [];
+    const pool = menuWorkPool(db, t);
+    let list = pool.slice(0, MENU_WORKS);
+    if (m.works === 'pick') {
+      const at = new Map(pool.map((x) => [x.k, x]));
+      list = [...new Set(Array.isArray(m.wpick) ? m.wpick : [])].map((k) => at.get(k)).filter(Boolean).slice(0, MENU_WORKS_PICK);
+    }
+    return list.map((x) => ({ u: x.u, c: x.c, g: x.g }));
+  }
+  function menuItem(t, db) {
     const m = t.menu || {};
     const s = (v, n = 120) => String(v == null ? '' : v).trim().slice(0, n);
+    const w = db ? menuWorks(db, t) : [];
     return {
       id: t.id,
       n: s(m.name || t.name, 60),
@@ -970,8 +1004,10 @@
       inc: menuLines(m.inc).map((x) => x.slice(0, 80)),
       add: menuAddons(m.add),
       tag: s(m.tag, 16),
-      ph: MENU_PHOTO.test(m.photo || '') ? m.photo : '',
+      // 封面：自己挑的那張；沒挑就用作品集的第一張
+      ph: MENU_PHOTO.test(m.photo || '') ? m.photo : (w[0] ? w[0].u : ''),
       o: num(m.order),
+      w,
     };
   }
   function menuData(db) {
@@ -979,7 +1015,7 @@
     const mi = st.menu || {};
     const pay = payRule(st);
     const co = String(st.company || st.name || '').trim().slice(0, 60);
-    const items = ((db && db.templates) || []).filter((t) => t && t.menu && t.menu.pub).map(menuItem)
+    const items = ((db && db.templates) || []).filter((t) => t && t.menu && t.menu.pub).map((t) => menuItem(t, db))
       .sort((a, b) => a.o - b.o || (a.n < b.n ? -1 : a.n > b.n ? 1 : 0)).slice(0, MENU_MAX);
     return {
       co,
@@ -1058,6 +1094,6 @@
     CONTRACT_TERMS, CONTRACT_VALID, contractRule, hasQuote, signOpen, fingerprint, contractData, contractVer, signState, comma,
     REPEAT_KINDS, REPEAT_LEAD, YEARLY, BABY_AGE, addMonthsDay, nextYearly, repeatList, repeatRate,
     VAGAIN, DEALS, dealOf, DEAL_CATS, eventVendors, rated, rateDue, vendorScore, vendorRating,
-    MENU_MAX, MENU_PHOTO, menuLines, menuAddons, menuItem, menuData,
+    MENU_MAX, MENU_PHOTO, MENU_WORKS, MENU_WORKS_PICK, WORK_KINDS, menuWorkPool, menuWorks, menuLines, menuAddons, menuItem, menuData,
   });
 }(typeof globalThis !== 'undefined' ? globalThis : this));

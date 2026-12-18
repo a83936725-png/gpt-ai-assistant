@@ -4,6 +4,8 @@ import { db } from '@/lib/db';
 import { D } from '@/lib/calc';
 import { today } from '@/lib/dates';
 import { isUuid } from '@/lib/validate';
+import { appName } from '@/lib/settings';
+import { customerPaymentText } from '@/lib/quote-helpers';
 import { quotationFormData } from '@/lib/queries/quotations';
 import { Alert, PageHeader } from '@/components/ui';
 import { QuotationForm } from '@/components/forms/quotation-form';
@@ -19,7 +21,7 @@ export default async function ReviseQuotationPage({ params }: { params: Promise<
   if (!q) notFound();
   const v = await db.one<any>('select * from quotation_versions where quotation_id = $1 and version_no = $2', [id, q.current_version]);
   const cost = canViewCost(user);
-  const data = await quotationFormData(q.inquiry_id, cost);
+  const data = await quotationFormData(q.inquiry_id, cost, id);
   if (!data || !v) notFound();
   const s = (x: unknown) => (x === null || x === undefined ? '' : String(x));
   const n = (x: unknown) => (x === null || x === undefined ? '' : D(x as string).toString());
@@ -38,7 +40,16 @@ export default async function ReviseQuotationPage({ params }: { params: Promise<
           <InquirySummary inq={data.inq} items={data.items} totals={data.totals} ch={data.ch} />
           <QuotationForm
             quotationId={id}
+            quotationNo={q.quotation_no}
+            nextVersion={q.current_version + 1}
             inquiryId={q.inquiry_id}
+            company={appName(data.settings)}
+            previewBase={data.previewBase}
+            presets={data.presets}
+            lastQuotes={data.lastQuotes}
+            feeNames={data.feeNames}
+            feeLast={data.feeLast}
+            customerPayment={customerPaymentText(data.customer)}
             isRevision
             suggest={data.suggest}
             costs={data.costs}

@@ -93,6 +93,13 @@ export function QuoteDocument({ q, v, company, mode }: { q: any; v: any; company
       {v.terms && <div className="mt-3"><div className="font-semibold">報價條款</div><div className="whitespace-pre-line text-xs">{v.terms}</div></div>}
       {v.customer_notes && <div className="mt-2"><div className="font-semibold">備註</div><div className="whitespace-pre-line text-xs">{v.customer_notes}</div></div>}
 
+      {mode === 'customer' && (
+        <div className="mt-10 grid grid-cols-[2fr_1fr] gap-8 text-xs text-slate-500">
+          <div className="border-t border-slate-400 pt-1">客戶確認簽章</div>
+          <div className="border-t border-slate-400 pt-1">日期</div>
+        </div>
+      )}
+
       {mode === 'internal' && (
         <div className="mt-4 rounded border-2 border-dashed border-amber-400 bg-amber-50 p-3">
           <div className="mb-2 font-bold text-amber-900">內部資訊（客戶版本不顯示）</div>

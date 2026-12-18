@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { Fragment, useEffect, useState } from 'react';
-import { Pencil, Plus, ExternalLink } from 'lucide-react';
+import { Pencil, Plus, ExternalLink, FileText } from 'lucide-react';
 import { saveQuickRow } from '@/actions/quick';
 import { INQUIRY_STATUS } from '@/lib/constants';
 import { fmtMoney, fmtNum } from '@/lib/format';
@@ -43,6 +43,9 @@ function costCell(r: QuickRow, dir: 'import' | 'export', showCost: boolean) {
   if (!showCost && r.quote_count > 0) return <span className="text-teal-700">✓ 已報價</span>;
   return <span className="text-slate-400">✓ 待報價</span>;
 }
+
+/** 還沒有正式報價單、也還沒成交／取消的列，可以直接做報價單 */
+const canQuote = (r: QuickRow) => !r.quotation_id && ['pending_cost', 'costed', 'quoted', 'awaiting_customer'].includes(r.status);
 
 function sellCell(r: QuickRow) {
   if (r.quote_total != null) {
@@ -157,6 +160,7 @@ export function QuickSheet({ title, rows, suppliers, defaultSupplierId, showCost
                   <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2 text-right">{sellCell(r)}</td>
                   <td className="whitespace-nowrap px-2 py-1.5 text-right" onClick={(e) => e.stopPropagation()}>
                     <button type="button" aria-label="編輯這一列" title="編輯" onClick={() => setEditing(editing === r.id ? null : r.id)} className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-blue-700"><Pencil size={15} /></button>
+                    {canQuote(r) && <Link aria-label="做報價單" title="做正式報價單（帶入這列的賣價）" href={`/quotations/new?inquiry=${r.id}`} className="inline-block rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-blue-700"><FileText size={15} /></Link>}
                     <Link aria-label="開啟詳細頁" title="詳細頁（比價、報價單、成交）" href={`/inquiries/${r.id}`} className="inline-block rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-blue-700"><ExternalLink size={15} /></Link>
                   </td>
                 </tr>
@@ -309,7 +313,8 @@ function RowEditor({ row, suppliers, defaultSupplierId, showCost, transportModes
       <div className="flex flex-wrap items-center gap-2">
         <Button type="submit" disabled={pending}>{pending ? '儲存中…' : '儲存'}</Button>
         <Button type="button" variant="ghost" onClick={onDone}>取消</Button>
-        {row && <Link href={`/inquiries/${row.id}`} className="ml-auto text-sm text-blue-700 hover:underline">開啟詳細頁（貨物照片、比價、正式報價單）→</Link>}
+        {row && canQuote(row) && <Link href={`/quotations/new?inquiry=${row.id}`} className="ml-auto text-sm font-medium text-blue-700 hover:underline">做正式報價單 →</Link>}
+        {row && <Link href={`/inquiries/${row.id}`} className={cn('text-sm text-blue-700 hover:underline', !canQuote(row) && 'ml-auto')}>開啟詳細頁（貨物照片、比價）→</Link>}
       </div>
       {!row && <p className="text-xs text-slate-400">只有客戶、品名必填，其他可以之後再補。存檔後會自動產生詢價編號，跟「詢價管理」是同一筆資料。</p>}
     </form>

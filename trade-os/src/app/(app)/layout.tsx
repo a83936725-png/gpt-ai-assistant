@@ -1,4 +1,4 @@
-import { Suspense, type CSSProperties } from 'react';
+import type { CSSProperties } from 'react';
 import { cookies } from 'next/headers';
 import { canViewCost, requireUser } from '@/lib/auth';
 import { db } from '@/lib/db';
@@ -18,9 +18,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const mini = (await cookies()).get(NAV_COOKIE)?.value === 'mini';
   return (
     <div id="app-shell" className="min-h-screen" style={{ '--nav-w': mini ? NAV_WIDTH.mini : NAV_WIDTH.full } as CSSProperties}>
-      <Suspense>
-        <Sidebar appName={appName(settings)} suppliers={suppliers} canCost={canViewCost(user)} userName={user.display_name} initialMini={mini} />
-      </Suspense>
+      {/* 不包 Suspense：選單跟版面一起完成載入，避免頁面已經切換、選單還停在上一頁的狀態 */}
+      <Sidebar appName={appName(settings)} suppliers={suppliers} canCost={canViewCost(user)} userName={user.display_name} initialMini={mini} />
       <div className="transition-[padding] lg:pl-[var(--nav-w)]">
         <Topbar userName={user.display_name} />
         <main className="mx-auto max-w-[1400px] p-3 sm:p-5 lg:p-6">

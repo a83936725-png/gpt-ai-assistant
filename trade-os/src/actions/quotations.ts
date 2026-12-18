@@ -10,7 +10,7 @@ import { UserError } from '@/lib/errors';
 import { nextNo } from '@/lib/numbering';
 import { resolveRule } from '@/lib/domain/rules';
 import {
-  parse, z, reqText, optText, decimal, reqDecimal, reqDate, optDate, oneOf, optUuid, uuid, int,
+  parse, z, reqText, optText, decimal, reqDecimal, reqDate, optDate, oneOf, optUuid, uuid, int, isUuid,
 } from '@/lib/validate';
 
 const quoteSchema = z.object({
@@ -196,4 +196,54 @@ export async function convertToOrder(quotationId: string, input: unknown) {
       return { id: order.id as string };
     });
   });
+}
+
+// ───────────── 報價常用組合（一鍵套用） ─────────────
+const presetSchema = z.object({
+  name: reqText('組合名稱', 40),
+  pricing_method: oneOf('計費方式', ['per_kg', 'per_cbm', 'per_piece', 'fixed'] as const),
+  unit_price: decimal('銷售單價', { min: 0 }),
+  currency: oneOf('幣別', ['TWD', 'CNY', 'USD'] as const),
+  extra_charges: z.array(z.object({ name: reqText('額外收費名稱', 60), amount: decimal('額外收費金額') })).max(20).default([]),
+  terms: optText(5000),
+  customer_notes: optText(3000),
+  valid_days: int('有效天數', { min: 0, max: 365 }),
+});
+
+/** 把目前填好的報價內容存成常用組合；同名就覆蓋。只存客戶看得到的欄位，不存廠商與成本。 */
+export async function saveQuotePreset(input: unknown) {
+  return act(async () => {
+    const user = await actionUser();
+    const d = parse(presetSchema, input);
+    const data = {
+      pricing_method: d.pricing_method, unit_price: d.unit_price ?? '', currency: d.currency,
+      extra_charges: d.extra_charges.map((x) => ({ name: x.name, amount: x.amount ?? '' })),
+      terms: d.terms ?? '', customer_notes: d.customer_notes ?? '', valid_days: d.valid_days ?? null,
+    };
+    return tx(async (t) => {
+      const n = await t.one<{ n: number }>('select count(*)::int as n from quote_presets');
+      const same = await t.one<{ id: string }>('select id from quote_presets where lower(name) = lower($1)', [d.name]);
+      if (!same && (n?.n ?? 0) >= 30) throw new UserError('常用組合最多 30 組，請先刪掉不用的');
+      const row = await t.one<{ id: string }>(
+        `insert into quote_presets (name, data, created_by) values ($1, $2, $3)
+         on conflict ((lower(name))) do update set data = excluded.data, updated_at = now()
+         returning id`,
+        [d.name, JSON.stringify(data), user.id],
+      );
+      await audit(t, user, { action: same ? 'update' : 'create', entity: 'quote_preset', id: row!.id, summary: `${same ? '更新' : '新增'}報價常用組合「${d.name}」` });
+      return { id: row!.id, name: d.name, data };
+    });
+  }, { message: '已存成常用組合' });
+}
+
+export async function deleteQuotePreset(id: string) {
+  return act(async () => {
+    const user = await actionUser();
+    if (!isUuid(id)) throw new UserError('找不到常用組合');
+    return tx(async (t) => {
+      const p = await t.one<{ name: string }>('delete from quote_presets where id = $1 returning name', [id]);
+      if (!p) throw new UserError('找不到常用組合（可能已被刪除）');
+      await audit(t, user, { action: 'delete', entity: 'quote_preset', id, summary: `刪除報價常用組合「${p.name}」` });
+    });
+  }, { message: '已刪除' });
 }

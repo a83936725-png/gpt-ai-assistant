@@ -5,6 +5,10 @@ import { db } from '@/lib/db';
 import { addDays, today } from '@/lib/dates';
 import { INQUIRY_STATUS } from '@/lib/constants';
 import { isUuid } from '@/lib/validate';
+import { D } from '@/lib/calc';
+import { appName } from '@/lib/settings';
+import { customerPaymentText } from '@/lib/quote-helpers';
+import { fmtMoney } from '@/lib/format';
 import { quotationFormData } from '@/lib/queries/quotations';
 import { Alert, Card, Empty, LinkButton, PageHeader, StatusBadge, TableWrap } from '@/components/ui';
 import { QuotationForm } from '@/components/forms/quotation-form';
@@ -48,21 +52,34 @@ export default async function NewQuotationPage({ searchParams }: { searchParams:
   const { inq, settings } = data;
   const order = await db.one('select 1 from orders where inquiry_id = $1 and deleted_at is null', [inq.id]);
   const cheapest = [...data.costs].sort((a, b) => Number(a.total_twd) - Number(b.total_twd))[0];
+  // 從快速報價表來的：直接帶入表上的賣價（固定價格），可以再改
+  const fromSheet = inq.sell_price !== null && inq.sell_price !== undefined && D(inq.sell_price).gt(0);
+  const sheetCur: string = fromSheet ? inq.sell_currency : 'TWD';
   return (
     <>
       <PageHeader title="建立客戶報價" back={{ href: `/inquiries/${inq.id}`, label: inq.inquiry_no }} />
       {order ? <Alert tone="red">此詢價已成交，不能再建立報價。</Alert> : (
         <>
           <InquirySummary inq={inq} items={data.items} totals={data.totals} ch={data.ch} />
+          {fromSheet && <Alert tone="blue" className="mb-3">已帶入快速報價表上的賣價 {fmtMoney(inq.sell_price, sheetCur)}（固定價格），可以直接改。</Alert>}
           <QuotationForm
             inquiryId={inq.id}
+            company={appName(settings)}
+            previewBase={data.previewBase}
+            presets={data.presets}
+            lastQuotes={data.lastQuotes}
+            feeNames={data.feeNames}
+            feeLast={data.feeLast}
+            customerPayment={customerPaymentText(data.customer)}
             suggest={data.suggest}
             costs={data.costs}
             canCost={cost}
             rates={data.rates}
             initial={{
               quote_date: today(), valid_until: addDays(today(), settings.quotation.validity_days || 7), customer_contact: inq.customer_contact ?? '',
-              pricing_method: 'per_kg', charge_qty: data.suggest.per_kg, unit_price: '', extra_charges: [], discount: '', currency: 'TWD', exchange_rate: '1',
+              pricing_method: fromSheet ? 'fixed' : 'per_kg', charge_qty: fromSheet ? '1' : data.suggest.per_kg,
+              unit_price: fromSheet ? D(inq.sell_price).toString() : '', extra_charges: [], discount: '', currency: sheetCur,
+              exchange_rate: sheetCur === 'TWD' ? '1' : (data.rates[sheetCur] ?? ''),
               terms: settings.quotation.default_terms, customer_notes: '', internal_notes: '', selected_supplier_quote_id: cheapest?.id ?? '', change_note: '',
             }}
           />

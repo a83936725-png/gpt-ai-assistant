@@ -13,7 +13,7 @@ export const BACKUP_VERSION = 1;
 
 export const BACKUP_TABLES = [
   'users', 'system_settings', 'doc_counters', 'customers', 'suppliers', 'charge_rules', 'inquiries', 'cargo_items', 'supplier_quotes',
-  'quotations', 'quotation_versions', 'orders', 'shipments', 'shipment_items', 'receivables', 'payables', 'settlements', 'settlement_items',
+  'quotations', 'quotation_versions', 'quote_presets', 'orders', 'shipments', 'shipment_items', 'receivables', 'payables', 'settlements', 'settlement_items',
   'settlement_adjustments', 'payments', 'cargo_attachments', 'file_blobs', 'calendar_events', 'reminder_rules', 'notifications', 'audit_logs',
 ] as const;
 

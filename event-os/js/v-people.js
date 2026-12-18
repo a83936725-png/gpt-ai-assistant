@@ -8,14 +8,16 @@
   /* ---------- 員工列表 ---------- */
   UI.views.staff = (id) => {
     if (id) return UI.views.staffOne(id);
+    if (canInvite()) UI.after = loadInvites;
     const list = S.list('staff').filter((s) => showOff || s.active !== false)
       .sort((a, b) => EOS.ROLES.findIndex((r) => r.k === a.role) - EOS.ROLES.findIndex((r) => r.k === b.role));
     const off = S.list('staff').filter((s) => s.active === false).length;
     const byDept = {};
     S.list('staff').filter((s) => s.active !== false).forEach((s) => { byDept[s.dept || '未分部門'] = (byDept[s.dept || '未分部門'] || 0) + 1; });
     return `<div class="page-head"><div><h2>員工資料</h2><p class="muted">每位同事的基本資料、專長、可支援時段；個資（身分證、薪資、帳戶）只有本人、負責人和行政會計看得到</p></div>
-      <div class="actions">${S.can('staff', 2) ? '<button class="primary" data-act="newStaff">＋ 新增員工</button>' : ''}${S.can('settings', 2) ? '<a class="btn ghost" href="#/perms">權限分配</a>' : ''}</div></div>
+      <div class="actions">${canInvite() ? '<button class="ghost" data-act="inviteStaff">邀請同事自己註冊</button>' : ''}${S.can('staff', 2) ? '<button class="primary" data-act="newStaff">＋ 新增員工</button>' : ''}${S.can('settings', 2) ? '<a class="btn ghost" href="#/perms">權限分配</a>' : ''}</div></div>
       <p class="muted">${Object.entries(byDept).map(([d, n]) => `${esc(d)} ${n} 人`).join('・')}${off ? `　<label class="check inline"><input type="checkbox" data-act="toggleOff"${showOff ? ' checked' : ''}> 顯示已停用的 ${off} 位</label>` : ''}</p>
+      ${canInvite() ? '<div id="invites"></div>' : ''}
       <div class="people big">${list.map((s) => {
     const c = EOS.staffCompletion(s);
     const r = EOS.roleOf(s.role);
@@ -28,6 +30,67 @@
   }).join('')}</div>`;
   };
   UI.acts.toggleOff = () => { showOff = !showOff; UI.render(); };
+
+  /* ---------- 邀請連結：同事（或另一位負責人）自己註冊 ---------- */
+  // 負責人和行政會計可以產生；7 天內有效、只能用一次。邀請負責人只有負責人能做，他註冊時可以一起填公司資料、統一編號。
+  function canInvite() { return S.mode === 'cloud' && S.can('staff', 2) && S.priv(); }
+  const appBase = () => `${location.origin}${location.pathname.replace(/[^/]*$/, '')}`;
+  function inviteMsg(token, v) {
+    const url = `${appBase()}join/#t=${token}`;
+    const co = (S.db.settings && S.db.settings.company) || (S.config && S.config.company) || '活動企劃公司';
+    const owner = v.role === 'owner';
+    const msg = `${v.name ? `${v.name} 您好，` : '您好，'}這是「${co}」營運系統的註冊連結，角色是「${EOS.roleOf(v.role).name}」。
+請打開連結，填您的名字、手機${owner ? '和公司資料（公司名稱、統一編號、電話、地址）' : ''}，再設定一組自己的登入 PIN（4–8 位數字）：
+${url}
+連結 7 天內有效、只能用一次。註冊好之後，到 ${appBase()} 選您的名字、輸入 PIN 就能登入。`;
+    const { form } = UI.shareText(owner ? '邀請負責人註冊' : '邀請同事註冊', msg, {
+      intro: `把這段訊息傳給${v.name ? esc(v.name) : '他'}。${owner ? '他註冊後會是「負責人」，和你有一樣的全部權限（包含設定、權限、備份）。' : '他註冊後的角色和權限，之後還可以在他的員工資料裡改。'}`,
+      done: '已複製，到 LINE 貼給他',
+      rows: 8,
+    });
+    form.querySelector('.row-actions').insertAdjacentHTML('beforeend', `<a class="btn ghost small" href="${esc(url)}" target="_blank" rel="noopener">先預覽</a>`);
+  }
+  async function loadInvites() {
+    const box = document.getElementById('invites');
+    if (!box) return;
+    let list = [];
+    try { list = await S.invites(); } catch (e) { return; }
+    if (!document.body.contains(box)) return;
+    box.innerHTML = list.length ? `<section class="card invites"><h3>還沒註冊的邀請（${list.length}）</h3><ul class="plain">${list.map((v) => {
+      const by = S.get('staff', v.by);
+      return `<li><b>${esc(v.name || '（沒填名字）')}</b> ${UI.chip(EOS.roleOf(v.role).name, v.role === 'owner' ? '#2E4C6D' : '#6A5D8E', 'solid')}
+        <small class="muted">${by ? `${esc(by.name)}邀請・` : ''}${esc(dateW(EOS.today(v.exp)))} 前有效</small>
+        <span class="row-actions"><button type="button" class="ghost small" data-act="inviteAgain" data-id="${esc(v.id)}">再拿一次連結</button><button type="button" class="danger ghost small" data-act="inviteOff" data-id="${esc(v.id)}">取消邀請</button></span></li>`;
+    }).join('')}</ul></section>` : '';
+  }
+  UI.acts.inviteStaff = () => {
+    const owner = S.me.role === 'owner';
+    UI.modal('邀請同事自己註冊', `<p class="muted small">產生一個註冊連結傳給他：他打開後自己填名字、手機、設定登入 PIN，填完就直接登入。連結 7 天內有效、只能用一次。</p>
+      <div class="grid2">${UI.mf('role', '他的角色（決定看得到什麼）', { t: 'select', req: true, opts: EOS.ROLES.filter((r) => r.k !== 'owner' || owner).map((r) => ({ v: r.k, l: `${r.name}：${r.desc}` })) })}
+      ${UI.mf('name', '他的名字（選填）', { ph: '例如：王大明', hint: '他打開連結時會先幫他填好' })}</div>
+      ${owner ? '<p class="note">邀請老闆、合夥人：角色選「負責人」。他註冊時可以一起填公司名稱、統一編號、電話、地址（會更新「設定」裡的公司資料）。</p>' : ''}`, {
+      ok: '產生邀請連結',
+      onSubmit: async (f) => {
+        UI.need(f.role, '請選他的角色');
+        const token = await S.invite(f.role, f.name);
+        inviteMsg(token, { role: f.role, name: f.name });
+        loadInvites();
+        return false;
+      },
+    });
+  };
+  UI.acts.inviteAgain = async (el) => {
+    const id = el.dataset.id;
+    const v = (await S.invites()).find((x) => x.id === id);
+    if (!v) { UI.toast('這個邀請已經用過或過期了'); loadInvites(); return; }
+    inviteMsg(await S.inviteLink(id), v);
+  };
+  UI.acts.inviteOff = async (el) => {
+    if (!(await UI.confirm('取消邀請', '傳出去的註冊連結會失效，對方就不能用它註冊了。確定嗎？', '取消邀請', true))) return;
+    await S.inviteOff(el.dataset.id);
+    UI.toast('已取消邀請');
+    loadInvites();
+  };
   UI.views.me = () => UI.views.staffOne(S.me.id);
 
   /* ---------- 一位員工 ---------- */

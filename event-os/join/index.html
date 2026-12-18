@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#F5F2EB">
+<title>註冊營運系統帳號</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='8' fill='%23B9533A'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500&family=Noto+Serif+TC:wght@500;600&display=swap">
+<style>
+:root {
+  --paper: #F5F2EB; --card: #FFFEFB; --ink: #2B2926; --ink2: #4A4640; --muted: #857E74; --line: #E4DED2; --line2: #D3CBBC;
+  --tint: #FAF7F1; --shu: #B9533A; --matsu: #4E7254; --ai: #2E4C6D;
+  --serif: "Noto Serif TC", "Source Han Serif TC", "Songti TC", "Hiragino Mincho ProN", "PMingLiU", serif;
+  --sans: "Noto Sans TC", "PingFang TC", "Hiragino Sans", "Microsoft JhengHei", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.8 var(--sans); letter-spacing: .03em; -webkit-font-smoothing: antialiased; }
+main { max-width: 640px; margin: 0 auto; padding: 40px 20px 64px; }
+.brand { text-align: center; margin: 0 0 22px; }
+.brand small { display: block; color: var(--muted); font-size: 12.5px; letter-spacing: .3em; }
+.brand h1 { margin: 4px 0 0; font: 600 22px/1.5 var(--serif); letter-spacing: .16em; }
+.lead { margin: 0 0 16px; padding: 14px 18px; background: var(--card); border: 1px solid var(--line); border-left: 3px solid var(--shu); color: var(--ink2); font-size: 14px; }
+.lead b { color: var(--ink); }
+.lead.ok { border-left-color: var(--matsu); }
+.lead.warn { border-left-color: #A57F2C; background: #FBF5E6; }
+form { background: var(--card); border: 1px solid var(--line); padding: 22px 24px; }
+fieldset { border: 0; margin: 0 0 18px; padding: 0; }
+legend { font: 600 16px/1.5 var(--serif); letter-spacing: .14em; margin: 0 0 10px; padding: 0; }
+legend small { font: 400 12.5px/1.5 var(--sans); color: var(--muted); letter-spacing: .04em; margin-left: 6px; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; }
+.grid .full { grid-column: 1 / -1; }
+label.f span { display: block; font-size: 13px; color: var(--muted); letter-spacing: .08em; margin-bottom: 3px; }
+label.f em { color: var(--shu); font-style: normal; }
+label.f small { display: block; font-size: 12px; color: var(--muted); margin-top: 3px; line-height: 1.6; }
+input { width: 100%; font: inherit; font-size: 16px; padding: 10px 12px; border: 1px solid var(--line2); border-radius: 3px; background: #fff; color: var(--ink); }
+input:focus { outline: 2px solid rgba(185, 83, 58, .35); border-color: var(--shu); }
+input[aria-invalid=true] { border-color: #A8382B; }
+.err { color: #A8382B; font-size: 13.5px; min-height: 1.6em; margin: 6px 0; }
+.small { font-size: 12.5px; color: var(--muted); margin: 12px 0 0; }
+button { font: inherit; font-size: 15px; letter-spacing: .12em; border-radius: 3px; padding: 11px 26px; cursor: pointer; border: 1px solid var(--shu); background: var(--shu); color: #fff; }
+button:disabled { opacity: .6; cursor: progress; }
+.err-page { max-width: 560px; margin: 60px auto; text-align: center; background: var(--card); border: 1px solid var(--line); padding: 40px 24px; }
+.err-page h1 { font: 600 20px/1.5 var(--serif); margin: 0 0 10px; }
+.err-page p { color: var(--ink2); margin: 0 0 8px; }
+.err-page a { color: var(--ai); }
+.loading { text-align: center; color: var(--muted); padding: 80px 0; }
+@media (max-width: 560px) {
+  main { padding: 24px 0 40px; }
+  .brand { padding: 0 18px; }
+  .lead { border-right: 0; }
+  form { border-left: 0; border-right: 0; padding: 20px 18px; }
+  .grid { grid-template-columns: 1fr; }
+  button { width: 100%; }
+}
+</style>
+</head>
+<body>
+<main id="box"><p class="loading">載入中…</p></main>
+<noscript><p class="err-page">這個頁面需要開啟 JavaScript。</p></noscript>
+<script src="../js/core.js"></script>
+<script>
+(function joinPage() {
+  const EOS = window.EOS;
+  const box = document.getElementById('box');
+  const m = /(?:^#|&)t=([A-Za-z0-9_.-]{20,600})/.exec(location.hash);
+  const token = m ? m[1] : '';
+  const el = (tag, attrs, ...kids) => {
+    const n = document.createElement(tag);
+    Object.entries(attrs || {}).forEach(([k, v]) => { if (v === true) n.setAttribute(k, ''); else if (v !== false && v != null) n.setAttribute(k, v); });
+    kids.flat(Infinity).forEach((k) => { if (k != null && k !== false) n.append(k.nodeType ? k : document.createTextNode(String(k))); });
+    return n;
+  };
+  function fail(title, text) {
+    box.replaceChildren(el('div', { class: 'err-page' }, el('h1', null, title), el('p', null, text), el('p', null, el('a', { href: '../' }, '到登入頁'))));
+  }
+  async function call(path, body) {
+    const r = await fetch(`../api/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ t: token, ...body }), cache: 'no-store' });
+    let data = null;
+    try { data = await r.json(); } catch (e) { data = null; }
+    if (!r.ok) { const e = new Error((data && data.error) || '連線失敗，請稍後再試'); e.status = r.status; throw e; }
+    return data;
+  }
+  const day = (ms) => { const d = new Date(ms); return `${d.getFullYear()} 年 ${d.getMonth() + 1} 月 ${d.getDate()} 日`; };
+
+  function field(name, label, o = {}) {
+    const input = el('input', {
+      name, id: `f-${name}`, type: o.t || 'text', value: o.v || '', maxlength: o.max || '40', autocomplete: o.ac || 'off', inputmode: o.im || false, required: !!o.req, placeholder: o.ph || false,
+    });
+    return el('label', { class: `f${o.full ? ' full' : ''}`, for: `f-${name}` }, el('span', null, label, o.req ? [' ', el('em', null, '*')] : null), input, o.hint ? el('small', null, o.hint) : null);
+  }
+
+  function show(d) {
+    document.title = `註冊｜${d.company || '營運系統'}`;
+    const owner = d.role === 'owner';
+    const co = d.co || {};
+    const head = el('div', { class: 'brand' }, el('small', null, '營運系統'), el('h1', null, d.company || '活動企劃公司'));
+    const lead = el('p', { class: 'lead' }, el('b', null, `您好，我們邀請您加入營運系統，角色是「${d.roleName}」。`),
+      owner ? ' 註冊後您會有全部的權限（包含設定、權限分配、備份）。請填您的資料和公司資料，再設定一組自己的登入 PIN。' : ' 請填您的資料，再設定一組自己的登入 PIN。',
+      ` 這個連結 ${day(d.exp)} 前有效，只能用一次。`);
+    const parts = [head, lead];
+    let had = '';
+    try { had = localStorage.getItem('eos:token') || ''; } catch (e) { had = ''; }
+    if (had) parts.push(el('p', { class: 'lead warn' }, '這台裝置已經有人登入營運系統；您註冊完成後，這台裝置會改成登入您的帳號。'));
+
+    const me = el('fieldset', null, el('legend', null, '您的資料'), el('div', { class: 'grid' },
+      field('name', '姓名', { req: true, v: d.name, max: '20', ac: 'name', hint: '登入時會在名單上看到這個名字' }),
+      field('nick', '暱稱／英文名', { max: '20', ac: 'nickname' }),
+      field('title', '職稱', { max: '20', v: owner ? '負責人' : '', ph: owner ? '負責人、總經理' : '活動企劃、執行' }),
+      field('phone', '手機', {
+        req: true, t: 'tel', max: '20', ac: 'tel', im: 'tel', ph: '0912-345-678',
+      }),
+      field('email', 'Email', {
+        t: 'email', max: '80', ac: 'email', im: 'email',
+      }),
+      field('line', 'LINE ID', { max: '40' })));
+    const coBox = owner ? el('fieldset', null, el('legend', null, '公司資料', el('small', null, '報價單、合約和價目表上會用到')), el('div', { class: 'grid' },
+      field('company', '公司名稱', {
+        req: true, v: co.company || d.company, max: '40', ac: 'organization', full: true, hint: '登入頁和報價單、合約上顯示的名稱',
+      }),
+      field('taxId', '統一編號', {
+        v: co.taxId, max: '8', im: 'numeric', ph: '8 位數字',
+      }),
+      field('coPhone', '公司電話', {
+        v: co.phone, t: 'tel', max: '30', im: 'tel',
+      }),
+      field('address', '公司地址', {
+        v: co.address, max: '100', ac: 'street-address', full: true,
+      }))) : null;
+    const pinBox = el('fieldset', null, el('legend', null, '登入 PIN', el('small', null, '4–8 位數字，之後登入用')), el('div', { class: 'grid' },
+      field('pin', 'PIN', {
+        req: true, t: 'password', max: '8', im: 'numeric', ac: 'new-password',
+      }),
+      field('pin2', '再輸入一次', {
+        req: true, t: 'password', max: '8', im: 'numeric', ac: 'new-password',
+      })));
+    const err = el('p', { class: 'err', role: 'alert' });
+    const go = el('button', { type: 'submit' }, '完成註冊');
+    const f = el('form', { novalidate: true }, me, coBox, pinBox, err, go,
+      el('p', { class: 'small' }, '身分證、緊急聯絡人、薪轉帳戶這些資料，註冊後在「我的資料」再填就可以（只有您本人、負責人和行政會計看得到）。'));
+    parts.push(f);
+    box.replaceChildren(...parts);
+
+    const v = (n) => (f.elements[n] ? f.elements[n].value.trim() : '');
+    let taxWarned = '';
+    f.addEventListener('input', (e) => { err.textContent = ''; if (e.target.removeAttribute) e.target.removeAttribute('aria-invalid'); });
+    const bad = (n, msg) => { err.textContent = msg; const x = f.elements[n]; if (x) { x.setAttribute('aria-invalid', 'true'); x.focus(); } };
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!v('name')) { bad('name', '請填您的姓名'); return; }
+      if (!/^[\d+\-()# ]{8,20}$/.test(v('phone'))) { bad('phone', '請填手機號碼'); return; }
+      if (v('email') && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v('email'))) { bad('email', 'Email 的格式不對'); return; }
+      if (owner) {
+        if (!v('company')) { bad('company', '請填公司名稱'); return; }
+        const tax = v('taxId').replace(/\s/g, '');
+        if (tax && !/^\d{8}$/.test(tax)) { bad('taxId', '統一編號是 8 位數字'); return; }
+        if (tax && !EOS.taxIdOk(tax) && taxWarned !== tax) {
+          taxWarned = tax;
+          bad('taxId', '統一編號好像打錯了（檢查碼對不起來），請再確認一次；確定沒錯的話，再按一次「完成註冊」。');
+          return;
+        }
+      }
+      if (!/^\d{4,8}$/.test(v('pin'))) { bad('pin', 'PIN 要 4–8 位數字'); return; }
+      if (v('pin') !== v('pin2')) { bad('pin2', '兩次輸入的 PIN 不一樣'); return; }
+      go.disabled = true;
+      go.textContent = '註冊中…';
+      try {
+        const body = {
+          name: v('name'), nick: v('nick'), title: v('title'), phone: v('phone'), email: v('email'), line: v('line'), pin: v('pin'),
+        };
+        if (owner) {
+          body.co = {
+            company: v('company'), taxId: v('taxId').replace(/\s/g, ''), phone: v('coPhone'), address: v('address'),
+          };
+        }
+        const r = await call('join', body);
+        try { localStorage.setItem('eos:token', r.token); } catch (ex) { /* 無痕模式存不了：請他到登入頁登入 */ }
+        box.replaceChildren(head, el('p', { class: 'lead ok', role: 'status' }, el('b', null, `${body.name} 您好，註冊完成！`), ' 正在幫您登入…之後到營運系統選您的名字、輸入 PIN 就能登入。'));
+        setTimeout(() => location.replace('../#/me'), 900);
+      } catch (ex) {
+        go.disabled = false;
+        go.textContent = '完成註冊';
+        if (ex.status === 404 || ex.status === 410) { fail('這個邀請連結不能用了', ex.message); return; }
+        err.textContent = ex.message;
+        if (ex.status === 409) { const n = f.elements.name; n.setAttribute('aria-invalid', 'true'); n.focus(); }
+      }
+    });
+  }
+
+  if (!token) { fail('打不開註冊頁', '連結可能沒有複製完整，請跟負責人要一次新的連結。'); return; }
+  call('join/load', {}).then(show).catch((e) => fail(e.status === 410 ? '這個邀請連結不能用了' : '打不開註冊頁', e.status ? e.message : '連線失敗，請確認網路後重新整理。'));
+}());
+</script>
+</body>
+</html>

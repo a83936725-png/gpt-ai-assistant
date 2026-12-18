@@ -12,6 +12,12 @@
  *                            回傳 {from, date, items:[{sid, name, qty, unitCost}]}（只是幫忙填，存不存由人決定）
  *   POST   /pin           → 改自己的 PIN；POST /staff-pin → 負責人／行政會計幫同事設 PIN（同事要重新登入）
  *   GET    /backup、POST /restore、POST /demo → 只有負責人：備份、還原、載入或清除示範資料
+ *   POST   /invite        → 負責人／行政會計：產生邀請連結 {role, name} → {token}（7 天、只能用一次；邀請負責人只有負責人能做）；
+ *                            {mode:'link', id} 再拿一次同一個邀請的連結；{mode:'off', id} 取消
+ *   GET    /invites       → 還沒用的邀請
+ *   POST   /join/load     → 不用登入：{t} → 公司名稱、角色；邀請負責人時附上目前的公司資料
+ *   POST   /join          → 不用登入：{t, name, phone, email, line, nick, title, pin, co?} → 建立帳號並登入；
+ *                            邀請負責人時 co（公司名稱、統一編號、電話、地址）會更新公司資料
  * 問卷（客人自己填需求單）：
  *   POST   /qlink         → 能改活動的人：產生這場活動的問卷連結 {id, mode:''|'renew'|'off', kind:'form'|'survey'} → {token}；renew 換新連結（舊的失效）、off 停用
  *                            kind 'form' 是活動前的需求問卷，'survey' 是活動後的滿意度問卷（活動那天以後才能傳），
@@ -378,6 +384,159 @@ export function createEventRouter({
     const old = await store.hgetJson(AUTH, s.id);
     await store.hsetJson(AUTH, s.id, { hash: await hashPassword(pin), tv: ((old && old.tv) || 0) + 1 });
     res.json({ ok: true });
+  }));
+
+  /* ---------- 邀請連結：新同事（也可以是另一位負責人）自己註冊 ---------- */
+  // 負責人或行政會計產生；7 天內有效、只能用一次、可以取消。角色在產生連結時決定，註冊的人改不了。
+  // 邀請負責人的連結：註冊時可以一起填公司資料（公司名稱、統一編號、電話、地址）。
+  // 連結裡的 token：{ i: 邀請編號, k: 這張邀請的鑰匙, c: 這次開通的代號, u: 'invite' }
+  const INVITES = 'eos:invites';
+  const INVITE_TTL = 7 * 86400;
+  const INVITE_MAX = 30;
+  const DAY = 86400 * 1000;
+  const canInvite = (a) => EOS.can(a.perms, a.viewer, 'staff', 2) && EOS.seesPriv(a.perms, a.viewer);
+  const inviteView = (v) => ({
+    id: v.id, role: v.role, name: v.name || '', by: v.by || '', at: v.at, exp: v.exp, used: v.used || 0, usedBy: v.usedBy || '',
+  });
+  router.get('/invites', h(async (req, res) => {
+    const a = await who(req);
+    if (!canInvite(a)) throw new HttpError(403, '只有負責人或行政會計可以邀請同事');
+    const t = now();
+    const list = Object.values((await store.hgetAllJson(INVITES)) || {})
+      .filter((v) => v && !v.used && v.exp > t && (v.role !== 'owner' || a.viewer.role === 'owner'))
+      .sort((x, y) => y.at - x.at).map(inviteView);
+    res.json({ ok: true, invites: list });
+  }));
+  router.post('/invite', h(async (req, res) => {
+    const a = await who(req);
+    if (!canInvite(a)) throw new HttpError(403, '只有負責人或行政會計可以邀請同事');
+    const b = req.body || {};
+    await limit(`invite:${a.viewer.id}`, 60, 3600);
+    if (b.mode === 'off' || b.mode === 'link') {
+      const id = String(b.id || '');
+      const v = EOS.ID.test(id) ? await store.hgetJson(INVITES, id) : null;
+      if (!v) throw new HttpError(404, '找不到這個邀請');
+      if (v.role === 'owner' && a.viewer.role !== 'owner') throw new HttpError(403, '負責人的邀請只有負責人能處理');
+      if (b.mode === 'off') {
+        await store.hdel(INVITES, id);
+        res.json({ ok: true });
+        return;
+      }
+      // 再拿一次連結（同一個邀請，到期日不變）
+      if (v.used || v.exp <= now()) throw new HttpError(410, '這個邀請已經用過或過期了，請重新產生');
+      const token = (await tokens()).issue({
+        i: v.id, k: v.k, c: a.meta.epoch, u: 'invite',
+      }, Math.max(60, Math.ceil((v.exp - now()) / 1000)));
+      res.json({ ok: true, token, invite: inviteView(v) });
+      return;
+    }
+    const role = String(b.role || '');
+    if (!EOS.ROLES.some((r) => r.k === role)) throw new HttpError(400, '請選他的角色');
+    if (role === 'owner' && a.viewer.role !== 'owner') throw new HttpError(403, '只有負責人可以邀請另一位負責人');
+    const t = now();
+    const v = await locked(async () => {
+      const old = Object.values((await store.hgetAllJson(INVITES)) || {});
+      // 用過、過期超過 30 天的邀請清掉
+      await Promise.all(old.filter((x) => x && ((x.used && x.used < t - 30 * DAY) || (!x.used && x.exp < t - 30 * DAY))).map((x) => store.hdel(INVITES, x.id)));
+      if (old.filter((x) => x && !x.used && x.exp > t).length >= INVITE_MAX) throw new HttpError(400, `還沒用的邀請已經有 ${INVITE_MAX} 個，請先取消一些`);
+      const x = {
+        id: EOS.uid('iv'), k: crypto.randomBytes(9).toString('base64url'), role, name: cleanText(b.name, 20), by: a.viewer.id, at: t, exp: t + INVITE_TTL * 1000,
+      };
+      await store.hsetJson(INVITES, x.id, x);
+      return x;
+    });
+    const token = (await tokens()).issue({
+      i: v.id, k: v.k, c: a.meta.epoch, u: 'invite',
+    }, INVITE_TTL);
+    res.json({ ok: true, token, invite: inviteView(v) });
+  }));
+  // 被邀請的人（還沒有帳號）：用連結裡的 token 找到邀請
+  async function inviteOf(req) {
+    const token = String((req.body && req.body.t) || '');
+    const gone = () => { throw new HttpError(404, '這個邀請連結無效，請跟負責人要一次新的連結'); };
+    if (!token || token.length > 600) gone();
+    const t = (await tokens()).verify(token);
+    if (!t || t.u !== 'invite' || !EOS.ID.test(String(t.i || ''))) gone();
+    const meta = await store.getJson(META);
+    if (!meta || meta.epoch !== t.c) gone();
+    const v = await store.hgetJson(INVITES, t.i);
+    if (!v || !safeEqual(v.k || '', String(t.k || ''))) gone();
+    if (v.used) throw new HttpError(410, '這個邀請連結已經用過了，請到登入頁選您的名字、輸入 PIN 登入');
+    if (v.exp <= now()) throw new HttpError(410, '這個邀請連結過期了，請跟負責人要一次新的連結');
+    return { v, meta };
+  }
+  const companyOf = async (meta) => {
+    const st = (await store.getJson(SETTINGS)) || {};
+    return {
+      company: st.company || meta.company || '', taxId: st.taxId || '', phone: st.phone || '', address: st.address || '',
+    };
+  };
+  router.post('/join/load', h(async (req, res) => {
+    await limit(`join:${bucket(req)}`, 120, 3600);
+    const { v, meta } = await inviteOf(req);
+    res.json({
+      ok: true, company: meta.company || '', role: v.role, roleName: EOS.roleOf(v.role).name, name: v.name || '', exp: v.exp, co: v.role === 'owner' ? await companyOf(meta) : null,
+    });
+  }));
+  router.post('/join', h(async (req, res) => {
+    await limit(`join:${bucket(req)}`, 120, 3600);
+    await limit(`join-save:${bucket(req)}`, 20, 3600);
+    const b = req.body || {};
+    const name = cleanText(b.name, 20);
+    if (!name) throw new HttpError(400, '請填您的名字');
+    const phone = cleanText(b.phone, 20);
+    if (!/^[\d+\-()# ]{8,20}$/.test(phone)) throw new HttpError(400, '請填手機號碼');
+    const email = cleanText(b.email, 80);
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, 'Email 的格式不對');
+    const pin = pinOf(b.pin);
+    const hash = await hashPassword(pin);
+    const c = b.co && typeof b.co === 'object' ? b.co : null;
+    const co = c ? {
+      company: cleanText(c.company, 40), taxId: cleanText(c.taxId, 20).replace(/\s/g, ''), phone: cleanText(c.phone, 30), address: cleanText(c.address, 100),
+    } : null;
+    if (co && co.taxId && !/^\d{8}$/.test(co.taxId)) throw new HttpError(400, '統一編號是 8 位數字');
+    const out = await locked(async () => {
+      const { v, meta } = await inviteOf(req);
+      const owner = v.role === 'owner';
+      if (owner && co && !co.company) throw new HttpError(400, '請填公司名稱');
+      const staff = await all('staff');
+      if (staff.some((s) => s.active !== false && s.name === name)) throw new HttpError(409, '已經有同名的同事了，請加上姓氏或英文名，登入時比較好分辨');
+      if (staff.length >= MAX_RECORDS) throw new HttpError(413, '資料太多了，請先整理舊資料');
+      const id = EOS.uid('st');
+      const row = plain(EOS.clean('staff', {
+        name,
+        nick: cleanText(b.nick, 20),
+        title: cleanText(b.title, 20) || (owner ? '負責人' : ''),
+        dept: owner ? '經營管理' : '',
+        role: v.role,
+        empType: '正職',
+        hireDate: EOS.today(now()),
+        phone,
+        email,
+        line: cleanText(b.line, 40),
+        active: true,
+        skills: [],
+        avail: [],
+        priv: {},
+      }, id));
+      const t = now();
+      await store.hsetJson(col('staff'), id, {
+        ...row, role: v.role, rev: 1, createdAt: t, updatedAt: t, updatedBy: id, invitedBy: v.by || '',
+      });
+      await store.hsetJson(AUTH, id, { hash, tv: 1 });
+      await store.hsetJson(INVITES, v.id, { ...v, used: now(), usedBy: id });
+      let m = meta;
+      if (owner && co) {
+        const st = (await store.getJson(SETTINGS)) || {};
+        await store.setJson(SETTINGS, {
+          ...st, ...co, rev: (st.rev || 0) + 1, updatedAt: now(), updatedBy: id,
+        });
+        m = { ...meta, company: co.company };
+        await store.setJson(META, m);
+      }
+      return { id, meta: m };
+    });
+    res.status(201).json({ ok: true, token: await issue(out.id, 1, out.meta), me: out.id });
   }));
 
   /* ---------- 營運總彙整的通行證 ---------- */

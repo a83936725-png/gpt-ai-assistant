@@ -377,6 +377,11 @@
   S.isPreview = () => S.mode === 'local' && !!localStorage.getItem(LS_PREVIEW) && S.me && S.me.role !== 'owner';
   S.changePin = (old, pin) => api('pin', { method: 'POST', body: { old, pin } });
   S.setStaffPin = (id, pin) => api('staff-pin', { method: 'POST', body: { id, pin } });
+  // 邀請連結：新同事自己註冊（7 天、只能用一次）
+  S.invite = async (role, name) => (await api('invite', { method: 'POST', body: { role, name } })).token;
+  S.invites = async () => (await api('invites')).invites || [];
+  S.inviteOff = (id) => api('invite', { method: 'POST', body: { mode: 'off', id } });
+  S.inviteLink = async (id) => (await api('invite', { method: 'POST', body: { mode: 'link', id } })).token;
 
   // 備份：雲端向伺服器拿完整資料（只有負責人）；單機直接拿
   S.backup = async () => {

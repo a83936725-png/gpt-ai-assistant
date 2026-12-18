@@ -35,6 +35,8 @@ export async function POST(req: Request) {
     if ((refs.supplier_quote_id || refs.settlement_id || category === 'supplier_reply') && !canViewCost(user)) throw new UserError('沒有權限');
     const name = (file as File).name || 'upload';
     const data = Buffer.from(await file.arrayBuffer());
+    const thumbField = form.get('thumb');
+    const thumb = thumbField instanceof Blob && thumbField.size ? Buffer.from(await thumbField.arrayBuffer()) : null;
     let mime = file.type || 'application/octet-stream';
     if (mime === 'application/octet-stream' && /\.(heic|heif)$/i.test(name)) mime = 'image/heic';
     const id = await tx(async (t) => {
@@ -42,7 +44,7 @@ export async function POST(req: Request) {
         const ok = await t.one(`select 1 from ${TABLE[c as RefColumn]} where id = $1`, [v]);
         if (!ok) throw new UserError('找不到關聯的資料');
       }
-      const attId = await saveFile(t, { data, fileName: name, mime, category, refs, userId: user.id });
+      const attId = await saveFile(t, { data, thumb, fileName: name, mime, category, refs, userId: user.id });
       await audit(t, user, { action: 'create', entity: 'attachment', id: attId, summary: `上傳${ATTACHMENT_CATEGORY[category]}「${name}」`, after: { ...refs, category, size: data.length } });
       return attId;
     });

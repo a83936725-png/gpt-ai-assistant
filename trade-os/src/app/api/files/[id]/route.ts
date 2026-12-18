@@ -14,16 +14,21 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const att = await db.one<any>('select * from cargo_attachments where id = $1', [id]);
   if (!att) return new Response('Not found', { status: 404 });
   if ((att.supplier_quote_id || att.settlement_id || att.category === 'supplier_reply') && !canViewCost(user)) return new Response('Forbidden', { status: 403 });
-  const data = await readFile(db, att);
+  // ?v=thumb：列表用小縮圖；沒有縮圖（舊檔或非圖片）就給原檔
+  const wantThumb = new URL(req.url).searchParams.get('v') === 'thumb';
+  const thumb = wantThumb ? await readFile(db, att, 'thumb') : null;
+  const data = thumb ?? await readFile(db, att);
   if (!data) return new Response('檔案不存在', { status: 404 });
-  const inline = att.mime_type.startsWith('image/') || att.mime_type === 'application/pdf';
+  const mime = thumb ? 'image/jpeg' : att.mime_type;
+  const inline = mime.startsWith('image/') || mime === 'application/pdf';
   return new Response(new Uint8Array(data), {
     headers: {
-      'Content-Type': att.mime_type,
+      'Content-Type': mime,
       'Content-Length': String(data.length),
       'Content-Disposition': contentDisposition(inline ? 'inline' : 'attachment', att.file_name),
-      'Cache-Control': 'private, max-age=86400',
-      ...(att.mime_type === 'application/pdf' ? {} : { 'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox" }),
+      // 檔案上傳後不會再變動，瀏覽器可快取一週（private：只存在使用者自己的裝置）
+      'Cache-Control': 'private, max-age=604800',
+      ...(mime === 'application/pdf' ? {} : { 'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox" }),
     },
   });
 }

@@ -26,7 +26,7 @@ export function Thumbs({ files, size = 'md', canDelete = true }: { files: any[];
           <a href={`/api/files/${f.id}`} target="_blank" rel="noreferrer" title={`${f.file_name}（${f.uploader ?? ''} ${fmtDateTime(f.created_at)}）`}
             className={`flex ${box} items-center justify-center overflow-hidden rounded-md border border-slate-200 bg-slate-50 hover:border-blue-400`}>
             {f.mime_type.startsWith('image/')
-              ? <img src={`/api/files/${f.id}`} alt={f.file_name} loading="lazy" className="h-full w-full object-cover" />
+              ? <img src={`/api/files/${f.id}?v=thumb`} alt={f.file_name} loading="lazy" className="h-full w-full object-cover" />
               : <FileText className="text-slate-400" size={size === 'sm' ? 18 : 28} />}
           </a>
           {size === 'md' && (

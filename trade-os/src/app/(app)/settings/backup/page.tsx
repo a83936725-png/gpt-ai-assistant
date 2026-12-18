@@ -2,7 +2,7 @@ import { Download } from 'lucide-react';
 import { requireAdminPage } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { fmtDateTime } from '@/lib/format';
-import { storageDriver } from '@/lib/storage';
+import { STORAGE_LABEL, storageDriver } from '@/lib/storage';
 import { Alert, Card, CardHeader, PageHeader, btnClass } from '@/components/ui';
 import { RestoreForm } from '@/components/backup-client';
 
@@ -24,10 +24,9 @@ export default async function BackupPage() {
               <a className={btnClass('primary')} href="/api/backup"><Download size={15} />下載備份（不含照片）</a>
               {(files?.n ?? 0) > 0 && <a className={btnClass('secondary')} href="/api/backup?files=1"><Download size={15} />下載備份（含資料庫內的 {files?.n} 個檔案）</a>}
             </div>
-            {storageDriver() === 'supabase'
-              ? <Alert tone="blue">照片存在 Supabase Storage，由 Supabase 保存，備份檔只記錄檔案資訊。</Alert>
-              : <Alert tone="blue">目前照片存在資料庫內。檔案很多時備份檔會很大，建議另外設定 Supabase Storage。</Alert>}
-            <Alert tone="blue">使用 Supabase 時，Supabase 也會每天自動備份資料庫（可在 Supabase 後台還原）。</Alert>
+            {storageDriver() === 'db'
+              ? <Alert tone="blue">目前照片存在資料庫內。檔案很多時備份檔會很大，建議在 Vercel 專案連接 Blob 儲存空間。</Alert>
+              : <Alert tone="blue">照片存在 {STORAGE_LABEL[storageDriver()]}，由該服務永久保存（不公開），備份檔只記錄檔案資訊。</Alert>}
           </div>
         </Card>
         <Card>

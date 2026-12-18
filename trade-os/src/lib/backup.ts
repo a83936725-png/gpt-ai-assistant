@@ -1,7 +1,7 @@
 /**
  * 備份與還原（JSON）。
  * - 依外鍵順序列出資料表；不含登入 session 與登入嘗試紀錄。
- * - 照片檔：存在資料庫（file_blobs）的可選擇一起備份；存在 Supabase Storage 的檔案由 Supabase 保存，備份只含檔案資訊。
+ * - 照片檔：存在資料庫（file_blobs）的可選擇一起備份；存在 Vercel Blob／Supabase Storage 的檔案由該服務保存，備份只含檔案資訊。
  * - 還原會「整個取代」目前資料（在同一個交易內完成，失敗就全部不變）。
  */
 import 'server-only';
@@ -26,7 +26,7 @@ export async function exportBackup(includeFiles: boolean) {
   const tables: Record<string, unknown[]> = {};
   for (const t of BACKUP_TABLES) {
     if (t === 'file_blobs') {
-      tables[t] = includeFiles ? await db.q(`select attachment_id, encode(data, 'base64') as data_b64 from file_blobs order by attachment_id`) : [];
+      tables[t] = includeFiles ? await db.q(`select attachment_id, encode(data, 'base64') as data_b64, encode(thumb, 'base64') as thumb_b64 from file_blobs order by attachment_id`) : [];
       continue;
     }
     tables[t] = await db.q(`select * from ${t} order by ${ORDER_BY[t] ?? 'created_at nulls first'}`);
@@ -55,8 +55,8 @@ export async function restoreBackup(data: any) {
       if (!Array.isArray(rows) || !rows.length) { counts[table] = 0; continue; }
       if (table === 'file_blobs') {
         await t.q(
-          `insert into file_blobs (attachment_id, data)
-           select (r->>'attachment_id')::uuid, decode(r->>'data_b64', 'base64') from json_array_elements($1::json) r`,
+          `insert into file_blobs (attachment_id, data, thumb)
+           select (r->>'attachment_id')::uuid, decode(r->>'data_b64', 'base64'), decode(r->>'thumb_b64', 'base64') from json_array_elements($1::json) r`,
           [JSON.stringify(rows)],
         );
         counts[table] = rows.length;

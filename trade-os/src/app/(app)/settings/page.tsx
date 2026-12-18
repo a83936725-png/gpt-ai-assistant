@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { Archive, Bell, Calculator, ClipboardList, KeyRound, Settings2, Trash2, Users, Wallet } from 'lucide-react';
 import { canViewCost, requireUser } from '@/lib/auth';
 import { mailConfigured } from '@/lib/mail';
-import { storageDriver } from '@/lib/storage';
+import { STORAGE_LABEL, storageDriver } from '@/lib/storage';
 import { Alert, PageHeader } from '@/components/ui';
 
 export const metadata = { title: '系統設定' };
@@ -40,7 +40,7 @@ export default async function SettingsPage() {
       </div>
       {admin && (
         <div className="mt-6 text-xs text-slate-400">
-          寄信服務：{mail ?? '未設定'}・照片儲存：{storageDriver() === 'supabase' ? 'Supabase Storage' : '資料庫'}・時區：Asia/Taipei
+          寄信服務：{mail ?? '未設定'}・照片儲存：{STORAGE_LABEL[storageDriver()]}・時區：Asia/Taipei
         </div>
       )}
     </>

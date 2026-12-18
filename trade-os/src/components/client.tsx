@@ -136,20 +136,62 @@ export function PrintButton({ label = '列印 / 存成 PDF' }: { label?: string 
   return <Button variant="primary" size="md" onClick={() => window.print()}><Printer size={16} />{label}</Button>;
 }
 
-/** 照片自動壓縮：最長邊 2560px、JPEG 品質 0.85（原圖小於 2.5MB 且不超過尺寸就不動） */
-export async function compressImage(file: File): Promise<Blob> {
-  if (!/^image\/(jpeg|png|webp)$/.test(file.type)) return file;
-  const bitmap = await createImageBitmap(file).catch(() => null);
-  if (!bitmap) return file;
-  const max = 2560;
+async function decodeImage(file: Blob) {
+  if (!file.type.startsWith('image/') || file.type === 'image/gif') return null;
+  return createImageBitmap(file).catch(() => null);
+}
+
+async function drawJpeg(bitmap: ImageBitmap, max: number, quality: number) {
   const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
-  if (scale === 1 && file.size < 2.5 * 1024 * 1024) return file;
   const canvas = document.createElement('canvas');
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.85));
-  return blob ?? file;
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#fff'; // 透明背景（PNG 截圖）轉 JPEG 時用白底
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  return new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', quality));
+}
+
+/** 照片自動壓縮：最長邊 2048px、JPEG 品質 0.82（手機照片約 0.3～0.8MB）；已經夠小的 JPEG 不動。
+ *  iPhone 的 HEIC 若瀏覽器能讀，會一併轉成 JPEG，其他電腦也能看。 */
+export async function compressImage(file: File): Promise<Blob> {
+  const bitmap = await decodeImage(file);
+  if (!bitmap) return file;
+  const small = Math.max(bitmap.width, bitmap.height) <= 2048;
+  if (small && file.type === 'image/jpeg' && file.size < 1.2 * 1024 * 1024) return file;
+  const blob = await drawJpeg(bitmap, 2048, 0.82);
+  return blob && blob.size < file.size ? blob : (file.type === 'image/jpeg' || !blob ? file : blob);
+}
+
+/** 縮圖：最長邊 480px，列表與手機瀏覽用 */
+export async function makeThumb(file: Blob): Promise<Blob | null> {
+  const bitmap = await decodeImage(file);
+  return bitmap ? drawJpeg(bitmap, 480, 0.72) : null;
+}
+
+/** 上傳一個檔案（自動壓縮、產生縮圖）。成功回傳 null，失敗回傳錯誤訊息 */
+export async function uploadFile(f: File, fields: Record<string, string>): Promise<string | null> {
+  const blob = await compressImage(f);
+  const thumb = await makeThumb(blob);
+  const fd = new FormData();
+  const name = blob === f ? f.name : `${f.name.replace(/\.[^.]+$/, '') || 'photo'}.jpg`;
+  fd.append('file', blob, name);
+  if (thumb) fd.append('thumb', thumb, 'thumb.jpg');
+  Object.entries(fields).forEach(([k, v]) => fd.append(k, v));
+  const res = await fetch('/api/files', { method: 'POST', body: fd }).catch(() => null);
+  if (res?.ok) return null;
+  if (!res) return '連線失敗，請檢查網路後再試';
+  if (res.status === 413) return '檔案太大（上限 4MB）';
+  const body = await res.json().catch(() => ({}));
+  return body.error || `上傳失敗（${res.status}）`;
+}
+
+/** 手機／平板（觸控螢幕）才顯示「拍照」按鈕 */
+function useTouchDevice() {
+  const [touch, setTouch] = useState(false);
+  useEffect(() => { setTouch(window.matchMedia('(pointer: coarse)').matches); }, []);
+  return touch;
 }
 
 export function FileUploader({ refs, category = 'photo', label = '上傳照片', accept = 'image/*,application/pdf' }: {
@@ -157,39 +199,48 @@ export function FileUploader({ refs, category = 'photo', label = '上傳照片',
 }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
+  const camera = useRef<HTMLInputElement>(null);
+  const touch = useTouchDevice();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const upload = async (files: FileList | null) => {
-    if (!files?.length) return;
+  const [over, setOver] = useState(false);
+  const upload = async (files: FileList | File[] | null) => {
+    const list = Array.from(files ?? []);
+    if (!list.length) return;
     setError(null);
-    const list = Array.from(files);
+    const failed: string[] = [];
     for (let i = 0; i < list.length; i += 1) {
-      const f = list[i];
       setBusy(`上傳中 ${i + 1}/${list.length}…`);
-      const blob = await compressImage(f);
-      const fd = new FormData();
-      const name = blob === f ? f.name : f.name.replace(/\.[^.]+$/, '') + '.jpg';
-      fd.append('file', blob, name);
-      fd.append('category', category);
-      Object.entries(refs).forEach(([k, v]) => fd.append(k, v));
-      const res = await fetch('/api/files', { method: 'POST', body: fd }).catch(() => null);
-      if (!res || !res.ok) {
-        const msg = res ? (await res.json().catch(() => ({}))).error : '連線失敗';
-        setError(`「${f.name}」上傳失敗：${msg || res?.status}`);
-        break;
-      }
+      const err = await uploadFile(list[i], { ...refs, category });
+      if (err) failed.push(`「${list[i].name}」${err}`);
     }
     setBusy(null);
+    if (failed.length) setError(`${failed.length} 個檔案上傳失敗：${failed.join('；')}`);
     if (input.current) input.current.value = '';
+    if (camera.current) camera.current.value = '';
     router.refresh();
   };
+  const btn = 'inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-dashed border-blue-300 bg-blue-50 px-2.5 text-xs font-medium text-blue-700 hover:bg-blue-100';
   return (
-    <div className="inline-flex flex-col">
-      <label className={cn('inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-dashed border-blue-300 bg-blue-50 px-2.5 text-xs font-medium text-blue-700 hover:bg-blue-100', busy && 'pointer-events-none opacity-60')}>
-        {busy ?? `＋ ${label}`}
-        <input ref={input} type="file" multiple accept={accept} className="sr-only" onChange={(e) => upload(e.target.files)} />
-      </label>
-      {error && <span className="mt-1 text-xs text-red-600">{error}</span>}
+    <div
+      className={cn('inline-flex flex-col rounded-md', over && 'ring-2 ring-blue-400 ring-offset-2')}
+      onDragOver={(e) => { e.preventDefault(); setOver(true); }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => { e.preventDefault(); setOver(false); if (!busy) upload(e.dataTransfer.files); }}
+    >
+      <div className={cn('flex flex-wrap gap-1.5', busy && 'pointer-events-none opacity-60')}>
+        {touch && accept.includes('image') && (
+          <label className={btn}>
+            拍照
+            <input ref={camera} type="file" accept="image/*" capture="environment" className="sr-only" onChange={(e) => upload(e.target.files)} />
+          </label>
+        )}
+        <label className={btn} title="可一次選多個檔案，也可以把檔案拖曳到這裡">
+          {busy ?? `＋ ${label}`}
+          <input ref={input} type="file" multiple accept={accept} className="sr-only" onChange={(e) => upload(e.target.files)} />
+        </label>
+      </div>
+      {error && <span className="mt-1 max-w-xs text-xs text-red-600">{error}</span>}
     </div>
   );
 }

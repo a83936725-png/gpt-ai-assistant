@@ -152,7 +152,7 @@ async function main() {
     await page.getByLabel('單件重 KG', { exact: true }).nth(i).fill(kg);
     await page.getByLabel('件數', { exact: true }).nth(i).fill(qty);
   }
-  await page.locator('input[type=file]').first().setInputFiles([
+  await page.locator('input[type=file][multiple]').first().setInputFiles([
     { name: 'cargo-1.png', mimeType: 'image/png', buffer: PNG },
     { name: 'cargo-2.png', mimeType: 'image/png', buffer: PNG },
   ]);
@@ -167,6 +167,13 @@ async function main() {
   const inqText = await bodyText();
   ok(/INQ|IQ|詢/.test(inqText) && inqText.includes('待詢價'), '詢價已建立並自動編號，狀態「待詢價」');
   ok((await page.locator('img[src^="/api/files/"]').count()) >= 2, '兩張貨物照片已上傳保存');
+  {
+    const src = await page.locator('img[src^="/api/files/"]').first().getAttribute('src');
+    const thumb = await page.request.get(`${BASE}${src}`);
+    const full = await page.request.get(`${BASE}${src.replace(/\?.*$/, '')}`);
+    ok(thumb.status() === 200 && (thumb.headers()['content-type'] || '').startsWith('image/')
+      && full.status() === 200 && (full.headers()['content-type'] || '').startsWith('image/'), '照片縮圖與原圖都能讀回來');
+  }
   ok(inqText.includes('2.28') && inqText.includes('160'), '詳細頁顯示總材積 2.28、總重 160');
 
   /* 5. 廠商成本比價：范范、小小分開記錄 */
@@ -426,7 +433,9 @@ async function main() {
   const br = await page.request.get(`${BASE}/api/backup?files=1`);
   const backupBuf = await br.body();
   const backup = JSON.parse(backupBuf.toString('utf8'));
-  ok(br.status() === 200 && Array.isArray(backup.tables?.orders) && backup.tables.orders.length === 1 && backup.tables.file_blobs.length >= 2,
+  ok(br.status() === 200 && Array.isArray(backup.tables?.orders) && backup.tables.orders.length === 1
+    // 照片存在資料庫時備份檔要含照片；存在 Vercel Blob / Supabase 時備份檔只含照片紀錄
+    && (backup.tables.file_blobs.length >= 2 || (backup.tables.cargo_attachments ?? []).filter((a) => a.storage !== 'db').length >= 2),
     '可下載完整資料備份（含照片）');
   // 備份後再新增一筆客戶，還原後應該消失
   await go('/customers/new');

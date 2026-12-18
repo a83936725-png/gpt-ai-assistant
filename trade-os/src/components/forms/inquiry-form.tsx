@@ -9,7 +9,7 @@ import { type CargoRow, emptyRow } from '@/lib/cargo-row';
 import { fmtCbm, fmtKg, fmtNum } from '@/lib/format';
 import { SOURCES, DIRECTIONS } from '@/lib/constants';
 import { Alert, Button, Card, CardHeader, Field, Input, Textarea, cn } from '@/components/ui';
-import { ErrorText, compressImage, useAction } from '@/components/client';
+import { ErrorText, uploadFile, useAction } from '@/components/client';
 import { Chips, DateQuick, Segmented } from '@/components/quick';
 
 export type { CargoRow };
@@ -107,15 +107,13 @@ export function InquiryForm({ id, initial, customers, recentCustomers = [], tran
   };
 
   const uploadAll = async (inquiryId: string) => {
+    const failed: string[] = [];
     for (let i = 0; i < files.length; i += 1) {
       setUploadMsg(`照片上傳中 ${i + 1}/${files.length}…`);
-      const blob = await compressImage(files[i]);
-      const fd = new FormData();
-      fd.append('file', blob, blob === files[i] ? files[i].name : files[i].name.replace(/\.[^.]+$/, '') + '.jpg');
-      fd.append('category', 'photo');
-      fd.append('inquiry_id', inquiryId);
-      await fetch('/api/files', { method: 'POST', body: fd }).catch(() => null);
+      const err = await uploadFile(files[i], { category: 'photo', inquiry_id: inquiryId });
+      if (err) failed.push(`${files[i].name}：${err}`);
     }
+    if (failed.length) window.alert(`詢價已儲存，但有 ${failed.length} 張照片沒有上傳成功，請在詢價頁面重新上傳：\n${failed.join('\n')}`);
   };
 
   const submit = (e: React.FormEvent) => {
@@ -164,9 +162,14 @@ export function InquiryForm({ id, initial, customers, recentCustomers = [], tran
           <CardHeader title="貨物照片" sub="可一次選多張，手機可直接拍照；儲存詢價後自動上傳並永久保存" />
           <div className="flex flex-wrap items-center gap-3 p-4">
             <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-md border border-dashed border-blue-300 bg-blue-50 px-3 text-sm text-blue-700 hover:bg-blue-100">
-              <Camera size={16} />選擇照片
-              <input ref={fileRef} type="file" accept="image/*,application/pdf" multiple className="sr-only" onChange={(e) => setFiles(Array.from(e.target.files ?? []))} />
+              <Camera size={16} />拍照
+              <input type="file" accept="image/*" capture="environment" className="sr-only" onChange={(e) => { const add = Array.from(e.target.files ?? []); setFiles((p) => [...p, ...add]); e.target.value = ''; }} />
             </label>
+            <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-md border border-dashed border-blue-300 bg-blue-50 px-3 text-sm text-blue-700 hover:bg-blue-100">
+              <Plus size={16} />選擇照片／檔案
+              <input ref={fileRef} type="file" accept="image/*,application/pdf" multiple className="sr-only" onChange={(e) => { const add = Array.from(e.target.files ?? []); setFiles((p) => [...p, ...add]); e.target.value = ''; }} />
+            </label>
+            {files.length > 0 && <button type="button" className="text-xs text-slate-500 underline" onClick={() => setFiles([])}>清除</button>}
             {files.length > 0 && <span className="text-sm text-slate-600">已選 {files.length} 個檔案：{files.map((x) => x.name).join('、').slice(0, 80)}</span>}
           </div>
         </Card>

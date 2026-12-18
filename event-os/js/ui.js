@@ -165,6 +165,14 @@
     });
     return { close, form };
   };
+  // 電腦上按 Esc：先關照片大圖，再關對話框（和按「×」一樣，確認視窗就當作取消）
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.isComposing) return;
+    const lb = document.getElementById('lightbox');
+    if (lb && !lb.hidden) { lb.hidden = true; e.preventDefault(); return; }
+    const x = document.querySelector('#modal.open [data-close]');
+    if (x) { e.preventDefault(); x.click(); }
+  });
   UI.confirm = (title, text, ok = '確定', danger = false) => new Promise((resolve) => {
     let done = false;
     const { form } = UI.modal(title, `<p>${text}</p>`, { ok, danger, onSubmit: () => { done = true; resolve(true); } });

@@ -2,3 +2,6 @@ node_modules
 .vscode
 .env
 .env.*
+
+# 上線時產生的公開檔案（scripts/vercel-static.js）
+/out-static

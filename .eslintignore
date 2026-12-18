@@ -1,3 +1,4 @@
 web/vendor/
 restaurant-os/js/app.*.js
 event-os/vendor/
+out-static/

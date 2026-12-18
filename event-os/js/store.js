@@ -351,6 +351,8 @@
     localStorage.removeItem(LS_TOKEN);
     if (S.mode === 'local') { localStorage.removeItem(LS_PREVIEW); emit(); return; }
     S.me = null; S.db = null;
+    // 營運總彙整的通行證也清掉（沒網路就等它 12 小時後自己過期）
+    api('guide-pass/clear', { method: 'POST' }).catch(() => {});
     // 登入名單重新抓一次（剛新增的同事才會出現）
     try { S.config = await api('config'); } catch (e) { /* 沒網路就用舊的名單 */ }
     emit();

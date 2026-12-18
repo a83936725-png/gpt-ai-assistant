@@ -1,0 +1,62 @@
+import 'server-only';
+import { db, type Db } from './db';
+
+export interface Settings {
+  company: { name: string | null };
+  notify: { emails: string[]; app_url: string | null };
+  settlement: {
+    reminder_day: number;
+    cutoff_day: number | null;
+    basis: 'ship_date' | 'arrival_date' | 'confirmed_date';
+    include_prior_unsettled: boolean;
+    confirmed: boolean;
+  };
+  numbering: { inquiry: string; quotation: string; order: string; receivable: string; settlement: string };
+  quotation: { validity_days: number; default_terms: string };
+  transport_modes: string[];
+  default_rates: { CNY: string | null; USD: string | null };
+  security: { max_failed: number; lock_minutes: number; session_days: number };
+}
+
+export const DEFAULTS: Settings = {
+  company: { name: null },
+  notify: { emails: [], app_url: null },
+  settlement: { reminder_day: 25, cutoff_day: null, basis: 'ship_date', include_prior_unsettled: true, confirmed: false },
+  numbering: { inquiry: 'INQ', quotation: 'QT', order: 'ORD', receivable: 'AR', settlement: 'ST' },
+  quotation: { validity_days: 7, default_terms: '' },
+  transport_modes: ['海運', '快遞'],
+  default_rates: { CNY: null, USD: null },
+  security: { max_failed: 5, lock_minutes: 15, session_days: 14 },
+};
+
+export async function getSettings(t: Db = db): Promise<Settings> {
+  const rows = await t.q<{ key: string; value: any }>('select key, value from system_settings');
+  const out: any = structuredClone(DEFAULTS);
+  for (const r of rows) {
+    if (r.key in out) {
+      out[r.key] = Array.isArray(DEFAULTS[r.key as keyof Settings]) ? r.value : { ...out[r.key], ...r.value };
+    }
+  }
+  return out as Settings;
+}
+
+export async function setSetting<K extends keyof Settings>(t: Db, key: K, value: Settings[K], userId?: string) {
+  await t.q(
+    `insert into system_settings (key, value, updated_at, updated_by) values ($1, $2, now(), $3)
+     on conflict (key) do update set value = excluded.value, updated_at = now(), updated_by = excluded.updated_by`,
+    [key, JSON.stringify(value), userId ?? null],
+  );
+}
+
+export function appName(s: Settings): string {
+  return s.company.name || process.env.APP_NAME || 'Mini Trade OS';
+}
+
+export function appUrl(s: Settings): string {
+  return (s.notify.app_url || process.env.APP_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : '') || 'http://localhost:3000').replace(/\/$/, '');
+}
+
+export function notifyEmails(s: Settings): string[] {
+  const fromEnv = (process.env.NOTIFY_EMAIL || '').split(/[,\s]+/).filter(Boolean);
+  return s.notify.emails.length ? s.notify.emails : fromEnv;
+}

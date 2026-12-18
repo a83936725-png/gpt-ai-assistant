@@ -1,0 +1,28 @@
+/** 文字版報價（給客戶看的內容；不含廠商、成本、毛利） */
+import { DIRECTIONS, PRICING_METHODS, PRICING_UNITS } from './constants';
+import { dims, fmtCbm, fmtKg, fmtMoney, fmtNum } from './format';
+
+export function quoteText(q: { quotation_no: string }, v: any, company?: string): string {
+  const cur = v.currency;
+  const lines: string[] = [];
+  lines.push(`【報價單 ${q.quotation_no}${v.version_no > 1 ? `（第 ${v.version_no} 版）` : ''}】${company ? ` ${company}` : ''}`);
+  lines.push(`客戶：${v.customer_name}${v.customer_contact ? `（${v.customer_contact}）` : ''}`);
+  lines.push(`報價日期：${v.quote_date}${v.valid_until ? `　有效期限：${v.valid_until}` : ''}`);
+  lines.push(`品名：${v.product_name}`);
+  lines.push(`方式：${DIRECTIONS[v.direction] ?? v.direction}・${v.transport_mode}`);
+  if (v.origin || v.destination) lines.push(`路線：${v.origin ?? ''} → ${v.destination ?? ''}`);
+  const cargo = (v.cargo_snapshot ?? []) as any[];
+  if (cargo.length) {
+    lines.push('貨物：');
+    cargo.forEach((c) => lines.push(`・${c.name} ${dims(c.length_cm, c.width_cm, c.height_cm)} cm × ${c.quantity} 件，單件 ${fmtKg(c.unit_weight_kg)} KG`));
+  }
+  lines.push(`合計：${v.pieces} 件／${fmtKg(v.total_weight_kg)} KG／${fmtCbm(v.total_cbm)} CBM${v.chargeable_weight_kg ? `（計費重量 ${fmtKg(v.chargeable_weight_kg)} KG）` : ''}`);
+  if (v.pricing_method === 'fixed') lines.push(`運費：${fmtMoney(v.unit_price, cur)}（固定價格）`);
+  else lines.push(`運費：${PRICING_METHODS[v.pricing_method]} ${fmtNum(v.charge_qty, 3, true)} ${PRICING_UNITS[v.pricing_method]} × ${fmtMoney(v.unit_price, cur, 2)}`);
+  (v.extra_charges ?? []).forEach((x: any) => lines.push(`${x.name}：${fmtMoney(x.amount, cur)}`));
+  if (Number(v.discount)) lines.push(`優惠折扣：−${fmtMoney(v.discount, cur)}`);
+  lines.push(`報價總金額：${fmtMoney(v.total_amount, cur)}`);
+  if (v.terms) lines.push('', '報價條款：', v.terms);
+  if (v.customer_notes) lines.push('', `備註：${v.customer_notes}`);
+  return lines.join('\n');
+}

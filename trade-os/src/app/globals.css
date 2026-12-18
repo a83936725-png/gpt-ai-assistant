@@ -1,0 +1,35 @@
+@import "tailwindcss";
+
+@theme {
+  --color-navy-950: #071428;
+  --color-navy-900: #0b1f3a;
+  --color-navy-800: #12294d;
+  --color-navy-700: #1b3a66;
+  --color-navy-600: #2a4d80;
+  --color-page: #f4f6f9;
+  --font-sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body { @apply bg-page text-slate-800 antialiased; }
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  input[type="number"] { -moz-appearance: textfield; }
+}
+
+@layer components {
+  .tbl { @apply w-full text-sm; }
+  .tbl th { @apply bg-slate-50 px-3 py-2 text-left text-xs font-semibold text-slate-500 whitespace-nowrap border-b border-slate-200; }
+  .tbl td { @apply px-3 py-2 border-b border-slate-100 align-top; }
+  .tbl tbody tr:hover { @apply bg-blue-50/40; }
+  .tbl tfoot td { @apply bg-slate-50 font-semibold border-t border-slate-200; }
+  .num { @apply text-right tabular-nums whitespace-nowrap; }
+  .link { @apply text-blue-700 hover:text-blue-900 hover:underline; }
+}
+
+@media print {
+  .no-print { display: none !important; }
+  body { background: white; }
+  @page { size: A4; margin: 12mm; }
+}

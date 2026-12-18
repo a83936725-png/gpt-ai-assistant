@@ -6,8 +6,8 @@
 
   // 選單：分組，只顯示有權限的
   const NAV = [
-    ['每天', [['dash', '#/'], ['calendar', '#/calendar']]],
-    ['活動', [['events', '#/events'], ['clients', '#/clients'], ['gallery', '#/gallery']]],
+    ['每天', [['dash', '#/'], ['calendar', '#/calendar'], ['bookings', '#/bookings', 'calendar', '預約排程']]],
+    ['活動', [['events', '#/events'], ['clients', '#/clients'], ['forms', '#/forms', 'events', '問卷'], ['gallery', '#/gallery'], ['portfolio', '#/portfolio', 'gallery', '作品集']]],
     ['資源', [['vendors', '#/vendors'], ['supplies', '#/supplies'], ['templates', '#/templates'], ['library', '#/library']]],
     ['經營', [['reports', '#/reports'], ['blueprint', '#/blueprint']]],
     ['團隊', [['staff', '#/staff'], ['settings', '#/settings']]],
@@ -15,6 +15,7 @@
   // 哪一頁需要哪個模組
   const PAGE_MOD = {
     dash: 'dash', calendar: 'calendar', events: 'events', event: 'events', print: 'events', clients: 'clients', client: 'clients', vendors: 'vendors', vendor: 'vendors', supplies: 'supplies', supply: 'supplies', templates: 'templates', template: 'templates', reports: 'reports', gallery: 'gallery', staff: 'staff', me: '', blueprint: 'blueprint', settings: 'settings', perms: 'settings', library: 'library', source: 'library',
+    bookings: 'calendar', forms: 'events', portfolio: 'gallery', folioprint: 'gallery',
   };
 
   function drawTop() {
@@ -41,13 +42,16 @@
   function drawNav(page) {
     const nav = document.getElementById('nav');
     if (!S.loggedIn()) { nav.innerHTML = ''; return; }
-    const cur = { event: 'events', client: 'clients', vendor: 'vendors', supply: 'supplies', template: 'templates', perms: 'settings', print: 'events', source: 'library' }[page] || page;
+    const cur = {
+      event: 'events', client: 'clients', vendor: 'vendors', supply: 'supplies', template: 'templates', perms: 'settings', print: 'events', source: 'library', folioprint: 'portfolio',
+    }[page] || page;
     nav.innerHTML = NAV.map(([group, items]) => {
-      const vis = items.filter(([k]) => S.can(k));
+      // 一項：[頁面, 網址, 用哪個模組的權限（預設同頁面）, 名稱（預設模組名稱）]
+    const vis = items.filter(([k, , mod]) => S.can(mod || k));
       if (!vis.length) return '';
-      return `<div class="grp"><h4>${group}</h4>${vis.map(([k, href]) => {
+      return `<div class="grp"><h4>${group}</h4>${vis.map(([k, href, , name]) => {
         const m = EOS.MODULES.find((x) => x.k === k);
-        return `<a href="${href}" class="${cur === k ? 'on' : ''}">${m.name}</a>`;
+        return `<a href="${href}" class="${cur === k ? 'on' : ''}">${name || m.name}</a>`;
       }).join('')}</div>`;
     }).join('') + `<div class="grp foot"><a href="#/me" class="${page === 'me' ? 'on' : ''}">我的資料</a><a href="guide/" target="_blank" rel="noopener">營運總彙整 <small>↗</small></a>${S.mode === 'cloud' ? '<a href="#" data-act="logout">登出</a>' : ''}</div>`;
   }

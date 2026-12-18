@@ -30,18 +30,21 @@
   const TABLES = [
     {
       key: 'clients', name: '客戶', desc: '每一位客戶（個人、家庭或公司）。',
-      cols: [ID('id', '客戶編號', '主鍵'), ['name', '客戶名稱'], ['kind', '類型', '選項', '個人／公司'], ['contact', '聯絡人'], ['phone', '電話'], ['email', 'Email'], ['line', 'LINE'], ['source', '客戶來源'], ['address', '地址'], ['tags', '標籤', '清單'], ['note', '備註', '長文字'], DEMO],
-      rows: (db) => (db.clients || []).map((c) => ({ ...c, tags: list(c.tags), demo: yes(c.demo) })),
+      cols: [ID('id', '客戶編號', '主鍵'), ['name', '客戶名稱'], ['kind', '類型', '選項', '個人／公司'], ['contact', '聯絡人'], ['phone', '電話'], ['email', 'Email'], ['line', 'LINE'], ['source', '客戶來源'], ['address', '地址'], ['tags', '標籤', '清單'], ['note', '備註', '長文字'],
+        ['next', '下次跟進', '日期', '最近一筆聯絡紀錄設的'], ['log', '聯絡紀錄', '長文字', '一筆一行：日期 方式：內容'], DEMO],
+      rows: (db) => (db.clients || []).map((c) => ({
+        ...c, tags: list(c.tags), log: (c.log || []).map((x) => `${x.d || ''} ${x.how || ''}：${x.note || ''}`).join('\n'), demo: yes(c.demo),
+      })),
     },
     {
       key: 'events', name: '活動', desc: '每一場活動的主檔；金額欄位由報價、成本、收款明細算出來。',
       cols: [ID('id', '活動編號', '主鍵'), ['title', '活動名稱'], ['type', '活動類型', '選項'], ['status', '狀態', '選項', '詢問中→提案→簽約→籌備→結案，或取消'], ['date', '活動日期', '日期'], ['start', '開始時間', '時間'], ['end', '結束時間', '時間'],
-        ID('clientId', '客戶編號', '→ 客戶.客戶編號'), ['venue', '場地'], ['address', '地址'], ['adults', '大人人數', '數字'], ['kids', '小孩人數', '數字'], ID('pmId', '負責 PM', '→ 員工.員工編號'), ['staffIds', '執行人員', '清單', '→ 員工.員工編號'], ID('templateId', '使用範本', '→ 範本.範本編號'), ['stockDone', '已扣庫存', '是否'], ['consent', '照片能不能公開', '選項', '還沒問／同意公開／可公開但不露臉／不公開（肖像權）'], ['notes', '備註', '長文字'],
+        ID('clientId', '客戶編號', '→ 客戶.客戶編號'), ['venue', '場地'], ['address', '地址'], ['adults', '大人人數', '數字'], ['kids', '小孩人數', '數字'], ID('pmId', '負責 PM', '→ 員工.員工編號'), ['staffIds', '執行人員', '清單', '→ 員工.員工編號'], ID('templateId', '使用範本', '→ 範本.範本編號'), ['stockDone', '已扣庫存', '是否'], ['consent', '照片能不能公開', '選項', '還沒問／同意公開／可公開但不露臉／不公開（肖像權）'], ['formAt', '客人填問卷', '時間', '客人用問卷連結填需求單的時間'], ['notes', '備註', '長文字'],
         ['budget', '客戶預算', '金額', '', '$'], ['discount', '折扣', '金額', '', '$'], ['revenue', '營收（報價－折扣）', '金額', '算出來的', '$'], ['cost', '成本', '金額', '外包＋人力＋消耗品…，算出來的', '$'], ['profit', '毛利', '金額', '算出來的', '$'], ['paid', '已收', '金額', '算出來的', '$'], ['unpaid', '未收', '金額', '算出來的', '$'], DEMO],
       rows: (db, x) => eventsOf(db).map((e) => {
         const m = x.money && e.fin ? EOS.money(e, db) : null;
         return {
-          ...e, status: EOS.statusOf(e.status).name, staffIds: list(e.staffIds), stockDone: yes(e.stockDone), consent: EOS.consentOf(e.consent).name, demo: yes(e.demo),
+          ...e, status: EOS.statusOf(e.status).name, staffIds: list(e.staffIds), formAt: e.formAt ? new Date(Number(e.formAt) + 8 * 3600e3).toISOString().slice(0, 16).replace('T', ' ') : '', stockDone: yes(e.stockDone), consent: EOS.consentOf(e.consent).name, demo: yes(e.demo),
           ...(m ? { budget: m.budget, discount: m.discount, revenue: m.revenue, cost: m.cost, profit: m.profit, paid: m.paid, unpaid: m.unpaid } : {}),
         };
       }),
@@ -157,9 +160,12 @@
       }),
     },
     {
-      key: 'schedule', name: '行程', desc: '行事曆上的會議、場勘、拍攝、採購等行程。',
-      cols: [ID('id', '行程編號', '主鍵'), ['date', '日期', '日期'], ['time', '開始', '時間'], ['end', '結束', '時間'], ['title', '行程'], ['kind', '類型', '選項'], ['staffIds', '參加的同事', '清單', '→ 員工.員工編號'], ID('eventId', '相關活動', '→ 活動.活動編號'), ['place', '地點'], ['note', '備註'], DEMO],
-      rows: (db) => (db.schedule || []).map((s) => ({ ...s, staffIds: list(s.staffIds), demo: yes(s.demo) })),
+      key: 'schedule', name: '行程', desc: '行事曆上的會議、場勘、拍攝、採購等行程；有選客戶的是預約（諮詢、參觀場地、簽約）。',
+      cols: [ID('id', '行程編號', '主鍵'), ['date', '日期', '日期'], ['time', '開始', '時間'], ['end', '結束', '時間'], ['title', '行程'], ['kind', '類型', '選項'], ['staffIds', '參加的同事', '清單', '→ 員工.員工編號'], ID('eventId', '相關活動', '→ 活動.活動編號'), ['place', '地點'], ['note', '備註'],
+        ID('clientId', '預約的客戶', '→ 客戶.客戶編號'), ['status', '預約狀態', '選項', '待確認→已確認→已完成，或沒來、取消'], DEMO],
+      rows: (db) => (db.schedule || []).map((s) => ({
+        ...s, staffIds: list(s.staffIds), status: EOS.isBooking(s) ? EOS.bookStatusOf(s.status).name : '', demo: yes(s.demo),
+      })),
     },
     {
       key: 'fixed_costs', name: '每月固定成本', desc: '月報的淨利、損益兩平用這個算。', money: true,

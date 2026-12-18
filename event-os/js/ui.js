@@ -26,6 +26,12 @@
   });
 
   /* ---------- 小元件 ---------- */
+  // 時間戳記（毫秒）→ 台北時間「12/18 14:30」
+  UI.stamp = (t) => {
+    if (!t) return '';
+    const d = new Date(Number(t) + 8 * 3600e3);
+    return `${d.getUTCMonth() + 1}/${d.getUTCDate()} ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+  };
   UI.chip = (text, color, cls = '') => `<span class="chip ${cls}" style="--c:${color || '#888'}">${esc(text)}</span>`;
   // 印章風的小方塊（一個字），代替圖示
   UI.seal = (t, color) => `<span class="seal"${color ? ` style="--c:${color}"` : ''} aria-hidden="true">${esc(String(t || '').slice(0, 1))}</span>`;
@@ -194,6 +200,23 @@
       input = `<div class="multi">${opts.map((x) => (typeof x === 'object' ? x : { v: x, l: x })).map((x) => `<label class="pill"><input type="checkbox" name="${name}" data-many="1" value="${esc(x.v)}"${cur.includes(x.v) ? ' checked' : ''}><span>${esc(x.l)}</span></label>`).join('')}</div>`;
     } else input = `<input name="${name}" type="${t}" value="${esc(v)}" placeholder="${esc(ph)}"${req ? ' required' : ''}${t === 'number' ? ' step="any" inputmode="decimal"' : ''}${o.attrs || ''}>`;
     return `<label class="field ${w}"><span>${esc(label)}${req ? ' <em>*</em>' : ''}</span>${input}${hint ? `<small>${hint}</small>` : ''}</label>`;
+  };
+  // 一段要傳給別人的文字：可以先改、一鍵複製、或用 LINE 傳（預約提醒、空檔、問卷和作品集連結）
+  UI.shareText = (title, text, { intro = '', done = '已複製', rows = 10 } = {}) => {
+    const { form } = UI.modal(title, `${intro ? `<p class="muted small">${intro}</p>` : ''}<textarea name="txt" rows="${rows}" class="mono">${esc(text)}</textarea>
+      <p class="row-actions"><a class="btn line" data-line-share target="_blank" rel="noopener" href="${esc(EOS.lineShareUrl(text))}">用 LINE 傳送</a><span class="muted small">手機會打開 LINE，選要傳給誰</span></p>`, {
+      ok: '複製文字',
+      cancel: '關閉',
+      wide: true,
+      onSubmit: async (f) => {
+        if (!(await UI.copyText(f.txt))) throw new Error('這個瀏覽器不能自動複製，請長按文字框全選後複製');
+        UI.toast(done);
+      },
+    });
+    const ta = form.querySelector('textarea');
+    const share = form.querySelector('[data-line-share]');
+    ta.addEventListener('input', () => { share.href = EOS.lineShareUrl(ta.value); });
+    return { form, ta, share };
   };
   UI.need = (v, msg) => { if (v === undefined || v === null || String(v).trim() === '') throw new Error(msg); return v; };
 

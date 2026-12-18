@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#F5F2EB">
+<title>活動需求問卷</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='8' fill='%23B9533A'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500&family=Noto+Serif+TC:wght@500;600&display=swap">
+<style>
+:root {
+  --paper: #F5F2EB; --card: #FFFEFB; --ink: #2B2926; --ink2: #4A4640; --muted: #857E74;
+  --line: #E4DED2; --line2: #D3CBBC; --tint: #FAF7F1; --shu: #B9533A; --matsu: #4E7254; --ai: #2E4C6D;
+  --serif: "Noto Serif TC", "Source Han Serif TC", "Songti TC", "Hiragino Mincho ProN", "PMingLiU", serif;
+  --sans: "Noto Sans TC", "PingFang TC", "Hiragino Sans", "Microsoft JhengHei", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.8 var(--sans); letter-spacing: .03em; -webkit-font-smoothing: antialiased; }
+main { max-width: 640px; margin: 0 auto; padding: 36px 20px 64px; }
+.sheet { background: var(--card); border: 1px solid var(--line); padding: 40px 36px 32px; position: relative; }
+.sheet::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--shu); }
+header { text-align: center; padding-bottom: 24px; border-bottom: 1px solid var(--line2); margin-bottom: 18px; }
+.co { margin: 0; font: 500 13px/1.6 var(--serif); letter-spacing: .3em; color: var(--muted); }
+.kicker { margin: 16px 0 4px; font-size: 12px; letter-spacing: .4em; color: var(--shu); }
+h1 { margin: 0; font: 600 24px/1.5 var(--serif); letter-spacing: .08em; }
+.when { margin: 8px 0 0; font: 500 15px/1.6 var(--serif); letter-spacing: .1em; color: var(--ink2); }
+.lead { margin: 14px 0 0; color: var(--ink2); font-size: 14.5px; }
+.q { padding: 16px 0; border-bottom: 1px dotted var(--line2); }
+.q > label, .q > .lab { display: block; font-weight: 500; margin-bottom: 8px; }
+.q small { color: var(--muted); font-weight: 400; margin-left: 6px; font-size: 12.5px; }
+input[type=text], input[type=tel], input[type=number], input[type=date], textarea, select {
+  width: 100%; font: inherit; font-size: 16px; padding: 10px 12px; border: 1px solid var(--line2); border-radius: 3px; background: #fff; color: var(--ink);
+}
+textarea { min-height: 96px; resize: vertical; }
+input:focus, textarea:focus, select:focus { outline: 2px solid var(--ai); outline-offset: 1px; border-color: var(--ai); }
+.opts { display: flex; flex-wrap: wrap; gap: 8px; }
+.opts label { position: relative; cursor: pointer; }
+.opts input { position: absolute; opacity: 0; pointer-events: none; }
+.opts span { display: inline-block; border: 1px solid var(--line2); border-radius: 3px; padding: 7px 14px; background: #fff; font-size: 15px; }
+.opts input:checked + span { background: var(--ai); border-color: var(--ai); color: #fff; }
+.opts input:focus-visible + span { outline: 2px solid var(--ai); outline-offset: 2px; }
+.actions { margin-top: 24px; text-align: center; }
+button { font: inherit; font-size: 16px; letter-spacing: .12em; border: 1px solid var(--ai); background: var(--ai); color: #fff; border-radius: 3px; padding: 12px 36px; cursor: pointer; }
+button.ghost { background: var(--card); color: var(--ink); border-color: var(--line2); }
+button:disabled { opacity: .6; cursor: wait; }
+.msg { margin: 14px 0 0; text-align: center; font-size: 14px; }
+.msg.err { color: var(--shu); }
+.done { text-align: center; padding: 10px 0 4px; }
+.done h2 { font: 600 20px/1.6 var(--serif); letter-spacing: .1em; margin: 0 0 8px; color: var(--matsu); }
+dl.sum { display: grid; grid-template-columns: 8em 1fr; margin: 18px 0 0; text-align: left; }
+dl.sum dt, dl.sum dd { padding: 7px 0; border-bottom: 1px dotted var(--line2); margin: 0; }
+dl.sum dt { color: var(--muted); font-size: 13.5px; }
+dl.sum dd { white-space: pre-wrap; }
+.err-page { text-align: center; padding: 50px 10px; }
+.err-page h1 { font-size: 20px; }
+.err-page p { color: var(--ink2); }
+footer { margin-top: 28px; font-size: 12px; color: var(--muted); text-align: center; }
+@media (max-width: 560px) {
+  main { padding: 0 0 40px; }
+  .sheet { border-left: 0; border-right: 0; padding: 32px 18px 26px; }
+  h1 { font-size: 21px; }
+  dl.sum { grid-template-columns: 6.5em 1fr; }
+}
+</style>
+</head>
+<body>
+<main><article class="sheet" id="box"><p class="err-page">載入中…</p></article>
+<footer>這份問卷只會給這場活動的負責同事看。</footer></main>
+<noscript><p class="err-page">這個頁面需要開啟 JavaScript。</p></noscript>
+<script>
+(function questionnaire() {
+  const box = document.getElementById('box');
+  const m = /(?:^#|&)t=([A-Za-z0-9_.-]{20,600})/.exec(location.hash);
+  const token = m ? m[1] : '';
+  const draftKey = `eos:q:${token.slice(-24)}`;
+  const el = (tag, attrs, ...kids) => {
+    const n = document.createElement(tag);
+    Object.entries(attrs || {}).forEach(([k, v]) => { if (v === true) n.setAttribute(k, ''); else if (v !== false && v != null) n.setAttribute(k, v); });
+    kids.flat().forEach((k) => { if (k != null && k !== false) n.append(k.nodeType ? k : document.createTextNode(String(k))); });
+    return n;
+  };
+  const md = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d || '') ? `${Number(d.slice(0, 4))} 年 ${Number(d.slice(5, 7))} 月 ${Number(d.slice(8, 10))} 日（${'日一二三四五六'[new Date(`${d}T00:00:00Z`).getUTCDay()]}）` : '');
+  const shown = (v) => (Array.isArray(v) ? v.join('、') : String(v == null ? '' : v));
+  function fail(title, text) {
+    box.replaceChildren(el('div', { class: 'err-page' }, el('h1', null, title), el('p', null, text)));
+  }
+  async function call(path, body) {
+    const r = await fetch(`../api/q/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ t: token, ...body }), cache: 'no-store' });
+    let data = null;
+    try { data = await r.json(); } catch (e) { data = null; }
+    if (!r.ok) { const e = new Error((data && data.error) || '連線失敗，請稍後再試'); e.status = r.status; throw e; }
+    return data;
+  }
+  const head = (d) => el('header', null, el('p', { class: 'co' }, d.company || '活動企劃'), el('p', { class: 'kicker' }, '活動需求問卷'),
+    el('h1', null, d.title || '活動'), d.date ? el('p', { class: 'when' }, md(d.date)) : null);
+
+  // 一題
+  function field(f, v) {
+    const id = `q_${f.k}`;
+    const wrap = el('div', { class: 'q', 'data-k': f.k, 'data-t': f.t });
+    const choices = (opts, multi, cur) => el('div', { class: 'opts', role: multi ? 'group' : 'radiogroup', 'aria-label': f.label }, opts.map((o) => el('label', null,
+      el('input', {
+        type: multi ? 'checkbox' : 'radio', name: id, value: o, checked: multi ? (Array.isArray(cur) && cur.includes(o)) : cur === o,
+      }), el('span', null, o))));
+    if (f.t === 'multi') { wrap.append(el('div', { class: 'lab' }, f.label, el('small', null, '可以選很多個')), choices(f.opts || [], true, v)); return wrap; }
+    if (f.t === 'yesno') { wrap.append(el('div', { class: 'lab' }, f.label), choices(['是', '否'], false, v)); return wrap; }
+    if (f.t === 'select' && (f.opts || []).length && f.opts.length <= 8) { wrap.append(el('div', { class: 'lab' }, f.label), choices(f.opts, false, v)); return wrap; }
+    wrap.append(el('label', { for: id }, f.label));
+    let input;
+    if (f.t === 'textarea') input = el('textarea', { id, rows: '4' }, v == null ? '' : String(v));
+    else if (f.t === 'select') input = el('select', { id }, el('option', { value: '' }, '請選擇'), (f.opts || []).map((o) => el('option', { value: o, selected: o === v }, o)));
+    else {
+      const type = { number: 'number', date: 'date', tel: 'tel' }[f.t] || 'text';
+      input = el('input', {
+        id, type, value: v == null ? '' : String(v), inputmode: type === 'number' ? 'decimal' : type === 'tel' ? 'tel' : null, autocomplete: f.k === 'phone' ? 'tel' : f.k === 'contact' ? 'name' : null,
+      });
+    }
+    wrap.append(input);
+    return wrap;
+  }
+  function collect(form) {
+    const out = {};
+    form.querySelectorAll('.q').forEach((q) => {
+      const k = q.dataset.k;
+      const t = q.dataset.t;
+      const boxes = q.querySelectorAll('input[type=checkbox],input[type=radio]');
+      if (boxes.length) {
+        const on = [...boxes].filter((b) => b.checked).map((b) => b.value);
+        out[k] = t === 'multi' ? on : (on[0] || '');
+      } else {
+        const i = q.querySelector('input,textarea,select');
+        out[k] = i ? i.value.trim() : '';
+      }
+    });
+    return out;
+  }
+  function done(d) {
+    try { localStorage.removeItem(draftKey); } catch (e) { /* 沒關係 */ }
+    const rows = d.fields.filter((f) => shown(d.answers[f.k]).trim());
+    const again = el('button', { type: 'button', class: 'ghost' }, '修改答案');
+    again.addEventListener('click', () => show(d));
+    box.replaceChildren(head(d), el('div', { class: 'done' }, el('h2', null, '謝謝，已經收到了！'), el('p', null, '我們看過後會跟您聯絡確認細節。之後想改，再打開這個連結就可以修改。')),
+      rows.length ? el('dl', { class: 'sum' }, rows.map((f) => [el('dt', null, f.label), el('dd', null, shown(d.answers[f.k]))])) : null,
+      el('p', { class: 'actions' }, again));
+    window.scrollTo(0, 0);
+  }
+  function show(d) {
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(draftKey) || '{}') || {}; } catch (e) { saved = {}; }
+    const form = el('form', { novalidate: true });
+    d.fields.forEach((f) => form.append(field(f, Object.prototype.hasOwnProperty.call(saved, f.k) ? saved[f.k] : d.answers[f.k])));
+    const msg = el('p', { class: 'msg', role: 'status', 'aria-live': 'polite' });
+    const btn = el('button', { type: 'submit' }, d.at ? '更新答案' : '送出');
+    form.append(el('p', { class: 'actions' }, btn), msg);
+    form.addEventListener('input', () => { try { localStorage.setItem(draftKey, JSON.stringify(collect(form))); } catch (e) { /* 存不了就算了 */ } });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      btn.disabled = true; msg.className = 'msg'; msg.textContent = '送出中…';
+      try {
+        done(await call('save', { answers: collect(form) }));
+      } catch (ex) {
+        msg.className = 'msg err'; msg.textContent = ex.message;
+      } finally { btn.disabled = false; }
+    });
+    box.replaceChildren(head(d), el('p', { class: 'lead' }, d.at ? '您之前填過了，可以直接修改後按「更新答案」。' : '麻煩花幾分鐘告訴我們您的想法，不確定的可以先空著，之後我們會再跟您確認。'), form);
+    document.title = `${d.title || '活動'}｜活動需求問卷`;
+  }
+  if (!token) { fail('打不開這份問卷', '這個連結不完整，請跟我們要一次新的連結。'); return; }
+  call('load', {}).then(show).catch((e) => fail('打不開這份問卷', e.status ? e.message : '連線失敗，請確認網路後重新整理。'));
+}());
+</script>
+</body>
+</html>

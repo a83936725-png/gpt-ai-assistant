@@ -303,9 +303,9 @@
   };
 
   // 問卷連結（雲端才有：客人要能從自己的手機打開）。mode：''＝沿用現在的連結、'renew'＝換新的（舊的失效）、'off'＝停用
-  S.qlink = async (id, mode = '') => {
+  S.qlink = async (id, mode = '', kind = 'form') => {
     if (S.mode !== 'cloud') throw new Error('要接上資料庫（雲端模式）才能傳問卷連結給客人；單機模式可以在需求單直接填');
-    const r = await api('qlink', { method: 'POST', body: { id, mode } });
+    const r = await api('qlink', { method: 'POST', body: { id, mode, kind } });
     putView('events', r.rec);
     emit();
     return r.token;

@@ -109,6 +109,7 @@
           ${S.can('events', 2) && S.mode === 'cloud' ? `<button class="ghost small" data-act="formLink" data-id="${esc(e.id)}">傳問卷給他</button>` : ''}</li>`;
       }).join('')}</ul></section>`);
     }
+    if (UI.surveyClient) out.push(UI.surveyClient(c));
     const log = (c.log || []).slice().sort((a, b) => (b.d || '').localeCompare(a.d || '') || (b.at || 0) - (a.at || 0));
     const canLog = S.can('clients', 2);
     out.push(`<section class="card"><h3>聯絡紀錄 <small class="muted">${log.length} 筆</small>${canLog ? `<button class="ghost small more" data-act="clientLog" data-client="${esc(c.id)}">＋ 記一筆</button>` : ''}</h3>

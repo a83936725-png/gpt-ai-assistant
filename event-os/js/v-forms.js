@@ -125,31 +125,47 @@
     if (ql) ql.addEventListener('click', () => UI.acts.formLink({ dataset: { id: ev.id } }));
   };
 
-  // 傳問卷連結給客人
-  UI.acts.formLink = async (el) => {
+  // 傳問卷連結給客人：活動前的需求問卷（form）、活動後的滿意度問卷（survey）
+  const LINK = {
+    form: {
+      title: '傳問卷給客人',
+      what: '問卷',
+      intro: '客人打開連結就能填這場活動的需求單（看不到金額和其他活動），填好的答案會直接寫進系統。連結 30 天有效。',
+      msg: (hi, ev, url) => `${hi}麻煩幫我們填一下「${ev.title}」的需求問卷（大約 3 分鐘，手機就可以填）：\n${url}\n填好我們會再跟您確認細節，之後想改也可以再打開這個連結。謝謝！`,
+    },
+    survey: {
+      title: '傳滿意度問卷給客人',
+      what: '滿意度問卷',
+      intro: '客人點星星打分數、推不推薦、最喜歡和可以更好的地方、照片能不能公開。填好會記在這場活動和客戶頁，「滿意度」頁看得到全部。連結 30 天有效。',
+      msg: (hi, ev, url) => `${hi}謝謝您讓我們參與「${ev.title}」！想請您花 1 分鐘幫我們填一下滿意度問卷（點星星就可以）：\n${url}\n每一則意見我們都會認真看，謝謝您！`,
+    },
+  };
+  async function sendLink(el, kind) {
+    const L = LINK[kind];
     const id = el.dataset.id || (UI.draft && UI.draft.col === 'events' ? UI.draft.rec.id : '');
     const ev = S.get('events', id);
     if (!ev) return;
-    if (UI.draft && UI.draft.key === `events:${id}` && UI.draft.dirty) throw new Error('這場活動有還沒儲存的修改，請先按「儲存」再傳問卷');
+    if (UI.draft && UI.draft.key === `events:${id}` && UI.draft.dirty) throw new Error(`這場活動有還沒儲存的修改，請先按「儲存」再傳${L.what}`);
     const base = `${location.origin}${location.pathname.replace(/[^/]*$/, '')}q/`;
     const show = (token) => {
       const url = `${base}#t=${token}`;
       const c = S.get('clients', ev.clientId);
       const name = (ev.form && ev.form.contact) || (c && (c.contact || c.name)) || '';
-      const msg = `${name ? `${name} 您好，` : '您好，'}麻煩幫我們填一下「${ev.title}」的需求問卷（大約 3 分鐘，手機就可以填）：\n${url}\n填好我們會再跟您確認細節，之後想改也可以再打開這個連結。謝謝！`;
-      const { form } = UI.shareText('傳問卷給客人', msg, { intro: '客人打開連結就能填這場活動的需求單（看不到金額和其他活動），填好的答案會直接寫進系統。連結 30 天有效。', done: '已複製，到 LINE 貼給客人', rows: 8 });
+      const { form } = UI.shareText(L.title, L.msg(name ? `${name} 您好，` : '您好，', ev, url), { intro: L.intro, done: '已複製，到 LINE 貼給客人', rows: 8 });
       form.querySelector('.row-actions').insertAdjacentHTML('beforeend', `<a class="btn ghost small" href="${esc(url)}" target="_blank" rel="noopener">先預覽</a>
         <button type="button" class="ghost small" data-renew>換新連結（舊的失效）</button><button type="button" class="danger ghost small" data-off>停用連結</button>`);
       form.querySelector('[data-renew]').addEventListener('click', async () => {
-        if (!(await UI.confirm('換新連結', '之前傳出去的問卷連結會失效，確定嗎？', '換新連結'))) return;
-        show(await S.qlink(id, 'renew'));
+        if (!(await UI.confirm('換新連結', `之前傳出去的${L.what}連結會失效，確定嗎？`, '換新連結'))) return;
+        show(await S.qlink(id, 'renew', kind));
       });
       form.querySelector('[data-off]').addEventListener('click', async () => {
-        if (!(await UI.confirm('停用問卷連結', '客人就打不開這份問卷了（已經填的答案會留著）。之後要再傳，重新產生一個就好。', '停用', true))) return;
-        await S.qlink(id, 'off');
-        UI.toast('已停用問卷連結');
+        if (!(await UI.confirm(`停用${L.what}連結`, `客人就打不開這份${L.what}了（已經填的答案會留著）。之後要再傳，重新產生一個就好。`, '停用', true))) return;
+        await S.qlink(id, 'off', kind);
+        UI.toast(`已停用${L.what}連結`);
       });
     };
-    show(await S.qlink(id));
-  };
+    show(await S.qlink(id, '', kind));
+  }
+  UI.acts.formLink = (el) => sendLink(el, 'form');
+  UI.acts.surveyLink = (el) => sendLink(el, 'survey');
 }(typeof globalThis !== 'undefined' ? globalThis : this));

@@ -7,7 +7,7 @@
   // 選單：分組，只顯示有權限的
   const NAV = [
     ['每天', [['dash', '#/'], ['calendar', '#/calendar'], ['bookings', '#/bookings', 'calendar', '預約排程']]],
-    ['活動', [['events', '#/events'], ['clients', '#/clients'], ['forms', '#/forms', 'events', '問卷'], ['gallery', '#/gallery'], ['portfolio', '#/portfolio', 'gallery', '作品集']]],
+    ['活動', [['events', '#/events'], ['clients', '#/clients'], ['forms', '#/forms', 'events', '問卷'], ['survey', '#/survey', 'events', '滿意度'], ['gallery', '#/gallery'], ['portfolio', '#/portfolio', 'gallery', '作品集']]],
     ['資源', [['vendors', '#/vendors'], ['supplies', '#/supplies'], ['templates', '#/templates'], ['library', '#/library']]],
     ['經營', [['reports', '#/reports'], ['blueprint', '#/blueprint']]],
     ['團隊', [['staff', '#/staff'], ['settings', '#/settings']]],
@@ -15,7 +15,7 @@
   // 哪一頁需要哪個模組
   const PAGE_MOD = {
     dash: 'dash', calendar: 'calendar', events: 'events', event: 'events', print: 'events', clients: 'clients', client: 'clients', vendors: 'vendors', vendor: 'vendors', supplies: 'supplies', supply: 'supplies', templates: 'templates', template: 'templates', reports: 'reports', gallery: 'gallery', staff: 'staff', me: '', blueprint: 'blueprint', settings: 'settings', perms: 'settings', library: 'library', source: 'library',
-    bookings: 'calendar', forms: 'events', portfolio: 'gallery', folioprint: 'gallery',
+    bookings: 'calendar', forms: 'events', survey: 'events', portfolio: 'gallery', folioprint: 'gallery',
   };
 
   function drawTop() {

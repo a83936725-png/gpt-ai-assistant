@@ -53,9 +53,13 @@
     }
     const cov = S.can('vendors') ? EOS.vendorCoverage(S.db) : [];
     const fresh = UI.freshForms && S.can('events') ? UI.freshForms() : [];
+    const freshSv = UI.freshSurveys && S.can('events') ? UI.freshSurveys() : [];
+    const dueSv = S.can('events', 2) ? EOS.surveyDue(evs, d, 14) : [];
     return `<div class="page-head"><div><h2>${hi}，${esc(S.me.name)}</h2><p class="muted">${esc(dateW(d))}　${esc(EOS.roleOf(S.me.role).name)}</p></div>
       <div class="actions">${canEv ? '<button class="primary" data-act="newEvent">＋ 新增活動</button>' : ''}${S.can('calendar', 2) ? `<button data-act="newSchedule" data-date="${d}">＋ 行程</button>` : ''}</div></div>
       ${fresh.length ? `<div class="note">客人剛填好問卷：${fresh.map((e) => `<a href="#" data-act="openForm" data-id="${esc(e.id)}">${esc(e.title)}</a>`).join('、')}　<a href="#/forms">到問卷 →</a></div>` : ''}
+      ${freshSv.length ? `<div class="note${freshSv.some(EOS.surveyLow) ? ' warn' : ''}">客人填了滿意度：${freshSv.map((e) => `<a href="#/event/${esc(e.id)}">${esc(e.title)}</a> ${UI.starHtml(EOS.surveyOf(e).overall)}${EOS.surveyLow(e) ? '（要關心）' : ''}`).join('、')}　<a href="#/survey">到滿意度 →</a></div>` : ''}
+      ${dueSv.length ? `<div class="note">活動結束了，記得傳滿意度問卷：${dueSv.slice(0, 3).map((e) => `<a href="#/event/${esc(e.id)}">${esc(e.title)}</a>`).join('、')}${dueSv.length > 3 ? ` 等 ${dueSv.length} 場` : ''}　<a href="#/survey">到滿意度 →</a></div>` : ''}
       ${comp.pct < 100 ? `<div class="note warn">你的員工資料填了 ${comp.pct}%，還差：${esc(comp.missing.join('、'))}。<a href="#/me">去填寫 →</a></div>` : ''}
       ${S.mode === 'local' && !S.hasDemo() && !evs.length ? '<div class="note">還沒有資料。可以到「設定」載入示範資料看看，或直接「＋ 新增活動」。</div>' : ''}
       ${kpis}

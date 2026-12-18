@@ -10,6 +10,12 @@
 
   const list = (a) => (Array.isArray(a) ? a.filter((x) => x !== '' && x != null).join('、') : '');
   const yes = (b) => (b ? '是' : '否');
+  // 滿意度：「整體 5 顆星、推薦 9 分、最喜歡：…、可以更好：…」
+  const surveyText = (e) => {
+    const a = EOS.surveyOf ? EOS.surveyOf(e) : null;
+    if (!a) return '';
+    return [a.overall ? `整體 ${a.overall} 顆星` : '', typeof a.nps === 'number' ? `推薦 ${a.nps} 分` : '', a.like ? `最喜歡：${a.like}` : '', a.better ? `可以更好：${a.better}` : ''].filter(Boolean).join('；');
+  };
   // 欄位：[英文代號, 中文名稱, 類型, 說明, 旗標]；旗標 $＝要能看金額，p＝要能看個資
   const col = ([k, label, type = '文字', note = '', flag = '']) => ({
     k, label, type, note, money: flag.includes('$'), priv: flag.includes('p'),
@@ -39,12 +45,12 @@
     {
       key: 'events', name: '活動', desc: '每一場活動的主檔；金額欄位由報價、成本、收款明細算出來。',
       cols: [ID('id', '活動編號', '主鍵'), ['title', '活動名稱'], ['type', '活動類型', '選項'], ['status', '狀態', '選項', '詢問中→提案→簽約→籌備→結案，或取消'], ['date', '活動日期', '日期'], ['start', '開始時間', '時間'], ['end', '結束時間', '時間'],
-        ID('clientId', '客戶編號', '→ 客戶.客戶編號'), ['venue', '場地'], ['address', '地址'], ['adults', '大人人數', '數字'], ['kids', '小孩人數', '數字'], ID('pmId', '負責 PM', '→ 員工.員工編號'), ['staffIds', '執行人員', '清單', '→ 員工.員工編號'], ID('templateId', '使用範本', '→ 範本.範本編號'), ['stockDone', '已扣庫存', '是否'], ['consent', '照片能不能公開', '選項', '還沒問／同意公開／可公開但不露臉／不公開（肖像權）'], ['formAt', '客人填問卷', '時間', '客人用問卷連結填需求單的時間'], ['notes', '備註', '長文字'],
+        ID('clientId', '客戶編號', '→ 客戶.客戶編號'), ['venue', '場地'], ['address', '地址'], ['adults', '大人人數', '數字'], ['kids', '小孩人數', '數字'], ID('pmId', '負責 PM', '→ 員工.員工編號'), ['staffIds', '執行人員', '清單', '→ 員工.員工編號'], ID('templateId', '使用範本', '→ 範本.範本編號'), ['stockDone', '已扣庫存', '是否'], ['consent', '照片能不能公開', '選項', '還沒問／同意公開／可公開但不露臉／不公開（肖像權）'], ['formAt', '客人填問卷', '時間', '客人用問卷連結填需求單的時間'], ['surveyAt', '客人填滿意度', '時間', '活動後的滿意度問卷'], ['survey', '滿意度', '文字', '整體幾顆星、推薦幾分、意見'], ['notes', '備註', '長文字'],
         ['budget', '客戶預算', '金額', '', '$'], ['discount', '折扣', '金額', '', '$'], ['revenue', '營收（報價－折扣）', '金額', '算出來的', '$'], ['cost', '成本', '金額', '外包＋人力＋消耗品…，算出來的', '$'], ['profit', '毛利', '金額', '算出來的', '$'], ['paid', '已收', '金額', '算出來的', '$'], ['unpaid', '未收', '金額', '算出來的', '$'], DEMO],
       rows: (db, x) => eventsOf(db).map((e) => {
         const m = x.money && e.fin ? EOS.money(e, db) : null;
         return {
-          ...e, status: EOS.statusOf(e.status).name, staffIds: list(e.staffIds), formAt: e.formAt ? new Date(Number(e.formAt) + 8 * 3600e3).toISOString().slice(0, 16).replace('T', ' ') : '', stockDone: yes(e.stockDone), consent: EOS.consentOf(e.consent).name, demo: yes(e.demo),
+          ...e, status: EOS.statusOf(e.status).name, staffIds: list(e.staffIds), formAt: e.formAt ? new Date(Number(e.formAt) + 8 * 3600e3).toISOString().slice(0, 16).replace('T', ' ') : '', surveyAt: e.surveyAt ? new Date(Number(e.surveyAt) + 8 * 3600e3).toISOString().slice(0, 16).replace('T', ' ') : '', survey: surveyText(e), stockDone: yes(e.stockDone), consent: EOS.consentOf(e.consent).name, demo: yes(e.demo),
           ...(m ? { budget: m.budget, discount: m.discount, revenue: m.revenue, cost: m.cost, profit: m.profit, paid: m.paid, unpaid: m.unpaid } : {}),
         };
       }),

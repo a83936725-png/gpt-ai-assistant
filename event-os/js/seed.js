@@ -238,6 +238,21 @@
     ['#F7E9F1', '#B5568A', '#E8B4CF', '#FFFFFF', '#C9A7E0'], ['#FFF4DC', '#E5B04B', '#F3D58B', '#FFFFFF', '#E8735A'],
     ['#EAF0FB', '#2E7DBF', '#A9C8EE', '#FFFFFF', '#F2C14E'],
   ];
+  // 示範用的滿意度回覆
+  const DEMO_SURVEY = [
+    {
+      overall: 5, decor: 5, flow: 5, service: 5, value: 4, nps: 10, like: '佈置跟討論的一模一樣，長輩都說很漂亮；主持人很會帶抓周的氣氛。', better: '', share: '是', photo: '可以，照片都可以公開', next: ['生日派對'], nextWhen: '明年寶寶兩歲',
+    },
+    {
+      overall: 4, decor: 5, flow: 4, service: 4, value: 4, nps: 8, like: '溝通很快，LINE 問什麼都很快回。', better: '當天停車有點難找，可以先給停車資訊。', share: '是', photo: '可以，但只放沒拍到臉的', next: ['暫時沒有'], nextWhen: '',
+    },
+    {
+      overall: 5, decor: 5, flow: 5, service: 5, value: 5, nps: 9, like: '一手包辦，我們什麼都不用煩惱。', better: '', share: '否', photo: '不要公開', next: ['公司活動'], nextWhen: '年底尾牙',
+    },
+    {
+      overall: 3, decor: 4, flow: 3, service: 3, value: 3, nps: 6, like: '氣球拱門很好看。', better: '流程比預期晚了 20 分鐘開始，小朋友等太久。', share: '否', photo: '', next: [], nextWhen: '',
+    },
+  ];
   function demoPhoto(seed, label) {
     const p = PALETTES[seed % PALETTES.length];
     let r = seed * 9301 + 49297;
@@ -417,6 +432,11 @@
         if (i % 3 === 0) ev.fin.costs.push({ cat: '交通運費', name: '臨時叫車運道具', amount: 600, vendorId: '' });
         if (i % 4 === 1) ev.fin.costs.push({ cat: '其他', name: '追加氣球', amount: 450, vendorId: '' });
         ev.notes = '客戶很滿意，已邀請 Google 評論。';
+        // 結案的活動：客人填過滿意度問卷（示範各種回覆）
+        const sv = DEMO_SURVEY[i % DEMO_SURVEY.length];
+        ev.survey = { ...sv, next: [...sv.next] };
+        ev.surveyAt = Math.min(Date.now() - 3600e3, Date.parse(`${addDays(date, 3)}T12:30:00Z`));
+        ev.surveySent = ev.surveyAt - 86400e3;
       }
       return ev;
     });

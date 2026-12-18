@@ -107,7 +107,7 @@
   // 表單欄位：f 是草稿裡的路徑；ro 唯讀
   UI.field = (o) => {
     const {
-      label, f, v, t = 'text', opts = [], ro, req, ph = '', w = '', hint = '', rr,
+      label, f, v, t = 'text', opts = [], ro, req, ph = '', w = '', hint = '', rr, rows = 3,
     } = o;
     const id = `f_${String(f).replace(/\W/g, '_')}`;
     const common = `id="${id}" data-f="${esc(f)}"${t === 'number' ? ' data-t="n"' : ''}${rr ? ' data-rr="1"' : ''}${ro ? ' disabled' : ''}`;
@@ -116,7 +116,7 @@
       const list = opts.map((x) => (typeof x === 'object' ? x : { v: x, l: x }));
       input = `<select ${common}><option value="">${ph || '請選擇'}</option>${list.map((x) => `<option value="${esc(x.v)}"${String(x.v) === String(v == null ? '' : v) ? ' selected' : ''}>${esc(x.l)}</option>`).join('')}</select>`;
     } else if (t === 'textarea') {
-      input = `<textarea ${common} rows="3" placeholder="${esc(ph)}">${esc(v)}</textarea>`;
+      input = `<textarea ${common} rows="${Number(rows) || 3}" placeholder="${esc(ph)}">${esc(v)}</textarea>`;
     } else if (t === 'multi') {
       const cur = Array.isArray(v) ? v : [];
       const list = opts.map((x) => (typeof x === 'object' ? x : { v: x, l: x }));

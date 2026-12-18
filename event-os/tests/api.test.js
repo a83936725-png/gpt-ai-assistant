@@ -57,7 +57,7 @@ function flows(label, makeStore, opts = {}) {
       const r = await get('data', tok.owner);
       expect(r.status).toBe(200);
       expect(r.data.me).toMatchObject({ id: 'st-owner', role: 'owner' });
-      expect(r.data.data.events.length).toBe(16);
+      expect(r.data.data.events.length).toBe(18);
       expect(r.data.data.events[0].fin).toBeDefined();
       expect(r.data.data.staff.find((s) => s.id === 'st-pm').priv.pay).toBe(42000);
       expect(r.data.data.supplies.length).toBeGreaterThan(40);
@@ -84,7 +84,7 @@ function flows(label, makeStore, opts = {}) {
     test('執行場控：拿不到金額、進貨紀錄、別人的個資、客戶以外照權限', async () => {
       const r = await get('data', tok.exec);
       const d = r.data.data;
-      expect(d.events.length).toBe(16);
+      expect(d.events.length).toBe(18);
       expect(d.events.some((e) => e.fin)).toBe(false);
       expect(d.supplies.some((s) => s.fin)).toBe(false);
       expect(d.vendors.some((v) => v.fin)).toBe(false);
@@ -203,7 +203,7 @@ function flows(label, makeStore, opts = {}) {
       expect((await get('backup', tok.admin)).status).toBe(403);
       const b = await get('backup', tok.owner);
       expect(b.status).toBe(200);
-      expect(b.data.data.events.length).toBe(16);
+      expect(b.data.data.events.length).toBe(18);
       await put('rec/clients/c-mine', { rec: { name: '我自己的客戶' } }, tok.owner);
       expect((await post('demo', { action: 'clear' }, tok.owner)).status).toBe(200);
       const d = (await get('data', tok.owner)).data.data;

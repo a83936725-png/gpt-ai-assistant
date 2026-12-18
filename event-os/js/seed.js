@@ -321,6 +321,8 @@
       ['c8', '晨光牙醫診所', '企業', '院長秘書', '04-2333-8899', '舊客戶回訪', '員工 20 人'],
       ['c9', '小樹親子共學團', '團體', '團長 Mia', '0929-700-807', 'Facebook', '每月固定租場地上課'],
       ['c10', '劉小姐', '個人', '劉小姐', '0975-800-908', 'Instagram', '性別揭曉派對'],
+      ['c11', '周太太', '個人', '周太太', '0963-900-111', '朋友介紹', '女兒小米，去年辦抓周'],
+      ['c12', '晨曦科技有限公司', '企業', '行政 蔡小姐', '04-2468-1357', 'Google 搜尋', '員工 50 人，去年在這裡辦尾牙'],
     ].map(([id, name, kind, contact, phone, source, note]) => ({
       id, name, kind, contact, phone, email: '', line: '', source, address: '台中市', note, tags: [], demo: true,
     }));
@@ -353,6 +355,9 @@
     vendors.find((v) => v.id === 'v1').backupId = 'v2';
     vendors.find((v) => v.id === 'v4').backupId = 'v5';
     vendors.find((v) => v.id === 'v6').backupId = 'v8';
+    // 合作價格談到哪裡（主持、攝影、佈置、餐飲）
+    [['v4', 'set', -20, '一年 10 場以上每場 2,300'], ['v5', 'quoted', -6, ''], ['v1', 'set', -15, '平日場 9 折'], ['v2', 'ask', -3, ''], ['v6', 'quoted', -8, '氣球拱門另計'], ['v9', 'ask', -2, '']]
+      .forEach(([id, deal, off, note]) => Object.assign(vendors.find((v) => v.id === id), { deal, dealAt: addDays(d0, off), dealNote: note }));
     const T = Object.fromEntries(seedTemplates().map((t) => [t.id, t]));
     const plan = [
       // [月份偏移, 日, 範本, 標題, 客戶, 狀態, 大人, 小孩, 折扣, 廠商]
@@ -376,6 +381,9 @@
       [1, 10, 'tpl-family-day', '好日子建設 春酒', 'c3', 'quoted', 120, 0, 0, {}],
       [1, 17, 'tpl-zz-plus', '林家二寶 豪華抓周', 'c1', 'signed', 28, 5, 1000, { 主持: 'v4', 攝影: 'v1', 佈置: 'v8' }],
       [1, 24, 'tpl-propose', '求婚詢問（Threads）', '', 'inquiry', 2, 0, 0, {}],
+      // 去年的老客人（回購提醒：寶寶快滿 2 歲、尾牙快一週年）
+      [-11, 9, 'tpl-zz', '周家小米 抓周', 'c11', 'closed', 16, 3, 0, { 主持: 'v4', 攝影: 'v2' }],
+      [-11, 22, 'tpl-family-day', '晨曦科技 尾牙', 'c12', 'closed', 50, 0, 2000, { 主持: 'v5', 攝影: 'v1', 外燴: 'v10' }],
     ];
     let seed = 1;
     const events = plan.map(([mo, dd, tid, title, clientId, status, adults, kids, discount, crewMap], i) => {
@@ -384,6 +392,7 @@
         id: `e${i + 1}`, title, date, clientId, status, adults, kids, pmId: 'st-pm', staffIds: ['st-exec', 'st-part'],
       });
       ev.demo = true;
+      if (title.includes('尾牙')) ev.type = '尾牙春酒';
       ev.fin.discount = discount;
       ev.crew.forEach((cr) => {
         if (crewMap[cr.role]) { cr.vendorId = crewMap[cr.role]; cr.status = status === 'closed' ? '已付款' : '已確認'; }
@@ -400,6 +409,7 @@
         contact: cl ? cl.contact : '王媽媽', phone: cl ? cl.phone : '0988-123-456', source: cl ? cl.source : 'Instagram', theme: ['森林小動物', '粉色夢幻', '藍色海洋', '復古英倫', '恐龍探險'][i % 5], colors: ['奶茶＋綠', '粉＋金', '藍＋白', '酒紅＋金', '綠＋橘'][i % 5],
       };
       if (tid.startsWith('tpl-zz')) Object.assign(ev.form, { babyName: title.split(' ')[0].replace(/家.*/, '寶寶'), babyGender: i % 2 ? '女寶' : '男寶', outfit: '自備' });
+      if (title.startsWith('周家小米')) ev.form.babyName = '小米';
       const revenue = ev.fin.quote.reduce((s, x) => s + x.qty * x.price, 0) - discount;
       ev.fin.budget = Math.round(revenue / 1000) * 1000;
       const past = date < d0;
@@ -437,6 +447,14 @@
         ev.survey = { ...sv, next: [...sv.next] };
         ev.surveyAt = Math.min(Date.now() - 3600e3, Date.parse(`${addDays(date, 3)}T12:30:00Z`));
         ev.surveySent = ev.surveyAt - 86400e3;
+        // 結案的活動：幫廠商打過分數（求婚那場的攝影交件晚，示範「要注意」）
+        ev.vrate = {};
+        EOS.eventVendors(ev).forEach((vid, k) => {
+          const low = title.includes('求婚') && vid === 'v2';
+          ev.vrate[vid] = {
+            score: low ? 2 : (i + k) % 3 ? 5 : 4, again: low ? '看情況' : '會', note: low ? '交件晚了一週，夜景照偏暗' : ['準時、配合度高', '客人很喜歡', ''][(i + k) % 3], by: 'st-pm', at: Date.parse(`${addDays(date, 2)}T10:00:00Z`),
+          };
+        });
       }
       return ev;
     });

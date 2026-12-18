@@ -107,7 +107,14 @@
   function redact(col, rec, perms, viewer) {
     if (!rec) return rec;
     const out = { ...rec };
-    if (!seesMoney(perms, viewer)) delete out.fin;
+    if (!seesMoney(perms, viewer)) {
+      delete out.fin;
+      // 客人確認的合約內容有金額：看不到金額的人只看得到「誰、什麼時候確認」
+      if (col === 'events') {
+        delete out.signDoc;
+        if (out.sign) out.sign = { name: out.sign.name, at: out.sign.at, ver: out.sign.ver };
+      }
+    }
     if (col === 'staff' && out.id !== viewer.id && !seesPriv(perms, viewer)) delete out.priv;
     if (col === 'settings') out.perms = normPerms(out.perms);
     return out;
@@ -140,6 +147,8 @@
       if (self && old && old.role === 'owner') out.role = 'owner'; // 負責人不會不小心把自己降級
     }
     if (col === 'settings' && viewer.role !== 'owner') keep('perms');
+    // 客人線上確認合約的紀錄只能由客人的確認頁寫入，同事存檔時照舊保留
+    if (col === 'events') ['sign', 'signDoc', 'signLog'].forEach(keep);
     return out;
   }
 
@@ -708,6 +717,284 @@
   }
   const starsText = (n) => (isNum(n) && n >= 1 && n <= 5 ? '★'.repeat(n) + '☆'.repeat(5 - n) : '');
 
+  /* ---------- 報價單與合約 ---------- */
+  // 合約條款（「設定 → 報價單與合約」可以改，一行一條）；{deposit} 換成訂金金額、{balance} 換成尾款怎麼收
+  const CONTRACT_TERMS = [
+    '簽約時支付訂金 {deposit}，收到訂金後保留活動檔期。',
+    '尾款{balance}。',
+    '活動 14 天前可以免費改期一次（依檔期安排）。',
+    '活動 14 天前取消，訂金可以在 6 個月內折抵其他活動；活動前 14 天內取消，訂金不退。',
+    '活動 3 天前確認最終人數；人數或品項增加，依報價單單價補差額。',
+    '遇到颱風、地震等天災，或政府宣布停班停課，可以免費改期。',
+    '場地或道具如有人為損壞，依實際修復費用計算。',
+    '活動照片依您選擇的公開方式使用；沒有同意公開的照片不會對外發布。',
+  ];
+  const CONTRACT_VALID = 7; // 報價有效天數
+  function contractRule(settings) {
+    const c = (settings && settings.contract) || {};
+    const lines = String(c.terms || '').split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 30);
+    const v = Number(c.valid);
+    return { terms: lines.length ? lines : CONTRACT_TERMS, valid: Number.isFinite(v) && v >= 1 && v <= 90 ? Math.round(v) : CONTRACT_VALID };
+  }
+  const hasQuote = (ev) => !!(ev && ev.fin && (ev.fin.quote || []).some((q) => String((q && q.name) || '').trim()));
+  // 線上確認合約：活動沒取消、沒結案，而且有報價項目
+  const signOpen = (ev) => formOpen(ev) && hasQuote(ev);
+  const comma = (n) => String(Math.round(num(n))).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  // 短短的指紋（FNV-1a）：用來看合約內容在客人確認之後有沒有改過
+  function fingerprint(s) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < s.length; i += 1) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+    return h.toString(36);
+  }
+  // 報價單／合約上的內容（系統的 PDF 和客人確認的頁面用同一份）
+  function contractData(ev, db) {
+    const st = (db && db.settings) || {};
+    const pay = payRule(st);
+    const rule = contractRule(st);
+    const f = ev.fin || {};
+    const m = money(ev, db || {});
+    const form = ev.form || {};
+    const client = ((db && db.clients) || []).find((c) => c.id === ev.clientId) || null;
+    const s = (v, n = 120) => String(v == null ? '' : v).trim().slice(0, n);
+    const dep = Math.min(pay.deposit, m.revenue);
+    const fill = (t) => t.replace(/\{deposit\}/g, `${comma(dep)} 元`).replace(/\{balance\}/g, pay.balanceNote);
+    const day = today();
+    return {
+      co: s(st.company || st.name, 60),
+      tax: s(st.taxId, 20),
+      cph: s(st.phone, 40),
+      cad: s(st.address),
+      no: `Q${String(ev.date || '').replace(/-/g, '').slice(2)}-${String(ev.id || '').slice(-4).toUpperCase()}`,
+      t: s(ev.title),
+      ty: s(ev.type, 20),
+      d: ev.date || '',
+      tm: `${ev.start || ''}${ev.end ? `–${ev.end}` : ''}`,
+      vn: s(ev.venue),
+      ad: s(ev.address),
+      a: num(ev.adults),
+      k: num(ev.kids),
+      cl: s((client && client.name) || form.contact, 60),
+      cc: client && form.contact && form.contact !== client.name ? s(form.contact, 60) : '',
+      cp: s((client && client.phone) || form.phone, 40),
+      // 跟系統算營收的方式一樣：沒寫名稱但有金額的也算進去（印成「其他項目」），總計才會對得起來
+      it: (f.quote || []).filter((q) => q && (s(q.name) || num(q.price))).map((q) => ({ n: s(q.name) || '其他項目', q: num(q.qty || 1), p: num(q.price) })),
+      g: m.gross,
+      dc: m.discount,
+      r: m.revenue,
+      dep,
+      bal: Math.max(0, m.revenue - dep),
+      bn: pay.balanceNote,
+      terms: rule.terms.map(fill),
+      at: day,
+      valid: addDays(day, rule.valid),
+    };
+  }
+  // 客人確認的是「這些內容」：項目、金額、條款、日期、地點；開單日期不算
+  const contractVer = (d) => fingerprint(JSON.stringify([d.t, d.d, d.tm, d.vn, d.ad, d.cl, d.it, d.g, d.dc, d.r, d.dep, d.bn, d.terms]));
+  // 這場活動的合約狀態：none 還沒傳／sent 已傳還沒確認／ok 客人確認了／changed 確認後內容改過
+  function signState(ev, db) {
+    if (!ev) return 'none';
+    if (ev.sign && ev.sign.at) return ev.sign.ver && hasQuote(ev) && ev.sign.ver !== contractVer(contractData(ev, db)) ? 'changed' : 'ok';
+    return ev.gk ? 'sent' : 'none';
+  }
+
+  /* ---------- 回購提醒：老客人什麼時候該再聯絡 ---------- */
+  const REPEAT_KINDS = {
+    baby: { name: '寶寶／孩子生日', color: '#B9533A' },
+    again: { name: '客人說還想再辦', color: '#2F6E7A' },
+    yearly: { name: '週年／年度活動', color: '#7D4F68' },
+  };
+  const REPEAT_LEAD = 75; // 生日前幾天開始提醒（訂場地、準備佈置的時間）
+  // 每年都會辦的活動：週年前幾天提醒
+  const YEARLY = {
+    尾牙春酒: 90, 企業家庭日: 90, 員工團建: 75, 開幕活動: 60, 品牌發表: 60, 周年紀念: 45, 求婚: 45, 訂婚: 45, 婚禮派對: 45,
+  };
+  const BABY_AGE = { 抓周: 12, 收涎: 4 }; // 活動那天寶寶大約幾個月大
+  const okDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || '');
+  // 加幾個月（2/29、31 號這種日期會往前靠到月底）
+  function addMonthsDay(d, n) {
+    const [y, m, dd] = d.split('-').map(Number);
+    const t = new Date(Date.UTC(y, m - 1 + n, 1));
+    const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate();
+    return `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(Math.min(dd, last))}`;
+  }
+  // 從 base 往後算，第一個落在 [from, to] 的週年（1–15 年）
+  function nextYearly(base, from, to) {
+    for (let n = 1; n <= 15; n += 1) {
+      const x = addMonthsDay(base, 12 * n);
+      if (x > to) return null;
+      if (x >= from) return { date: x, n };
+    }
+    return null;
+  }
+  function repeatList(db, day = today(), { lead = REPEAT_LEAD } = {}) {
+    const evs = (db.events || []).filter((e) => e && e.status !== 'cancel' && okDay(e.date));
+    const clients = db.clients || [];
+    const busy = new Set(evs.filter((e) => e.date >= day && e.clientId).map((e) => e.clientId)); // 已經有排活動的客人先不打擾
+    const out = new Map();
+    const add = (it) => {
+      const c = clients.find((x) => x.id === it.clientId);
+      if (!c || busy.has(c.id) || c.noRepeat) return;
+      if ((c.skip || {})[it.key]) return;
+      const old = out.get(it.dedupe);
+      if (old && old.due <= it.due) return;
+      const log = (c.log || []).filter((l) => l && (l.d || '') >= it.from && (l.d || '') <= day).sort((a, b) => (b.d || '').localeCompare(a.d || ''));
+      out.set(it.dedupe, { ...it, client: c.name, done: log.length ? log[0] : null, left: diffDays(it.due, day) });
+    };
+    const past = evs.filter((e) => e.clientId && e.date < day);
+    past.forEach((e) => {
+      const f = e.form || {};
+      // 寶寶、孩子的生日
+      let birth = okDay(f.babyBirth) ? f.babyBirth : '';
+      if (!birth && BABY_AGE[e.type]) birth = addMonthsDay(e.date, -BABY_AGE[e.type]);
+      let who = String(f.babyName || f.kidName || '').trim();
+      let anchor = birth;
+      if (!anchor && e.type === '生日派對') {
+        anchor = e.date;
+        if (num(f.age) > 0) birth = addMonthsDay(e.date, -12 * Math.round(num(f.age)));
+      }
+      if (anchor) {
+        const nx = nextYearly(anchor, day, addDays(day, lead));
+        if (nx) {
+          const age = birth ? Math.round(diffDays(nx.date, birth) / 365.25) : 0;
+          who = who || (e.type === '生日派對' ? '壽星' : '寶寶');
+          add({
+            key: `baby:${e.id}:${nx.date}`, dedupe: `baby:${e.clientId}:${who}`, kind: 'baby', clientId: e.clientId, evId: e.id, type: e.type, due: nx.date, from: addDays(nx.date, -lead),
+            who, age, suggest: age === 1 ? '抓周' : '生日派對', title: `${who}${age ? ` ${nx.date.slice(5).replace('-', '/')} 滿 ${age} 歲` : ` ${nx.date.slice(5).replace('-', '/')} 生日`}`,
+          });
+        }
+      }
+      // 每年都會辦的
+      const ylead = YEARLY[e.type];
+      if (ylead) {
+        const nx = nextYearly(e.date, day, addDays(day, ylead));
+        if (nx) {
+          add({
+            key: `yearly:${e.id}:${nx.date}`, dedupe: `yearly:${e.clientId}:${e.type}`, kind: 'yearly', clientId: e.clientId, evId: e.id, type: e.type, due: nx.date, from: addDays(nx.date, -ylead),
+            n: nx.n, suggest: e.type, title: `${e.type}${nx.n > 1 ? ` ${nx.n} 週年` : ' 一週年'}（去年 ${e.date.slice(5).replace('-', '/')}）`,
+          });
+        }
+      }
+      // 滿意度問卷說還想再辦的（一年內）
+      const sv = surveyOf(e);
+      const want = sv ? (sv.next || []).filter((x) => x && x !== '暫時沒有') : [];
+      if (want.length) {
+        const from = today(e.surveyAt) < e.date ? e.date : today(e.surveyAt);
+        const due = addDays(from, 30);
+        if (addDays(from, 365) >= day) {
+          add({
+            key: `again:${e.id}`, dedupe: `again:${e.clientId}:${e.id}`, kind: 'again', clientId: e.clientId, evId: e.id, type: e.type, due, from,
+            want, when: String(sv.nextWhen || '').trim(), suggest: want[0], title: `想再辦：${want.join('、')}${sv.nextWhen ? `（${String(sv.nextWhen).trim()}）` : ''}`,
+          });
+        }
+      }
+    });
+    const list = [...out.values()].sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : 0));
+    return { open: list.filter((x) => !x.done), done: list.filter((x) => x.done), all: list };
+  }
+  // 老客人回購：辦過兩場以上的客人，佔辦過活動的客人幾成
+  function repeatRate(db) {
+    const n = {};
+    (db.events || []).filter(counted).forEach((e) => { if (e.clientId) n[e.clientId] = (n[e.clientId] || 0) + 1; });
+    const ids = Object.keys(n);
+    const again = ids.filter((id) => n[id] >= 2).length;
+    return { clients: ids.length, again, rate: ids.length ? Math.round((again / ids.length) * 100) : 0 };
+  }
+
+  /* ---------- 廠商評分、合作價格 ---------- */
+  const VAGAIN = ['會', '看情況', '不會'];
+  // 合作價格談到哪裡了（主持、攝影、佈置、餐飲這四類要先談定合作價）
+  const DEALS = [
+    { k: '', name: '還沒問', color: '#857E74' },
+    { k: 'ask', name: '詢價中', color: '#A57F2C' },
+    { k: 'quoted', name: '已報價', color: '#2F6E7A' },
+    { k: 'set', name: '已談定', color: '#4E7254' },
+  ];
+  const dealOf = (k) => DEALS.find((d) => d.k === (k || '')) || DEALS[0];
+  const DEAL_CATS = ['host', 'photo', 'decor', 'food'];
+  // 這場活動用到的廠商：廠商人力有選的、成本有選廠商的
+  const eventVendors = (ev) => [...new Set([...(ev.crew || []).map((c) => c && c.vendorId), ...(((ev.fin || {}).costs) || []).map((c) => c && c.vendorId)].filter((x) => x && ID.test(x)))];
+  const rated = (ev, vid) => !!(ev.vrate && ev.vrate[vid] && num(ev.vrate[vid].score) >= 1);
+  // 活動那天以後、還有廠商沒打分數
+  const rateDue = (ev, day = today()) => !!ev && ev.status !== 'cancel' && okDay(ev.date) && ev.date <= day && eventVendors(ev).some((vid) => !rated(ev, vid));
+  function vendorScore(db, vid) {
+    const evs = (db.events || []).filter((e) => e && e.status !== 'cancel');
+    const rows = evs.filter((e) => rated(e, vid)).map((e) => {
+      const r = e.vrate[vid];
+      return {
+        ev: e, score: Math.min(5, Math.max(1, Math.round(num(r.score)))), again: VAGAIN.includes(r.again) ? r.again : '', note: String(r.note || ''), by: r.by || '', at: num(r.at),
+      };
+    }).sort((a, b) => (a.ev.date < b.ev.date ? 1 : -1));
+    const n = rows.length;
+    const avg = n ? Math.round((sum(rows, (r) => r.score) / n) * 10) / 10 : 0;
+    const used = evs.filter((e) => eventVendors(e).includes(vid)).sort((a, b) => (a.date < b.date ? 1 : -1));
+    const pays = [];
+    evs.forEach((e) => (((e.fin || {}).costs) || []).forEach((c) => { if (c && c.vendorId === vid && num(c.amount)) pays.push({ d: e.date, evId: e.id, title: e.title, name: c.name || '', amount: num(c.amount) }); }));
+    pays.sort((a, b) => (a.d < b.d ? 1 : -1));
+    const paid = sum(pays, (p) => p.amount);
+    const last = rows[0];
+    let warn = '';
+    if (last && last.again === '不會') warn = '最近一次評「不會再找」';
+    else if (last && last.score <= 2) warn = `最近一次只有 ${last.score} 顆星`;
+    else if (n >= 2 && avg < 3) warn = `平均只有 ${avg} 顆星`;
+    return {
+      n, avg, rows, uses: used.length, last: used[0] ? used[0].date : '', pays, paid, avgPaid: pays.length ? Math.round(paid / pays.length) : 0,
+      again: VAGAIN.reduce((o, k) => ({ ...o, [k]: rows.filter((r) => r.again === k).length }), {}), warn,
+    };
+  }
+  // 列表上的評分：有活動評分就用平均，沒有就用一開始填的印象分數
+  const vendorRating = (db, v) => { const s = vendorScore(db, v.id); return s.n ? s.avg : num(v.rating); };
+
+  /* ---------- 方案價目表（給客人看的網頁：/event-os/menu/） ---------- */
+  // 活動範本勾「放上價目表」就會出現；價格、內容在範本裡改，網頁跟著變
+  const MENU_MAX = 24;
+  const MENU_PHOTO = /^(https:\/\/[^\s"'<>]{1,500}|\/event-os\/api\/img\/[a-f0-9]{32})$/;
+  const menuLines = (v, max = 20) => String(v || '').split('\n').map((x) => x.trim()).filter(Boolean).slice(0, max);
+  // 加購：一行一個「名稱 價格」，例如「攝影 2 小時 6000」
+  const menuAddons = (v) => menuLines(v, 15).map((l) => {
+    const m = /^(.*?)[\s：:＄$]*([\d,]+)\s*元?(起)?$/.exec(l);
+    return m && m[1].trim() ? { n: m[1].trim().slice(0, 60), p: num(m[2].replace(/,/g, '')), from: !!m[3] } : { n: l.slice(0, 60), p: 0, from: false };
+  });
+  function menuItem(t) {
+    const m = t.menu || {};
+    const s = (v, n = 120) => String(v == null ? '' : v).trim().slice(0, n);
+    return {
+      id: t.id,
+      n: s(m.name || t.name, 60),
+      ty: s(t.type, 20),
+      p: num(m.price),
+      from: m.from !== false && m.from !== 'no', // 預設價格後面加「起」
+      dur: s(m.dur || (num(t.hours) ? `${num(t.hours)} 小時` : ''), 40),
+      ppl: s(m.ppl, 40),
+      desc: s(m.desc || t.desc, 600),
+      inc: menuLines(m.inc).map((x) => x.slice(0, 80)),
+      add: menuAddons(m.add),
+      tag: s(m.tag, 16),
+      ph: MENU_PHOTO.test(m.photo || '') ? m.photo : '',
+      o: num(m.order),
+    };
+  }
+  function menuData(db) {
+    const st = (db && db.settings) || {};
+    const mi = st.menu || {};
+    const pay = payRule(st);
+    const co = String(st.company || st.name || '').trim().slice(0, 60);
+    const items = ((db && db.templates) || []).filter((t) => t && t.menu && t.menu.pub).map(menuItem)
+      .sort((a, b) => a.o - b.o || (a.n < b.n ? -1 : a.n > b.n ? 1 : 0)).slice(0, MENU_MAX);
+    return {
+      co,
+      title: String(mi.title || '').trim().slice(0, 60) || '活動方案與價格',
+      intro: String(mi.intro || '').trim().slice(0, 600),
+      note: String(mi.note || '').trim().slice(0, 600),
+      line: /^https:\/\/(lin\.ee|line\.me|page\.line\.me)\/[^\s"'<>]{1,200}$/.test(String(mi.line || '').trim()) ? String(mi.line).trim() : '',
+      ph: String(st.phone || '').trim().slice(0, 40),
+      dep: pay.deposit,
+      bn: pay.balanceNote,
+      items,
+      at: today(),
+    };
+  }
+
   /* ---------- 清洗（伺服器收資料時用） ---------- */
   const LIMITS = {
     str: 300, text: 3000, arr: 300, photos: 200,
@@ -768,5 +1055,9 @@
     BOOK_KINDS, BOOK_STATUS, bookStatusOf, isBooking, liveBooking, BOOK_RULE, bookRule, toMin, fromMin, spanOf, dayBusy, bookConflicts, freeRanges, freeSlots,
     INTERNAL_FORM, formDefOf, hasValue, formProgress, clientFormDef, formOpen, cleanAnswers,
     SURVEY, SURVEY_PHOTO, SURVEY_NEXT, SURVEY_DIMS, STAR_WORDS, surveyOpen, surveyOf, npsGroup, surveyLow, surveyConsent, surveyDue, surveyStats, starsText,
+    CONTRACT_TERMS, CONTRACT_VALID, contractRule, hasQuote, signOpen, fingerprint, contractData, contractVer, signState, comma,
+    REPEAT_KINDS, REPEAT_LEAD, YEARLY, BABY_AGE, addMonthsDay, nextYearly, repeatList, repeatRate,
+    VAGAIN, DEALS, dealOf, DEAL_CATS, eventVendors, rated, rateDue, vendorScore, vendorRating,
+    MENU_MAX, MENU_PHOTO, menuLines, menuAddons, menuItem, menuData,
   });
 }(typeof globalThis !== 'undefined' ? globalThis : this));

@@ -206,6 +206,7 @@ footer { margin-top: 28px; font-size: 12px; color: var(--muted); text-align: cen
     window.scrollTo(0, 0);
   }
   function show(d) {
+    if (d.kind === 'sign') { location.replace(`../sign/${location.hash}`); return; } // 合約確認走另一頁
     let saved = {};
     try { saved = JSON.parse(localStorage.getItem(draftKey) || '{}') || {}; } catch (e) { saved = {}; }
     const form = el('form', { novalidate: true });

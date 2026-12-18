@@ -210,6 +210,14 @@ async function removeSilence(level) {
 
 const MB = (n) => `${Math.round(n / 1048576)} MB`;
 
+/** 第一次在瀏覽器裡辨識前，先說要下載多大的模型 */
+async function okToDownload(why = '第一次用自動字幕') {
+  if (whisperDownloaded()) return true;
+  const mb = MODEL_MB[await likelyDevice()];
+  // eslint-disable-next-line no-alert
+  return window.confirm(`${why}，要下載約 ${mb} MB 的辨識模型（之後會存在瀏覽器裡，不用再下載）。\n辨識在你的電腦上做，免費，聲音不會上傳。要繼續嗎？`);
+}
+
 /** 自動字幕：網站有辨識服務（例如 Groq）就送伺服器，沒有或失敗就在瀏覽器裡辨識 */
 async function autoCaptions() {
   if (inClaude) return { ok: false, msg: '自動字幕要在網站版用（這裡不能下載辨識模型），也可以用說的：「加字幕 …」' };
@@ -223,12 +231,7 @@ async function autoCaptions() {
   }
   if (!useServer) {
     if (!browserWhisperSupported()) return { ok: false, msg: '這個瀏覽器不能自己辨識字幕，可以用說的：「加字幕 …」' };
-    if (!whisperDownloaded()) {
-      const mb = MODEL_MB[likelyDevice()];
-      // eslint-disable-next-line no-alert
-      const go = window.confirm(`第一次用自動字幕，要下載約 ${mb} MB 的辨識模型（之後會存在瀏覽器裡，不用再下載）。\n辨識在你的電腦上做，免費，聲音不會上傳。要繼續嗎？`);
-      if (!go) return { ok: false, msg: '沒有下載辨識模型。也可以用說的：「加字幕 …」' };
-    }
+    if (!await okToDownload()) return { ok: false, msg: '沒有下載辨識模型。也可以用說的：「加字幕 …」' };
   }
 
   const jobs = [];
@@ -282,6 +285,8 @@ async function autoCaptions() {
   if (jobs.length && !fail) {
     if (!browserWhisperSupported()) {
       fail = switched || new Error('這個瀏覽器不能自己辨識字幕');
+    } else if (switched && !await okToDownload('網站的辨識服務沒回應，剩下的要改在瀏覽器裡辨識')) {
+      fail = switched;
     } else {
       browserUsed = true;
       try {
@@ -299,6 +304,7 @@ async function autoCaptions() {
     }
   }
   setBusy(null);
+  made.sort((x, y) => (x.src === y.src ? x.from - y.from : 0));
   if (made.length) commit({ ...P, overlays: [...P.overlays, ...made] });
   if (!made.length) {
     if (fail) return { ok: false, msg: fail.message };

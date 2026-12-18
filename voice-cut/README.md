@@ -114,8 +114,9 @@
 影片裡的講話 → 字幕。瀏覽器先找出一句一句講話的地方，每句拿去辨識，轉成繁體字，變成跟著畫面走的字幕。辨識有兩種，都免費：
 
 1. **在瀏覽器裡辨識（預設）**：用 [Transformers.js](https://huggingface.co/docs/transformers.js) 跑 OpenAI 開源的 Whisper 模型，
-   不用帳號、沒有次數上限，聲音不會離開使用者的電腦。第一次要下載模型（有 WebGPU 的電腦用 whisper-small，約 MODEL_WEBGPU MB；
-   其他用 whisper-base，約 MODEL_WASM MB），之後存在瀏覽器裡。手機上比較慢，中文準確度也比 Groq 差一些
+   不用帳號、沒有次數上限，聲音不會離開使用者的電腦。用的是 whisper-base 模型，第一次要下載（有 WebGPU 顯示卡的電腦約 200 MB、
+   辨識比較快；其他用 CPU，約 75 MB，一句幾秒），之後存在瀏覽器裡。一般講話大多辨識得出來，但準確度比 Groq 差一些，
+   偶爾會有同音錯字，可以說「字幕改成 …」修正
 2. **網站有設 Groq 金鑰時用 Groq**：瀏覽器把每句轉成 16kHz 的 WAV（幾十 KB）送到 `/voice-cut/api/transcribe`，
    伺服器用 [Groq](https://console.groq.com) 免費額度的 Whisper large-v3 turbo 辨識，又快又準。
    Groq 失敗時（例如額度用完），剩下的句子會自動改在瀏覽器裡辨識
@@ -181,6 +182,12 @@ BASE=http://localhost:8090/ node voice-cut/tests/e2e.playwright.cjs
 
 最後一個在真的瀏覽器裡從頭跑到尾：載入影片、一句一句下指令（剪、切、變速、濾鏡、轉場、字幕、貼紙、直式、自動剪氣口、播放）、匯出，並檢查手機版。
 加 `VIDEO=/path/影片.webm` 可以改用自己的影片。
+
+自動字幕另外測（要一支有人講中文的影片，第一次會下載辨識模型）：
+
+```bash
+BASE=http://localhost:8090/ VIDEO=/path/有人講中文.webm node voice-cut/tests/captions.playwright.cjs
+```
 
 ## 限制
 

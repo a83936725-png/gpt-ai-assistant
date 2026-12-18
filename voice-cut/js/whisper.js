@@ -1,7 +1,7 @@
 /* 語音剪輯：在瀏覽器裡辨識字幕（免費、不用帳號）。真正的工作在 whisper-worker.js 裡做，畫面不會卡住。
- * 第一次要下載辨識模型（有 WebGPU 的電腦約 MODEL_MB.webgpu MB，其他約 MODEL_MB.wasm MB），之後存在瀏覽器裡。
+ * 第一次要下載辨識模型（有 WebGPU 顯示卡的電腦約 200 MB、比較快；其他約 75 MB），之後存在瀏覽器裡。
  */
-export const MODEL_MB = { webgpu: 330, wasm: 80 };
+export const MODEL_MB = { webgpu: 200, wasm: 75 };
 const READY_KEY = 'voiceCutWhisper';
 
 let worker = null;
@@ -14,8 +14,18 @@ export function browserWhisperSupported() {
   return typeof Worker === 'function' && typeof WebAssembly === 'object';
 }
 
-/** 這個瀏覽器大概會用哪一種（給下載前的提醒用；真正用哪種由 worker 決定） */
-export const likelyDevice = () => (typeof navigator !== 'undefined' && navigator.gpu ? 'webgpu' : 'wasm');
+/** 這個瀏覽器會用哪一種（給下載前的提醒用）：有能用的 WebGPU 顯示卡就是 webgpu */
+export async function likelyDevice() {
+  try {
+    return typeof navigator !== 'undefined' && navigator.gpu && await navigator.gpu.requestAdapter() ? 'webgpu' : 'wasm';
+  } catch (e) {
+    return 'wasm';
+  }
+}
+
+const friendly = (msg) => (/fetch|network|load failed|networkerror/i.test(String(msg))
+  ? '辨識模型下載不了，請確認網路連線後再試一次'
+  : String(msg || '瀏覽器辨識失敗'));
 
 /** 之前下載過模型（存在瀏覽器裡），這次不用再下載 */
 export function whisperDownloaded() {
@@ -35,7 +45,7 @@ function getWorker() {
     const w = waits.get(data.id || (data.type === 'ready' ? 'load' : ''));
     if (!w) return;
     waits.delete(data.id || 'load');
-    if (data.type === 'error') w.reject(new Error(data.message));
+    if (data.type === 'error') w.reject(new Error(friendly(data.message)));
     else w.resolve(data);
   };
   worker.onerror = (e) => {

@@ -18,8 +18,15 @@ describe('自動字幕：整理辨識結果', () => {
     expect(cleanCaption('謝謝觀看')).toBe('謝謝觀看');
   });
 
+  test('模型卡住時一直重複的只留一次', () => {
+    expect(cleanCaption('金王 金王 金王 金王 金王 金王')).toBe('金王');
+    expect(cleanCaption('4-4-4-4-4-4-4-4').length).toBeLessThanOrEqual(3);
+    expect(cleanCaption('哈哈哈哈')).toBe('哈哈哈哈');
+    expect(cleanCaption('我們一起去，我們一起去')).toBe('我們一起去，我們一起去');
+  });
+
   test('太長就截斷', () => {
-    const t = cleanCaption('長'.repeat(100));
+    const t = cleanCaption('一二三四五六七八九十'.repeat(10));
     expect(t).toHaveLength(80);
     expect(t.endsWith('…')).toBe(true);
   });

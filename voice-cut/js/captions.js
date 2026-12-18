@@ -9,7 +9,9 @@ const JUNK = [/amara\.org/i, /字幕(由|提供|志願者)/, /明鏡(與|和)點
 
 /** 整理辨識出來的一句：去掉幻聽、頭尾標點和多餘空白，太長就截斷 */
 export function cleanCaption(text, max = 80) {
-  const t = String(text || '').replace(/\s+/g, ' ').trim().replace(/^[，。、,.\s]+|[，。、,.\s]+$/g, '');
+  const t = String(text || '').replace(/\s+/g, ' ').trim()
+    .replace(/(.{2,8}?)(?:\s*\1){2,}/g, '$1') // 模型卡住時同一段一直重複，只留一次
+    .replace(/^[，。、,.\s-]+|[，。、,.\s-]+$/g, '');
   if (!t || JUNK.some((re) => re.test(t))) return '';
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 }

@@ -188,7 +188,7 @@ export function FilterInput({ name, label, value, type = 'text', placeholder, cl
   return (
     <div className={className}>
       <Label htmlFor={`f-${name}`}>{label}</Label>
-      <Input id={`f-${name}`} name={name} type={type} defaultValue={value ?? ''} placeholder={placeholder} className={type === 'date' ? 'w-40' : 'w-48'} />
+      <Input id={`f-${name}`} name={name} type={type} autoComplete="off" defaultValue={value ?? ''} placeholder={placeholder} className={type === 'date' ? 'w-40' : 'w-48'} />
     </div>
   );
 }

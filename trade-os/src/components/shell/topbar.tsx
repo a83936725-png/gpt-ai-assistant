@@ -12,7 +12,7 @@ export function Topbar({ userName }: { userName: string }) {
     <header className="no-print sticky top-0 z-20 hidden h-14 items-center gap-3 border-b border-slate-200 bg-white/95 px-6 backdrop-blur lg:flex">
       <form action="/search" className="relative max-w-md flex-1">
         <Search size={16} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-        <input name="q" placeholder="搜尋客戶、品名、詢價/報價/訂單編號、廠商、起運地、目的地…" className="h-9 w-full rounded-md border border-slate-300 bg-slate-50 pl-8 pr-3 text-sm focus:border-blue-500 focus:bg-white focus:outline-none" />
+        <input name="q" autoComplete="off" spellCheck={false} aria-label="全站搜尋" placeholder="搜尋客戶、品名、詢價/報價/訂單編號、廠商、起運地、目的地…" className="h-9 w-full rounded-md border border-slate-300 bg-slate-50 pl-8 pr-3 text-sm focus:border-blue-500 focus:bg-white focus:outline-none" />
       </form>
       <div className="ml-auto flex items-center gap-2">
         <Link href="/inquiries/new" className={btnClass('primary', 'sm')}><Plus size={14} />新增詢價</Link>
@@ -31,7 +31,7 @@ export function MobileBar() {
     <div className="no-print mb-3 flex items-center gap-2 lg:hidden">
       <form action="/search" className="relative flex-1">
         <Search size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-        <input name="q" placeholder="全站搜尋" className="h-9 w-full rounded-md border border-slate-300 bg-white pl-8 pr-2 text-sm" />
+        <input name="q" autoComplete="off" spellCheck={false} aria-label="全站搜尋" placeholder="全站搜尋" className="h-9 w-full rounded-md border border-slate-300 bg-white pl-8 pr-2 text-sm" />
       </form>
       <Link href="/inquiries/new" className={btnClass('primary', 'sm')}>＋詢價</Link>
       <Link href="/quotations/new" className={btnClass('teal', 'sm')}>＋報價</Link>

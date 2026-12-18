@@ -75,6 +75,15 @@
     });
   }
   const httpsUrl = (u) => typeof u === 'string' && /^https:\/\/[^\s"'<>]{1,500}$/.test(u);
+  // 照片放到給客人的頁面：存在我們資料庫的照片只記編號（網址變短，客人打開時從同一個網站讀），Blob 的照片記 https 網址；
+  // 只存在某台裝置的照片、示範圖都不能用
+  const IMG_ID = /^[a-f0-9]{32}$/;
+  const photoRef = (u) => {
+    const m = typeof u === 'string' ? /^\/event-os\/api\/img\/([a-f0-9]{32})$/.exec(u) : null;
+    if (m) return { i: m[1] };
+    return httpsUrl(u) ? { u } : null;
+  };
+  const photoSrc = (r) => (r && IMG_ID.test(r.i || '') ? `/event-os/api/img/${r.i}` : (r && httpsUrl(r.u) ? r.u : ''));
   // o：{ prices, rundown, form, photos:[{url,cap}], note, phone, payNote }
   function planData(ev, db, o = {}) {
     const settings = (db && db.settings) || {};
@@ -120,7 +129,7 @@
     if (o.form) {
       data.fm = formDef(ev).filter((fd) => !['contact', 'phone', 'source'].includes(fd.k)).map((fd) => [str(fd.label), val((ev.form || {})[fd.k])]).filter(([, v]) => v);
     }
-    if (o.photos && o.photos.length) data.pt = o.photos.filter((p) => httpsUrl(p.url)).slice(0, 12).map((p) => ({ u: p.url, c: str(p.cap).slice(0, 60) }));
+    if (o.photos && o.photos.length) data.pt = o.photos.map((p) => ({ r: photoRef(p.url), c: str(p.cap).slice(0, 60) })).filter((p) => p.r).slice(0, 12).map((p) => ({ ...p.r, c: p.c }));
     return data;
   }
 
@@ -144,7 +153,8 @@
     if (typeof CompressionStream === 'function') return `z${b64url(await pipe(raw, CompressionStream, 'deflate'))}`;
     return `j${b64url(raw)}`;
   }
-  async function planDecode(token) {
+  // 解開連結裡的內容；v：方案頁是 1、作品集是 2（拿錯頁面打開就說看不懂）
+  async function unpack(token, v) {
     const s = String(token || '').replace(/^#?d=/, '');
     if (!/^[zj][A-Za-z0-9_-]{10,}$/.test(s)) throw new Error('這個連結不完整，請跟我們要一次新的連結');
     let bytes = unb64url(s.slice(1));
@@ -153,9 +163,10 @@
       bytes = await pipe(bytes, DecompressionStream, 'deflate');
     }
     const data = JSON.parse(new TextDecoder().decode(bytes));
-    if (!data || data.v !== 1) throw new Error('這個連結的格式看不懂，請跟我們要一次新的連結');
+    if (!data || data.v !== v) throw new Error('這個連結的格式看不懂，請跟我們要一次新的連結');
     return data;
   }
+  const planDecode = (token) => unpack(token, 1);
 
   // 方案頁的內容（所有文字都跳脫；照片只收 https）
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({
@@ -192,14 +203,131 @@
     if (rd.length) out.push(sec('活動當天流程', `<ol class="rundown">${rd.map((r) => `<li><time>${esc(r.t)}</time><span>${esc(r.w)}</span></li>`).join('')}</ol><p class="small">實際時間會依現場狀況微調。</p>`));
     const fm = arr(x.fm);
     if (fm.length) out.push(sec('我們記下的需求', `<dl class="info">${fm.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl><p class="small">有寫錯或想調整的地方，直接告訴我們就好。</p>`));
-    const pt = arr(x.pt).filter((p) => httpsUrl(p.u));
+    const pt = arr(x.pt).map((p) => ({ ...p, u: photoSrc(p) })).filter((p) => p.u);
     if (pt.length) out.push(sec('風格參考', `<div class="photos">${pt.map((p) => `<figure><img src="${esc(p.u)}" alt="${esc(p.c)}" loading="lazy" referrerpolicy="no-referrer">${p.c ? `<figcaption>${esc(p.c)}</figcaption>` : ''}</figure>`).join('')}</div>`));
     out.push(sec('聯絡我們', `${x.note ? `<p class="note">${esc(x.note)}</p>` : ''}<p>${x.pm ? `負責企劃：${esc(x.pm)}` : ''}${x.ph ? `<br>電話：<a href="tel:${esc(String(x.ph).replace(/[^\d+]/g, ''))}">${esc(x.ph)}</a>` : ''}</p>`));
     out.push(`<footer>${okDate(x.at) ? `這份方案在 ${esc(x.at.replace(/-/g, '/'))} 整理；` : ''}內容如有調整，以我們最新通知為準。</footer>`);
     return out.join('');
   }
 
+  /* ---------- 作品集：給客人看、讓他挑（存成 PDF，或傳線上版讓他點愛心） ---------- */
+  // 每一區用一個英文字母，照片照順序編號：A1、A2、B1…，客人回覆編號就知道是哪張
+  const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  const FOLIO_MAX = 60;
+  // o：{ co, title, sub, to, intro, phone, line, note, sections:[{ name, items:[{ url, cap }] }], packs:[{ n, d, p }] }
+  // 線上版（forLink）：照片換成編號或 https 網址，只存在某台裝置的照片拿掉；最多 60 張
+  function folioData(o = {}, { forLink = false, at = '' } = {}) {
+    let left = FOLIO_MAX;
+    const sections = (o.sections || []).slice(0, LETTERS.length).map((sct) => {
+      const it = (sct.items || []).map((p) => {
+        const c = str(p.cap).slice(0, 60);
+        if (!forLink) return { url: p.url, c };
+        const r = photoRef(p.url);
+        return r ? { ...r, c } : null;
+      }).filter(Boolean).slice(0, Math.max(0, left));
+      left -= it.length;
+      return { n: str(sct.name).slice(0, 30), it };
+    }).filter((sct) => sct.it.length);
+    return {
+      v: 2,
+      co: str(o.co).slice(0, 40),
+      t: str(o.title).slice(0, 60),
+      sb: str(o.sub).slice(0, 80),
+      to: str(o.to).slice(0, 40),
+      in: str(o.intro).slice(0, 400),
+      ph: str(o.phone).slice(0, 30),
+      ln: str(o.line).slice(0, 60),
+      nt: str(o.note).slice(0, 300),
+      at: at || EOS.today(),
+      s: sections,
+      pk: (o.packs || []).slice(0, 12).map((k) => {
+        const x = { n: str(k.n).slice(0, 40), d: str(k.d).slice(0, 160) };
+        if (k.p !== undefined && k.p !== '' && EOS.num(k.p) > 0) x.p = Math.round(EOS.num(k.p));
+        return x;
+      }).filter((k) => k.n),
+    };
+  }
+  const folioNo = (si, ii) => `${LETTERS[si] || '?'}${ii + 1}`;
+  const folioDecode = (token) => unpack(token, 2);
+  // 作品集的內容（所有文字都跳脫）。o.img(p)：怎麼放照片（系統裡用自己的；預設只收我們的照片編號和 https）；
+  // o.pick（Set）：可以點愛心挑（線上版）；o.sheet：最後附一頁挑選單（印出來、存成 PDF 用）
+  function folioHtml(x, o = {}) {
+    const arr = (a) => (Array.isArray(a) ? a : []);
+    const nt = (n) => `$${Math.round(EOS.num(n)).toLocaleString('en-US')}`;
+    const img = o.img || ((p) => { const u = photoSrc(p); return u ? `<img src="${esc(u)}" alt="${esc(p.c)}" loading="lazy" referrerpolicy="no-referrer">` : ''; });
+    const on = (k) => (o.pick && o.pick.has(k) ? 'true' : 'false');
+    const secs = arr(x.s).filter((sc) => sc && arr(sc.it).length);
+    const count = secs.reduce((n, sc) => n + arr(sc.it).length, 0);
+    const out = [];
+    out.push(`<section class="cover"><p class="co">${esc(x.co || '活動企劃')}</p><p class="kicker">PORTFOLIO</p><h1>${esc(x.t || '作品集')}</h1>
+      ${x.sb ? `<p class="sub">${esc(x.sb)}</p>` : ''}${x.to ? `<p class="to">${esc(x.to)} 您好</p>` : ''}${x.in ? `<p class="intro">${esc(x.in)}</p>` : ''}
+      <p class="how">${o.pick ? '喜歡的照片點右上角的 ♡，挑好按最下面的「告訴我們」。' : '每張照片都有編號（例如 A1），把喜歡的編號告訴我們就可以。'}共 ${count} 張</p>
+      ${secs.length > 1 ? `<ol class="toc">${secs.map((sc, si) => `<li><b>${LETTERS[si]}</b>${esc(sc.n)}<small>${arr(sc.it).length} 張</small></li>`).join('')}</ol>` : ''}</section>`);
+    secs.forEach((sc, si) => {
+      out.push(`<section class="part"><h2><b>${LETTERS[si]}</b>${esc(sc.n)}</h2><div class="grid">${arr(sc.it).map((p, ii) => {
+        const no = folioNo(si, ii);
+        const pic = img(p);
+        return pic ? `<figure data-no="${no}">${pic}<figcaption><b>${no}</b>${esc(p.c)}</figcaption>${o.pick ? `<button type="button" class="heart" data-pick="${no}" aria-pressed="${on(no)}" aria-label="喜歡 ${no}">♡</button>` : ''}</figure>` : '';
+      }).join('')}</div></section>`);
+    });
+    const pk = arr(x.pk).filter((k) => k && k.n);
+    if (pk.length) {
+      out.push(`<section class="packs"><h2><b>＄</b>方案參考</h2><ul>${pk.map((k) => `<li><div><b>${esc(k.n)}</b>${k.d ? `<small>${esc(k.d)}</small>` : ''}</div>
+        ${k.p ? `<em>${nt(k.p)} 起</em>` : ''}${o.pick ? `<button type="button" class="heart" data-pick="${esc(`方案:${k.n}`)}" aria-pressed="${on(`方案:${k.n}`)}" aria-label="想了解 ${esc(k.n)}">♡</button>` : ''}</li>`).join('')}</ul>
+        <p class="small">實際價格依日期、人數、內容調整，以正式報價為準。</p></section>`);
+    }
+    if (o.sheet) {
+      const nos = secs.flatMap((sc, si) => arr(sc.it).map((p, ii) => folioNo(si, ii)));
+      const rows = [['喜歡的編號', ''], pk.length ? ['想了解的方案', pk.map((k) => `☐ ${esc(k.n)}`).join('　')] : null, ['活動日期', ''], ['大約人數', ''], ['想說的話', '']].filter(Boolean);
+      out.push(`<section class="sheet-pick"><h2><b>✓</b>挑選單</h2><p>喜歡的照片打勾，拍照或直接回覆編號給我們就可以。</p>
+        <div class="ticks">${nos.map((n) => `<span>☐ ${n}</span>`).join('')}</div>
+        <dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('')}</dl></section>`);
+    }
+    const contact = [x.ph ? `電話：<a href="tel:${esc(String(x.ph).replace(/[^\d+]/g, ''))}">${esc(x.ph)}</a>` : '', x.ln ? `LINE：${esc(x.ln)}` : ''].filter(Boolean).join('<br>');
+    if (x.nt || contact) out.push(`<section class="contact"><h2><b>☎</b>聯絡我們</h2>${x.nt ? `<p class="note">${esc(x.nt)}</p>` : ''}${contact ? `<p>${contact}</p>` : ''}</section>`);
+    out.push(`<footer>${esc(x.co || '')}${okDate(x.at) ? `・${esc(x.at.replace(/-/g, '/'))} 整理` : ''}｜照片都經過客人同意公開使用</footer>`);
+    return out.join('');
+  }
+  // 客人挑好要傳給我們的話
+  function folioPickText(x, picks) {
+    const list = [...(picks || [])];
+    const photos = list.filter((p) => !p.startsWith('方案:'));
+    const packs = list.filter((p) => p.startsWith('方案:')).map((p) => p.slice(3));
+    const L = [`您好，我看了${x && x.t ? `「${str(x.t)}」` : '作品集'}。`];
+    if (photos.length) L.push(`喜歡的照片：${photos.join('、')}`);
+    if (packs.length) L.push(`想了解的方案：${packs.join('、')}`);
+    if (!photos.length && !packs.length) L.push('想跟你們聊聊活動的內容。');
+    return L.join('\n');
+  }
+
+  /* ---------- 預約：提醒客人、告訴客人哪些時段有空 ---------- */
+  function bookingText(x, db) {
+    const settings = (db && db.settings) || {};
+    const client = by(db, 'clients', x.clientId);
+    const who = client ? (str(client.contact) || str(client.name)) : '';
+    const when = `${dateW(x.date)}${x.time ? ` ${x.time}${x.end ? `–${x.end}` : ''}` : ''}`;
+    const place = str(x.place) || str(settings.address) || '';
+    const L = [`${who ? `${who} 您好，` : '您好，'}這是 ${str(settings.company) || '我們'} 的預約${x.status === 'ok' ? '確認' : '提醒'}：`];
+    L.push(`時間：${when}`);
+    L.push(`內容：${str(x.kind) || '諮詢'}`);
+    if (place) L.push(`地點：${place}`);
+    const staff = (x.staffIds || []).map((id) => by(db, 'staff', id)).filter(Boolean);
+    if (staff.length) L.push(`接待：${staff.map((s) => s.name).join('、')}`);
+    L.push('', '需要改時間的話，直接回覆這則訊息就好，謝謝！');
+    if (str(settings.phone)) L.push(`電話：${str(settings.phone)}`);
+    return L.join('\n');
+  }
+  // days：[{ date, ranges:[{a,b}] }]（分鐘）→「12/20（六）10:00–12:00、15:00–19:00」
+  function freeText(days, { company = '', dur = 60 } = {}) {
+    const hm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+    const rows = (days || []).filter((d) => d.ranges && d.ranges.length).map((d) => `${dateW(d.date)} ${d.ranges.map((r) => `${hm(r.a)}–${hm(r.b)}`).join('、')}`);
+    if (!rows.length) return '';
+    const len = dur >= 60 && dur % 60 === 0 ? `${dur / 60} 小時` : `${dur} 分鐘`;
+    return [`您好，${company ? `${company} ` : ''}這幾天可以預約的時段（每次大約 ${len}）：`, ...rows, '', '看哪個時間方便，回覆我們就幫您保留。'].join('\n');
+  }
+
   Object.assign(EOS, {
     HANDOVER_PARTS, handoverText, lineShareUrl, CLIENT_STEPS, clientSteps, planData, planEncode, planDecode, planHtml,
+    photoRef, photoSrc, LETTERS, FOLIO_MAX, folioData, folioNo, folioDecode, folioHtml, folioPickText, bookingText, freeText,
   });
 }(typeof globalThis !== 'undefined' ? globalThis : this));

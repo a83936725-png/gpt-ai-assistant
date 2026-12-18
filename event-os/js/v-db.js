@@ -25,15 +25,22 @@
       .sort((a, b) => (money ? b.st.spend - a.st.spend : 0) || (a.st.last < b.st.last ? 1 : -1));
     const all = S.list('clients').map((c) => EOS.clientStats(S.db, c.id));
     const repeat = all.filter((s) => s.count >= 2).length;
+    const today = EOS.today();
+    const follow = S.list('clients').filter((c) => c.next && c.next <= today).length;
     return `<div class="page-head"><div><h2>客戶</h2><p class="muted">每位客戶辦過什麼活動、花了多少、幫我們賺了多少</p></div>
       <div class="actions">${S.can('clients', 2) ? '<button class="primary" data-act="newClient">＋ 新增客戶</button>' : ''}<button class="ghost" data-act="clientCsv">匯出 CSV</button></div></div>
-      <section class="kpis">${UI.kpi('客戶數', `${S.list('clients').length} 位`)}${UI.kpi('回頭客', `${repeat} 位`, '辦過 2 場以上')}
+      <section class="kpis">${UI.kpi('客戶數', `${S.list('clients').length} 位`)}${UI.kpi('回頭客', `${repeat} 位`, '辦過 2 場以上')}${UI.kpi('今天要跟進', `${follow} 位`, '聯絡紀錄設的下次跟進', follow ? 'bad' : '')}
       ${money ? `${UI.kpi('客戶總消費', nt(EOS.sum(all, (s) => s.spend)))}${UI.kpi('未收款', nt(EOS.sum(all, (s) => s.unpaid)))}` : ''}</section>
       <div class="filters">${searchBox('clients', '搜尋名字、電話、來源')}</div>
       ${rows.length ? `<div class="table-wrap"><table class="tbl click"><thead><tr><th>客戶</th><th>聯絡人／電話</th><th>來源</th><th class="r">場次</th>${money ? '<th class="r">總消費</th><th class="r">幫我們賺</th>' : ''}<th>最近一場</th></tr></thead><tbody>
-      ${rows.map(({ c, st }) => `<tr data-go="#/client/${esc(c.id)}"><td><b>${esc(c.name)}</b><br><small class="muted">${esc(c.kind || '')}</small></td><td>${esc(c.contact || '')}<br><small>${esc(c.phone || '')}</small></td><td>${esc(c.source || '')}</td>
+      ${rows.map(({ c, st }) => `<tr data-go="#/client/${esc(c.id)}"><td><b>${esc(c.name)}</b><br><small class="muted">${esc(c.kind || '')}</small>${followChip(c)}</td><td>${esc(c.contact || '')}<br><small>${esc(c.phone || '')}</small></td><td>${esc(c.source || '')}</td>
         <td class="r">${st.count}</td>${money ? `<td class="r"><b>${nt(st.spend)}</b>${st.unpaid ? `<br><small class="late">未收 ${nt(st.unpaid)}</small>` : ''}</td><td class="r">${nt(st.profit)}</td>` : ''}<td>${esc(UI.md(st.last))}</td></tr>`).join('')}
       </tbody></table></div>` : UI.empty('還沒有客戶')}`;
+  };
+  // 下次跟進：三天內或已經過了才標出來
+  const followChip = (c) => {
+    if (!c.next || c.next > EOS.addDays(EOS.today(), 3)) return '';
+    return ` ${UI.chip(`${c.next < EOS.today() ? '跟進逾期' : '要跟進'} ${UI.md(c.next)}`, c.next <= EOS.today() ? '#A8342F' : '#A57F2C', 'solid')}`;
   };
   const clientFields = (c, ro) => `<div class="grid3">${UI.ff(c, 'name', '客戶名稱', { ro, req: true })}${UI.ff(c, 'kind', '類型', { t: 'select', opts: ['個人', '企業', '團體'], ro })}${UI.ff(c, 'source', '從哪裡來', { t: 'select', opts: EOS.SOURCES, ro })}
     ${UI.ff(c, 'contact', '聯絡人', { ro })}${UI.ff(c, 'phone', '電話', { t: 'tel', ro })}${UI.ff(c, 'line', 'LINE', { ro })}
@@ -58,13 +65,92 @@
     const st = EOS.clientStats(S.db, id);
     const money = S.money();
     return `<div class="page-head"><div><p class="crumbs"><a href="#/clients">客戶</a> ›</p><h2>${esc(c.name)}</h2>${UI.srcFrom(c)}</div>
-      <div class="actions">${S.can('events', 2) ? `<button class="primary" data-act="newEvent" data-client="${esc(id)}">＋ 幫他開新活動</button>` : ''}</div></div>
+      <div class="actions">${S.can('events', 2) ? `<button class="primary" data-act="newEvent" data-client="${esc(id)}">＋ 幫他開新活動</button>` : ''}${S.can('calendar', 2) ? `<button data-act="newBooking" data-client="${esc(id)}">＋ 預約</button>` : ''}
+        ${S.can('clients', 2) ? `<button data-act="clientLog" data-client="${esc(id)}">記一筆聯絡</button>` : ''}${S.can('gallery') ? `<button class="ghost" data-act="folioFor" data-client="${esc(id)}">做作品集給他</button>` : ''}</div></div>
+      ${contactBar(c0)}
       <section class="kpis">${UI.kpi('辦過', `${st.count} 場`, st.last ? `最近 ${UI.md(st.last)}` : '')}${money ? `${UI.kpi('總消費', nt(st.spend), st.count ? `平均每場 ${nt(st.spend / st.count)}` : '')}${UI.kpi('幫我們賺', nt(st.profit), st.spend ? `毛利率 ${pct(st.profit / st.spend)}` : '')}${UI.kpi('未收款', nt(st.unpaid))}` : ''}</section>
+      ${clientWork(c0, st)}
       <section class="card"><h3>客戶資料</h3>${clientFields(c, ro)}${saveBtn(ro)}
       ${ro || !S.canDelete('clients') ? '' : '<p class="row-actions"><button class="danger ghost" data-act="delClient">刪除客戶</button></p>'}</section>
       <section class="card"><h3>活動紀錄</h3>${st.events.length ? `<div class="table-wrap"><table class="tbl click"><thead><tr><th>日期</th><th>活動</th><th>狀態</th>${money ? '<th class="r">花了</th><th class="r">我們賺</th>' : ''}</tr></thead><tbody>
         ${st.events.map((e) => { const m = money ? EOS.money(e, S.db) : null; return `<tr data-go="#/event/${esc(e.id)}"><td>${esc(dateW(e.date))}</td><td>${esc(e.title)} ${UI.typeChip(e.type)}</td><td>${UI.statusChip(e.status)}</td>${m ? `<td class="r">${nt(m.revenue)}</td><td class="r">${nt(m.profit)}</td>` : ''}</tr>`; }).join('')}
       </tbody></table></div>` : UI.empty('還沒有活動')}</section>`;
+  };
+  // 名字下面：打電話、加 LINE、下次跟進
+  function contactBar(c) {
+    const tel = String(c.phone || '').replace(/[^\d+]/g, '');
+    const line = String(c.line || '').trim();
+    const bits = [
+      tel ? `<a class="btn small ghost" href="tel:${esc(tel)}">打電話 ${esc(c.phone)}</a>` : '',
+      line && /^[\w.@-]{2,40}$/.test(line) ? `<a class="btn small ghost" href="https://line.me/ti/p/~${encodeURIComponent(line)}" target="_blank" rel="noopener">加 LINE（${esc(line)}）</a>` : (line ? `<span class="muted small">LINE：${esc(line)}</span>` : ''),
+      c.next ? `${UI.chip(`下次跟進 ${UI.md(c.next)}`, c.next <= EOS.today() ? '#A8342F' : '#2F6E7A', 'solid')}` : '',
+    ].filter(Boolean);
+    return bits.length ? `<p class="contactbar">${bits.join('')}</p>` : '';
+  }
+  // 客戶頁的工作區：預約、問卷、聯絡紀錄
+  function clientWork(c, st) {
+    const today = EOS.today();
+    const out = [];
+    if (S.can('calendar')) {
+      const mine = S.list('schedule').filter((x) => x.clientId === c.id).sort((a, b) => (`${a.date} ${a.time || ''}` < `${b.date} ${b.time || ''}` ? -1 : 1));
+      const next = mine.filter((x) => x.date >= today && EOS.liveBooking(x));
+      const past = mine.filter((x) => !next.includes(x)).reverse().slice(0, 5);
+      const list = [...next, ...past];
+      out.push(`<section class="card"><h3>預約 <small class="muted">${next.length ? `接下來 ${next.length} 筆` : '沒有接下來的預約'}</small><a class="more" href="#/bookings">預約排程 →</a></h3>
+        ${list.length && UI.bookingRows ? UI.bookingRows(list, S.can('calendar', 2)) : '<p class="muted">還沒有預約。</p>'}</section>`);
+    }
+    const evs = st.events.filter((e) => !['cancel', 'closed'].includes(e.status));
+    if (S.can('events') && evs.length) {
+      out.push(`<section class="card"><h3>問卷 <small class="muted">進行中的活動需求單</small><a class="more" href="#/forms">全部問卷 →</a></h3><ul class="plain qlist">${evs.map((e) => {
+        const p = EOS.formProgress(e);
+        return `<li><a href="#" data-act="openForm" data-id="${esc(e.id)}"><b>${esc(e.title)}</b></a> <small class="muted">${esc(UI.md(e.date))}</small>
+          <span class="qprog">${UI.bar(p.pct, p.pct === 100 ? '#4E7254' : '#C29A3C')}<small>${p.filled}/${p.total} 題</small></span>
+          ${e.formBy === 'client' ? UI.chip(`客人填好了 ${UI.stamp(e.formAt)}`, '#4E7254', 'solid') : e.qk ? UI.chip('連結已傳', '#2F6E7A') : ''}
+          ${S.can('events', 2) && S.mode === 'cloud' ? `<button class="ghost small" data-act="formLink" data-id="${esc(e.id)}">傳問卷給他</button>` : ''}</li>`;
+      }).join('')}</ul></section>`);
+    }
+    const log = (c.log || []).slice().sort((a, b) => (b.d || '').localeCompare(a.d || '') || (b.at || 0) - (a.at || 0));
+    const canLog = S.can('clients', 2);
+    out.push(`<section class="card"><h3>聯絡紀錄 <small class="muted">${log.length} 筆</small>${canLog ? `<button class="ghost small more" data-act="clientLog" data-client="${esc(c.id)}">＋ 記一筆</button>` : ''}</h3>
+      ${log.length ? `<ul class="timeline">${log.slice(0, 30).map((x) => `<li><time>${esc(UI.md(x.d))}</time><div>${UI.chip(x.how || '其他', '#2E4C6D')} ${esc(x.note || '')}
+        <small class="muted">${esc(UI.staffName(x.by) || '')}${x.next ? `・下次跟進 ${esc(UI.md(x.next))}` : ''}</small></div>${canLog ? `<button class="icon" data-act="clientLogDel" data-client="${esc(c.id)}" data-id="${esc(x.id)}" title="刪掉這筆" aria-label="刪掉這筆">✕</button>` : ''}</li>`).join('')}</ul>`
+    : '<p class="muted">還沒有聯絡紀錄。打過電話、回過 LINE、來店聊過，都可以記一筆，順便設下次什麼時候跟進。</p>'}</section>`);
+    return out.join('');
+  }
+  const LOG_HOW = ['電話', 'LINE', '來店', 'Email', '其他'];
+  // 改聯絡紀錄前：客戶資料有還沒存的修改就先存
+  const clientNow = (id) => {
+    if (UI.draft && UI.draft.key === `clients:${id}` && UI.draft.dirty) throw new Error('客戶資料有還沒儲存的修改，請先按「儲存」');
+    const c = S.get('clients', id);
+    if (!c) throw new Error('找不到這位客戶');
+    return c;
+  };
+  UI.acts.clientLog = (el) => {
+    const c = clientNow(el.dataset.client);
+    UI.modal(`聯絡紀錄：${c.name}`, `<div class="grid2">${UI.mf('d', '日期', { t: 'date', v: EOS.today(), req: true })}${UI.mf('how', '怎麼聯絡', { t: 'select', v: '電話', opts: LOG_HOW, noBlank: true })}
+      <div class="full">${UI.mf('note', '聊了什麼', { t: 'textarea', ph: '例如：想訂 3 月週末抓周，預算 2 萬，等老公確認日期' })}</div>
+      ${UI.mf('next', '下次什麼時候跟進（可以空著）', { t: 'date', v: c.next && c.next >= EOS.today() ? c.next : '' })}</div>`, {
+      ok: '記下來',
+      onSubmit: async (f) => {
+        UI.need(f.d, '請選日期');
+        UI.need(f.note, '請寫一下聊了什麼');
+        const cur = clientNow(c.id);
+        const entry = {
+          id: EOS.uid('lg'), d: f.d, how: f.how, note: f.note, next: f.next || '', by: S.me.id, at: Date.now(),
+        };
+        await S.save('clients', { ...cur, log: [entry, ...(cur.log || [])].slice(0, 200), next: f.next || '' });
+        UI.toast(f.next ? `已記下，${UI.md(f.next)} 提醒跟進` : '已記下');
+      },
+    });
+  };
+  UI.acts.clientLogDel = async (el) => {
+    const c = clientNow(el.dataset.client);
+    if (!(await UI.confirm('刪掉這筆聯絡紀錄', '確定要刪掉嗎？', '刪掉', true))) return;
+    const cur = clientNow(c.id);
+    const log = (cur.log || []).filter((x) => x.id !== el.dataset.id);
+    const latest = log.slice().sort((a, b) => (b.d || '').localeCompare(a.d || '') || (b.at || 0) - (a.at || 0))[0];
+    await S.save('clients', { ...cur, log, next: latest ? latest.next || '' : '' });
+    UI.toast('已刪掉');
   };
   UI.acts.delClient = async () => {
     const c = UI.draft.rec;

@@ -189,7 +189,8 @@
       return;
     }
     const { form, close } = UI.modal('傳作品集給客人看', `<p>已經幫你挑好 <b>${r.n}</b> 張「${esc(ev.type)}」的照片${r.mine ? `（這場 ${r.mine} 張排前面）` : ''}，只放客人同意公開的${r.to ? `，給：<b>${esc(r.to)}</b>` : ''}。</p>
-      ${r.online < r.n ? `<p class="note small">其中 ${r.n - r.online} 張是示範圖或只存在這台裝置，線上連結放不了，存成 PDF 可以。</p>` : ''}
+      ${r.online < r.n ? `<p class="note small">其中 ${r.n - r.online} 張只存在這台裝置，線上連結放不了，存成 PDF 可以。</p>` : ''}
+      ${r.demo ? `<p class="note warn small">裡面有 ${r.demo} 張是示範圖（畫出來的示意圖）：可以先傳給自己看看效果，正式給客人之前換成真的活動照片。</p>` : ''}
       <div class="row-actions"><button type="button" class="primary" data-fx="link">產生連結傳給客人</button><button type="button" data-fx="pdf">存成 PDF</button><button type="button" class="ghost" data-fx="edit">到作品集增減照片</button></div>
       <p class="muted small">連結：客人不用登入，點愛心挑喜歡的，挑好會用 LINE 傳給我們。PDF：排好版，印表機選「另存為 PDF」。</p>`, { cancel: '關閉' });
     const err = form.querySelector('.err');

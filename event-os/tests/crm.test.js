@@ -134,7 +134,7 @@ describe('作品集', () => {
     ],
     packs: [{ n: '基本方案', d: '3 小時', p: 22000 }, { n: '豪華', p: '' }],
   };
-  test('線上版：我們的照片只記編號、https 留網址，只存在某台裝置的和示範圖拿掉', () => {
+  test('線上版：我們的照片只記編號、https 留網址，只存在某台裝置的、不是示範資料畫的 SVG 拿掉', () => {
     const d = plain(EOS.folioData(o, { forLink: true, at: '2027-01-01' }));
     expect(d.v).toBe(2);
     expect(d.s).toEqual([{ n: '抓周', it: [{ i: ID, c: '粉色<b>' }, { u: 'https://blob.example/1.jpg', c: '' }] }]);
@@ -181,5 +181,51 @@ describe('作品集', () => {
     const d = EOS.planData(ev, { settings: {} }, { photos: [{ url: `/event-os/api/img/${ID}`, cap: 'a' }, { url: 'local:z' }] });
     expect(plain(d.pt)).toEqual([{ i: ID, c: 'a' }]);
     expect(EOS.planHtml(d)).toContain(`src="/event-os/api/img/${ID}"`);
+  });
+});
+
+describe('示範圖放進線上版（連結只帶編號和字，客人那邊再畫）', () => {
+  const svgOf = (u) => decodeURIComponent(u.slice(u.indexOf(',') + 1));
+  test('認得示範圖：新的有編號，舊的（沒有編號）用顏色找；畫出來跟原本一樣', () => {
+    const a = EOS.demoPhoto(7, '森林小動物');
+    expect(plain(EOS.demoArtRef(a))).toEqual({ s: 7, l: '森林小動物' });
+    expect(EOS.photoSrc(EOS.photoRef(a))).toBe(a);
+    const old = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgOf(a).replace(/<desc>s\d+<\/desc>/, ''))}`;
+    expect(plain(EOS.demoArtRef(old))).toEqual({ s: 7 % EOS.DEMO_ART.length, l: '森林小動物' });
+  });
+  test('不是示範圖的 SVG、別的圖片不認', () => {
+    expect(EOS.demoArtRef('data:image/svg+xml;utf8,<svg/>')).toBeNull();
+    expect(EOS.demoArtRef('data:image/png;base64,AAAA')).toBeNull();
+    expect(EOS.demoArtRef('https://x.example/a.svg')).toBeNull();
+    expect(EOS.demoArtRef(null)).toBeNull();
+  });
+  test('圖上的字會跳脫、最多 12 個字；編號不是數字就不畫', () => {
+    const svg = svgOf(EOS.photoSrc({ d: [5, '<script>alert(1)</script>超過十二個字的字字字字'] }));
+    expect(svg).not.toContain('<script');
+    expect(svg).toContain('>&lt;script&gt;aler</text>');
+    expect(svg).not.toContain('超過');
+    expect(svg).toContain('<desc>s5</desc>');
+    expect(plain(EOS.demoArtRef(EOS.demoArt(-3.7, 'a&b')))).toEqual({ s: 4, l: 'a&b' });
+    ['abc', null, '5', Infinity].forEach((x) => expect(EOS.photoSrc({ d: [x, 'x'] })).toBe(''));
+    expect(EOS.photoSrc({ d: 'x' })).toBe('');
+  });
+  test('作品集線上版：示範圖留下來（只帶編號），客人打開會畫出示意圖', async () => {
+    const o = { title: '作品集', sections: [{ name: '抓周', items: [{ url: EOS.demoPhoto(3, '粉色夢幻'), cap: '主題佈置' }, { url: 'local:x' }] }] };
+    const d = plain(EOS.folioData(o, { forLink: true }));
+    expect(d.s).toEqual([{ n: '抓周', it: [{ d: [3, '粉色夢幻'], c: '主題佈置' }] }]);
+    const back = plain(await EOS.folioDecode(await EOS.planEncode(d)));
+    const html = EOS.folioHtml(back, { pick: new Set() });
+    expect(html).toContain('src="data:image/svg+xml;charset=utf-8,');
+    expect(html).toContain('A1');
+  });
+  test('示範資料的每一張照片都認得出來；方案頁也放得進去', () => {
+    const demo = EOS.demoData(Date.UTC(2027, 0, 15));
+    const ph = demo.events.flatMap((e) => e.photos || []);
+    expect(ph.length).toBeGreaterThan(10);
+    expect(ph.every((p) => EOS.demoArtRef(p.url))).toBe(true);
+    const ev = demo.events.find((e) => (e.photos || []).length);
+    const pd = EOS.planData(ev, demo, { photos: ev.photos });
+    expect(pd.pt.length).toBe(Math.min(ev.photos.length, 12));
+    expect(pd.pt[0].d).toBeTruthy();
   });
 });

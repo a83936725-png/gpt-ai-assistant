@@ -77,14 +77,21 @@
   }
   const httpsUrl = (u) => typeof u === 'string' && /^https:\/\/[^\s"'<>]{1,500}$/.test(u);
   // 照片放到給客人的頁面：存在我們資料庫的照片只記編號（網址變短，客人打開時從同一個網站讀），Blob 的照片記 https 網址；
-  // 只存在某台裝置的照片、示範圖都不能用
+  // 只存在某台裝置的照片不能用；示範圖只帶編號和字（客人那邊再畫）
   const IMG_ID = /^[a-f0-9]{32}$/;
   const photoRef = (u) => {
     const m = typeof u === 'string' ? /^\/event-os\/api\/img\/([a-f0-9]{32})$/.exec(u) : null;
     if (m) return { i: m[1] };
-    return httpsUrl(u) ? { u } : null;
+    if (httpsUrl(u)) return { u };
+    const dm = EOS.demoArtRef(u); // 示範圖：只帶編號和圖上的字，客人那邊再畫
+    return dm ? { d: [dm.s, dm.l] } : null;
   };
-  const photoSrc = (r) => (r && IMG_ID.test(r.i || '') ? `/event-os/api/img/${r.i}` : (r && httpsUrl(r.u) ? r.u : ''));
+  const photoSrc = (r) => {
+    if (r && IMG_ID.test(r.i || '')) return `/event-os/api/img/${r.i}`;
+    if (r && httpsUrl(r.u)) return r.u;
+    if (r && Array.isArray(r.d) && Number.isFinite(r.d[0])) return EOS.demoArt(r.d[0], typeof r.d[1] === 'string' ? r.d[1] : '');
+    return '';
+  };
   // o：{ prices, rundown, form, photos:[{url,cap}], note, phone, payNote }
   function planData(ev, db, o = {}) {
     const settings = (db && db.settings) || {};

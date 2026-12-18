@@ -1063,6 +1063,52 @@
     }
     return null;
   }
+  /* ---------- 示範佈置照：畫出來的示意圖（不是真的照片） ---------- */
+  // 示範資料用它畫圖；作品集、方案頁的線上連結只帶「第幾號、寫什麼字」（demoArtRef），客人那邊再畫一次，連結才不會太長
+  const DEMO_ART = [
+    ['#FCE8E1', '#E8735A', '#F6C3B5', '#FFFFFF', '#E5B04B'], ['#E6F1EF', '#1F5F5B', '#8CC2B8', '#FFFFFF', '#E5B04B'],
+    ['#F7E9F1', '#B5568A', '#E8B4CF', '#FFFFFF', '#C9A7E0'], ['#FFF4DC', '#E5B04B', '#F3D58B', '#FFFFFF', '#E8735A'],
+    ['#EAF0FB', '#2E7DBF', '#A9C8EE', '#FFFFFF', '#F2C14E'],
+  ];
+  const DEMO_MARK = '示範佈置示意圖';
+  const xmlEsc = (v) => String(v).replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;',
+  }[c]));
+  function demoArt(seed, label) {
+    const n = Math.abs(Math.floor(Number(seed) || 0)) % 100000;
+    const p = DEMO_ART[n % DEMO_ART.length];
+    let r = n * 9301 + 49297;
+    const rnd = () => { r = (r * 9301 + 49297) % 233280; return r / 233280; };
+    const balloons = [];
+    for (let i = 0; i < 34; i += 1) {
+      const a = Math.PI * (i / 33);
+      const rad = 210 + rnd() * 26;
+      const x = 400 - Math.cos(a) * rad; const y = 330 - Math.sin(a) * rad;
+      const col = [p[1], p[2], p[3], p[4]][Math.floor(rnd() * 4)];
+      balloons.push(`<circle cx="${x.toFixed(0)}" cy="${y.toFixed(0)}" r="${(16 + rnd() * 12).toFixed(0)}" fill="${col}" stroke="rgba(0,0,0,.06)"/>`);
+    }
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600"><desc>s${n}</desc><rect width="800" height="600" fill="${p[0]}"/>`
+      + `<rect x="0" y="460" width="800" height="140" fill="${p[2]}" opacity=".45"/><rect x="230" y="190" width="340" height="230" rx="14" fill="${p[3]}" stroke="${p[1]}" stroke-width="4"/>`
+      + `${balloons.join('')}<rect x="250" y="400" width="300" height="70" rx="8" fill="${p[1]}"/><circle cx="330" cy="385" r="18" fill="${p[4]}"/><rect x="390" y="360" width="60" height="40" rx="6" fill="${p[3]}" stroke="${p[1]}" stroke-width="3"/>`
+      + `<text x="400" y="300" font-size="40" text-anchor="middle" fill="${p[1]}" font-family="sans-serif" font-weight="700">${xmlEsc(String(label == null ? '' : label).slice(0, 12))}</text>`
+      + `<text x="400" y="580" font-size="18" text-anchor="middle" fill="#777" font-family="sans-serif">${DEMO_MARK}</text></svg>`;
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  }
+  // 認出示範圖：回傳 { s: 第幾號, l: 圖上的字 }；不是示範圖回傳 null。舊的示範圖沒有編號，就用顏色找
+  function demoArtRef(u) {
+    if (typeof u !== 'string' || !u.startsWith('data:image/svg+xml') || u.length > 40000) return null;
+    let s;
+    try { s = decodeURIComponent(u.slice(u.indexOf(',') + 1)); } catch (e) { return null; }
+    if (!s.includes(DEMO_MARK)) return null;
+    const d = /<desc>s(\d{1,5})<\/desc>/.exec(s);
+    const bg = /<rect width="800" height="600" fill="(#[0-9A-Fa-f]{6})"\/>/.exec(s);
+    const seed = d ? Number(d[1]) : DEMO_ART.findIndex((p) => bg && p[0].toLowerCase() === bg[1].toLowerCase());
+    if (seed < 0) return null;
+    const lab = /font-weight="700">([^<]{0,80})<\/text>/.exec(s);
+    const un = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'" };
+    return { s: seed, l: lab ? lab[1].replace(/&(amp|lt|gt|quot|apos);/g, (m) => un[m]).slice(0, 12) : '' };
+  }
+
   const ID = /^[A-Za-z0-9_-]{1,40}$/;
   // 照片網址只接受自己的圖片或 https（不收 javascript: 之類的網址）；示範圖是 data:image/svg，比較長
   const PHOTO_URL = /^(https:\/\/|\/event-os\/api\/img\/[a-f0-9]{32}$|local:[A-Za-z0-9_-]+$|data:image\/(jpeg|png|webp|svg\+xml);)/;
@@ -1120,6 +1166,7 @@
     CONTRACT_TERMS, CONTRACT_VALID, contractRule, hasQuote, signOpen, fingerprint, contractData, contractVer, signState, comma, taxIdOk,
     REPEAT_KINDS, REPEAT_LEAD, YEARLY, BABY_AGE, addMonthsDay, nextYearly, repeatList, repeatRate,
     VAGAIN, DEALS, dealOf, DEAL_CATS, eventVendors, rated, rateDue, vendorScore, vendorRating,
+    DEMO_ART, demoArt, demoArtRef,
     MENU_MAX, MENU_PHOTO, MENU_WORKS, MENU_WORKS_PICK, WORK_KINDS, menuWorkPool, menuWorks, menuLines, menuAddons, menuItem, menuData,
   });
 }(typeof globalThis !== 'undefined' ? globalThis : this));

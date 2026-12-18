@@ -740,6 +740,13 @@
   // 線上確認合約：活動沒取消、沒結案，而且有報價項目
   const signOpen = (ev) => formOpen(ev) && hasQuote(ev);
   const comma = (n) => String(Math.round(num(n))).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  // 統一編號：8 位數字＋檢查碼（財政部規則：各位數乘 1,2,1,2,1,2,4,1，乘積的十位加個位相加，能被 5 整除；第 7 位是 7 時加 1 也算）
+  function taxIdOk(v) {
+    const d = String(v == null ? '' : v).trim();
+    if (!/^\d{8}$/.test(d)) return false;
+    const sum = [1, 2, 1, 2, 1, 2, 4, 1].reduce((t, w, i) => { const p = Number(d[i]) * w; return t + Math.floor(p / 10) + (p % 10); }, 0);
+    return sum % 5 === 0 || (d[6] === '7' && (sum + 1) % 5 === 0);
+  }
   // 短短的指紋（FNV-1a）：用來看合約內容在客人確認之後有沒有改過
   function fingerprint(s) {
     let h = 0x811c9dc5;
@@ -1091,7 +1098,7 @@
     BOOK_KINDS, BOOK_STATUS, bookStatusOf, isBooking, liveBooking, BOOK_RULE, bookRule, toMin, fromMin, spanOf, dayBusy, bookConflicts, freeRanges, freeSlots,
     INTERNAL_FORM, formDefOf, hasValue, formProgress, clientFormDef, formOpen, cleanAnswers,
     SURVEY, SURVEY_PHOTO, SURVEY_NEXT, SURVEY_DIMS, STAR_WORDS, surveyOpen, surveyOf, npsGroup, surveyLow, surveyConsent, surveyDue, surveyStats, starsText,
-    CONTRACT_TERMS, CONTRACT_VALID, contractRule, hasQuote, signOpen, fingerprint, contractData, contractVer, signState, comma,
+    CONTRACT_TERMS, CONTRACT_VALID, contractRule, hasQuote, signOpen, fingerprint, contractData, contractVer, signState, comma, taxIdOk,
     REPEAT_KINDS, REPEAT_LEAD, YEARLY, BABY_AGE, addMonthsDay, nextYearly, repeatList, repeatRate,
     VAGAIN, DEALS, dealOf, DEAL_CATS, eventVendors, rated, rateDue, vendorScore, vendorRating,
     MENU_MAX, MENU_PHOTO, MENU_WORKS, MENU_WORKS_PICK, WORK_KINDS, menuWorkPool, menuWorks, menuLines, menuAddons, menuItem, menuData,

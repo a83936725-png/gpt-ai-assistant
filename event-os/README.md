@@ -23,7 +23,7 @@
 | 月報 | 每月營收、成本結構、毛利、扣固定成本後的淨利、12 個月走勢、客戶排行（可匯出 CSV） |
 | 照片牆 | 所有活動的佈置照片，可依類型篩選；預設只顯示客人同意公開的（肖像權） |
 | 作品集 | 從客人同意公開的照片挑幾張，依活動類型分區、每張有編號（A1、B2…），可以加方案參考（和參考價）；排好版存成 PDF（封面、各區照片、方案、挑選單），或傳線上版讓客人點愛心挑、用 LINE 回傳編號 |
-| 員工資料 | 每位員工要填的資料（基本＋🔒個資／薪資），完成度；角色與權限表 |
+| 員工資料 | 每位員工要填的資料（基本＋🔒個資／薪資），完成度；角色與權限表；邀請連結（同事、老闆自己註冊，老闆可一起填公司資料和統編） |
 | 公司藍圖 | 定位、業務線、部門、薪資、開辦費、固定成本、成長路線 |
 | 總資料庫 | 把已經做好的資料（Excel、CSV、Word、PowerPoint、PDF、文字、照片、壓縮檔）放進來：原檔原封不動保存、不能修改，隨時看得到原本的樣子；裡面的客戶、廠商、物資、員工、活動、行程自動分類，加進各個項目；刪掉檔案時，從它加進去的資料一起移除 |
 
@@ -45,7 +45,7 @@
    - `BLOB_READ_WRITE_TOKEN`（或 `EVENT_BLOB_READ_WRITE_TOKEN`）：照片放 Vercel Blob。沒有的話照片壓縮後存在 Redis（每張上限 1.5MB）。給客人的方案頁要放照片，照片要在 Blob。
    - `OPENAI_API_KEY`（或 `OPENAI_COMPLETION_API_KEY`，跟 LINE bot 同一組）：拍照自動填入（讀收據、數架上物資）。看圖的模型是 `OPENAI_VISION_MODEL`。沒有就手動填，照片照樣存。
 3. 合併到 main 部署後，打開 `/event-os/`，輸入公司名稱、負責人名字、4–8 位數 PIN 開通（可勾選先載入示範資料，之後在「設定」一鍵清掉）。
-4. 在「員工資料」新增同事、幫他設 PIN；同事用「名字＋PIN」登入。
+4. 在「員工資料」新增同事、幫他設 PIN；同事用「名字＋PIN」登入。也可以按「邀請同事自己註冊」產生註冊連結傳給他（見下面「邀請連結」）。
 
 公開的只有網頁本身：部署時 `scripts/vercel-static.js` 只把 event-os、mom-app、restaurant-os 的網頁檔（不含 tests、docs、`.md`／`.cjs`／`.mjs`）放進 `out-static/` 當公開檔案；伺服器程式、設定、內部文件都不公開，其他網址交給伺服器處理。`/event-os/` 底下每個網址都會帶防護標頭：別的網站不能把系統嵌進去，瀏覽器也不會亂猜檔案類型。
 
@@ -105,6 +105,7 @@
 - 報價單與合約：內容和版本在 `js/core.js`（`contractData`、`contractVer`、`signState`、`signOpen`、`contractRule`），畫面 `js/share.js` 的 `contractHtml`（系統的 PDF 和客人的確認頁共用，樣式 `css/contract.css`），系統裡的卡片、`#/contract/<活動>`、設定在 `js/v-contract.js`，客人確認頁 `sign/index.html`；後端 `/qlink`（`kind: 'sign'`，鑰匙存在活動的 `gk`，要看得到金額）、`/q/load`、`/q/save`。確認存在活動的 `sign`（姓名、時間、版本、當時總計）、`signDoc`（確認的內容）、`signLog`（之前的確認）；同事存檔不會改到這些，看不到金額的人拿不到 `signDoc` 和金額。測試：`tests/contract.test.js`。
 - 回購提醒：規則在 `js/core.js`（`repeatList`、`repeatRate`、`YEARLY`、`BABY_AGE`），LINE 訊息 `js/share.js` 的 `repeatText`，畫面 `js/v-repeat.js`。聯絡過＝提醒期間內客戶有聯絡紀錄；跳過存在客戶的 `skip`，不提醒存在 `noRepeat`。
 - 方案價目表：規則在 `js/core.js`（`menuData`、`menuItem`、`menuAddons`），畫面 `js/share.js` 的 `menuHtml`（樣式 `css/menu.css`），系統頁 `js/v-menu.js`，公開網頁 `menu/index.html` 讀 `GET /event-os/api/menu`（不用登入、限次數、快取 60 秒）。範本的 `menu` 欄位：`pub`、`name`、`price`、`from`、`tag`、`dur`、`ppl`、`desc`、`inc`、`add`、`photo`、`order`、`works`（空白＝自動、`pick`＝自己挑、`off`＝不放）、`wpick`（「活動編號:照片編號」）；標題和說明在設定的 `menu`。作品照片的規則是 `menuWorkPool`／`menuWorks`（同類型、`photoPublic`、只收佈置照和活動照、雲端或 https 網址），「看作品集」的內容由 `js/share.js` 的 `menuFolio` 做成作品集頁（`folio/`）的資料，`menuFolioLinks` 把連結填到頁面上。
+- 邀請連結：負責人和行政會計在「員工資料」按「邀請同事自己註冊」，選角色（邀請老闆、合夥人選「負責人」，只有負責人能選）、可以先填名字，產生連結用 LINE 傳出去。對方打開 `/event-os/join/#t=…`，自己填名字、手機、Email、LINE、設定 PIN；邀請負責人的連結還會一起填公司名稱、統一編號（會檢查檢查碼，打錯會提醒）、公司電話、地址，存進「設定 → 公司資料」，登入頁和報價單、合約上的公司名稱也跟著換。註冊完直接登入、到「我的資料」補身分證、緊急聯絡人等。連結 7 天內有效、只能用一次；「還沒註冊的邀請」可以再拿一次連結或取消。角色在產生連結時就決定，註冊的人改不了；一般同事的連結改不到公司資料。後端 `POST /invite`（`{role, name}`、`{mode:'link'|'off', id}`）、`GET /invites`、`POST /join/load`、`POST /join`，邀請存在 `eos:invites`（鑰匙不會傳到畫面上），畫面 `js/v-people.js`、註冊頁 `join/index.html`，統編檢查 `js/core.js` 的 `taxIdOk`。測試：`tests/invite.test.js`。
 - 廠商評分：規則在 `js/core.js`（`vendorScore`、`vendorRating`、`eventVendors`、`rateDue`、`DEALS`），畫面 `js/v-vendor.js`。評分存在活動的 `vrate`（每家廠商：`score`、`again`、`note`），合作價格進度存在廠商的 `deal`、`dealAt`、`dealNote`。
 - 營運總彙整網站：`event-os/guide/`（營運流程架構、定位、現況與經營決策、團隊、外部資源庫（含統籌加價試算）、跟期、物資成本、員工權限、流程表、財務、系統操作畫面、資料庫結構、待辦，物資／範本／權限直接讀系統設定）；五張長圖文在同一個資料夾（`flow.html` 是營運流程與系統架構），PNG 與文件在 `docs/event-planning/`。
 - 圖解：`js/diagrams.js` 畫營運流程圖、每個階段誰做什麼、系統架構、資料表關係圖、金流和每張表的上下游，網站、圖文版和系統的「公司藍圖」共用。

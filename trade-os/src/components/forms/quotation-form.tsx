@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useState } from 'react';
 import { Bookmark, Check, Eye, History, Plus, Trash2, X, Zap } from 'lucide-react';
 import { deleteQuotePreset, saveQuotation, saveQuotePreset } from '@/actions/quotations';
 import { convert, profit, quoteTotal, toTwd, D } from '@/lib/calc';
@@ -14,7 +14,8 @@ import {
 import { Button, Card, CardHeader, Field, Input, Textarea, cn } from '@/components/ui';
 import { ErrorText, Modal, useAction } from '@/components/client';
 import { CURRENCY_OPTIONS, DateQuick, Segmented } from '@/components/quick';
-import { QuoteDocument } from '@/components/quote-document';
+import { QuotePreviewCard } from '@/components/quote-preview';
+import type { QuoteBrand, QuoteStyle } from '@/lib/quote-style';
 
 const EXTRA_NAMES = ['報關費', '提貨費', '派送費', '倉儲費', '包裝費', '保險費', '文件費'];
 const MARKUPS = [10, 15, 20, 30];
@@ -27,6 +28,7 @@ export interface QuotationFormValue {
   quote_date: string; valid_until: string; customer_contact: string; pricing_method: string; charge_qty: string; unit_price: string;
   extra_charges: { name: string; amount: string }[]; discount: string; currency: string; exchange_rate: string; terms: string;
   customer_notes: string; internal_notes: string; selected_supplier_quote_id: string; change_note: string;
+  style: QuoteStyle;
 }
 export interface QuotePreset { id: string; name: string; data: QuotePresetData }
 export interface LastQuote {
@@ -37,26 +39,12 @@ export interface LastQuote {
 /** 預覽用的詢價快照（客戶、品名、貨物、合計），跟存檔時寫進報價版本的一樣 */
 export type PreviewBase = Record<string, any>;
 
-/** 版面比 base 窄時（手機）把整張報價單等比例縮小，不用左右捲動 */
-function FitWidth({ base, children }: { base: number; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(1);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return undefined;
-    const ro = new ResizeObserver(([e]) => setScale(Math.min(1, e.contentRect.width / base)));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [base]);
-  return <div ref={ref}><div style={scale < 1 ? { width: base, zoom: scale } : undefined}>{children}</div></div>;
-}
-
 const num = (v: string | null | undefined) => (v === null || v === undefined || v === '' ? '' : D(v).toString());
 const shortDate = (s: string) => (s ? s.slice(5).replace('-', '/') : '');
 
 export function QuotationForm({
   quotationId, quotationNo, nextVersion, inquiryId, initial, suggest, costs, canCost, rates, isRevision,
-  company, previewBase, presets: initialPresets, lastQuotes, feeNames, feeLast, customerPayment,
+  company, brand, canSaveDefaultStyle, previewBase, presets: initialPresets, lastQuotes, feeNames, feeLast, customerPayment,
 }: {
   quotationId?: string;
   quotationNo?: string;
@@ -69,6 +57,8 @@ export function QuotationForm({
   rates: Record<string, string | null>;
   isRevision?: boolean;
   company: string;
+  brand: QuoteBrand;
+  canSaveDefaultStyle?: boolean;
   previewBase: PreviewBase;
   presets: QuotePreset[];
   lastQuotes: LastQuote[];
@@ -83,7 +73,6 @@ export function QuotationForm({
   const [presets, setPresets] = useState(initialPresets);
   const [applied, setApplied] = useState<string | null>(null);
   const [naming, setNaming] = useState<string | null>(null);
-  const [mode, setMode] = useState<'customer' | 'internal'>('customer');
   const [showPreview, setShowPreview] = useState(false);
   const set = (k: keyof QuotationFormValue) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF((p) => ({ ...p, [k]: e.target.value }));
   const priced = useMemo(() => quoteTotal({ ...f, pricing_method: f.pricing_method as any }), [f]);
@@ -177,20 +166,9 @@ export function QuotationForm({
     est_margin: est?.margin ?? null,
     internal_notes: f.internal_notes,
   };
-  const docMode = canCost ? mode : 'customer';
   const preview = (
-    <div>
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        {canCost
-          ? <Segmented name="預覽版本" size="sm" options={[['customer', '客戶版'], ['internal', '內部版（含成本）']]} value={mode} onChange={(x) => setMode(x as 'customer' | 'internal')} />
-          : <span className="text-xs font-medium text-slate-600">客戶版</span>}
-        <span className="text-[11px] text-slate-400">{docMode === 'customer' ? '客戶收到的樣子（不含廠商、成本、毛利）' : '只有可看成本的人看得到'}</span>
-      </div>
-      <div data-testid="quote-preview" className="rounded-md border border-slate-200 bg-white p-3 shadow-sm sm:p-5">
-        <FitWidth base={540}><QuoteDocument q={q} v={v} company={company} mode={docMode} /></FitWidth>
-      </div>
-      <p className="mt-2 text-[11px] text-slate-400">存檔後可以列印、存成 PDF、下載 Excel 或複製文字傳給客戶；系統不會自動寄出。</p>
-    </div>
+    <QuotePreviewCard q={q} v={v} company={company} brand={brand} canCost={canCost} style={f.style} onStyleChange={(st) => setF((p) => ({ ...p, style: st }))}
+      canSaveDefault={canSaveDefaultStyle} hints note="按「樣式」可以換標題、顏色、要不要顯示簽章欄或匯款資訊。存檔後可以列印、存成 PDF、下載 Excel 或複製文字傳給客戶；系統不會自動寄出。" />
   );
 
   const chip = (active: boolean) => cn('inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-xs transition-colors',

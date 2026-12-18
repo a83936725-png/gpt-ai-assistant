@@ -1,11 +1,13 @@
 /** 文字版報價（給客戶看的內容；不含廠商、成本、毛利） */
 import { DIRECTIONS, PRICING_METHODS, PRICING_UNITS } from './constants';
 import { dims, fmtCbm, fmtKg, fmtMoney, fmtNum } from './format';
+import { DEFAULT_QUOTE_STYLE, normalizeStyle, type QuoteBrand, type QuoteStyle } from './quote-style';
 
-export function quoteText(q: { quotation_no: string }, v: any, company?: string): string {
+export function quoteText(q: { quotation_no: string }, v: any, company?: string, opts: { style?: QuoteStyle; brand?: QuoteBrand } = {}): string {
   const cur = v.currency;
+  const style = opts.style ?? normalizeStyle(v.style, DEFAULT_QUOTE_STYLE);
   const lines: string[] = [];
-  lines.push(`【報價單 ${q.quotation_no}${v.version_no > 1 ? `（第 ${v.version_no} 版）` : ''}】${company ? ` ${company}` : ''}`);
+  lines.push(`【${style.title} ${q.quotation_no}${v.version_no > 1 ? `（第 ${v.version_no} 版）` : ''}】${company ? ` ${company}` : ''}`);
   lines.push(`客戶：${v.customer_name}${v.customer_contact ? `（${v.customer_contact}）` : ''}`);
   lines.push(`報價日期：${v.quote_date}${v.valid_until ? `　有效期限：${v.valid_until}` : ''}`);
   lines.push(`品名：${v.product_name}`);
@@ -22,7 +24,8 @@ export function quoteText(q: { quotation_no: string }, v: any, company?: string)
   (v.extra_charges ?? []).forEach((x: any) => lines.push(`${x.name}：${fmtMoney(x.amount, cur)}`));
   if (Number(v.discount)) lines.push(`優惠折扣：−${fmtMoney(v.discount, cur)}`);
   lines.push(`報價總金額：${fmtMoney(v.total_amount, cur)}`);
-  if (v.terms) lines.push('', '報價條款：', v.terms);
+  if (style.show_terms && v.terms) lines.push('', '報價條款：', v.terms);
   if (v.customer_notes) lines.push('', `備註：${v.customer_notes}`);
+  if (style.show_bank && opts.brand?.bank_info) lines.push('', '匯款資訊：', opts.brand.bank_info);
   return lines.join('\n');
 }

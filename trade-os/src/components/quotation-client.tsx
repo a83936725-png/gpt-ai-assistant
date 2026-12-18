@@ -10,8 +10,9 @@ import { ErrorText, Modal, useAction } from './client';
 
 export interface ConvertSupplier { id: string; name: string; quotes: { id: string; label: string }[] }
 
-export function ConvertButton({ quotationId, versions, current, suppliers, defaultSupplierId, defaultQuoteId, today }: {
+export function ConvertButton({ quotationId, versions, current, suppliers, defaultSupplierId, defaultQuoteId, today, label = '一鍵轉為成交案件', size = 'md' }: {
   quotationId: string; versions: number[]; current: number; suppliers: ConvertSupplier[]; defaultSupplierId: string; defaultQuoteId: string; today: string;
+  label?: string; size?: 'sm' | 'md';
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -20,7 +21,7 @@ export function ConvertButton({ quotationId, versions, current, suppliers, defau
   const sup = suppliers.find((s) => s.id === f.supplier_id);
   return (
     <>
-      <Button variant="teal" onClick={() => setOpen(true)}>一鍵轉為成交案件</Button>
+      <Button variant="teal" size={size} onClick={() => setOpen(true)}>{label}</Button>
       <Modal open={open} onClose={() => setOpen(false)} title="轉為成交案件">
         <form
           className="space-y-3"
@@ -58,7 +59,7 @@ export function ConvertButton({ quotationId, versions, current, suppliers, defau
   );
 }
 
-export function QuotationStatusControl({ id, status }: { id: string; status: string }) {
+export function QuotationStatusControl({ id, status, onChanged }: { id: string; status: string; onChanged?: (s: string) => void }) {
   const { pending, error, run } = useAction();
   const opts = ['draft', 'sent', 'rejected', 'expired', 'cancelled'];
   return (
@@ -66,7 +67,7 @@ export function QuotationStatusControl({ id, status }: { id: string; status: str
       <span role="radiogroup" aria-label="報價狀態" className="inline-flex flex-wrap gap-1">
         {opts.map((s) => (
           <button key={s} type="button" role="radio" aria-checked={s === status} disabled={pending || s === status}
-            onClick={() => { if (s === 'cancelled' && !window.confirm('確定將此報價標記為「已取消」？')) return; run(() => setQuotationStatus(id, s)); }}
+            onClick={() => { if (s === 'cancelled' && !window.confirm('確定將此報價標記為「已取消」？')) return; run(() => setQuotationStatus(id, s), { onOk: () => onChanged?.(s) }); }}
             className={cn('h-7 rounded-md border px-2 text-xs transition-colors',
               s === status ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50 disabled:opacity-50')}
           >{QUOTATION_STATUS[s].label}</button>

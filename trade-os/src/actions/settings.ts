@@ -12,6 +12,7 @@ import { canEncrypt, open as openSecret, seal } from '@/lib/secret-box';
 import { runReminders } from '@/lib/domain/reminders';
 import { appName, appUrl, getSettings, setSetting, notifyEmails, type Settings } from '@/lib/settings';
 import { parse, z, reqText, optText, int, decimal, oneOf } from '@/lib/validate';
+import { normalizeStyle } from '@/lib/quote-style';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const emails = (label: string) => z.array(z.string().trim().toLowerCase()).max(10).transform((list, ctx) => {
@@ -63,9 +64,25 @@ export async function saveDefaultRates(input: unknown) {
 
 export async function saveQuotationDefaults(input: unknown) {
   return act(async () => {
-    const d = parse(z.object({ validity_days: int('報價有效天數', { min: 0, max: 365, required: true }), default_terms: optText(3000) }), input);
-    await saveKey('quotation', { validity_days: d.validity_days!, default_terms: d.default_terms ?? '' }, '修改報價預設值');
+    const d = parse(z.object({
+      validity_days: int('報價有效天數', { min: 0, max: 365, required: true }), default_terms: optText(3000),
+      company_line: optText(200), bank_info: optText(1000),
+    }), input);
+    const s = await getSettings();
+    await saveKey('quotation', {
+      ...s.quotation, validity_days: d.validity_days!, default_terms: d.default_terms ?? '',
+      company_line: d.company_line ?? '', bank_info: d.bank_info ?? '',
+    }, '修改報價預設值');
   }, { message: '已儲存' });
+}
+
+/** 報價單預設樣式（新報價單一開始就用這個樣式） */
+export async function saveDefaultQuoteStyle(input: unknown) {
+  return act(async () => {
+    const style = normalizeStyle(input);
+    const s = await getSettings();
+    await saveKey('quotation', { ...s.quotation, style }, `修改報價單預設樣式：${style.title}`);
+  }, { message: '已設為預設樣式' });
 }
 
 export async function saveNumbering(input: unknown) {

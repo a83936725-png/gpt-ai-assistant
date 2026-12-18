@@ -13,12 +13,12 @@ export const BACKUP_VERSION = 1;
 
 export const BACKUP_TABLES = [
   'users', 'system_settings', 'doc_counters', 'customers', 'suppliers', 'charge_rules', 'inquiries', 'cargo_items', 'supplier_quotes',
-  'quotations', 'quotation_versions', 'quote_presets', 'orders', 'shipments', 'shipment_items', 'receivables', 'payables', 'settlements', 'settlement_items',
+  'quotations', 'quotation_versions', 'quotation_version_styles', 'quote_presets', 'orders', 'shipments', 'shipment_items', 'receivables', 'payables', 'settlements', 'settlement_items',
   'settlement_adjustments', 'payments', 'cargo_attachments', 'file_blobs', 'calendar_events', 'reminder_rules', 'notifications', 'audit_logs',
 ] as const;
 
 const ORDER_BY: Record<string, string> = {
-  doc_counters: 'prefix, period', system_settings: 'key', reminder_rules: 'rule_type, lead_days', file_blobs: 'attachment_id', audit_logs: 'id', supplier_quotes: 'created_at, revision',
+  doc_counters: 'prefix, period', system_settings: 'key', quotation_version_styles: 'version_id', reminder_rules: 'rule_type, lead_days', file_blobs: 'attachment_id', audit_logs: 'id', supplier_quotes: 'created_at, revision',
 };
 
 export async function exportBackup(includeFiles: boolean) {

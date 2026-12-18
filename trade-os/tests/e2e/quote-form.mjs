@@ -104,7 +104,17 @@ try {
   await shot('quote-form-preview');
   await shot('quote-form-full', { fullPage: true });
 
-  console.log('6. 建立報價單');
+  console.log('5b. 樣式：標題、主色、顯示區塊');
+  await page.getByRole('button', { name: '樣式' }).filter({ visible: true }).click();
+  await pick('報價單標題', '估價單');
+  await page.getByRole('radiogroup', { name: '報價單主色' }).getByRole('radio', { name: '綠', exact: true }).click();
+  await btn('匯款資訊').click();
+  await previewHas('估價單 ESTIMATE');
+  await previewHas('匯款資訊還沒填');
+  ok(true, '換成「估價單」、綠色；勾「匯款資訊」但還沒填時，預覽提示去哪裡填');
+  await shot('quote-form-style');
+
+
   await btn('建立報價單').click();
   await page.waitForURL(/\/quotations\/[0-9a-f-]{36}$/, { timeout: 30_000 });
   const qid = page.url().split('/').pop();
@@ -114,6 +124,8 @@ try {
   await pr.goto(`${BASE}/print/quotation/${qid}?mode=customer`);
   const printed = await pr.locator('body').innerText();
   ok(printed.includes('客戶確認簽章') && printed.includes('付款方式：月結 30 天') && !/范范|成本|毛利/.test(printed), '列印／PDF 的客戶版：有簽章欄、付款方式，沒有廠商與成本');
+  ok(printed.includes('估價單') && !printed.includes('匯款資訊還沒填'), '列印用存下來的樣式（估價單），沒填的匯款資訊不會印出提示');
+  ok(psql(`select st.style->>'title' || ',' || (st.style->>'color') || ',' || (st.style->>'show_bank') from quotation_version_styles st join quotation_versions v on v.id = st.version_id where v.quotation_id = '${qid}'`) === '估價單,green,true', '樣式跟著報價版本存檔');
   await pr.screenshot({ path: path.join(OUT, `${String(++n).padStart(2, '0')}-quote-print.png`), fullPage: true });
   await pr.close();
 
@@ -156,6 +168,91 @@ try {
   await page.getByRole('button', { name: '刪除常用組合 五金零件・固定價' }).click();
   await btn('五金零件・固定價').waitFor({ state: 'detached' });
   ok(psql('select count(*) from quote_presets') === '0', '常用組合可以刪除（已建立的報價單不受影響）');
+
+  console.log('10. 系統設定：公司資訊、匯款資訊');
+  await page.goto(`${BASE}/settings/general`);
+  await input('報價單抬頭下方的公司資訊').fill('統編 12345678｜電話 082-000000');
+  await input('匯款資訊').fill('測試銀行 金門分行\n帳號 0000-1111-2222\n戶名 小微貿易');
+  await input('匯款資訊').locator('xpath=ancestor::form[1]').getByRole('button', { name: '儲存' }).click();
+  await page.getByText('已儲存').first().waitFor();
+  ok(psql(`select value->>'bank_info' from system_settings where key = 'quotation'`).includes('0000-1111-2222'), '匯款資訊存好了');
+
+  console.log('11. 報價清單：點一下就預覽，可以直接操作');
+  await page.goto(`${BASE}/quotations`);
+  await page.locator('table tbody tr', { hasText: '五金零件' }).first().locator('td').nth(3).click();
+  await page.waitForURL(/view=/);
+  const panel = page.getByRole('complementary', { name: '報價單預覽' });
+  await panel.getByTestId('quote-preview').getByText('0000-1111-2222').waitFor();
+  let pt = await panel.innerText();
+  ok(pt.includes(qno) && pt.includes('估價單') && pt.includes('統編 12345678') && pt.includes('列印 / PDF') && pt.includes('複製文字') && pt.includes('轉成交'),
+    '點一下那一列，右邊出現預覽（公司資訊、匯款資訊）與列印、複製文字、轉成交等按鈕');
+  await shot('quote-list-preview');
+  await panel.getByRole('radiogroup', { name: '報價狀態' }).getByRole('radio', { name: '已發送' }).click();
+  await panel.getByRole('radiogroup', { name: '報價狀態' }).getByRole('radio', { name: '已發送', checked: true }).waitFor();
+  ok(psql(`select status from quotations where id = '${qid}'`) === 'sent', '在預覽上直接「標記已發送」（系統不會自動寄出）');
+  await panel.getByRole('button', { name: '樣式' }).click();
+  await btn('簽章欄', panel).click();
+  for (let i = 0; i < 20 && psql(`select st.style->>'show_signature' from quotation_version_styles st join quotation_versions v on v.id = st.version_id where v.quotation_id = '${qid}'`) !== 'false'; i++) await page.waitForTimeout(250);
+  ok(psql(`select st.style->>'show_signature' from quotation_version_styles st join quotation_versions v on v.id = st.version_id where v.quotation_id = '${qid}'`) === 'false', '在預覽上關掉「簽章欄」，直接存到這張報價單');
+  const pr2 = await ctx.newPage();
+  await pr2.goto(`${BASE}/print/quotation/${qid}?mode=customer`);
+  const printed2 = await pr2.locator('body').innerText();
+  ok(!printed2.includes('客戶確認簽章') && printed2.includes('0000-1111-2222'), '列印跟著改：沒有簽章欄、有匯款資訊');
+  await pr2.close();
+  await page.keyboard.press('Escape');
+  await page.waitForURL((u) => !u.search.includes('view='));
+  ok(true, '按 Esc 關閉預覽');
+  const phone2 = await browser.newContext({ ...devices['iPhone 13'], locale: 'zh-TW', timezoneId: 'Asia/Taipei', storageState: await ctx.storageState() });
+  const mp2 = await phone2.newPage();
+  await mp2.goto(`${BASE}/quotations`);
+  await mp2.locator('table tbody tr', { hasText: '五金零件' }).first().getByRole('link').first().click();
+  await mp2.getByRole('complementary', { name: '報價單預覽' }).getByTestId('quote-preview').waitFor();
+  await mp2.waitForTimeout(300);
+  await mp2.screenshot({ path: path.join(OUT, `${String(++n).padStart(2, '0')}-phone-list-preview.png`) });
+  await mp2.getByRole('link', { name: '關閉預覽' }).click();
+  await mp2.waitForURL((u) => !u.search.includes('view='));
+  ok(true, '手機：點報價單號整頁預覽，左上角可以關閉');
+  await phone2.close();
+
+  console.log('12. 快速報價表：每一列都能預覽');
+  await page.goto(`${BASE}/quick`);
+  await page.locator('table tbody tr', { hasText: '五金零件' }).first().getByRole('button', { name: /^預覽 / }).click();
+  let dlg = page.getByRole('dialog');
+  await dlg.getByTestId('quote-preview').waitFor();
+  let dt = await dlg.innerText();
+  ok(dt.includes(qno) && dt.includes('列印 / PDF') && dt.includes('轉成交') && dt.includes('估價單'), '已有報價單的列：預覽那張報價單，可以列印、轉成交');
+  await shot('quick-preview-saved');
+  await dlg.getByRole('button', { name: '關閉' }).first().click();
+  await page.locator('table tbody tr', { hasText: '布料' }).first().getByRole('button', { name: /^預覽 / }).click();
+  dlg = page.getByRole('dialog');
+  await dlg.getByTestId('quote-preview').waitFor();
+  dt = await dlg.innerText();
+  ok(dt.includes('新光貿易') && dt.includes('2,000') && dt.includes('做正式報價單'), '還沒做報價單的列：用表上的賣價排草稿，有「做正式報價單」');
+  await shot('quick-preview-draft');
+  await dlg.getByRole('link', { name: /做正式報價單/ }).click();
+  await page.waitForURL(/\/quotations\/new\?inquiry=/);
+  ok(true, '從草稿預覽一鍵進入「做正式報價單」');
+
+  console.log('13. 沒有成本權限的帳號：預覽資料不含成本');
+  psql(`update users set role = 'staff', can_view_cost = false where username = 'demo'`);
+  try {
+    await page.goto(`${BASE}/quotations?view=${qid}`);
+    await page.getByRole('complementary', { name: '報價單預覽' }).getByTestId('quote-preview').waitFor();
+    const html = await page.content();
+    ok(!/est_profit|est_margin|internal_notes|1,400|1400\.00/.test(html), '報價清單預覽：傳到瀏覽器的資料沒有成本、毛利、內部備註');
+    ok(await page.getByRole('radio', { name: '內部版（含成本）' }).count() === 0, '沒有「內部版」可以切換');
+    const bodies = [];
+    const onResp = async (r) => { if (r.request().method() === 'POST') bodies.push(await r.text().catch(() => '')); };
+    page.on('response', onResp);
+    await page.goto(`${BASE}/quick`);
+    await page.locator('table tbody tr', { hasText: '五金零件' }).first().getByRole('button', { name: /^預覽 / }).click();
+    await page.getByRole('dialog').getByTestId('quote-preview').waitFor();
+    await page.waitForTimeout(300);
+    page.off('response', onResp);
+    ok(bodies.length > 0 && bodies.every((b) => !/est_profit|est_margin|internal_notes|1400\.00/.test(b)), '快速報價表預覽：回傳的資料沒有成本、毛利');
+  } finally {
+    psql(`update users set role = 'admin', can_view_cost = true where username = 'demo'`);
+  }
 
   ok(errors.length === 0, `沒有伺服器錯誤${errors.length ? `：${errors.join('；')}` : ''}`);
   console.log('\n全部通過');

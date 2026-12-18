@@ -1,14 +1,18 @@
 'use server';
 
-import { tx } from '@/lib/db';
+import { db, tx } from '@/lib/db';
 import { act } from '@/lib/act';
 import { audit } from '@/lib/audit';
 import { actionUser, canViewCost } from '@/lib/auth';
 import { inquiryCargoTotals, computeChargeable, profit, quoteTotal, toTwd, D } from '@/lib/calc';
 import { QUOTATION_STATUS } from '@/lib/constants';
-import { UserError } from '@/lib/errors';
+import { UserError, type ActionResult } from '@/lib/errors';
 import { nextNo } from '@/lib/numbering';
 import { resolveRule } from '@/lib/domain/rules';
+import { normalizeStyle } from '@/lib/quote-style';
+import { getSettings } from '@/lib/settings';
+import { today } from '@/lib/dates';
+import { inquiryDraftPreview, quotationView } from '@/lib/queries/quotations';
 import {
   parse, z, reqText, optText, decimal, reqDecimal, reqDate, optDate, oneOf, optUuid, uuid, int, isUuid,
 } from '@/lib/validate';
@@ -29,6 +33,7 @@ const quoteSchema = z.object({
   internal_notes: optText(3000),
   selected_supplier_quote_id: optUuid(),
   change_note: optText(300),
+  style: z.unknown().optional(),
 });
 
 /** 建立報價單（v1）或另存新版本（vN）。舊版本永遠保留、不能修改。 */
@@ -111,6 +116,8 @@ export async function saveQuotation(quotationId: string | null, inquiryId: strin
           est?.cost_in_sales ?? null, selected ? toTwd(selected.estimated_total, selected.exchange_rate) : null, est?.profit ?? null, est?.margin ?? null,
           JSON.stringify(supplierQuotes), d.change_note, user.id],
       );
+      const style = normalizeStyle(d.style, (await getSettings(t)).quotation.style);
+      await t.q('insert into quotation_version_styles (version_id, style, updated_by) values ($1, $2, $3)', [v!.id, JSON.stringify(style), user.id]);
       if (['pending_cost', 'costed'].includes(inq.status)) {
         await t.q("update inquiries set status = 'quoted', status_changed_at = now(), updated_at = now() where id = $1", [inquiryId]);
       }
@@ -246,4 +253,70 @@ export async function deleteQuotePreset(id: string) {
       await audit(t, user, { action: 'delete', entity: 'quote_preset', id, summary: `刪除報價常用組合「${p.name}」` });
     });
   }, { message: '已刪除' });
+}
+
+/** 只改報價單的樣式（標題、顏色、顯示區塊）；金額與內容不變，所以不另存新版本 */
+export async function setQuotationStyle(quotationId: string, versionNo: number, input: unknown) {
+  return act(async () => {
+    const user = await actionUser();
+    if (!isUuid(quotationId) || !Number.isInteger(versionNo)) throw new UserError('找不到報價單');
+    const style = normalizeStyle(input, (await getSettings()).quotation.style);
+    return tx(async (t) => {
+      const v = await t.one<{ id: string; quotation_no: string }>(
+        `select v.id, q.quotation_no from quotation_versions v join quotations q on q.id = v.quotation_id
+          where v.quotation_id = $1 and v.version_no = $2 and q.deleted_at is null`, [quotationId, versionNo],
+      );
+      if (!v) throw new UserError('找不到報價單');
+      await t.q(
+        `insert into quotation_version_styles (version_id, style, updated_by) values ($1, $2, $3)
+         on conflict (version_id) do update set style = excluded.style, updated_by = excluded.updated_by, updated_at = now()`,
+        [v.id, JSON.stringify(style), user.id],
+      );
+      await audit(t, user, { action: 'update', entity: 'quotation', id: quotationId, summary: `${v.quotation_no} v${versionNo} 改樣式：${style.title}` });
+      return style;
+    });
+  });
+}
+
+/**
+ * 快速報價表的「預覽」：只讀取，不改任何資料（所以不用 act，也不會重新整理頁面）。
+ * 已有報價單 → 那張報價單最新版本；還沒有 → 用表上的賣價排一張草稿。
+ * 沒有成本權限的人：成本、毛利、採用廠商先拿掉才回傳。
+ */
+export async function getQuotePreview(inquiryId: string): Promise<ActionResult<any>> {
+  try {
+    const user = await actionUser();
+    if (!isUuid(inquiryId)) throw new UserError('找不到這筆詢價');
+    const q = await db.one<{ id: string }>(
+      `select id from quotations where inquiry_id = $1 and deleted_at is null and status <> 'cancelled' order by created_at desc limit 1`, [inquiryId],
+    );
+    if (q) {
+      const view = await quotationView(q.id, null, user);
+      if (!view) throw new UserError('找不到這張報價單');
+      return {
+        ok: true,
+        data: {
+          kind: 'saved', quotationId: q.id, versionNo: view.v.version_no, current: view.q.current_version,
+          q: { quotation_no: view.q.quotation_no }, status: view.q.status, v: view.clientV, company: view.company, brand: view.brand, style: view.style,
+          canCost: view.cost, canSaveDefault: user.role === 'admin', editable: view.editable,
+          order: view.order ? { id: view.order.id, order_no: view.order.order_no } : null,
+          versions: view.versions.map((x) => x.version_no), suppliers: view.convertSuppliers, defSupplier: view.defSupplier, defQuote: view.defQuote, today: today(),
+        },
+      };
+    }
+    const d = await inquiryDraftPreview(inquiryId);
+    if (!d) throw new UserError('找不到這筆詢價');
+    return {
+      ok: true,
+      data: {
+        kind: 'draft', inquiryId, q: d.q, v: d.v, company: d.company, brand: d.brand, style: d.style,
+        canSaveDefault: user.role === 'admin', hasPrice: D(d.v.total_amount).gt(0),
+        canQuote: ['pending_cost', 'costed', 'quoted', 'awaiting_customer'].includes(d.inq.status),
+      },
+    };
+  } catch (e) {
+    if (e instanceof UserError) return { ok: false, error: e.message };
+    console.error(e);
+    return { ok: false, error: '讀取預覽失敗，請稍後再試' };
+  }
 }

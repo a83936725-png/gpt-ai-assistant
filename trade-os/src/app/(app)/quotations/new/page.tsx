@@ -6,7 +6,7 @@ import { addDays, today } from '@/lib/dates';
 import { INQUIRY_STATUS } from '@/lib/constants';
 import { isUuid } from '@/lib/validate';
 import { D } from '@/lib/calc';
-import { appName } from '@/lib/settings';
+import { appName, quoteBrand } from '@/lib/settings';
 import { customerPaymentText } from '@/lib/quote-helpers';
 import { fmtMoney } from '@/lib/format';
 import { quotationFormData } from '@/lib/queries/quotations';
@@ -65,6 +65,8 @@ export default async function NewQuotationPage({ searchParams }: { searchParams:
           <QuotationForm
             inquiryId={inq.id}
             company={appName(settings)}
+            brand={quoteBrand(settings)}
+            canSaveDefaultStyle={user.role === 'admin'}
             previewBase={data.previewBase}
             presets={data.presets}
             lastQuotes={data.lastQuotes}
@@ -81,6 +83,7 @@ export default async function NewQuotationPage({ searchParams }: { searchParams:
               unit_price: fromSheet ? D(inq.sell_price).toString() : '', extra_charges: [], discount: '', currency: sheetCur,
               exchange_rate: sheetCur === 'TWD' ? '1' : (data.rates[sheetCur] ?? ''),
               terms: settings.quotation.default_terms, customer_notes: '', internal_notes: '', selected_supplier_quote_id: cheapest?.id ?? '', change_note: '',
+              style: settings.quotation.style,
             }}
           />
         </>

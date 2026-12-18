@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { Fragment, useEffect, useState } from 'react';
-import { Pencil, Plus, ExternalLink, FileText } from 'lucide-react';
+import { Eye, Pencil, Plus, ExternalLink, FileText } from 'lucide-react';
 import { saveQuickRow } from '@/actions/quick';
 import { INQUIRY_STATUS } from '@/lib/constants';
 import { fmtMoney, fmtNum } from '@/lib/format';
@@ -10,6 +10,7 @@ import type { QuickRow } from '@/lib/queries/quick';
 import { Badge, Button, Field, Input, Textarea, cn } from './ui';
 import { ErrorText, useAction } from './client';
 import { Chips, DateQuick, Segmented, todayTaipei } from './quick';
+import { QuickRowPreview } from './quote-preview';
 
 export interface QuickSupplier { id: string; name: string; is_core: boolean }
 
@@ -68,6 +69,7 @@ export function QuickSheet({ title, rows, suppliers, defaultSupplierId, showCost
   canAdd: boolean;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
+  const [previewing, setPreviewing] = useState<QuickRow | null>(null);
   const narrow = useNarrow();
   const cols = 10;
   const editor = (r: QuickRow | null) => (
@@ -82,8 +84,10 @@ export function QuickSheet({ title, rows, suppliers, defaultSupplierId, showCost
       customers={customers}
       products={products}
       onDone={() => setEditing(null)}
+      onPreview={r ? () => setPreviewing(r) : undefined}
     />
   );
+  const previewLabel = (r: QuickRow) => (r.quotation_id ? `預覽報價單 ${r.quotation_no}` : '預覽報價單（草稿）');
   return (
     <div>
       {canAdd && editing !== 'new' && (
@@ -114,6 +118,12 @@ export function QuickSheet({ title, rows, suppliers, defaultSupplierId, showCost
                   <span><span className="text-slate-400">{r.direction === 'import' ? '進口 ' : '出口 '}</span>{costCell(r, r.direction, showCost)}</span>
                 </div>
               </button>
+              {editing !== r.id && (
+                <div className="flex justify-end border-t border-slate-100 px-2 py-1">
+                  <button type="button" onClick={() => setPreviewing(r)} aria-label={`預覽 ${r.customer_name} ${r.product_name}`}
+                    className="inline-flex h-7 items-center gap-1 rounded px-2 text-xs text-blue-700 hover:bg-blue-50"><Eye size={14} aria-hidden />{r.quotation_id ? '預覽報價單' : '預覽（草稿）'}</button>
+                </div>
+              )}
               {editing === r.id && <div className="border-t border-blue-200 bg-blue-50/40 p-3">{editor(r)}</div>}
             </div>
           ))}
@@ -159,6 +169,7 @@ export function QuickSheet({ title, rows, suppliers, defaultSupplierId, showCost
                   <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2">{md(r.eta_date)}</td>
                   <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2 text-right">{sellCell(r)}</td>
                   <td className="whitespace-nowrap px-2 py-1.5 text-right" onClick={(e) => e.stopPropagation()}>
+                    <button type="button" aria-label={`預覽 ${r.customer_name} ${r.product_name}`} title={previewLabel(r)} onClick={() => setPreviewing(r)} className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-blue-700"><Eye size={15} /></button>
                     <button type="button" aria-label="編輯這一列" title="編輯" onClick={() => setEditing(editing === r.id ? null : r.id)} className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-blue-700"><Pencil size={15} /></button>
                     {canQuote(r) && <Link aria-label="做報價單" title="做正式報價單（帶入這列的賣價）" href={`/quotations/new?inquiry=${r.id}`} className="inline-block rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-blue-700"><FileText size={15} /></Link>}
                     <Link aria-label="開啟詳細頁" title="詳細頁（比價、報價單、成交）" href={`/inquiries/${r.id}`} className="inline-block rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-blue-700"><ExternalLink size={15} /></Link>
@@ -173,11 +184,15 @@ export function QuickSheet({ title, rows, suppliers, defaultSupplierId, showCost
         </table>
       </div>
       )}
+      {previewing && (
+        <QuickRowPreview inquiryId={previewing.id} open onClose={() => setPreviewing(null)}
+          title={`${previewing.customer_name}｜${previewing.product_name}　${previewing.quotation_id ? '報價單預覽' : '報價單預覽（草稿）'}`} />
+      )}
     </div>
   );
 }
 
-function RowEditor({ row, suppliers, defaultSupplierId, showCost, transportModes, rates, customers, products, onDone }: {
+function RowEditor({ row, suppliers, defaultSupplierId, showCost, transportModes, rates, customers, products, onDone, onPreview }: {
   row: QuickRow | null;
   suppliers: QuickSupplier[];
   defaultSupplierId: string | null;
@@ -187,6 +202,7 @@ function RowEditor({ row, suppliers, defaultSupplierId, showCost, transportModes
   customers: { id: string; name: string }[];
   products: string[];
   onDone: () => void;
+  onPreview?: () => void;
 }) {
   const today = todayTaipei();
   const [f, setF] = useState({
@@ -313,6 +329,7 @@ function RowEditor({ row, suppliers, defaultSupplierId, showCost, transportModes
       <div className="flex flex-wrap items-center gap-2">
         <Button type="submit" disabled={pending}>{pending ? '儲存中…' : '儲存'}</Button>
         <Button type="button" variant="ghost" onClick={onDone}>取消</Button>
+        {row && onPreview && <Button type="button" variant="secondary" onClick={onPreview}><Eye size={15} />預覽報價單</Button>}
         {row && canQuote(row) && <Link href={`/quotations/new?inquiry=${row.id}`} className="ml-auto text-sm font-medium text-blue-700 hover:underline">做正式報價單 →</Link>}
         {row && <Link href={`/inquiries/${row.id}`} className={cn('text-sm text-blue-700 hover:underline', !canQuote(row) && 'ml-auto')}>開啟詳細頁（貨物照片、比價）→</Link>}
       </div>

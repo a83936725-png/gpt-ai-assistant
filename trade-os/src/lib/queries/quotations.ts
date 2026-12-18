@@ -2,7 +2,11 @@ import 'server-only';
 import { db } from '../db';
 import { inquiryCargoTotals, computeChargeable, suggestChargeQty } from '../calc';
 import { resolveRule } from '../domain/rules';
-import { getSettings } from '../settings';
+import { appName, getSettings, quoteBrand } from '../settings';
+import { canViewCost, type SessionUser } from '../auth';
+import { fmtMoney } from '../format';
+import { addDays, today } from '../dates';
+import { customerSafeVersion, normalizeStyle } from '../quote-style';
 import { supplierQuotesFor } from './costs';
 
 export async function quotationFormData(inquiryId: string, withCost: boolean, excludeQuotationId?: string) {
@@ -72,5 +76,73 @@ export async function quotationFormData(inquiryId: string, withCost: boolean, ex
   return {
     inq, items, totals, ch, suggest, costs, settings, customer, lastQuotes, feeNames, feeLast, presets, previewBase,
     rates: { TWD: '1', CNY: settings.default_rates.CNY, USD: settings.default_rates.USD } as Record<string, string | null>,
+  };
+}
+
+/**
+ * 一張報價單的預覽資料（明細頁、報價清單右側預覽、快速報價表預覽共用）。
+ * 沒有成本權限的人：版本資料先拿掉成本、毛利、採用廠商再傳到瀏覽器。
+ */
+export async function quotationView(id: string, versionNo: number | null, user: SessionUser) {
+  const q = await db.one<any>(
+    `select q.*, i.inquiry_no, i.status as inquiry_status from quotations q join inquiries i on i.id = q.inquiry_id where q.id = $1`, [id],
+  );
+  if (!q) return null;
+  const cost = canViewCost(user);
+  const versions = await db.q<any>(
+    `select v.*, st.style, u.display_name as created_by_name, s.name as supplier_name from quotation_versions v
+       left join quotation_version_styles st on st.version_id = v.id
+       left join users u on u.id = v.created_by left join suppliers s on s.id = v.selected_supplier_id
+      where v.quotation_id = $1 order by v.version_no desc`, [id],
+  );
+  const v = versions.find((x) => x.version_no === versionNo) ?? versions.find((x) => x.version_no === q.current_version) ?? versions[0];
+  if (!v) return null;
+  const settings = await getSettings();
+  const order = await db.one<any>('select id, order_no, quotation_version_id from orders where inquiry_id = $1 and deleted_at is null', [q.inquiry_id]);
+  const editable = q.status !== 'accepted' && !order && !q.deleted_at && !['cancelled'].includes(q.inquiry_status);
+  const supplierRows = await db.q<any>(
+    `select s.id, s.name, coalesce(json_agg(json_build_object('id', sq.id, 'currency', sq.currency, 'total', sq.estimated_total, 'rev', sq.revision, 'date', sq.quote_date)
+              order by sq.created_at desc) filter (where sq.id is not null), '[]') as quotes
+       from suppliers s left join supplier_quotes sq on sq.supplier_id = s.id and sq.inquiry_id = $1 and sq.deleted_at is null
+      where s.deleted_at is null group by s.id order by s.is_core desc, s.sort_order, s.name`, [q.inquiry_id],
+  );
+  const convertSuppliers = supplierRows.map((s) => ({
+    id: s.id as string,
+    name: s.name as string,
+    quotes: (s.quotes as any[]).map((x) => ({ id: x.id as string, label: cost ? `${x.date} v${x.rev}：${fmtMoney(x.total, x.currency, 2)}` : `${x.date} v${x.rev}` })),
+  }));
+  const defSupplier: string = v.selected_supplier_id ?? '';
+  const defQuote = convertSuppliers.find((s) => s.id === defSupplier)?.quotes[0]?.id ?? '';
+  return {
+    q, versions, v, cost, settings, order, editable, convertSuppliers, defSupplier, defQuote,
+    company: appName(settings),
+    brand: quoteBrand(settings),
+    style: normalizeStyle(v.style, settings.quotation.style),
+    /** 可以安全傳到瀏覽器的版本資料 */
+    clientV: cost ? v : customerSafeVersion(v),
+  };
+}
+
+/** 還沒做報價單的詢價（快速報價表）：用表上的賣價先排一張草稿預覽，不存檔 */
+export async function inquiryDraftPreview(inquiryId: string) {
+  const data = await quotationFormData(inquiryId, false);
+  if (!data) return null;
+  const { inq, settings } = data;
+  const price = inq.sell_price !== null && inq.sell_price !== undefined ? String(inq.sell_price) : '0';
+  const currency: string = inq.sell_currency || 'TWD';
+  const date = today();
+  return {
+    inq,
+    company: appName(settings),
+    brand: quoteBrand(settings),
+    style: settings.quotation.style,
+    q: { quotation_no: '（草稿，尚未建立報價單）' },
+    v: {
+      ...data.previewBase,
+      version_no: 1, quote_date: date, valid_until: addDays(date, settings.quotation.validity_days || 7),
+      customer_contact: inq.customer_contact ?? null, pricing_method: 'fixed', charge_qty: '1', unit_price: price,
+      extra_charges: [], discount: '0', currency, total_amount: price,
+      terms: settings.quotation.default_terms, customer_notes: '', cost_snapshot: [],
+    },
   };
 }

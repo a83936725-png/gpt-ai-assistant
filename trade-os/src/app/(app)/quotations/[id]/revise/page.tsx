@@ -4,7 +4,8 @@ import { db } from '@/lib/db';
 import { D } from '@/lib/calc';
 import { today } from '@/lib/dates';
 import { isUuid } from '@/lib/validate';
-import { appName } from '@/lib/settings';
+import { appName, quoteBrand } from '@/lib/settings';
+import { normalizeStyle } from '@/lib/quote-style';
 import { customerPaymentText } from '@/lib/quote-helpers';
 import { quotationFormData } from '@/lib/queries/quotations';
 import { Alert, PageHeader } from '@/components/ui';
@@ -19,7 +20,7 @@ export default async function ReviseQuotationPage({ params }: { params: Promise<
   if (!isUuid(id)) notFound();
   const q = await db.one<any>('select * from quotations where id = $1 and deleted_at is null', [id]);
   if (!q) notFound();
-  const v = await db.one<any>('select * from quotation_versions where quotation_id = $1 and version_no = $2', [id, q.current_version]);
+  const v = await db.one<any>('select v.*, (select st.style from quotation_version_styles st where st.version_id = v.id) as style from quotation_versions v where v.quotation_id = $1 and v.version_no = $2', [id, q.current_version]);
   const cost = canViewCost(user);
   const data = await quotationFormData(q.inquiry_id, cost, id);
   if (!data || !v) notFound();
@@ -44,6 +45,8 @@ export default async function ReviseQuotationPage({ params }: { params: Promise<
             nextVersion={q.current_version + 1}
             inquiryId={q.inquiry_id}
             company={appName(data.settings)}
+            brand={quoteBrand(data.settings)}
+            canSaveDefaultStyle={user.role === 'admin'}
             previewBase={data.previewBase}
             presets={data.presets}
             lastQuotes={data.lastQuotes}
@@ -61,6 +64,7 @@ export default async function ReviseQuotationPage({ params }: { params: Promise<
               extra_charges: (v.extra_charges ?? []).map((x: any) => ({ name: x.name, amount: n(x.amount) })),
               discount: Number(v.discount) ? n(v.discount) : '', currency: v.currency, exchange_rate: n(v.exchange_rate), terms: s(v.terms),
               customer_notes: s(v.customer_notes), internal_notes: s(v.internal_notes), selected_supplier_quote_id: selected, change_note: '',
+              style: normalizeStyle(v.style, data.settings.quotation.style),
             }}
           />
         </>

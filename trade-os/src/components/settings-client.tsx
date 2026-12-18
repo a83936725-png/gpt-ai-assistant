@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react';
 import {
   resetUserPassword, runRemindersNow, saveCompany, saveDefaultRates, saveNotifyEmails, saveNumbering, saveQuotationDefaults, saveReminderRule,
   saveSecurity, saveSettlementConfig, saveTransportModes, saveUser, sendTestEmail, signOutUserEverywhere, unlockUser,
-  saveMailAccount, deleteMailAccount,
+  saveMailAccount, deleteMailAccount, saveDefaultQuoteStyle,
 } from '@/actions/settings';
 import { changePassword } from '@/actions/auth';
 import { saveChargeRule } from '@/actions/master';
@@ -13,6 +13,8 @@ import type { ActionResult } from '@/lib/errors';
 import { Button, Field, Input, Textarea } from './ui';
 import { ActionButton, ErrorText, Modal, useAction } from './client';
 import { MultiPick, NumberQuick, Segmented, TagList, Toggle } from './quick';
+import { QuoteStylePicker } from './quote-preview';
+import type { QuoteStyle } from '@/lib/quote-style';
 
 /** 小表單：送出 → 顯示「已儲存」 */
 function MiniForm({ onSubmit, children, label = '儲存' }: { onSubmit: () => Promise<ActionResult<any>>; children: ReactNode; label?: string }) {
@@ -62,12 +64,29 @@ export function RatesForm({ CNY, USD }: { CNY: string; USD: string }) {
   );
 }
 
-export function QuotationDefaultsForm({ days, terms }: { days: number; terms: string }) {
-  const [f, setF] = useState({ validity_days: String(days), default_terms: terms });
+export function QuotationDefaultsForm({ days, terms, companyLine, bankInfo }: { days: number; terms: string; companyLine: string; bankInfo: string }) {
+  const [f, setF] = useState({ validity_days: String(days), default_terms: terms, company_line: companyLine, bank_info: bankInfo });
   return (
     <MiniForm onSubmit={() => saveQuotationDefaults(f)}>
       <Field label="報價有效天數"><NumberQuick ariaLabel="報價有效天數" value={f.validity_days} onChange={(v) => setF({ ...f, validity_days: v })} quick={[3, 7, 14, 30]} suffix="天" /></Field>
       <Field label="預設報價條款"><Textarea rows={4} value={f.default_terms} onChange={(e) => setF({ ...f, default_terms: e.target.value })} /></Field>
+      <Field label="報價單抬頭下方的公司資訊" hint="例如統一編號、電話、地址；會印在報價單公司名稱下面（空白＝不顯示）">
+        <Textarea rows={2} maxLength={200} value={f.company_line} onChange={(e) => setF({ ...f, company_line: e.target.value })} placeholder="統編 12345678｜電話 02-1234-5678" />
+      </Field>
+      <Field label="匯款資訊" hint="報價單樣式勾選「匯款資訊」時才會印出來">
+        <Textarea rows={3} maxLength={1000} value={f.bank_info} onChange={(e) => setF({ ...f, bank_info: e.target.value })} placeholder={'銀行：○○銀行 ○○分行（代碼 000）\n帳號：0000-0000-0000\n戶名：○○○'} />
+      </Field>
+    </MiniForm>
+  );
+}
+
+/** 報價單預設樣式：新報價單一開始就用這個樣式（每張仍可再換） */
+export function DefaultQuoteStyleForm({ value }: { value: QuoteStyle }) {
+  const [f, setF] = useState(value);
+  return (
+    <MiniForm onSubmit={() => saveDefaultQuoteStyle(f)}>
+      <QuoteStylePicker value={f} onChange={setF} />
+      <p className="text-xs text-slate-500">新報價單一開始就用這個樣式；每張報價單在預覽上按「樣式」還可以再換，已建立的報價單不受影響。</p>
     </MiniForm>
   );
 }

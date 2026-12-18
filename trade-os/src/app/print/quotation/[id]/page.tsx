@@ -1,7 +1,8 @@
 import { notFound, redirect } from 'next/navigation';
 import { canViewCost, getUser } from '@/lib/auth';
 import { db } from '@/lib/db';
-import { appName, getSettings } from '@/lib/settings';
+import { appName, getSettings, quoteBrand } from '@/lib/settings';
+import { normalizeStyle } from '@/lib/quote-style';
 import { isUuid } from '@/lib/validate';
 import { QuoteDocument } from '@/components/quote-document';
 import { PrintButton } from '@/components/client';
@@ -17,7 +18,7 @@ export default async function PrintQuotation({ params, searchParams }: { params:
   if (!isUuid(id)) notFound();
   const q = await db.one<any>('select * from quotations where id = $1', [id]);
   if (!q) notFound();
-  const v = await db.one<any>('select * from quotation_versions where quotation_id = $1 and version_no = $2', [id, Number(sp.v) || q.current_version]);
+  const v = await db.one<any>('select v.*, (select st.style from quotation_version_styles st where st.version_id = v.id) as style from quotation_versions v where v.quotation_id = $1 and v.version_no = $2', [id, Number(sp.v) || q.current_version]);
   if (!v) notFound();
   const mode = sp.mode === 'internal' && canViewCost(user) ? 'internal' : 'customer';
   const s = await getSettings();
@@ -28,7 +29,7 @@ export default async function PrintQuotation({ params, searchParams }: { params:
         <PrintButton />
       </div>
       <div className="mx-auto max-w-[210mm] bg-white p-[12mm] shadow print:max-w-none print:p-0 print:shadow-none">
-        <QuoteDocument q={q} v={v} company={appName(s)} mode={mode} />
+        <QuoteDocument q={q} v={v} company={appName(s)} mode={mode} style={normalizeStyle(v.style, s.quotation.style)} brand={quoteBrand(s)} />
       </div>
     </div>
   );

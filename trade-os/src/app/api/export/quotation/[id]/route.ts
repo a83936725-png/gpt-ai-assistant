@@ -4,7 +4,8 @@ import { DIRECTIONS, PRICING_METHODS, PRICING_UNITS } from '@/lib/constants';
 import { db } from '@/lib/db';
 import { excelResponse, type SheetSpec } from '@/lib/excel';
 import { exportGuard, logExport } from '@/lib/export-guard';
-import { appName, getSettings } from '@/lib/settings';
+import { appName, getSettings, quoteBrand } from '@/lib/settings';
+import { normalizeStyle } from '@/lib/quote-style';
 import { isUuid } from '@/lib/validate';
 
 export const dynamic = 'force-dynamic';
@@ -17,22 +18,25 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   if (!isUuid(id)) return new Response('找不到', { status: 404 });
   const q = await db.one<any>('select * from quotations where id = $1', [id]);
   if (!q) return new Response('找不到', { status: 404 });
-  const v = await db.one<any>('select * from quotation_versions where quotation_id = $1 and version_no = $2', [id, Number(g.sp.v) || q.current_version]);
+  const v = await db.one<any>('select v.*, (select st.style from quotation_version_styles st where st.version_id = v.id) as style from quotation_versions v where v.quotation_id = $1 and v.version_no = $2', [id, Number(g.sp.v) || q.current_version]);
   if (!v) return new Response('找不到', { status: 404 });
   const internal = g.sp.mode === 'internal' && canViewCost(g.user);
   const settings = await getSettings();
+  const style = normalizeStyle(v.style, settings.quotation.style);
+  const brand = quoteBrand(settings);
   const cur = v.currency;
   const freight = v.pricing_method === 'fixed' ? D(v.unit_price) : D(v.unit_price).mul(D(v.charge_qty));
   const cargo = (v.cargo_snapshot ?? []) as any[];
   const meta = [
+    ...(brand.company_line ? [brand.company_line.replace(/\n+/g, '　')] : []),
     `報價單號：${q.quotation_no}${v.version_no > 1 ? ` (v${v.version_no})` : ''}　報價日期：${v.quote_date}${v.valid_until ? `　有效期限：${v.valid_until}` : ''}`,
     `客戶：${v.customer_name}${v.customer_contact ? `（${v.customer_contact}）` : ''}　品名：${v.product_name}`,
     `${DIRECTIONS[v.direction]}・${v.transport_mode}　${v.origin ?? '—'} → ${v.destination ?? '—'}`,
   ];
   const sheets: SheetSpec[] = [
     {
-      name: '報價單',
-      title: `${appName(settings)} 報價單${internal ? '（內部版本）' : ''}`,
+      name: style.title,
+      title: `${appName(settings)} ${style.title}${internal ? '（內部版本）' : ''}`,
       meta,
       columns: [
         { header: '項目', key: 'item', width: 28 }, { header: '說明', key: 'desc', width: 34 },
@@ -57,8 +61,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       rows: cargo,
     },
   ];
-  if (v.terms || v.customer_notes) {
-    sheets[0].meta!.push(...[v.terms && `條款：${v.terms}`, v.customer_notes && `備註：${v.customer_notes}`].filter(Boolean) as string[]);
+  const terms = style.show_terms ? v.terms : null;
+  const bank = style.show_bank ? brand.bank_info : '';
+  if (terms || v.customer_notes || bank) {
+    sheets[0].meta!.push(...[terms && `條款：${terms}`, v.customer_notes && `備註：${v.customer_notes}`, bank && `匯款資訊：${bank}`].filter(Boolean) as string[]);
   }
   if (internal) {
     const costs = (v.cost_snapshot ?? []) as any[];

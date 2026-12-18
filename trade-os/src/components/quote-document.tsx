@@ -1,21 +1,30 @@
 import { DIRECTIONS, PRICING_METHODS, PRICING_UNITS } from '@/lib/constants';
 import { dims, fmtCbm, fmtKg, fmtMoney, fmtNum, fmtPct } from '@/lib/format';
 import { D } from '@/lib/calc';
+import { DEFAULT_QUOTE_STYLE, QUOTE_TITLES, colorHex, normalizeStyle, type QuoteBrand, type QuoteStyle } from '@/lib/quote-style';
 
 /**
  * 報價單文件。mode="customer" 只顯示客戶應看到的資訊（不含廠商名稱、成本、毛利）；
  * mode="internal" 另外顯示各家廠商成本、採用廠商、毛利與內部備註。
+ * style：標題、主色、要顯示哪些區塊；brand：抬頭下方的公司資訊與匯款資訊。
+ * hints=true 時（填寫畫面的預覽），沒填的匯款資訊會提示去哪裡填；列印時不會出現。
  */
-export function QuoteDocument({ q, v, company, mode }: { q: any; v: any; company: string; mode: 'customer' | 'internal' }) {
+export function QuoteDocument({ q, v, company, mode, style: styleProp, brand, hints }: {
+  q: any; v: any; company: string; mode: 'customer' | 'internal'; style?: QuoteStyle; brand?: QuoteBrand; hints?: boolean;
+}) {
   const cur = v.currency;
   const cargo = (v.cargo_snapshot ?? []) as any[];
   const freight = v.pricing_method === 'fixed' ? D(v.unit_price) : D(v.unit_price).mul(D(v.charge_qty));
+  const style = styleProp ?? normalizeStyle(v.style, DEFAULT_QUOTE_STYLE);
+  const hex = colorHex(style);
+  const head = { backgroundColor: `${hex}14` };
   return (
     <div className="bg-white text-[13px] leading-relaxed text-slate-800">
-      <div className="flex items-start justify-between border-b-2 border-navy-900 pb-3">
+      <div className="flex items-start justify-between border-b-2 pb-3" style={{ borderColor: hex }}>
         <div>
-          <div className="text-lg font-bold text-navy-900">{company}</div>
-          <div className="text-xs text-slate-500">{mode === 'internal' ? '報價單（內部版本，請勿提供給客戶）' : '報價單 QUOTATION'}</div>
+          <div className="text-lg font-bold" style={{ color: hex }}>{company}</div>
+          {brand?.company_line && <div className="whitespace-pre-line text-[11px] text-slate-500">{brand.company_line}</div>}
+          <div className="mt-0.5 text-xs text-slate-500">{mode === 'internal' ? `${style.title}（內部版本，請勿提供給客戶）` : `${style.title} ${QUOTE_TITLES[style.title] ?? ''}`}</div>
         </div>
         <div className="text-right text-xs">
           <div className="text-base font-bold">{q.quotation_no}{v.version_no > 1 ? ` (v${v.version_no})` : ''}</div>
@@ -30,9 +39,9 @@ export function QuoteDocument({ q, v, company, mode }: { q: any; v: any; company
         <div><span className="text-slate-500">進出口／運輸：</span>{DIRECTIONS[v.direction]}・{v.transport_mode}</div>
         <div className="col-span-2"><span className="text-slate-500">起運地 → 目的地：</span>{v.origin ?? '—'} → {v.destination ?? '—'}</div>
       </div>
-      <table className="w-full border-collapse text-xs">
+      {style.show_cargo && <table className="w-full border-collapse text-xs">
         <thead>
-          <tr className="bg-slate-100">
+          <tr style={head}>
             <th className="border border-slate-300 px-2 py-1 text-left">貨物品名</th><th className="border border-slate-300 px-2 py-1">尺寸 (cm)</th>
             <th className="border border-slate-300 px-2 py-1 text-right">件數</th><th className="border border-slate-300 px-2 py-1 text-right">重量 KG</th>
             <th className="border border-slate-300 px-2 py-1 text-right">材積 CBM</th>
@@ -55,10 +64,10 @@ export function QuoteDocument({ q, v, company, mode }: { q: any; v: any; company
             <td className="border border-slate-300 px-2 py-1 text-right">{fmtCbm(v.total_cbm)}</td>
           </tr>
         </tbody>
-      </table>
-      <table className="mt-3 w-full border-collapse text-xs">
+      </table>}
+      <table className={style.show_cargo ? 'mt-3 w-full border-collapse text-xs' : 'w-full border-collapse text-xs'}>
         <thead>
-          <tr className="bg-slate-100">
+          <tr style={head}>
             <th className="border border-slate-300 px-2 py-1 text-left">費用項目</th><th className="border border-slate-300 px-2 py-1">計費方式</th>
             <th className="border border-slate-300 px-2 py-1 text-right">數量</th><th className="border border-slate-300 px-2 py-1 text-right">單價</th>
             <th className="border border-slate-300 px-2 py-1 text-right">金額 ({cur})</th>
@@ -86,14 +95,17 @@ export function QuoteDocument({ q, v, company, mode }: { q: any; v: any; company
           )}
           <tr className="bg-slate-50 text-sm font-bold">
             <td className="border border-slate-300 px-2 py-1.5" colSpan={4}>報價總金額</td>
-            <td className="border border-slate-300 px-2 py-1.5 text-right">{fmtMoney(v.total_amount, cur, 2)}</td>
+            <td className="border border-slate-300 px-2 py-1.5 text-right" style={{ color: hex }}>{fmtMoney(v.total_amount, cur, 2)}</td>
           </tr>
         </tbody>
       </table>
-      {v.terms && <div className="mt-3"><div className="font-semibold">報價條款</div><div className="whitespace-pre-line text-xs">{v.terms}</div></div>}
+      {style.show_terms && v.terms && <div className="mt-3"><div className="font-semibold">報價條款</div><div className="whitespace-pre-line text-xs">{v.terms}</div></div>}
       {v.customer_notes && <div className="mt-2"><div className="font-semibold">備註</div><div className="whitespace-pre-line text-xs">{v.customer_notes}</div></div>}
+      {style.show_bank && (brand?.bank_info
+        ? <div className="mt-3 rounded border border-slate-200 p-2"><div className="font-semibold">匯款資訊</div><div className="whitespace-pre-line text-xs">{brand.bank_info}</div></div>
+        : hints && <div className="mt-3 rounded border border-dashed border-slate-300 p-2 text-xs text-slate-400">匯款資訊還沒填：到「系統設定 → 一般設定 → 報價預設值」填一次，之後每張都會帶入（沒填就不會印出來）</div>)}
 
-      {mode === 'customer' && (
+      {mode === 'customer' && style.show_signature && (
         <div className="mt-10 grid grid-cols-[2fr_1fr] gap-8 text-xs text-slate-500">
           <div className="border-t border-slate-400 pt-1">客戶確認簽章</div>
           <div className="border-t border-slate-400 pt-1">日期</div>

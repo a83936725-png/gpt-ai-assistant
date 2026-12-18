@@ -1,5 +1,6 @@
 import 'server-only';
 import { db, type Db } from './db';
+import { DEFAULT_QUOTE_STYLE, normalizeStyle, type QuoteBrand, type QuoteStyle } from './quote-style';
 
 export interface Settings {
   company: { name: string | null };
@@ -12,7 +13,7 @@ export interface Settings {
     confirmed: boolean;
   };
   numbering: { inquiry: string; quotation: string; order: string; receivable: string; settlement: string };
-  quotation: { validity_days: number; default_terms: string };
+  quotation: { validity_days: number; default_terms: string; company_line: string; bank_info: string; style: QuoteStyle };
   transport_modes: string[];
   default_rates: { CNY: string | null; USD: string | null };
   security: { max_failed: number; lock_minutes: number; session_days: number };
@@ -23,7 +24,7 @@ export const DEFAULTS: Settings = {
   notify: { emails: [], app_url: null },
   settlement: { reminder_day: 25, cutoff_day: null, basis: 'ship_date', include_prior_unsettled: true, confirmed: false },
   numbering: { inquiry: 'INQ', quotation: 'QT', order: 'ORD', receivable: 'AR', settlement: 'ST' },
-  quotation: { validity_days: 7, default_terms: '' },
+  quotation: { validity_days: 7, default_terms: '', company_line: '', bank_info: '', style: DEFAULT_QUOTE_STYLE },
   transport_modes: ['海運', '快遞'],
   default_rates: { CNY: null, USD: null },
   security: { max_failed: 5, lock_minutes: 15, session_days: 14 },
@@ -37,7 +38,13 @@ export async function getSettings(t: Db = db): Promise<Settings> {
       out[r.key] = Array.isArray(DEFAULTS[r.key as keyof Settings]) ? r.value : { ...out[r.key], ...r.value };
     }
   }
+  out.quotation.style = normalizeStyle(out.quotation.style);
   return out as Settings;
+}
+
+/** 報價單抬頭的公司資訊與匯款資訊 */
+export function quoteBrand(s: Settings): QuoteBrand {
+  return { company_line: s.quotation.company_line ?? '', bank_info: s.quotation.bank_info ?? '' };
 }
 
 export async function setSetting<K extends keyof Settings>(t: Db, key: K, value: Settings[K], userId?: string) {

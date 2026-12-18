@@ -232,12 +232,8 @@
     };
   }
 
-  /* ---------- 示範佈置照（畫出來的示意圖，不是真的照片） ---------- */
-  const PALETTES = [
-    ['#FCE8E1', '#E8735A', '#F6C3B5', '#FFFFFF', '#E5B04B'], ['#E6F1EF', '#1F5F5B', '#8CC2B8', '#FFFFFF', '#E5B04B'],
-    ['#F7E9F1', '#B5568A', '#E8B4CF', '#FFFFFF', '#C9A7E0'], ['#FFF4DC', '#E5B04B', '#F3D58B', '#FFFFFF', '#E8735A'],
-    ['#EAF0FB', '#2E7DBF', '#A9C8EE', '#FFFFFF', '#F2C14E'],
-  ];
+  /* ---------- 示範佈置照：畫出來的示意圖（畫法在 core.js 的 demoArt，作品集線上版也用） ---------- */
+  const demoPhoto = (seed, label) => EOS.demoArt(seed, label);
   // 示範用的滿意度回覆
   const DEMO_SURVEY = [
     {
@@ -253,25 +249,6 @@
       overall: 3, decor: 4, flow: 3, service: 3, value: 3, nps: 6, like: '氣球拱門很好看。', better: '流程比預期晚了 20 分鐘開始，小朋友等太久。', share: '否', photo: '', next: [], nextWhen: '',
     },
   ];
-  function demoPhoto(seed, label) {
-    const p = PALETTES[seed % PALETTES.length];
-    let r = seed * 9301 + 49297;
-    const rnd = () => { r = (r * 9301 + 49297) % 233280; return r / 233280; };
-    const balloons = [];
-    for (let i = 0; i < 34; i += 1) {
-      const a = Math.PI * (i / 33);
-      const rad = 210 + rnd() * 26;
-      const x = 400 - Math.cos(a) * rad; const y = 330 - Math.sin(a) * rad;
-      const col = [p[1], p[2], p[3], p[4]][Math.floor(rnd() * 4)];
-      balloons.push(`<circle cx="${x.toFixed(0)}" cy="${y.toFixed(0)}" r="${(16 + rnd() * 12).toFixed(0)}" fill="${col}" stroke="rgba(0,0,0,.06)"/>`);
-    }
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600"><rect width="800" height="600" fill="${p[0]}"/>`
-      + `<rect x="0" y="460" width="800" height="140" fill="${p[2]}" opacity=".45"/><rect x="230" y="190" width="340" height="230" rx="14" fill="${p[3]}" stroke="${p[1]}" stroke-width="4"/>`
-      + `${balloons.join('')}<rect x="250" y="400" width="300" height="70" rx="8" fill="${p[1]}"/><circle cx="330" cy="385" r="18" fill="${p[4]}"/><rect x="390" y="360" width="60" height="40" rx="6" fill="${p[3]}" stroke="${p[1]}" stroke-width="3"/>`
-      + `<text x="400" y="300" font-size="40" text-anchor="middle" fill="${p[1]}" font-family="sans-serif" font-weight="700">${label}</text>`
-      + '<text x="400" y="580" font-size="18" text-anchor="middle" fill="#777" font-family="sans-serif">示範佈置示意圖</text></svg>';
-    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-  }
 
   /* ---------- 示範資料（每一筆都有 demo: true） ---------- */
   function demoData(now = Date.now()) {

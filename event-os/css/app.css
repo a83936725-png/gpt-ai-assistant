@@ -719,3 +719,23 @@ fieldset.vr-one legend { padding: 0 6px; }
 @media (max-width: 1100px) { .deal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .deal-grid { grid-template-columns: 1fr; } }
 .vhead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 4px 0 0; }
+
+/* 作品集：底部固定的列、挑照片的捷徑、傳連結前的預覽 */
+.folio-dock { position: sticky; bottom: 0; z-index: 6; display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; margin: 18px -4px 0; padding: 12px 14px calc(12px + env(safe-area-inset-bottom)); background: rgba(255, 254, 251, .97); border-top: 1px solid var(--line); box-shadow: 0 -6px 18px rgba(40, 30, 20, .07); }
+.folio-dock span { margin-right: auto; font-size: 14px; }
+.folio-dock span b { font-size: 18px; }
+.qp { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.qp small { opacity: .7; margin-left: 4px; }
+.folio-sum { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; min-width: 0; max-width: 100%; padding: 12px; margin: 0 0 12px; border: 1px solid var(--line); background: var(--tint); border-radius: 3px; }
+.folio-sum .thumbs { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-width: 0; }
+.folio-sum .thumbs img { width: 56px; height: 42px; object-fit: cover; border-radius: 2px; background: var(--card); }
+.folio-sum .thumbs span { font-size: 12px; color: var(--muted); padding-left: 4px; white-space: nowrap; }
+.folio-sum .meta { display: flex; flex-direction: column; gap: 2px; min-width: 160px; }
+.folio-sum .meta small { color: var(--muted); }
+@media (max-width: 720px) {
+  .folio-dock { margin: 18px -14px 0; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); gap: 8px; }
+  .folio-dock span { flex-basis: 100%; }
+  .folio-dock .btn, .folio-dock button { flex: 1; text-align: center; }
+  .folio-sum .thumbs img { width: 40px; height: 30px; }
+}
+@media print { .folio-dock { display: none; } }

@@ -11,8 +11,11 @@ import {
   autoThreshold, decodeAudio, envelope, findSilences, SILENCE_LEVELS, speechPhrases,
 } from './silence.js';
 import {
-  captionStatus, encodeWav, slice, transcribe,
+  captionStatus, cleanCaption, encodeWav, slice, to16k, transcribe,
 } from './captions.js';
+import {
+  browserWhisperSupported, likelyDevice, loadWhisper, MODEL_MB, whisperDownloaded, whisperTranscribe,
+} from './whisper.js';
 import { makeSample } from './sample.js';
 import { counts, FEATURES, STATUS_NAME } from './features.js';
 
@@ -205,63 +208,104 @@ async function removeSilence(level) {
   } finally { setBusy(null); }
 }
 
+const MB = (n) => `${Math.round(n / 1048576)} MB`;
+
+/** 自動字幕：網站有辨識服務（例如 Groq）就送伺服器，沒有或失敗就在瀏覽器裡辨識 */
 async function autoCaptions() {
+  if (inClaude) return { ok: false, msg: '自動字幕要在網站版用（這裡不能下載辨識模型），也可以用說的：「加字幕 …」' };
   const status = await captionStatus();
-  if (!status.transcribe) {
-    return {
-      ok: false,
-      msg: inClaude || status.offline ? '自動字幕要在網站版用（這裡連不到辨識伺服器），也可以用說的：「加字幕 …」' : '網站還沒開通自動字幕（管理者設定 VOICE_CUT_TRANSCRIBE=true），可以先用說的：「加字幕 …」',
-    };
-  }
+  let useServer = !!status.transcribe;
   let pass = '';
-  if (status.passcode) {
+  if (useServer && status.passcode) {
     try { pass = localStorage.getItem('voiceCutPass') || ''; } catch (e) { pass = ''; }
-    if (!pass) {
-      pass = window.prompt('自動字幕的通行碼（問網站管理者）') || '';
-      if (!pass) return { ok: false, msg: '沒有通行碼，不能用自動字幕' };
+    if (!pass) pass = window.prompt('自動字幕的通行碼（問網站管理者；按取消就改用瀏覽器辨識，比較慢）') || '';
+    if (!pass) useServer = false;
+  }
+  if (!useServer) {
+    if (!browserWhisperSupported()) return { ok: false, msg: '這個瀏覽器不能自己辨識字幕，可以用說的：「加字幕 …」' };
+    if (!whisperDownloaded()) {
+      const mb = MODEL_MB[likelyDevice()];
+      // eslint-disable-next-line no-alert
+      const go = window.confirm(`第一次用自動字幕，要下載約 ${mb} MB 的辨識模型（之後會存在瀏覽器裡，不用再下載）。\n辨識在你的電腦上做，免費，聲音不會上傳。要繼續嗎？`);
+      if (!go) return { ok: false, msg: '沒有下載辨識模型。也可以用說的：「加字幕 …」' };
     }
   }
+
   const jobs = [];
   const segsNow = P.segments;
   for (const src of usedVideos()) {
     setBusy('分析講話的段落…');
-    // eslint-disable-next-line no-await-in-loop
     const wave = await analyze(src);
-    if (wave.silent || !src.pcm) continue; // eslint-disable-line no-continue
+    if (wave.silent || !src.pcm) continue;
     speechPhrases(wave.db, wave.step, { threshold: autoThreshold(wave.db) }).forEach(([a, b]) => {
       if (TL.outputPieces(segsNow, src.id, a, b).length) jobs.push({ src, a, b });
     });
   }
   if (!jobs.length) { setBusy(null); return { ok: false, msg: '沒聽到有人講話' }; }
+
+  const total = jobs.length;
   const made = [];
   let done = 0;
   let fail = null;
-  const worker = async () => {
-    while (jobs.length && !fail) {
-      const j = jobs.shift();
+  let switched = null;
+  const pcmOf = (j) => slice(j.src.pcm.channels, j.src.pcm.rate, j.a, j.b);
+  const add = (j, text) => {
+    const t = cleanCaption(text);
+    if (t) made.push({ id: TL.newId('o'), kind: 'text', src: j.src.id, from: j.a, to: j.b, text: t });
+  };
+  const step = (label) => { done += 1; setBusy(`${label} ${done}／${total}`, done / total); };
+
+  if (useServer) {
+    const serverWorker = async () => {
+      while (jobs.length && useServer && !fail) {
+        const j = jobs.shift();
+        try {
+          add(j, await transcribe(encodeWav(pcmOf(j), j.src.pcm.rate), pass));
+          step('辨識字幕');
+        } catch (err) {
+          if (err.status === 401) {
+            try { localStorage.removeItem('voiceCutPass'); } catch (e) { /* */ }
+            fail = err;
+          } else {
+            jobs.unshift(j); // 伺服器不行（額度用完、連不上），剩下的改在瀏覽器裡辨識
+            if (useServer) { useServer = false; switched = err; }
+          }
+        }
+      }
+    };
+    setBusy('辨識字幕…', 0);
+    await Promise.all([serverWorker(), serverWorker()]);
+    if (pass && !fail) { try { localStorage.setItem('voiceCutPass', pass); } catch (e) { /* */ } }
+  }
+
+  let browserUsed = false;
+  if (jobs.length && !fail) {
+    if (!browserWhisperSupported()) {
+      fail = switched || new Error('這個瀏覽器不能自己辨識字幕');
+    } else {
+      browserUsed = true;
       try {
-        // eslint-disable-next-line no-await-in-loop
-        const text = await transcribe(encodeWav(slice(j.src.pcm.channels, j.src.pcm.rate, j.a, j.b), j.src.pcm.rate), pass);
-        if (text) {
-          made.push({
-            id: TL.newId('o'), kind: 'text', src: j.src.id, from: j.a, to: j.b, text: text.slice(0, 80),
-          });
+        setBusy(switched ? '網站的辨識服務沒回應，改在瀏覽器裡辨識…' : '準備辨識模型…', 0);
+        await loadWhisper((loaded, size) => setBusy(`下載辨識模型 ${MB(loaded)}／${MB(size)}（第一次才需要）`, size ? loaded / size : null));
+        setBusy(`在瀏覽器裡辨識字幕 ${done}／${total}`, done / total);
+        while (jobs.length) {
+          const j = jobs.shift();
+          add(j, await whisperTranscribe(to16k(pcmOf(j), j.src.pcm.rate)));
+          step('在瀏覽器裡辨識字幕');
         }
       } catch (err) {
-        if (err.status === 401) { try { localStorage.removeItem('voiceCutPass'); } catch (e) { /* */ } }
         fail = err;
       }
-      done += 1;
-      setBusy(`辨識字幕 ${done}／${done + jobs.length}`, done / (done + jobs.length));
     }
-  };
-  setBusy('辨識字幕…', 0);
-  await Promise.all([worker(), worker()]);
+  }
   setBusy(null);
-  if (pass) { try { localStorage.setItem('voiceCutPass', pass); } catch (e) { /* */ } }
   if (made.length) commit({ ...P, overlays: [...P.overlays, ...made] });
-  if (fail && !made.length) return { ok: false, msg: fail.message };
-  return { ok: true, msg: `加上 ${made.length} 句字幕${fail ? `（有些沒辨識到：${fail.message}）` : ''}。說「字幕改成 …」可以改目前這句` };
+  if (!made.length) {
+    if (fail) return { ok: false, msg: fail.message };
+    return { ok: false, msg: '辨識不出講話的內容' };
+  }
+  const how = browserUsed ? '（在瀏覽器裡辨識）' : '';
+  return { ok: true, msg: `加上 ${made.length} 句字幕${how}${fail ? `（有些沒辨識到：${fail.message}）` : ''}。說「字幕改成 …」可以改目前這句` };
 }
 
 // ---------- 匯出 ----------

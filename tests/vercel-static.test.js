@@ -12,10 +12,10 @@ import {
 const vercel = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'vercel.json'), 'utf8'));
 
 describe('只公開網頁 App 本身（scripts/vercel-static.js）', () => {
-  test('Vercel 只發佈 out-static，裡面只有三個 App', () => {
+  test('Vercel 只發佈 out-static，裡面只有網頁 App', () => {
     expect(vercel.buildCommand).toBe('node scripts/vercel-static.js');
     expect(vercel.outputDirectory).toBe(OUT);
-    expect(APPS).toEqual(['event-os', 'mom-app', 'restaurant-os']);
+    expect(APPS).toEqual(['event-os', 'mom-app', 'restaurant-os', 'voice-cut']);
     // 其他網址還是交給伺服器
     expect(vercel.rewrites).toEqual([{ source: '/(.*)', destination: '/api' }]);
   });
@@ -43,14 +43,17 @@ describe('只公開網頁 App 本身（scripts/vercel-static.js）', () => {
       root = fs.mkdtempSync(path.join(os.tmpdir(), 'vstatic-'));
       ['event-os/index.html', 'event-os/js/core.js', 'event-os/guide/index.html', 'event-os/guide/wa.css', 'event-os/README.md', 'event-os/tests/api.test.js', 'event-os/.eslintrc.cjs', 'event-os/tools/screens.cjs',
         'mom-app/index.html', 'mom-app/docs/FLOW.md', 'restaurant-os/js/app.1a2b.js', 'restaurant-os/anim/scene.py',
+        'voice-cut/index.html', 'voice-cut/js/parse.js', 'voice-cut/tests/parse.test.js',
         'event-api/index.js', 'config/index.js', 'docs/x.md', 'knowledge/運送.md', 'package.json'].forEach((f) => put(f));
       put(`${OUT}/old-leftover.txt`);
     });
     afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
 
     test('只留下 App 的網頁檔，伺服器程式和文件都不會出現', () => {
-      expect(build(root)).toEqual({ 'event-os': 3, 'mom-app': 1, 'restaurant-os': 1 });
-      expect(list(path.join(root, OUT))).toEqual(['event-os/guide/wa.css', 'event-os/index.html', 'event-os/js/core.js', 'mom-app/index.html', 'restaurant-os/js/app.1a2b.js']);
+      expect(build(root)).toEqual({
+        'event-os': 3, 'mom-app': 1, 'restaurant-os': 1, 'voice-cut': 2,
+      });
+      expect(list(path.join(root, OUT))).toEqual(['event-os/guide/wa.css', 'event-os/index.html', 'event-os/js/core.js', 'mom-app/index.html', 'restaurant-os/js/app.1a2b.js', 'voice-cut/index.html', 'voice-cut/js/parse.js']);
     });
   });
 });

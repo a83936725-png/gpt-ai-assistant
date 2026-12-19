@@ -760,3 +760,13 @@ fieldset.vr-one legend { padding: 0 6px; }
   .folio-sum .thumbs img { width: 40px; height: 30px; }
 }
 @media print { .folio-dock { display: none; } }
+
+/* ---------- 手機：輸入框字至少 16px，iPhone 點進去才不會自動放大畫面 ---------- */
+@media (max-width: 820px), (pointer: coarse) {
+  input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]), select, textarea { font-size: 16px !important; }
+}
+/* 手機：編輯表格的文字欄不要被擠扁（名稱一兩個字就換行），表格改成可以左右滑 */
+@media (max-width: 820px) {
+  .tbl.edit input[type=text], .tbl.edit input[type=tel], .tbl.edit input[type=email] { min-width: 8em; }
+  .tbl.edit td:first-child { min-width: 8em; }
+}

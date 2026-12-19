@@ -181,6 +181,11 @@
     if (UI.after) { const f = UI.after; UI.after = null; f(); }
   };
   UI.acts.nav = () => document.body.classList.toggle('nav-open');
+  // 手機抽屜：點選單裡的連結（包含現在這一頁）或點旁邊的暗處，都會收起來
+  document.addEventListener('click', (e) => {
+    if (!document.body.classList.contains('nav-open')) return;
+    if (e.target.closest('#nav a') || !e.target.closest('#nav, #top .burger')) document.body.classList.remove('nav-open');
+  });
   UI.acts.logout = async () => { UI.draft = null; await S.logout(); location.hash = '#/'; UI.render(); };
   UI.acts.unpreview = () => { S.preview(''); };
 

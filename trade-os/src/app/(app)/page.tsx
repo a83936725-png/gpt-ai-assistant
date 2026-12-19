@@ -12,6 +12,7 @@ import { db } from '@/lib/db';
 import { cheapestOf, money, perKg, quickCounts } from '@/lib/quick-cost';
 import { demoSummary } from '@/lib/queries/demo';
 import { ensureAutoDemo } from '@/lib/domain/demo';
+import { runPendingRecalc } from '@/lib/domain/recalc';
 import { Alert, Card, CardHeader, Empty, LinkButton, PageHeader, Stat, cn } from '@/components/ui';
 import { InstallTip } from '@/components/install-tip';
 import { EventChip, NewEventButton } from '@/components/calendar-client';
@@ -71,6 +72,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const user = await requireUser();
   // 正式網站第一次由管理者打開時，自動放一次示範資料（清除後不會再放）
   await ensureAutoDemo(user);
+  // 系統更新改了計費規則（例如海快照海運算）時，還沒報價、沒成交的價格依新的計費重量重算一次
+  await runPendingRecalc(user);
   const cost = canViewCost(user);
   const sp = await searchParams;
   const t = today();

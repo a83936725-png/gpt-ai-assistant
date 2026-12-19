@@ -186,7 +186,10 @@ try {
   ok((await cell('塑膠外殼', SELL).innerText()).replace(/\s+/g, ' ') === 'NT$900 整筆', '賣價也可以選「整筆」');
   await addRow({
     customer: '大成五金', product: '電子零件', pickup: '今天', kg: '120', cbm: '0.08', dir: '進口', mode: '海快', fan: ['900', null, null, '整筆'], xiao: ['6'], eta: '+3 天', sell: '10',
-    check: async (f) => ok((await f.innerText()).includes('「海快」沒有計費規則，用實重'), '海快還沒設計費規則 → 用實重，畫面上直接講'),
+    check: async (f) => {
+      const t = await f.innerText();
+      ok(t.includes('依「海快預設（待確認）」') && t.includes('計費重量 120 kg'), '海快照海運的算法（1 CBM＝1000 kg）：0.08 CBM 折 80 kg，比實重 120 kg 小 → 用 120 kg');
+    },
   });
   const t4 = await rowOf('電子零件').innerText();
   ok(t4.includes('海快') && t4.includes('NT$900') && t4.includes('整筆') && t4.includes('NT$6/kg') && t4.includes('≈ NT$720'), '一家報整筆、一家報每公斤也能並排');
@@ -570,6 +573,35 @@ try {
   const nrow = psql("select status || '|' || subject || '|' || item_count from notifications where rule_type = 'quote_missing'");
   ok(nrow.startsWith('skipped|') && nrow.includes('還有 1 筆貨等廠商回價') && nrow.endsWith('|1'), `每天的提醒信多一封「還有 1 筆貨等廠商回價」（本機沒設寄信，所以記成未寄出）：${nrow}`);
 
+  console.log('14. 計費規則改了：還沒報價、沒成交的「每公斤」價格自動重算');
+  const xiaoNow = () => psql(`select charge_qty::numeric(10,0) || ' ' || estimated_total || ' ' || coalesce(notes, '') from supplier_quotes where inquiry_id = '${elecId}' and supplier_id = '${xiaoId}' and superseded_at is null and deleted_at is null`);
+  const sellNow = () => psql(`select sell_price from inquiries where id = '${elecId}'`);
+  // 模擬系統更新改了計費規則：材積直接改成 0.3 CBM（照海運算 0.3 × 1000 = 300 kg，比實重 150 kg 大），價格還是 150 kg 算的
+  psql(`update inquiries set bulk_cbm = 0.3 where id = '${elecId}'`);
+  psql(`insert into system_settings (key, value) values ('rules_recalc', '{"modes":["海快"],"reason":"測試：海快照海運算"}') on conflict (key) do update set value = excluded.value`);
+  await page.goto(`${BASE}/quick`);
+  await rowOf('電子零件').waitFor();
+  ok(xiaoNow() === '300 1800.00 測試：海快照海運算，依新的計費重量重算', `系統更新改了規則 → 打開報價表時重算：小小 6 × 300 kg = 1,800，另存新版本（${xiaoNow()}）`);
+  ok(sellNow() === '3000.00', '賣價 10 × 300 kg = 3,000 一起重算');
+  ok(psql("select count(*) from system_settings where key = 'rules_recalc'") === '0' && psql("select count(*) from audit_logs where summary like '測試：海快照海運算：重算%'") === '1', '只重算一次，操作紀錄有寫');
+  const t14 = await rowOf('電子零件').innerText();
+  ok(t14.includes('≈ NT$1,800') && t14.includes('≈ NT$3,000'), '表上的約合金額跟著更新');
+  await page.goto(`${BASE}/settings/rules`);
+  const seaX = page.locator('tbody tr', { hasText: '海快預設' }).first();
+  const seaXText = await seaX.innerText();
+  ok(seaXText.includes('CBM × 1000') && seaXText.includes('照海運的算法') && seaXText.includes('待確認'), '計費規則多了「海快預設」：跟海運一樣 1 CBM＝1000 kg，跟海運一樣是待確認');
+  await shot('rules-sea-express');
+  const setFactor = async (v) => {
+    await btn(seaX, '編輯').click();
+    const dlg = page.getByRole('dialog');
+    await dlg.getByLabel('CBM 係數').fill(v);
+    await btn(dlg, '儲存').click();
+    await dlg.waitFor({ state: 'detached' });
+  };
+  await setFactor('600');
+  ok(xiaoNow().startsWith('180 1080.00') && sellNow() === '1800.00', `在計費規則把海快改成 1 CBM＝600 kg → 0.3 × 600 = 180 kg：小小 1,080、賣價 1,800 自動重算（${xiaoNow()}）`);
+  await setFactor('1000');
+  ok(xiaoNow().startsWith('300 1800.00') && sellNow() === '3000.00', '改回 1000 → 又回到 300 kg');
 
   ok(errors.length === 0, `沒有伺服器錯誤${errors.length ? `：${errors.join('；')}` : ''}`);
   console.log('\n全部通過');

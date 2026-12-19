@@ -177,8 +177,8 @@ try {
   await page.reload();
   await settle(page);
   const c2 = await card('布料').innerText();
-  ok(c2.includes('RMB 10/kg') && c2.includes('≈ NT$25,808') && c2.includes('回覆截圖') && c2.includes('出口') && c2.includes('海快'),
-    '卡片：RMB 10/kg 約合 NT$25,808（海快沒規則用實重 520 kg）、回覆截圖');
+  ok(c2.includes('RMB 10/kg') && c2.includes('≈ NT$47,645') && c2.includes('回覆截圖') && c2.includes('出口') && c2.includes('海快'),
+    '卡片：RMB 10/kg 約合 NT$47,645（海快照海運算：0.96 CBM 折 960 kg，比實重 520 kg 大）、回覆截圖');
 
   console.log('4. 點卡片修改');
   await card('五金零件').click();

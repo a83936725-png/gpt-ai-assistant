@@ -9,6 +9,7 @@ import {
   parse, z, reqText, optText, int, decimal, oneOf, optUuid,
 } from '@/lib/validate';
 import { changed } from '@/lib/diff';
+import { recalcOpenRows } from '@/lib/domain/recalc';
 
 // ───────────── 客戶 ─────────────
 const customerSchema = z.object({
@@ -137,6 +138,11 @@ const ruleSchema = z.object({
 });
 const RULE_COLS = Object.keys(ruleSchema.shape);
 
+/** 規則影響到的運輸方式；有一條是「所有運輸方式」（null）就全部重算 */
+function ruleModes(...modes: (string | null)[]): string[] | null {
+  return modes.some((m) => !m) ? null : [...new Set(modes as string[])];
+}
+
 export async function saveChargeRule(id: string | null, input: unknown) {
   return act(async () => {
     const user = await actionUser({ cost: true });
@@ -152,6 +158,7 @@ export async function saveChargeRule(id: string | null, input: unknown) {
           [...values, user.id],
         );
         await audit(t, user, { action: 'create', entity: 'charge_rule', id: row.id, summary: `新增計費規則 ${row.name}`, after: row });
+        await recalcOpenRows(t, user, ruleModes(row.transport_mode), `新增計費規則「${row.name}」`);
         return { id: row.id as string };
       }
       const before = await t.one<any>('select * from charge_rules where id = $1 and deleted_at is null for update', [id]);
@@ -163,6 +170,7 @@ export async function saveChargeRule(id: string | null, input: unknown) {
       );
       const c = changed(before, after, RULE_COLS);
       if (c) await audit(t, user, { action: 'update', entity: 'charge_rule', id, summary: `修改計費規則 ${after.name}`, ...c });
+      if (c) await recalcOpenRows(t, user, ruleModes(before.transport_mode, after.transport_mode), `計費規則「${after.name}」改了`);
       return { id };
     });
   });
@@ -198,6 +206,8 @@ export async function softDelete(entity: string, id: string) {
       if (meta.guard && await t.one(meta.guard, [id])) throw new UserError(GUARD_MSG[entity] || '這筆資料仍在使用中，不能刪除');
       await t.q(`update ${meta.table} set deleted_at = now() where id = $1`, [id]);
       await audit(t, user, { action: 'delete', entity, id, summary: `刪除${meta.label} ${row[meta.name] ?? ''}（可在系統設定的資源回收筒復原）`, before: row });
+      // 計費規則拿掉了：還沒報價、沒成交的價格改用剩下的規則重算
+      if (entity === 'charge_rule') await recalcOpenRows(t, user, ruleModes(row.transport_mode), `刪除計費規則「${row.name}」`);
     });
   });
 }
@@ -212,6 +222,7 @@ export async function restoreDeleted(entity: string, id: string) {
       if (!row) throw new UserError('找不到這筆已刪除的資料');
       await t.q(`update ${meta.table} set deleted_at = null where id = $1`, [id]);
       await audit(t, user, { action: 'restore', entity, id, summary: `復原${meta.label} ${row[meta.name] ?? ''}` });
+      if (entity === 'charge_rule') await recalcOpenRows(t, user, ruleModes(row.transport_mode), `復原計費規則「${row.name}」`);
     });
   });
 }

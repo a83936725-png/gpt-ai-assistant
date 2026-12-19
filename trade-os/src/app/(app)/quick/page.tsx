@@ -7,6 +7,7 @@ import { getSettings } from '@/lib/settings';
 import { quickPickLists, quickRules, quickSheet } from '@/lib/queries/quick';
 import { demoSummary } from '@/lib/queries/demo';
 import { ensureAutoDemo } from '@/lib/domain/demo';
+import { runPendingRecalc } from '@/lib/domain/recalc';
 import { DemoClearButton, DemoLoadButton } from '@/components/demo-client';
 import { PageHeader, btnClass } from '@/components/ui';
 import { QuickSheet, type QuickSupplier } from '@/components/quick-sheet';
@@ -17,6 +18,8 @@ export default async function QuickPage({ searchParams }: { searchParams: Promis
   const user = await requireUser();
   // 正式網站第一次由管理者打開時，自動放一次示範資料（清除後不會再放）
   await ensureAutoDemo(user);
+  // 系統更新改了計費規則（例如海快照海運算）時，還沒報價、沒成交的價格依新的計費重量重算一次
+  await runPendingRecalc(user);
   const sp = await searchParams;
   const showCost = canViewCost(user);
   const [suppliers, settings, picks, demo, anyRow] = await Promise.all([

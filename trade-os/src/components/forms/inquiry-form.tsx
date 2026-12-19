@@ -161,11 +161,11 @@ export function InquiryForm({ id, initial, customers, recentCustomers = [], tran
         <Card>
           <CardHeader title="貨物照片" sub="可一次選多張，手機可直接拍照；儲存詢價後自動上傳並永久保存" />
           <div className="flex flex-wrap items-center gap-3 p-4">
-            <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-md border border-dashed border-blue-300 bg-blue-50 px-3 text-sm text-blue-700 hover:bg-blue-100">
+            <label className="relative inline-flex h-9 cursor-pointer items-center gap-2 rounded-md border border-dashed border-blue-300 bg-blue-50 px-3 text-sm text-blue-700 hover:bg-blue-100">
               <Camera size={16} />拍照
               <input type="file" accept="image/*" capture="environment" className="sr-only" onChange={(e) => { const add = Array.from(e.target.files ?? []); setFiles((p) => [...p, ...add]); e.target.value = ''; }} />
             </label>
-            <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-md border border-dashed border-blue-300 bg-blue-50 px-3 text-sm text-blue-700 hover:bg-blue-100">
+            <label className="relative inline-flex h-9 cursor-pointer items-center gap-2 rounded-md border border-dashed border-blue-300 bg-blue-50 px-3 text-sm text-blue-700 hover:bg-blue-100">
               <Plus size={16} />選擇照片／檔案
               <input ref={fileRef} type="file" accept="image/*,application/pdf" multiple className="sr-only" onChange={(e) => { const add = Array.from(e.target.files ?? []); setFiles((p) => [...p, ...add]); e.target.value = ''; }} />
             </label>

@@ -914,7 +914,8 @@ function PasteFromLine({ onApply }: { onApply: (text: string, keepNote: boolean)
   );
 }
 
-const pickBtn = 'inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-dashed border-blue-300 bg-blue-50 px-2.5 text-xs font-medium text-blue-700 hover:bg-blue-100';
+// relative：裡面藏著的選檔欄位（sr-only＝absolute）以按鈕為準，不然在可左右捲動的表格裡會跑到表格外、把手機整頁撐寬
+const pickBtn = 'relative inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-dashed border-blue-300 bg-blue-50 px-2.5 text-xs font-medium text-blue-700 hover:bg-blue-100';
 
 /** 廠商回覆截圖：放在價格旁邊，對價格有疑問時點開就看得到 */
 function ReplyShots({ name, cost, files, setFiles, hasAmount }: {

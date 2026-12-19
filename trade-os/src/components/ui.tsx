@@ -63,7 +63,8 @@ export function Field({ label, hint, required, children, className }: { label: R
 }
 
 export function Card({ className, children, ...p }: ComponentProps<'div'>) {
-  return <div {...p} className={cn('rounded-lg border border-slate-200 bg-white shadow-sm', className)}>{children}</div>;
+  // min-w-0：放在格線／橫排裡時，裡面的寬表格在卡片內左右捲動，不會把整頁撐寬（手機上會整頁縮小）
+  return <div {...p} className={cn('min-w-0 rounded-lg border border-slate-200 bg-white shadow-sm', className)}>{children}</div>;
 }
 
 export function CardHeader({ title, actions, sub, className }: { title: ReactNode; actions?: ReactNode; sub?: ReactNode; className?: string }) {

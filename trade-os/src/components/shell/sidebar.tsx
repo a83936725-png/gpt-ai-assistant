@@ -211,16 +211,23 @@ function isTypingField(el: Element | null) {
 function TabBar({ path, onMenu, menuOpen }: { path: string; onMenu: () => void; menuOpen: boolean }) {
   const [typing, setTyping] = useState(false);
   useEffect(() => {
-    const sync = () => {
-      const on = isTypingField(document.activeElement);
+    let off: ReturnType<typeof setTimeout> | undefined;
+    const set = (on: boolean) => {
       setTyping(on);
       document.documentElement.classList.toggle('typing', on);
+    };
+    const sync = () => {
+      clearTimeout(off);
+      if (isTypingField(document.activeElement)) { set(true); return; }
+      // 離開輸入框時晚一點才讓快捷列回來：不然手指一按「儲存」，輸入框先失去焦點、快捷列跑回來把「儲存」往上推，這一下就按空了
+      off = setTimeout(() => { if (!isTypingField(document.activeElement)) set(false); }, 400);
     };
     // 換欄位時 focusout 會先觸發，等焦點落定再判斷，避免快捷列閃一下
     const later = () => setTimeout(sync, 0);
     document.addEventListener('focusin', sync);
     document.addEventListener('focusout', later);
     return () => {
+      clearTimeout(off);
       document.removeEventListener('focusin', sync);
       document.removeEventListener('focusout', later);
       document.documentElement.classList.remove('typing');

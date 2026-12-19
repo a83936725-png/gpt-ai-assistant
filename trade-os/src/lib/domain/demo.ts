@@ -3,6 +3,7 @@ import 'server-only';
  * 示範資料：幾筆範例（快速報價表的范范／小小價格、貨物照片）。
  * - 編號用「示範-01」開頭、客戶名稱加「（示範）」，一看就知道不是真的資料，也不會用掉正式的詢價編號
  * - 正式網站第一次由管理者打開首頁或快速報價表時，會自動放入一次（ensureAutoDemo）；清除後不會再自動放回
+ * - 舊版的示範資料（整筆價格、沒有尺寸）會自動換成新版一次（upgradeOldDemo）
  */
 import { db, tx, type Db } from '../db';
 import type { SessionUser } from '../auth';
@@ -11,9 +12,13 @@ import { addDays, currentMonth, monthStart, today } from '../dates';
 import { getSettings, type Settings } from '../settings';
 import { D } from '../calc';
 import { chargeableFor, writeSupplierQuote } from './costs';
-import { saveFile } from '../storage';
+import { removeStoredFiles, saveFile } from '../storage';
+import { UserError } from '../errors';
 import { DEMO_PHOTOS } from '../demo-photos';
 import { DEMO_CUSTOMER_PREFIX, DEMO_NO_PREFIX } from '../queries/demo';
+
+/** 要從檔案空間刪掉的照片 */
+type StoredRef = { storage: string; storage_path: string | null; thumb_path: string | null };
 
 const NOTE = '示範資料：看完可以在快速報價表上方按「清除示範資料」，一鍵清掉';
 
@@ -96,6 +101,49 @@ export async function seedDemo(t: Db, user: SessionUser, settings: Settings, lab
   return ROWS.length;
 }
 
+/**
+ * 清除示範資料（在交易裡）：只動示範資料；做過報價單的改放進資源回收筒；已經轉成交的不能清除。
+ * 回傳要從檔案空間刪掉的照片，交易完成後再用 removeStoredFiles 刪。
+ */
+export async function clearDemoRows(t: Db, user: SessionUser, label = '清除示範資料'): Promise<StoredRef[]> {
+  const inqs = await t.q<{ id: string; inquiry_no: string }>('select id, inquiry_no from inquiries where inquiry_no like $1 for update', [`${DEMO_NO_PREFIX}%`]);
+  if (!inqs.length) throw new UserError('目前沒有示範資料');
+  const ids = inqs.map((r) => r.id);
+  const orders = await t.q<{ order_no: string }>('select order_no from orders where inquiry_id = any($1)', [ids]);
+  if (orders.length) throw new UserError(`示範資料已經轉成交（${orders.map((o) => o.order_no).join('、')}），不能一鍵清除，請到成交案件處理`);
+  // 做過報價單的示範資料：報價單版本不能刪，改放進資源回收筒
+  const quoted = (await t.q<{ inquiry_id: string }>('select distinct inquiry_id from quotations where inquiry_id = any($1)', [ids])).map((r) => r.inquiry_id);
+  const hard = ids.filter((id) => !quoted.includes(id));
+  if (quoted.length) {
+    await t.q('update quotations set deleted_at = coalesce(deleted_at, now()) where inquiry_id = any($1)', [quoted]);
+    await t.q('update inquiries set deleted_at = coalesce(deleted_at, now()) where id = any($1)', [quoted]);
+  }
+  let removed: StoredRef[] = [];
+  if (hard.length) {
+    removed = await t.q<StoredRef>(
+      `delete from cargo_attachments where inquiry_id = any($1) or supplier_quote_id in (select id from supplier_quotes where inquiry_id = any($1))
+       returning storage, storage_path, thumb_path`,
+      [hard],
+    );
+    await t.q('delete from supplier_quotes where inquiry_id = any($1)', [hard]);
+    await t.q('delete from inquiries where id = any($1)', [hard]); // 貨物明細會一起刪除
+  }
+  // 沒有其他資料用到的示範客戶一併刪除
+  await t.q(
+    `delete from customers c where c.name like $1
+       and not exists (select 1 from inquiries i where i.customer_id = c.id)
+       and not exists (select 1 from quotations q where q.customer_id = c.id)
+       and not exists (select 1 from orders o where o.customer_id = c.id)
+       and not exists (select 1 from receivables r where r.customer_id = c.id)`,
+    [`${DEMO_CUSTOMER_PREFIX}%`],
+  );
+  await audit(t, user, {
+    action: 'delete', entity: 'demo',
+    summary: `${label}：${hard.length} 筆刪除${quoted.length ? `、${quoted.length} 筆做過報價單的移到資源回收筒` : ''}`,
+  });
+  return removed;
+}
+
 const AUTO_KEY = 'demo_autoseed';
 const MAX_TRIES = 3;
 
@@ -116,6 +164,7 @@ function settled(v: { done_at?: string; tries?: number } | null | undefined) {
  */
 export async function ensureAutoDemo(user: SessionUser) {
   if (user.role !== 'admin' || !autoSeedEnabled()) return;
+  await upgradeOldDemo(user);
   try {
     const flag = await db.one<{ value: any }>('select value from system_settings where key = $1', [AUTO_KEY]);
     if (settled(flag?.value)) return;
@@ -141,6 +190,56 @@ export async function ensureAutoDemo(user: SessionUser) {
            value = jsonb_build_object('tries', coalesce((system_settings.value->>'tries')::int, 0) + 1, 'error', excluded.value->>'error'),
            updated_at = now(), updated_by = excluded.updated_by`,
         [AUTO_KEY, JSON.stringify({ tries: 1, error: String((err as Error)?.message ?? err).slice(0, 200) }), user.id],
+      );
+    } catch { /* 記錄失敗也不影響頁面 */ }
+  }
+}
+
+const FORMAT_KEY = 'demo_format';
+/** 2：每公斤價格、長寬高尺寸、海運／海快 */
+const FORMAT = 2;
+
+/**
+ * 舊版示範資料（整筆價格、沒有尺寸）自動換成新版，只換一次（記在系統設定 demo_format）。
+ * 示範資料已經做過報價單或轉成交時不動（請到系統設定自己清除、再放入）；出錯不影響頁面，最多試 3 次。
+ */
+async function upgradeOldDemo(user: SessionUser) {
+  try {
+    const flag = await db.one<{ value: any }>('select value from system_settings where key = $1', [FORMAT_KEY]);
+    if (Number(flag?.value?.version) >= FORMAT || (flag?.value?.tries ?? 0) >= MAX_TRIES) return;
+    const files = await tx(async (t) => {
+      await t.q('select pg_advisory_xact_lock(hashtext($1))', [FORMAT_KEY]);
+      const again = await t.one<{ value: any }>('select value from system_settings where key = $1', [FORMAT_KEY]);
+      if (Number(again?.value?.version) >= FORMAT) return [];
+      const prefix = `${DEMO_NO_PREFIX}%`;
+      const old = await t.one(
+        `select 1 from inquiries where inquiry_no like $1 and deleted_at is null and sell_pricing = 'fixed' limit 1`, [prefix]);
+      const used = await t.one(
+        `select 1 from inquiries i where i.inquiry_no like $1
+           and (exists (select 1 from quotations q where q.inquiry_id = i.id) or exists (select 1 from orders o where o.inquiry_id = i.id)) limit 1`, [prefix]);
+      let removed: StoredRef[] = [];
+      let count = 0;
+      if (old && !used) {
+        removed = await clearDemoRows(t, user, '舊版示範資料換成新版（每公斤價格、尺寸）');
+        count = await seedDemo(t, user, await getSettings(t), '放入新版示範資料');
+      }
+      await t.q(
+        `insert into system_settings (key, value, updated_at, updated_by) values ($1, $2, now(), $3)
+         on conflict (key) do update set value = excluded.value, updated_at = now(), updated_by = excluded.updated_by`,
+        [FORMAT_KEY, JSON.stringify({ version: FORMAT, at: new Date().toISOString(), replaced: count, skipped: old && used ? '示範資料做過報價單或成交，沒有自動換' : undefined }), user.id],
+      );
+      return removed;
+    });
+    if (files.length) await removeStoredFiles(files);
+  } catch (err) {
+    console.error('[demo] 示範資料換新版失敗', err);
+    try {
+      await db.q(
+        `insert into system_settings (key, value, updated_at, updated_by) values ($1, $2, now(), $3)
+         on conflict (key) do update set
+           value = jsonb_build_object('tries', coalesce((system_settings.value->>'tries')::int, 0) + 1, 'error', excluded.value->>'error'),
+           updated_at = now(), updated_by = excluded.updated_by`,
+        [FORMAT_KEY, JSON.stringify({ tries: 1, error: String((err as Error)?.message ?? err).slice(0, 200) }), user.id],
       );
     } catch { /* 記錄失敗也不影響頁面 */ }
   }

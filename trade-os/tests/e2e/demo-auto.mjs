@@ -97,6 +97,24 @@ try {
   ok(demoRows() === 5, `同時打開 5 頁，只放了一次（${demoRows()} 筆）`);
   ok(Number(psql("select count(*) from customers where name like '（示範）%' and deleted_at is null")) === 2, '示範客戶沒有重複');
 
+  console.log('6. 舊版示範資料（整筆價格）自動換成新版（每公斤、尺寸），只換一次');
+  psql("update inquiries set sell_pricing = 'fixed', sell_unit_price = null where inquiry_no like '示範-%'");
+  psql("delete from system_settings where key = 'demo_format'");
+  const oldIds = psql("select string_agg(id::text, ',' order by id) from inquiries where inquiry_no like '示範-%'");
+  const res2 = await Promise.all(['/', '/quick', '/', '/quick'].map((u) => ctx.request.get(`${BASE}${u}`)));
+  ok(res2.every((r) => r.status() === 200), '每一頁都正常打開');
+  const newIds = psql("select string_agg(id::text, ',' order by id) from inquiries where inquiry_no like '示範-%'");
+  ok(newIds !== oldIds && demoRows() === 5 && psql("select count(*) from inquiries where inquiry_no like '示範-%' and sell_pricing = 'per_kg'") === '5',
+    '舊版的 5 筆換成新版 5 筆（賣價都是每公斤）');
+  ok(Number(psql("select count(*) from customers where name like '（示範）%' and deleted_at is null")) === 2
+    && psql("select count(*) from cargo_attachments a join inquiries i on i.id = a.inquiry_id where i.inquiry_no like '示範-%' and a.thumb_bytes > 0") === '3', '示範客戶、照片沒有重複');
+  ok(psql("select count(*) from audit_logs where entity_type = 'demo' and summary like '舊版示範資料換成新版%'") === '1' && /"version": 2/.test(psql("select value::text from system_settings where key = 'demo_format'")),
+    '同時打開好幾頁也只換一次，操作紀錄寫「舊版示範資料換成新版」');
+  await page.goto(`${BASE}/quick`);
+  await page.locator('table tbody tr', { hasText: '五金零件' }).first().waitFor();
+  ok((await page.locator('table tbody').innerText()).includes('/kg') && psql("select string_agg(id::text, ',' order by id) from inquiries where inquiry_no like '示範-%'") === newIds, '再打開不會再換；表上是每公斤價格');
+  await shot('quick-demo-upgraded');
+
   ok(errors.length === 0, `沒有錯誤${errors.length ? `：${errors.join(' | ')}` : ''}`);
   console.log(`\n全部通過；截圖在 ${OUT}`);
 } catch (e) {

@@ -220,7 +220,8 @@ export function FileUploader({ refs, category = 'photo', label = '上傳照片',
     if (camera.current) camera.current.value = '';
     router.refresh();
   };
-  const btn = 'inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-dashed border-blue-300 bg-blue-50 px-2.5 text-xs font-medium text-blue-700 hover:bg-blue-100';
+  // relative：藏著的選檔欄位（sr-only＝absolute）以按鈕為準，放在表格裡也不會跑出去把手機整頁撐寬
+  const btn = 'relative inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-dashed border-blue-300 bg-blue-50 px-2.5 text-xs font-medium text-blue-700 hover:bg-blue-100';
   return (
     <div
       className={cn('inline-flex flex-col rounded-md', over && 'ring-2 ring-blue-400 ring-offset-2')}

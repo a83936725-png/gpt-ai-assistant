@@ -82,6 +82,7 @@ export const EVENT_TYPES: Record<string, { label: string; color: string; dot: st
   quote_expire: { label: '報價到期', color: 'bg-amber-100 text-amber-800 border-amber-200', dot: 'bg-amber-500' },
   todo: { label: '自訂待辦', color: 'bg-slate-100 text-slate-800 border-slate-200', dot: 'bg-slate-500' },
   quote_missing: { label: '等廠商回價', color: 'bg-yellow-100 text-yellow-900 border-yellow-300', dot: 'bg-yellow-500', auto: true },
+  customer_followup: { label: '等客戶回覆', color: 'bg-lime-100 text-lime-900 border-lime-300', dot: 'bg-lime-600', auto: true },
 };
 
 /** 自己可以新增的行事曆類型 */
@@ -97,6 +98,7 @@ export const REMINDER_TYPES: Record<string, { label: string; hint: string }> = {
   ship_expected: { label: '預計出貨提醒', hint: '預計出貨日前 N 天寄出' },
   todo: { label: '自訂待辦事項', hint: '依每個待辦事項自己的提醒天數' },
   quote_missing: { label: '還缺廠商價格（范范、小小還沒回價）', hint: '詢價後超過 N 天還沒報齊就列進每天的清單（有好幾個天數時用最小的）' },
+  customer_followup: { label: '等客戶回覆（報價後客戶還沒回）', hint: '在快速報價表報給客戶後超過 N 天，客戶還沒答應也沒說不要，就列進每天的清單（有好幾個天數時用最小的）' },
 };
 
 export const ATTACHMENT_CATEGORY: Record<string, string> = {

@@ -205,8 +205,38 @@ try {
   await btn(dlg, '複製文字').click();
   await dlg.getByText('已複製').waitFor();
   ok(true, '按「複製文字」→ 已複製');
+  await dlg.getByText('已記下今天報給客戶').waitFor();
+  ok(psql("select status from inquiries where product_name = '五金零件'") === 'awaiting_customer', '複製後記下「已報給客戶」（幾天沒回會提醒）');
+  await btn(dlg, '存成圖片').click();
+  const img = dlg.getByRole('img', { name: '報價圖片預覽' });
+  await img.waitFor();
+  await fits(page, '報價圖片');
+  await inside(page, img, '報價圖片預覽');
+  await inside(page, dlg.getByRole('link', { name: '下載圖片' }), '「下載圖片」按鈕');
+  await img.scrollIntoViewIfNeeded();
+  await shot(page, 'line-image');
   await dlg.getByRole('button', { name: '關閉', exact: true }).last().click();
   await box.waitFor({ state: 'detached' });
+
+  console.log('5b. 客戶答應了 → 選廠商 → 成交（手機）');
+  await page.getByRole('button', { name: '客戶答應了 大成五金 布料' }).click();
+  const deal = page.getByRole('dialog');
+  const sup = deal.getByRole('radiogroup', { name: '合作廠商' });
+  await sup.waitFor();
+  await fits(page, '成交視窗');
+  await inside(page, sup, '選合作廠商');
+  ok(await btn(deal, '確認成交').isDisabled(), '還沒選廠商不能按「確認成交」');
+  await sup.getByRole('radio', { name: '小小' }).click();
+  await inside(page, btn(deal, '確認成交'), '「確認成交」按鈕');
+  await shot(page, 'deal-dialog');
+  await btn(deal, '確認成交').click();
+  await deal.getByText('✓ 已成交，成交案件').waitFor();
+  await inside(page, deal.getByRole('link', { name: '看成交案件（出貨、請款）' }), '「看成交案件」按鈕');
+  ok(psql("select s.name from orders o join suppliers s on s.id = o.supplier_id join inquiries i on i.id = o.inquiry_id where i.product_name = '布料'") === '小小', '手機上也能直接成交（合作廠商小小）');
+  await deal.getByRole('button', { name: '關閉', exact: true }).last().click();
+  await deal.waitFor({ state: 'detached' });
+  await page.getByRole('link', { name: /^成交 ORD-/ }).first().waitFor();
+  ok(true, '卡片下面變成「成交 ORD-…」連到成交案件');
 
   console.log('6. 複製一列');
   await page.getByRole('button', { name: '複製成新的一列 布料' }).click();
@@ -329,6 +359,17 @@ try {
     await saveVisible(p, name);
     await e.getByLabel('范范 價格').scrollIntoViewIfNeeded();
     await shot(p, `${name.replace(/\s/g, '')}-editor`);
+    await btn(e, '取消').click();
+    await e.waitFor({ state: 'detached' });
+    await p.getByRole('button', { name: '客戶答應了 大成五金 布料（第二批）' }).click();
+    const dd = p.getByRole('dialog');
+    await dd.getByRole('radiogroup', { name: '合作廠商' }).waitFor();
+    await settle(p);
+    await fits(p, `${name}：成交視窗`);
+    await inside(p, dd.getByRole('radiogroup', { name: '合作廠商' }), `${name}：選合作廠商`);
+    await inside(p, btn(dd, '確認成交'), `${name}：「確認成交」`);
+    await btn(dd, '取消').click();
+    await dd.waitFor({ state: 'detached' });
     if (name === 'Pixel 7') {
       await p.goto(`${BASE}/`);
       await settle(p);

@@ -4,7 +4,7 @@ import { demoCount } from '@/lib/queries/demo';
 import { DemoClearButton, DemoLoadButton } from '@/components/demo-client';
 import { Card, CardHeader, PageHeader } from '@/components/ui';
 import {
-  CompanyForm, DefaultQuoteStyleForm, FeaturesForm, NumberingForm, QuotationDefaultsForm, RatesForm, SecurityForm, TransportModesForm,
+  CompanyForm, DefaultQuoteStyleForm, FeaturesForm, MarginAlertForm, NumberingForm, QuotationDefaultsForm, RatesForm, SecurityForm, TransportModesForm,
 } from '@/components/settings-client';
 
 export const metadata = { title: '一般設定' };
@@ -27,6 +27,7 @@ export default async function GeneralSettingsPage() {
         </Card>
         <Card><CardHeader title="運輸方式" sub="詢價、客戶、廠商、計費規則都會用到；之後可以再新增" /><div className="p-4"><TransportModesForm modes={s.transport_modes} /></div></Card>
         <Card><CardHeader title="預設匯率" /><div className="p-4"><RatesForm CNY={s.default_rates.CNY ?? ''} USD={s.default_rates.USD ?? ''} /></div></Card>
+        <Card><CardHeader title="價差提醒" sub="賣價賺太少時提醒（只提醒，不會擋）" /><div className="p-4"><MarginAlertForm value={s.margin_alert} /></div></Card>
         <Card><CardHeader title="報價預設值" /><div className="p-4"><QuotationDefaultsForm days={s.quotation.validity_days} terms={s.quotation.default_terms} companyLine={s.quotation.company_line} bankInfo={s.quotation.bank_info} /></div></Card>
         <Card><CardHeader title="報價單樣式" sub="標題、主色、要顯示哪些區塊" /><div className="p-4"><DefaultQuoteStyleForm value={s.quotation.style} /></div></Card>
         <Card className="lg:col-span-2"><CardHeader title="自動編號前綴" /><div className="p-4"><NumberingForm value={s.numbering} /></div></Card>

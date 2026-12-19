@@ -191,3 +191,21 @@ export function lineQuoteText(r: LineQuoteInput): string {
   else lines.push('謝謝！');
   return lines.join('\n');
 }
+
+/** 價差提醒的設定（系統設定 → 一般設定 → 價差提醒） */
+export interface MarginAlert { enabled: boolean; min_per_kg: string | null; min_percent: string | null }
+
+/**
+ * 價差太低嗎？每公斤多不到 min_per_kg 台幣、或毛利率低於 min_percent% 就回傳原因（給畫面顯示）；夠的話回傳 null。
+ * 賠錢（價差是負的）也算。
+ */
+export function lowGap(g: ReturnType<typeof priceGap>, a: MarginAlert | null | undefined): string | null {
+  if (!g || !a?.enabled) return null;
+  const why: string[] = [];
+  if (a.min_per_kg && g.perKg !== null && D(g.perKg).lt(D(a.min_per_kg))) {
+    const neg = D(g.perKg).lt(0);
+    why.push(`每公斤${neg ? '賠' : '只多'} ${perKg(D(g.perKg).abs().toFixed(4), 'TWD')}（設定至少多 ${perKg(a.min_per_kg, 'TWD')}）`);
+  }
+  if (a.min_percent && g.margin !== null && D(g.margin).lt(D(a.min_percent))) why.push(`毛利率 ${g.margin}%（設定至少 ${D(a.min_percent).toString()}%）`);
+  return why.length ? why.join('、') : null;
+}

@@ -8,7 +8,7 @@ import { fmtMoney } from '../format';
 import { getSettings } from '../settings';
 import { AR_SELECT } from './accounting';
 import { SETTLEMENT_SELECT } from '../queries/settlements';
-import { missingQuoteDays, missingQuotes } from '../queries/quick';
+import { missingQuoteDays, missingQuotes, awaitingCustomers, followupDays } from '../queries/quick';
 
 export interface CalEvent {
   key: string;
@@ -112,6 +112,13 @@ export async function calendarEvents(start: string, end: string, opts: { cost: b
       ev.push({
         key: `qm-${m.id}`, date: opts.today, type: 'quote_missing', title: `等回價：${m.customer_name}｜${m.product_name}`,
         sub: `${m.missing.join('、')}還沒報價（詢價 ${m.days} 天）`, href: `/quick?month=${m.inquiry_date.slice(0, 7)}&edit=${m.id}`,
+      });
+    }
+    // 報給客戶好幾天了，客戶還沒答應、也沒說不要
+    for (const a of await awaitingCustomers(opts.today, await followupDays(t), t)) {
+      ev.push({
+        key: `cf-${a.id}`, date: opts.today, type: 'customer_followup', title: `等客戶回覆：${a.customer_name}｜${a.product_name}`,
+        sub: `報價後 ${a.days} 天還沒回（${Number(a.sent_date.slice(5, 7))}/${Number(a.sent_date.slice(8, 10))} 報的）`, href: `/quick?month=${a.inquiry_date.slice(0, 7)}&edit=${a.id}`,
       });
     }
   }

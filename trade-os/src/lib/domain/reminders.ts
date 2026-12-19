@@ -14,7 +14,7 @@ import { REMINDER_TYPES } from '../constants';
 import { AR_SELECT } from './accounting';
 import { occurrences } from './calendar';
 import { SETTLEMENT_SELECT } from '../queries/settlements';
-import { missingQuotes } from '../queries/quick';
+import { awaitingCustomers, missingQuotes } from '../queries/quick';
 
 interface Item { text: string; href: string }
 interface Batch { rule: string; lead: number; title: string; items: Item[] }
@@ -49,6 +49,17 @@ async function collect(today: string): Promise<Batch[]> {
         href: `/quick?month=${m.inquiry_date.slice(0, 7)}&edit=${m.id}`,
       }));
       if (items.length) out.push({ rule: 'quote_missing', lead, title: `還有 ${items.length} 筆貨等廠商回價`, items });
+      continue;
+    }
+    if (r.rule_type === 'customer_followup') {
+      // 每天一封：報給客戶超過 N 天，客戶還沒答應、也沒說不要
+      const lead = Math.min(...leads);
+      const rows = await awaitingCustomers(today, lead);
+      const items = rows.map((a) => ({
+        text: `${a.customer_name}｜${a.product_name}：報價後 ${a.days} 天還沒回（${a.sent_date} 報的）`,
+        href: `/quick?month=${a.inquiry_date.slice(0, 7)}&edit=${a.id}`,
+      }));
+      if (items.length) out.push({ rule: 'customer_followup', lead, title: `還有 ${items.length} 筆報價等客戶回覆`, items });
       continue;
     }
     for (const lead of leads) {

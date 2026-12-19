@@ -3,17 +3,19 @@
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, CopyPlus, Eye, ExternalLink, FileText, MessageCircle, Paperclip, Pencil, Plus, X } from 'lucide-react';
-import { saveQuickRow } from '@/actions/quick';
+import { ChevronDown, CopyPlus, Eye, ExternalLink, FileText, Handshake, ImageDown, MessageCircle, Paperclip, Pencil, Plus, Share2, X } from 'lucide-react';
+import { customerLastPrices, dealFromQuick, markSentToCustomer, saveQuickRow, type LastPrice } from '@/actions/quick';
 import { softDelete } from '@/actions/master';
+import { setInquiryStatus } from '@/actions/inquiries';
+import { quoteImage } from '@/lib/quote-image';
 import { INQUIRY_STATUS } from '@/lib/constants';
 import { computeChargeable, D, type ChargeRule } from '@/lib/calc';
 import {
-  cheapestOf, dimsText, dimsTotals, lineQuoteText, missingPrice, missingSell, money, num, perKg, priceGap, quickCounts, toTwdAmount, type CostLike,
+  cheapestOf, dimsText, dimsTotals, lineQuoteText, lowGap, missingPrice, missingSell, money, num, perKg, priceGap, quickCounts, toTwdAmount, type CostLike, type MarginAlert,
 } from '@/lib/quick-cost';
 import { parseLineMessage } from '@/lib/line-parse';
 import type { QuickCost, QuickFile, QuickPhoto, QuickRow } from '@/lib/queries/quick';
-import { Badge, Button, Field, Input, Textarea, cn } from './ui';
+import { Badge, Button, Field, Input, Textarea, btnClass, cn } from './ui';
 import { ErrorText, FileUploader, Modal, uploadFile, useAction, useTouchDevice } from './client';
 import { Chips, DateQuick, Segmented, todayTaipei } from './quick';
 import { QuickRowPreview } from './quote-preview';
@@ -111,6 +113,9 @@ function PhotoStrip({ photos, max = 3, size = 'h-9 w-9' }: { photos: QuickPhoto[
 /** 還沒有正式報價單、也還沒成交／取消的列，可以直接做報價單 */
 const canQuote = (r: QuickRow) => !r.quotation_id && ['pending_cost', 'costed', 'quoted', 'awaiting_customer'].includes(r.status);
 
+/** 還沒成交、沒取消、客戶也沒說不要：可以按「客戶答應了」、也會記下報給客戶的時間 */
+const isOpen = (r: QuickRow) => !r.order_id && ['pending_cost', 'costed', 'quoted', 'awaiting_customer'].includes(r.status);
+
 /** 價差文字：比范范多 NT$15/kg（整筆約 NT$7,500，毛利率 27%） */
 function gapText(g: NonNullable<ReturnType<typeof priceGap>>, name?: string) {
   const main = g.perKg !== null ? g.perKg : g.total!;
@@ -134,16 +139,17 @@ function rowGap(r: QuickRow, best: string | null, showCost: boolean, rates: Reco
   return ref ? priceGap(sellOf(r, rates), ref) : null;
 }
 
-function GapLine({ g }: { g: NonNullable<ReturnType<typeof priceGap>> }) {
+function GapLine({ g, low }: { g: NonNullable<ReturnType<typeof priceGap>>; low?: string | null }) {
   const gt = gapText(g);
   return (
-    <span className={cn('text-[11px]', gt.loss ? 'text-red-600' : 'text-green-700')} title={`賣價比成本${gt.text}（成本用比較便宜的那家，換算台幣）`}>
-      價差 {gt.loss ? '−' : '+'}{g.perKg !== null ? perKg(D(g.perKg).abs().toFixed(4), 'TWD') : money(D(g.total!).abs().toFixed(2), 'TWD')}{g.margin !== null ? `（${g.margin}%）` : ''}
+    <span className={cn('text-[11px]', gt.loss ? 'text-red-600' : low ? 'font-medium text-amber-700' : 'text-green-700')}
+      title={low ? `價差偏低：${low}（只是提醒）` : `賣價比成本${gt.text}（成本用比較便宜的那家，換算台幣）`}>
+      {low && !gt.loss ? '⚠ ' : ''}價差 {gt.loss ? '−' : '+'}{g.perKg !== null ? perKg(D(g.perKg).abs().toFixed(4), 'TWD') : money(D(g.total!).abs().toFixed(2), 'TWD')}{g.margin !== null ? `（${g.margin}%）` : ''}
     </span>
   );
 }
 
-function SellCell({ r, best, showCost, rates, gap = true }: { r: QuickRow; best: string | null; showCost: boolean; rates: Record<string, string | null>; gap?: boolean }) {
+function SellCell({ r, best, showCost, rates, gap = true, low }: { r: QuickRow; best: string | null; showCost: boolean; rates: Record<string, string | null>; gap?: boolean; low?: string | null }) {
   if (r.quote_total != null) {
     return <Link href={`/quotations/${r.quotation_id}`} className="font-medium text-blue-700 hover:underline" title={`正式報價單 ${r.quotation_no}`}>{money(r.quote_total, r.quote_currency ?? 'TWD')}</Link>;
   }
@@ -155,7 +161,7 @@ function SellCell({ r, best, showCost, rates, gap = true }: { r: QuickRow; best:
     <span className="inline-flex flex-col items-end">
       <span className="font-medium">{kg ? perKg(r.sell_unit_price, r.sell_currency) : money(r.sell_price, r.sell_currency)}</span>
       <span className="text-[11px] text-slate-400">{kg ? (r.sell_price != null ? `≈ ${money(r.sell_price, r.sell_currency)}` : '還沒填貨重') : '整筆'}</span>
-      {g && <GapLine g={g} />}
+      {g && <GapLine g={g} low={low} />}
     </span>
   );
 }
@@ -183,7 +189,7 @@ type Seed = {
 
 const plain = (v: string | number | null | undefined, dp = 6) => (v === null || v === undefined || v === '' ? '' : D(v).toDecimalPlaces(dp).toString());
 
-export function QuickSheet({ title, rows, suppliers, showCost, transportModes, rates, customers, products, canAdd, quotations, rules, currentUserId, validityDays }: {
+export function QuickSheet({ title, rows, suppliers, showCost, transportModes, rates, customers, products, canAdd, quotations, rules, currentUserId, validityDays, marginAlert, followupDays, brand }: {
   title: string;
   rows: QuickRow[];
   suppliers: QuickSupplier[];
@@ -200,6 +206,12 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
   currentUserId: string;
   /** 報價有效天數（複製給客戶的文字用） */
   validityDays: number;
+  /** 價差提醒（只有可看成本的人才有） */
+  marginAlert: MarginAlert | null;
+  /** 報給客戶幾天沒回要提醒 */
+  followupDays: number;
+  /** 報價圖片上方的名稱 */
+  brand: string;
 }) {
   const [editing, setEditingRaw] = useState<string | null>(null);
   // 「儲存，再新增一筆」：帶入上一筆的客戶、日期，表單重新開一張
@@ -234,11 +246,14 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
   const toggleMine = () => setMine((m) => { localStorage.setItem('quick-only-mine', m ? '0' : '1'); return !m; });
   const [previewing, setPreviewing] = useState<QuickRow | null>(null);
   const [lineRow, setLineRow] = useState<QuickRow | null>(null);
+  const [dealRow, setDealRow] = useState<QuickRow | null>(null);
   // 新增的列已經存好、但有照片沒傳成功時，改打開那一列並顯示提醒
   const [notice, setNotice] = useState<{ id: string; text: string } | null>(null);
   const narrow = useNarrow();
   const ids = suppliers.map((s) => s.id);
   const cheapest = (r: QuickRow) => (showCost && r.costs ? cheapestOf(r.costs, ids) : null);
+  // 價差太低（系統設定 → 一般設定 → 價差提醒）
+  const lowOf = (r: QuickRow) => (marginAlert ? lowGap(rowGap(r, cheapest(r), showCost, rates), marginAlert) : null);
   const cols = 9 + suppliers.length;
   const base = mine ? rows.filter((r) => r.created_by === currentUserId) : rows;
   const counts = quickCounts(base, ids, showCost);
@@ -248,6 +263,7 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
     ...(showCost && suppliers.length > 1
       ? suppliers.map((s) => ({ key: `cheap-${s.id}`, label: `${s.name}比較便宜`, n: counts.cheaper[s.id] ?? 0, test: (r: QuickRow) => cheapest(r) === s.id }))
       : []),
+    ...(showCost && marginAlert?.enabled ? [{ key: 'low', label: '價差太低', n: base.filter((r) => !!lowOf(r)).length, test: (r: QuickRow) => !!lowOf(r) }] : []),
     { key: 'nosell', label: '還沒填賣價', n: counts.noSell, test: missingSell },
   ];
   const active = filters.find((x) => x.key === filter) ?? filters[0];
@@ -291,9 +307,15 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
       onPreview={r && quotations ? () => setPreviewing(r) : undefined}
       onLine={r ? () => setLineRow(r) : undefined}
       onDuplicate={r && canAdd ? () => duplicate(r) : undefined}
+      onDeal={r && isOpen(r) ? () => setDealRow(r) : undefined}
+      marginAlert={marginAlert}
     />
   );
-  const status = (r: QuickRow) => (r.status !== 'pending_cost' && r.status !== 'costed' ? <Badge tone={INQUIRY_STATUS[r.status]?.tone}>{INQUIRY_STATUS[r.status]?.label}</Badge> : null);
+  const status = (r: QuickRow) => {
+    if (r.order_id) return <Badge tone="teal">已成交{r.order_no ? ` ${r.order_no}` : ''}</Badge>;
+    if (r.status === 'awaiting_customer' && r.sent_date) return <Badge tone="amber">已報客戶 {md(r.sent_date)}</Badge>;
+    return r.status !== 'pending_cost' && r.status !== 'costed' ? <Badge tone={INQUIRY_STATUS[r.status]?.tone}>{r.status === 'lost' ? '客戶不要了' : INQUIRY_STATUS[r.status]?.label}</Badge> : null;
+  };
   const emptyText = base.length === 0 ? (mine && rows.length ? '這個月還沒有你建立的資料' : '這個月還沒有資料，按「新增一列」開始記') : `沒有「${active.label}」的資料`;
   const iconBtn = 'inline-block rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-blue-700';
   return (
@@ -360,11 +382,18 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
                     </div>
                   ))}
                 </div>
-                {(() => { const g = rowGap(r, cheapest(r), showCost, rates); return g ? <div className="mt-1 text-right"><GapLine g={g} /></div> : null; })()}
+                {(() => { const g = rowGap(r, cheapest(r), showCost, rates); return g ? <div className="mt-1 text-right"><GapLine g={g} low={lowOf(r)} /></div> : null; })()}
               </button>
               {editing !== r.id && r.photos.length > 0 && <div className="px-3 pb-2.5"><PhotoStrip photos={r.photos} max={5} size="h-12 w-12" /></div>}
               {editing !== r.id && (
                 <div className="flex flex-wrap justify-end gap-1 border-t border-slate-100 px-2 py-1">
+                  {isOpen(r) && (
+                    <button type="button" onClick={() => setDealRow(r)} aria-label={`客戶答應了 ${r.customer_name} ${r.product_name}`}
+                      className="mr-auto inline-flex h-8 items-center gap-1 rounded px-2 text-xs font-medium text-teal-700 hover:bg-teal-50"><Handshake size={14} aria-hidden />客戶答應了</button>
+                  )}
+                  {r.order_id && (
+                    <Link href={`/orders/${r.order_id}`} className="mr-auto inline-flex h-8 items-center gap-1 rounded px-2 text-xs font-medium text-teal-700 hover:bg-teal-50"><Handshake size={14} aria-hidden />成交 {r.order_no}</Link>
+                  )}
                   <button type="button" onClick={() => setLineRow(r)} aria-label={`複製給客戶 ${r.customer_name} ${r.product_name}`}
                     className="inline-flex h-8 items-center gap-1 rounded px-2 text-xs font-medium text-green-700 hover:bg-green-50"><MessageCircle size={14} aria-hidden />複製給客戶</button>
                   {canAdd && (
@@ -435,9 +464,11 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
                       </td>
                     ))}
                     <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2">{md(r.eta_date)}</td>
-                    <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2 text-right"><SellCell r={r} best={best} showCost={showCost} rates={rates} /></td>
+                    <td className={cn('whitespace-nowrap border-r border-slate-100 px-3 py-2 text-right', lowOf(r) && 'bg-amber-50')}><SellCell r={r} best={best} showCost={showCost} rates={rates} low={lowOf(r)} /></td>
                     <td className="w-[4.5rem] px-1.5 py-1.5" onClick={(e) => e.stopPropagation()}>
                       <div className="grid grid-cols-2 justify-items-center">
+                      {isOpen(r) && <button type="button" aria-label={`客戶答應了 ${r.customer_name} ${r.product_name}`} title="客戶答應了 → 成交（自己選廠商）" onClick={() => setDealRow(r)} className={cn(iconBtn, 'text-teal-600 hover:text-teal-700')}><Handshake size={15} /></button>}
+                      {r.order_id && <Link aria-label={`成交案件 ${r.order_no}`} title={`成交案件 ${r.order_no}（出貨、請款）`} href={`/orders/${r.order_id}`} className={cn(iconBtn, 'text-teal-600 hover:text-teal-700')}><Handshake size={15} /></Link>}
                       <button type="button" aria-label={`複製給客戶 ${r.customer_name} ${r.product_name}`} title="複製報價文字給客戶（LINE）" onClick={() => setLineRow(r)} className={cn(iconBtn, 'hover:text-green-700')}><MessageCircle size={15} /></button>
                       {canAdd && <button type="button" aria-label={`複製成新的一列 ${r.product_name}`} title="複製成新的一列（同客戶、同尺寸）" onClick={() => duplicate(r)} className={iconBtn}><CopyPlus size={15} /></button>}
                       {quotations && <button type="button" aria-label={`預覽 ${r.customer_name} ${r.product_name}`} title={r.quotation_id ? `預覽報價單 ${r.quotation_no}` : '預覽報價單（草稿）'} onClick={() => setPreviewing(r)} className={iconBtn}><Eye size={15} /></button>}
@@ -461,13 +492,16 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
         <QuickRowPreview inquiryId={previewing.id} open onClose={() => setPreviewing(null)}
           title={`${previewing.customer_name}｜${previewing.product_name}　${previewing.quotation_id ? '報價單預覽' : '報價單預覽（草稿）'}`} />
       )}
-      {lineRow && <LineCopy row={lineRow} validityDays={validityDays} onClose={() => setLineRow(null)} />}
+      {lineRow && <LineCopy row={lineRow} validityDays={validityDays} warn={lowOf(lineRow)} brand={brand} followupDays={followupDays} onClose={() => setLineRow(null)} />}
+      {dealRow && <DealDialog row={dealRow} suppliers={suppliers} showCost={showCost} rates={rates} marginAlert={marginAlert} onClose={() => setDealRow(null)} />}
     </div>
   );
 }
 
-/** 一鍵複製給客戶：只有賣價，沒有廠商、沒有成本；文字可以先改再複製 */
-function LineCopy({ row, validityDays, onClose }: { row: QuickRow; validityDays: number; onClose: () => void }) {
+/** 一鍵複製給客戶：只有賣價，沒有廠商、沒有成本；文字可以先改再複製，也可以存成圖片 */
+function LineCopy({ row, validityDays, warn, brand, followupDays, onClose }: {
+  row: QuickRow; validityDays: number; warn: string | null; brand: string; followupDays: number; onClose: () => void;
+}) {
   const [text, setText] = useState(() => lineQuoteText({
     customer_name: row.customer_name, product_name: row.product_name, direction: row.direction, transport_mode: row.transport_mode,
     dims: row.bulk_dims, weight_kg: row.weight_kg, cbm: row.cbm, pieces: row.pieces, charge_kg: row.charge_kg,
@@ -477,40 +511,262 @@ function LineCopy({ row, validityDays, onClose }: { row: QuickRow; validityDays:
   }));
   const [done, setDone] = useState<string | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
+  // 按了複製、用 LINE 傳、分享／下載圖片：記下今天報給客戶（幾天沒回會提醒）
+  const { run: runMark } = useAction();
+  const marked = useRef(false);
+  const [markMsg, setMarkMsg] = useState<string | null>(null);
+  const mark = () => {
+    if (!isOpen(row) || marked.current) return;
+    marked.current = true;
+    runMark(() => markSentToCustomer(row.id), {
+      onOk: () => setMarkMsg(`已記下今天報給客戶；${followupDays} 天後客戶還沒回，首頁「今日待辦」會提醒你追一下`),
+    });
+  };
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text);
       setDone('已複製，打開 LINE 貼上就可以了');
+      mark();
     } catch {
       area.current?.select();
       const ok = document.execCommand('copy');
       setDone(ok ? '已複製，打開 LINE 貼上就可以了' : '這台裝置不能自動複製，請長按文字選「全選」→「複製」');
+      if (ok) mark();
+    }
+  };
+  // 存成圖片（在這台裝置上畫，不會上傳）
+  const [img, setImg] = useState<{ url: string; file: File } | null>(null);
+  const [imgErr, setImgErr] = useState<string | null>(null);
+  const [making, setMaking] = useState(false);
+  useEffect(() => () => { if (img) URL.revokeObjectURL(img.url); }, [img]);
+  const makeImage = async () => {
+    setMaking(true);
+    setImgErr(null);
+    try {
+      const blob = await quoteImage(text, { brand, date: todayTaipei() });
+      // 檔名用英數字（有些瀏覽器遇到中文檔名會改成「download」）
+      const name = `quote-${row.inquiry_no.replace(/[^A-Za-z0-9-]+/g, '')}-${todayTaipei().replace(/-/g, '')}.png`;
+      setImg({ url: URL.createObjectURL(blob), file: new File([blob], name, { type: 'image/png' }) });
+    } catch {
+      setImgErr('這台裝置不能產生圖片，請改用「複製文字」');
+    } finally {
+      setMaking(false);
+    }
+  };
+  const canShare = !!img && typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && navigator.canShare({ files: [img.file] });
+  const share = async () => {
+    if (!img) return;
+    try {
+      await navigator.share({ files: [img.file] });
+      mark();
+    } catch (e) {
+      if ((e as Error)?.name !== 'AbortError') setImgErr('分享失敗，請改用「下載圖片」，或長按圖片儲存');
     }
   };
   const noPrice = row.quote_total == null && row.sell_price == null && row.sell_unit_price == null;
   return (
     <Modal open onClose={onClose} title={`複製給客戶：${row.customer_name}｜${row.product_name}`}>
       <div className="space-y-3">
-        <p className="text-xs text-slate-500">只有給客戶看的內容（賣價、尺寸、重量、日期），<b>不會出現廠商名稱和成本</b>。可以先改字再複製。</p>
+        <p className="text-xs text-slate-500">只有給客戶看的內容（賣價、尺寸、重量、日期），<b>不會出現廠商名稱和成本</b>。可以先改字再複製，或存成圖片傳給客戶。</p>
+        {warn && <div role="alert" className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">⚠ 價差偏低：{warn}。確定用這個價格報給客戶嗎？（只是提醒）</div>}
         {noPrice && <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">這筆還沒填賣價，先在表上填好賣價再複製比較完整。</div>}
-        <Textarea ref={area} aria-label="給客戶的報價文字" rows={10} value={text} onChange={(e) => { setText(e.target.value); setDone(null); }} className="font-[inherit] text-sm leading-relaxed" />
+        <Textarea ref={area} aria-label="給客戶的報價文字" rows={10} value={text} onChange={(e) => { setText(e.target.value); setDone(null); setImg(null); }} className="font-[inherit] text-sm leading-relaxed" />
         {done && <div role="status" className="rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">✓ {done}</div>}
+        {markMsg && <p role="status" className="text-xs text-slate-600">✓ {markMsg}</p>}
         <div className="flex flex-wrap gap-2">
           <Button onClick={copy}>複製文字</Button>
-          <a href={`https://line.me/R/share?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer"
+          <a href={`https://line.me/R/share?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer" onClick={mark}
             className="inline-flex h-9 items-center gap-1.5 rounded-md border border-green-600 bg-white px-3 text-sm font-medium text-green-700 hover:bg-green-50">
             <MessageCircle size={15} aria-hidden />用 LINE 傳
           </a>
+          <Button variant="secondary" onClick={makeImage} disabled={making}><ImageDown size={15} />{making ? '產生中…' : img ? '重新產生圖片' : '存成圖片'}</Button>
           <Button variant="ghost" onClick={onClose}>關閉</Button>
         </div>
+        {imgErr && <ErrorText error={imgErr} />}
+        {img && (
+          <div className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-2">
+            <img src={img.url} alt="報價圖片預覽" className="mx-auto max-h-80 w-auto rounded border border-slate-200 bg-white" />
+            <div className="flex flex-wrap items-center gap-2">
+              {canShare && <Button size="sm" onClick={share}><Share2 size={14} />分享圖片（選 LINE）</Button>}
+              <a href={img.url} download={img.file.name} onClick={mark} className={btnClass('secondary', 'sm')}>下載圖片</a>
+              <span className="text-xs text-slate-500">手機也可以長按圖片 → 儲存或分享</span>
+            </div>
+          </div>
+        )}
       </div>
     </Modal>
   );
 }
 
+/** 客戶答應了：自己選合作廠商（系統不會幫你選），建立成交案件 */
+function DealDialog({ row, suppliers, showCost, rates, marginAlert, onClose }: {
+  row: QuickRow; suppliers: QuickSupplier[]; showCost: boolean; rates: Record<string, string | null>; marginAlert: MarginAlert | null; onClose: () => void;
+}) {
+  const [sid, setSid] = useState<string | null>(null);
+  const [date, setDate] = useState(todayTaipei());
+  const [notes, setNotes] = useState('');
+  const [done, setDone] = useState<{ id: string; order_no: string } | null>(null);
+  const { pending, error, run } = useAction();
+  const best = showCost && row.costs ? cheapestOf(row.costs, suppliers.map((s) => s.id)) : null;
+  const kg = row.sell_pricing === 'per_kg' && row.sell_unit_price != null;
+  const hasSell = row.quote_total != null || row.sell_price != null;
+  const sellText = row.quote_total != null
+    ? `正式報價單 ${row.quotation_no}：${money(row.quote_total, row.quote_currency ?? 'TWD')}`
+    : kg ? `${perKg(row.sell_unit_price, row.sell_currency)} × 計費 ${num(row.charge_kg)} kg ≈ ${money(row.sell_price, row.sell_currency)}`
+      : row.sell_price != null ? `整筆 ${money(row.sell_price, row.sell_currency)}` : '';
+  const chosen = sid && showCost ? row.costs?.[sid] ?? null : null;
+  const g = chosen && row.quote_total == null ? priceGap(sellOf(row, rates), chosen) : null;
+  const low = g ? lowGap(g, marginAlert) : null;
+  const chosenName = suppliers.find((s) => s.id === sid)?.name;
+  return (
+    <Modal open onClose={onClose} title={`客戶答應了：${row.customer_name}｜${row.product_name}`}>
+      {done ? (
+        <div className="space-y-3">
+          <div role="status" className="rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">
+            ✓ 已成交，成交案件 <b>{done.order_no}</b>（合作廠商 {chosenName}）。接著可以安排出貨、向客戶請款，月底跟廠商結帳。
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Link href={`/orders/${done.id}`} className={btnClass('primary', 'md')}>看成交案件（出貨、請款）</Link>
+            <Button variant="ghost" onClick={onClose}>關閉</Button>
+          </div>
+        </div>
+      ) : (
+        <form className="space-y-3" onSubmit={(e) => {
+          e.preventDefault();
+          if (!sid) return;
+          run(() => dealFromQuick(row.id, { supplier_id: sid, confirmed_date: date, notes }), { onOk: (d) => { if (d) setDone(d); } });
+        }}>
+          <div className="rounded-md bg-slate-50 px-3 py-2 text-sm">
+            <span className="text-slate-500">給客戶的價格　</span>{hasSell ? <b>{sellText}</b> : <span className="text-amber-700">還沒填賣價</span>}
+          </div>
+          {!hasSell && <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">先在表上填好賣價{row.sell_unit_price != null ? '和貨重（或尺寸）' : ''}，才算得出成交金額。</div>}
+          <Field label="合作廠商（請自己選）" required>
+            <div role="radiogroup" aria-label="合作廠商" className="grid gap-2 sm:grid-cols-2">
+              {suppliers.map((s) => {
+                const c = showCost ? row.costs?.[s.id] : undefined;
+                const on = sid === s.id;
+                const sub = showCost
+                  ? (c ? (c.method === 'per_kg' ? `${perKg(c.unit, c.currency)}${D(c.total).gt(0) ? `（≈ ${money(c.total, c.currency)}）` : ''}` : `整筆 ${money(c.total, c.currency)}`) : '還沒報價')
+                  : (row.quoted.includes(s.id) ? '已報價' : '還沒報價');
+                return (
+                  <button key={s.id} type="button" role="radio" aria-checked={on} aria-label={s.name} onClick={() => setSid(s.id)}
+                    className={cn('rounded-md border px-3 py-2 text-left text-sm transition-colors', on ? 'border-blue-600 bg-blue-50 ring-1 ring-blue-600' : 'border-slate-300 bg-white hover:border-blue-400')}>
+                    <span className="flex items-center justify-between gap-2"><b>{s.name}</b>{best === s.id && <span className="text-xs text-green-700">✓ 比較便宜</span>}</span>
+                    <span className="mt-0.5 block text-xs text-slate-500">{sub}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </Field>
+          {g && (
+            <p className={cn('text-xs', gapText(g).loss ? 'text-red-600' : low ? 'font-medium text-amber-700' : 'text-green-700')}>
+              賣價{gapText(g, chosenName).text}{low ? `　⚠ 價差偏低：${low}` : ''}
+            </p>
+          )}
+          <Field label="成交日期" required><DateQuick ariaLabel="成交日期" value={date} onChange={setDate} quick={[['今天', 0], ['昨天', -1]]} /></Field>
+          <Field label="備註"><Textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="例如：客戶 LINE 說可以，下週一提貨" /></Field>
+          <p className="text-xs text-slate-500">
+            系統不會幫你選廠商。按「確認成交」會建立成交案件{row.quotation_id ? '（用正式報價單的金額）' : '（用這一列的賣價，系統自動附一張報價單）'}，之後出貨、客戶請款、廠商結帳都接得上。
+          </p>
+          <ErrorText error={error} />
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" disabled={pending || !sid || !hasSell}>{pending ? '處理中…' : '確認成交'}</Button>
+            <Button type="button" variant="ghost" onClick={onClose}>取消</Button>
+          </div>
+        </form>
+      )}
+    </Modal>
+  );
+}
+
+const LOST_REASONS = ['價格太高', '客戶找別家', '貨不走了', '時間來不及'];
+
+/** 編輯一列時：客戶回覆了嗎？答應了 → 成交；不要了 → 記下原因（也可以改回進行中） */
+function CustomerAnswer({ row, onDeal }: { row: QuickRow; onDeal?: () => void }) {
+  const { pending, error, run } = useAction();
+  const [asking, setAsking] = useState(false);
+  const [reason, setReason] = useState('');
+  if (row.order_id) {
+    return (
+      <div className="flex flex-wrap items-center gap-2 rounded-md border border-teal-200 bg-teal-50 px-3 py-2 text-sm text-teal-900">
+        <Handshake size={16} aria-hidden />已成交 {row.order_no}
+        <Link href={`/orders/${row.order_id}`} className="ml-auto font-medium text-teal-800 hover:underline">看成交案件（出貨、請款）→</Link>
+      </div>
+    );
+  }
+  if (row.status === 'lost') {
+    return (
+      <div className="flex flex-wrap items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">
+        客戶不要了{row.lost_reason ? `（${row.lost_reason}）` : ''}
+        <Button type="button" size="sm" variant="secondary" className="ml-auto" disabled={pending}
+          onClick={() => run(() => setInquiryStatus(row.id, row.quoted.length ? 'costed' : 'pending_cost'))}>改回進行中</Button>
+        <ErrorText error={error} />
+      </div>
+    );
+  }
+  if (!isOpen(row)) return null;
+  return (
+    <div className="rounded-md border border-teal-200 bg-teal-50/60 px-3 py-2 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-medium text-slate-700">客戶回覆了嗎？</span>
+        {row.sent_date && <span className="text-xs text-slate-500">{md(row.sent_date)} 報給客戶</span>}
+        <span className="ml-auto flex flex-wrap gap-2">
+          {onDeal && <Button type="button" size="sm" onClick={onDeal}><Handshake size={14} />客戶答應了</Button>}
+          <Button type="button" size="sm" variant="secondary" onClick={() => setAsking((v) => !v)} aria-expanded={asking}>客戶不要了</Button>
+        </span>
+      </div>
+      {asking && (
+        <div className="mt-2 space-y-2 border-t border-teal-100 pt-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-xs text-slate-500">原因（可不填）</span>
+            {LOST_REASONS.map((x) => (
+              <button key={x} type="button" aria-pressed={reason === x} onClick={() => setReason(reason === x ? '' : x)}
+                className={cn('h-7 rounded-full border px-2.5 text-xs', reason === x ? 'border-slate-700 bg-slate-700 text-white' : 'border-slate-300 bg-white text-slate-600 hover:border-slate-500')}>{x}</button>
+            ))}
+          </div>
+          <Input aria-label="客戶不要的原因" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="或自己寫，例如：客戶說太貴" />
+          <ErrorText error={error} />
+          <div className="flex gap-2">
+            <Button type="button" size="sm" variant="secondary" disabled={pending} onClick={() => run(() => setInquiryStatus(row.id, 'lost', reason.trim() || undefined), { onOk: () => setAsking(false) })}>
+              {pending ? '處理中…' : '確定：客戶不要了'}
+            </Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setAsking(false)}>先不要</Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 填客戶時：這位客戶之前賣多少（同品名排前面），一按帶入 */
+function LastPrices({ list, onApply }: { list: LastPrice[]; onApply: (p: LastPrice) => void }) {
+  if (!list.length) return null;
+  return (
+    <div className="mt-2 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs" role="group" aria-label="這位客戶之前的價格">
+      <div className="mb-1 text-slate-500">這位客戶之前的價格</div>
+      <ul className="space-y-1">
+        {list.map((p) => {
+          const price = p.pricing === 'per_kg' ? perKg(p.unit, p.currency) : `整筆 ${money(p.total, p.currency)}`;
+          return (
+            <li key={p.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="text-slate-400">{md(p.date)}</span>
+              <span>{p.product_name}{p.same_product && <span className="ml-1 text-[11px] text-blue-700">同品名</span>}</span>
+              <span className="text-slate-400">{p.transport_mode}</span>
+              <b>{price}</b>
+              {p.won && <Badge tone="teal">成交過</Badge>}
+              <button type="button" onClick={() => onApply(p)} aria-label={`帶入 ${md(p.date)} ${p.product_name} ${price}`}
+                className="ml-auto h-7 rounded border border-blue-300 bg-white px-2 text-blue-700 hover:bg-blue-50">帶入</button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 type CostForm = { pricing: Pricing; amount: string; currency: string; rate: string };
 
-function RowEditor({ row, seed, onNext, suppliers, showCost, transportModes, rates, rules, customers, products, quotations, notice, onSavedWithIssue, onDone, onPreview, onLine, onDuplicate }: {
+function RowEditor({ row, seed, onNext, suppliers, showCost, transportModes, rates, rules, customers, products, quotations, notice, onSavedWithIssue, onDone, onPreview, onLine, onDuplicate, onDeal, marginAlert }: {
   row: QuickRow | null;
   seed?: Seed;
   onNext: (seed: Seed, product: string) => void;
@@ -528,6 +784,8 @@ function RowEditor({ row, seed, onNext, suppliers, showCost, transportModes, rat
   onPreview?: () => void;
   onLine?: () => void;
   onDuplicate?: () => void;
+  onDeal?: () => void;
+  marginAlert: MarginAlert | null;
 }) {
   const today = todayTaipei();
   // 新增的列：先選好照片，按「儲存」後自動上傳
@@ -597,6 +855,30 @@ function RowEditor({ row, seed, onNext, suppliers, showCost, transportModes, rat
     ? f.sell_pricing === 'per_kg' ? (D(sellCh.chargeable_weight_kg).gt(0) ? D(f.sell_price).mul(D(sellCh.chargeable_weight_kg)).toFixed(2) : null) : f.sell_price.trim()
     : null;
   const sellLive = { method: f.sell_pricing, unit: f.sell_pricing === 'per_kg' ? f.sell_price.trim() || null : null, total: sellTotal, currency: f.sell_currency, rate: rateOf(f.sell_currency) };
+  // 價差太低：跟比較便宜的那家比（只提醒，照樣可以儲存）
+  const priced = suppliers.map((s) => live[s.id]).filter((c): c is NonNullable<typeof c> => !!c);
+  const refCost = best ? live[best] : priced.length === 1 ? priced[0] : null;
+  const bestGap = showCost && refCost && f.sell_price.trim() ? priceGap(sellLive, refCost) : null;
+  const lowNote = bestGap ? lowGap(bestGap, marginAlert) : null;
+
+  // 這位客戶之前賣多少（客戶名稱要跟客戶名單一樣才查）
+  const [lastPrices, setLastPrices] = useState<LastPrice[]>([]);
+  const knownCustomer = customers.find((c) => c.name.trim().toLowerCase() === f.customer_name.trim().toLowerCase())?.name ?? null;
+  const productKey = f.product_name.trim();
+  useEffect(() => {
+    if (!knownCustomer) { setLastPrices([]); return; }
+    let alive = true;
+    const t = setTimeout(() => {
+      customerLastPrices(knownCustomer, productKey, row?.id ?? null).then((r) => { if (alive && r.ok) setLastPrices(r.data ?? []); }).catch(() => {});
+    }, 350);
+    return () => { alive = false; clearTimeout(t); };
+  }, [knownCustomer, productKey, row?.id]);
+  const applyLast = (p: LastPrice) => setF((x) => ({
+    ...x,
+    sell_pricing: p.pricing,
+    sell_price: p.pricing === 'per_kg' ? plain(p.unit, 4) : plain(p.total, 2),
+    sell_currency: p.currency,
+  }));
 
   // 新增時游標直接放在要填的欄位（手機不自動跳鍵盤）
   const customerRef = useRef<HTMLInputElement>(null);
@@ -677,6 +959,7 @@ function RowEditor({ row, seed, onNext, suppliers, showCost, transportModes, rat
   return (
     <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); submit(); }}>
       {notice && <div role="status" className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">{notice}</div>}
+      {row && <CustomerAnswer row={row} onDeal={onDeal} />}
       {!row && <PasteFromLine onApply={applyLine} />}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Field label="客戶" required>
@@ -806,6 +1089,12 @@ function RowEditor({ row, seed, onNext, suppliers, showCost, transportModes, rat
             {gapLines.map((g) => <li key={g.id} className={g.loss ? 'text-red-600' : 'text-green-700'}>{g.text}{g.loss ? '　⚠ 賣價比成本低' : ''}</li>)}
           </ul>
         )}
+        {lowNote && (
+          <p role="note" className="mt-1.5 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">
+            ⚠ 價差偏低：{lowNote}。只是提醒，可以照樣儲存（設定在 系統設定 → 一般設定 → 價差提醒）。
+          </p>
+        )}
+        <LastPrices list={lastPrices} onApply={applyLast} />
       </div>
 
       <RowPhotos row={row} files={files} setFiles={setFiles} />

@@ -19,6 +19,8 @@ export interface Settings {
   default_rates: { CNY: string | null; USD: string | null };
   security: { max_failed: number; lock_minutes: number; session_days: number };
   features: Features;
+  /** 價差提醒：賣價比成本（比較便宜的那家）每公斤多不到 min_per_kg 台幣、或毛利率低於 min_percent% 就提醒（只提醒、不擋） */
+  margin_alert: { enabled: boolean; min_per_kg: string | null; min_percent: string | null };
 }
 
 export const DEFAULTS: Settings = {
@@ -31,6 +33,7 @@ export const DEFAULTS: Settings = {
   default_rates: { CNY: null, USD: null },
   security: { max_failed: 5, lock_minutes: 15, session_days: 14 },
   features: DEFAULT_FEATURES,
+  margin_alert: { enabled: true, min_per_kg: '10', min_percent: '15' },
 };
 
 export async function getSettings(t: Db = db): Promise<Settings> {

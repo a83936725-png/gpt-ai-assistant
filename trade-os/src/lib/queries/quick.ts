@@ -71,6 +71,11 @@ export interface QuickRow {
   quote_total: string | null;
   quote_currency: string | null;
   order_id: string | null;
+  order_no: string | null;
+  /** 客戶不要了的原因 */
+  lost_reason: string | null;
+  /** 報給客戶的日期（按了複製給客戶、用 LINE 傳、存成圖片；台北時間 YYYY-MM-DD） */
+  sent_date: string | null;
 }
 
 /**
@@ -98,7 +103,7 @@ export async function quickSheet(opts: { month?: string; q?: string; showCost: b
     : 'null::json as costs,';
   const rows = await db.q<QuickRow>(
     `select i.id, i.inquiry_no, i.inquiry_date::text, i.pickup_date::text, i.eta_date::text, i.customer_id, c.name as customer_name, i.product_name,
-        i.direction, i.transport_mode, i.source, i.status, i.notes,
+        i.direction, i.transport_mode, i.source, i.status, i.lost_reason, i.notes,
         ci.n as item_count, coalesce(ci.q, i.bulk_pieces) as pieces, coalesce(ci.w, i.bulk_weight_kg) as weight_kg, coalesce(ci.c, i.bulk_cbm) as cbm,
         i.bulk_pieces, i.bulk_weight_kg, i.bulk_cbm, i.bulk_dims, ci.v as volume_cm3,
         ${costCol}
@@ -109,7 +114,8 @@ export async function quickSheet(opts: { month?: string; q?: string; showCost: b
         i.created_by, cu.display_name as created_by_name, uu.display_name as updated_by_name,
         to_char(i.updated_at at time zone 'Asia/Taipei', 'FMMM/FMDD HH24:MI') as updated_at,
         qv.quotation_id, qv.quotation_no, qv.total_amount as quote_total, qv.currency as quote_currency,
-        (select o.id from orders o where o.inquiry_id = i.id and o.deleted_at is null limit 1) as order_id
+        od.id as order_id, od.order_no,
+        to_char(i.customer_sent_at at time zone 'Asia/Taipei', 'YYYY-MM-DD') as sent_date
        from inquiries i
        join customers c on c.id = i.customer_id
        left join users cu on cu.id = i.created_by
@@ -119,6 +125,7 @@ export async function quickSheet(opts: { month?: string; q?: string; showCost: b
                 sum(length_cm * width_cm * height_cm * quantity) as v
            from cargo_items where inquiry_id = i.id
        ) ci on true
+       left join lateral (select o.id, o.order_no from orders o where o.inquiry_id = i.id and o.deleted_at is null limit 1) od on true
        left join lateral (
          select q.id as quotation_id, q.quotation_no, v.total_amount, v.currency
            from quotations q join quotation_versions v on v.quotation_id = q.id and v.version_no = q.current_version
@@ -207,4 +214,30 @@ export async function missingQuoteDays(t: Db = db): Promise<number | null> {
   const r = await t.one<{ enabled: boolean; lead_days: number[] }>("select enabled, lead_days from reminder_rules where rule_type = 'quote_missing'");
   if (!r) return 1;
   return r.lead_days?.length ? Math.min(...r.lead_days) : 1;
+}
+
+export interface AwaitingCustomer { id: string; inquiry_date: string; customer_name: string; product_name: string; sent_date: string; days: number }
+
+/**
+ * 等客戶回覆：報給客戶（按了複製給客戶、用 LINE 傳、存成圖片）超過 minDays 天，客戶還沒答應、也沒說不要的貨（最近 60 天）。
+ * 不含任何金額。
+ */
+export async function awaitingCustomers(today: string, minDays: number, t: Db = db): Promise<AwaitingCustomer[]> {
+  return t.q<AwaitingCustomer>(
+    `select i.id, i.inquiry_date::text, c.name as customer_name, i.product_name,
+            (i.customer_sent_at at time zone 'Asia/Taipei')::date::text as sent_date,
+            ($1::date - (i.customer_sent_at at time zone 'Asia/Taipei')::date)::int as days
+       from inquiries i join customers c on c.id = i.customer_id
+      where i.deleted_at is null and i.status = 'awaiting_customer' and i.customer_sent_at is not null
+        and (i.customer_sent_at at time zone 'Asia/Taipei')::date between $1::date - 60 and $1::date - $2::int
+        and not exists (select 1 from orders o where o.inquiry_id = i.id and o.deleted_at is null)
+      order by i.customer_sent_at, i.inquiry_no`,
+    [today, Math.max(0, minDays)],
+  );
+}
+
+/** 提醒設定裡「等客戶回覆」的天數（最小的那個；沒設定時 2 天） */
+export async function followupDays(t: Db = db): Promise<number> {
+  const r = await t.one<{ lead_days: number[] }>("select lead_days from reminder_rules where rule_type = 'customer_followup'");
+  return r?.lead_days?.length ? Math.min(...r.lead_days) : 2;
 }

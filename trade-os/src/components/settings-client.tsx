@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from 'react';
 import {
-  resetUserPassword, runRemindersNow, saveCompany, saveDefaultRates, saveNotifyEmails, saveNumbering, saveQuotationDefaults, saveReminderRule,
+  resetUserPassword, runRemindersNow, saveCompany, saveDefaultRates, saveMarginAlert, saveNotifyEmails, saveNumbering, saveQuotationDefaults, saveReminderRule,
   saveSecurity, saveSettlementConfig, saveTransportModes, saveUser, sendTestEmail, signOutUserEverywhere, unlockUser,
   saveMailAccount, deleteMailAccount, saveDefaultQuoteStyle, saveFeatures,
 } from '@/actions/settings';
@@ -61,6 +61,22 @@ export function RatesForm({ CNY, USD }: { CNY: string; USD: string }) {
         <Field label="1 人民幣 (CNY) = ? 台幣"><Input inputMode="decimal" value={f.CNY} onChange={(e) => setF({ ...f, CNY: e.target.value })} placeholder="例如 4.45" /></Field>
         <Field label="1 美元 (USD) = ? 台幣"><Input inputMode="decimal" value={f.USD} onChange={(e) => setF({ ...f, USD: e.target.value })} placeholder="例如 32.5" /></Field>
       </div>
+    </MiniForm>
+  );
+}
+
+export function MarginAlertForm({ value }: { value: { enabled: boolean; min_per_kg: string | null; min_percent: string | null } }) {
+  const [f, setF] = useState({ enabled: value.enabled, min_per_kg: value.min_per_kg ?? '', min_percent: value.min_percent ?? '' });
+  return (
+    <MiniForm onSubmit={() => saveMarginAlert(f)}>
+      <p className="text-xs text-slate-500">賣價和比較便宜的那家廠商比（換算台幣），價差低於設定就在快速報價表標出來，複製給客戶前也會提醒。只是提醒，不會擋住；只有可看成本的人看得到。</p>
+      <Field label="價差提醒"><Toggle label="價差提醒" value={f.enabled} onChange={(v) => setF({ ...f, enabled: v })} on="開啟" off="關閉" /></Field>
+      {f.enabled && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="每公斤至少多（台幣）" hint="空白＝不看每公斤"><NumberQuick ariaLabel="每公斤至少多" value={f.min_per_kg} onChange={(v) => setF({ ...f, min_per_kg: v })} quick={[5, 10, 15, 20]} /></Field>
+          <Field label="毛利率至少" hint="空白＝不看毛利率"><NumberQuick ariaLabel="毛利率至少" value={f.min_percent} onChange={(v) => setF({ ...f, min_percent: v })} quick={[10, 15, 20, 25]} suffix="%" /></Field>
+        </div>
+      )}
     </MiniForm>
   );
 }

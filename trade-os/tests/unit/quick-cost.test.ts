@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cheapestOf, toTwdAmount, missingPrice, missingSell, quickCounts } from '@/lib/quick-cost';
+import { cheapestOf, lowGap, priceGap, toTwdAmount, missingPrice, missingSell, quickCounts } from '@/lib/quick-cost';
 import { normalizeFeatures } from '@/lib/features';
 
 describe('范范、小小價格比較', () => {
@@ -50,5 +50,31 @@ describe('quickCounts（快速報價表的篩選筆數）', () => {
   });
   it('有正式報價單金額就不算還沒填賣價', () => {
     expect(missingSell(row({}, { sell_price: null, quote_total: '500' }))).toBe(false);
+  });
+});
+
+describe('價差太低的提醒（只提醒，不擋）', () => {
+  const alert = { enabled: true, min_per_kg: '10', min_percent: '15' };
+  const sell = (unit: string, kg: string) => ({ method: 'per_kg' as const, unit, total: (Number(unit) * Number(kg)).toFixed(2), currency: 'TWD', rate: '1' });
+  const cost = (unit: string, kg: string) => ({ method: 'per_kg' as const, unit, total: (Number(unit) * Number(kg)).toFixed(2), currency: 'TWD', rate: '1' });
+  it('每公斤多不到設定就提醒', () => {
+    expect(lowGap(priceGap(sell('10', '300'), cost('6', '300')), alert)).toBe('每公斤只多 NT$4/kg（設定至少多 NT$10/kg）');
+  });
+  it('毛利率太低也提醒（兩個原因都列出來）', () => {
+    expect(lowGap(priceGap(sell('55', '100'), cost('50', '100')), alert)).toBe('每公斤只多 NT$5/kg（設定至少多 NT$10/kg）、毛利率 9.1%（設定至少 15%）');
+  });
+  it('賠錢的寫「賠」', () => {
+    expect(lowGap(priceGap(sell('45', '100'), cost('50', '100')), alert)).toContain('每公斤賠 NT$5/kg');
+  });
+  it('價差夠、關掉提醒、或沒填的條件就不提醒', () => {
+    expect(lowGap(priceGap(sell('68', '400'), cost('50', '400')), alert)).toBeNull();
+    expect(lowGap(priceGap(sell('10', '300'), cost('6', '300')), { ...alert, enabled: false })).toBeNull();
+    expect(lowGap(priceGap(sell('10', '300'), cost('6', '300')), { enabled: true, min_per_kg: null, min_percent: '15' })).toBeNull();
+    expect(lowGap(null, alert)).toBeNull();
+  });
+  it('人民幣成本換算台幣再比', () => {
+    // 賣 NT$50/kg，成本 RMB 10/kg × 4.5 = NT$45/kg → 只多 NT$5
+    const rmb = { method: 'per_kg' as const, unit: '10', total: '1000.00', currency: 'CNY', rate: '4.5' };
+    expect(lowGap(priceGap(sell('50', '100'), rmb), alert)).toContain('每公斤只多 NT$5/kg');
   });
 });

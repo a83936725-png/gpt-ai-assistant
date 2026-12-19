@@ -14,7 +14,7 @@ import { chargeableFor, writeSupplierQuote } from './costs';
 export async function recalcOpenRows(t: Db, user: SessionUser, modes: string[] | null, reason: string): Promise<number> {
   const rows = await t.q<{ id: string; inquiry_no: string; sell_pricing: string | null; sell_unit_price: string | null; sell_price: string | null }>(
     `select i.id, i.inquiry_no, i.sell_pricing, i.sell_unit_price, i.sell_price from inquiries i
-      where i.deleted_at is null and i.status in ('pending_cost', 'costed')
+      where i.deleted_at is null and i.status in ('pending_cost', 'costed', 'awaiting_customer')
         and ($1::text[] is null or i.transport_mode = any($1::text[]))
         and not exists (select 1 from orders o where o.inquiry_id = i.id and o.deleted_at is null)
         and not exists (select 1 from quotations q where q.inquiry_id = i.id and q.deleted_at is null and q.status <> 'cancelled')

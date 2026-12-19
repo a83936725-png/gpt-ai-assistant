@@ -63,6 +63,16 @@ export async function saveDefaultRates(input: unknown) {
   }, { message: '已儲存' });
 }
 
+export async function saveMarginAlert(input: unknown) {
+  return act(async () => {
+    const d = parse(z.object({ enabled: z.boolean(), min_per_kg: decimal('每公斤至少多', { min: 0 }), min_percent: decimal('毛利率至少', { min: 0 }) }), input);
+    if (d.min_percent && Number(d.min_percent) >= 100) throw new UserError('毛利率要小於 100%');
+    if (d.enabled && !d.min_per_kg && !d.min_percent) throw new UserError('至少填一個：每公斤至少多少，或毛利率至少多少');
+    await saveKey('margin_alert', { enabled: d.enabled, min_per_kg: d.min_per_kg, min_percent: d.min_percent },
+      d.enabled ? `修改價差提醒：每公斤至少 NT$${d.min_per_kg ?? '—'}、毛利率至少 ${d.min_percent ?? '—'}%` : '關閉價差提醒');
+  }, { message: '已儲存' });
+}
+
 export async function saveQuotationDefaults(input: unknown) {
   return act(async () => {
     const d = parse(z.object({

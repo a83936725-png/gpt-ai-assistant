@@ -4,18 +4,20 @@
  * 快速報價表：一列＝一筆詢價（仿「小三通報價.xlsx」），可以順便記下廠商成本與賣價。
  * 成本、賣價預設是「一公斤多少錢」（也可以選整筆）；總金額＝每公斤單價 × 計費重量（依系統設定的計費規則）。
  */
-import { tx } from '@/lib/db';
+import { db, tx } from '@/lib/db';
 import { act } from '@/lib/act';
 import { audit } from '@/lib/audit';
 import { actionUser, canViewCost } from '@/lib/auth';
 import { D } from '@/lib/calc';
-import { UserError } from '@/lib/errors';
+import { UserError, type ActionResult } from '@/lib/errors';
 import { nextNo } from '@/lib/numbering';
 import { changed } from '@/lib/diff';
 import { resolveCustomer } from '@/lib/domain/customers';
 import { chargeableFor, writeSupplierQuote } from '@/lib/domain/costs';
+import { writeOrder, writeQuotation } from '@/lib/domain/deals';
+import { getSettings } from '@/lib/settings';
 import { dimsTotals } from '@/lib/quick-cost';
-import { parse, z, reqText, optText, int, decimal, reqDate, optDate, oneOf, optUuid, uuid, currency } from '@/lib/validate';
+import { parse, z, reqText, optText, int, decimal, reqDate, optDate, oneOf, optUuid, uuid, currency, isUuid } from '@/lib/validate';
 
 const rowSchema = z.object({
   inquiry_date: reqDate('詢價時間'),
@@ -172,4 +174,143 @@ export async function saveQuickRow(id: string | null, input: unknown) {
       return { id: inquiryId, inquiry_no: no, quotes };
     });
   }, { message: '已儲存' });
+}
+
+// ───────────── 客戶答應了：直接成交 ─────────────
+const dealSchema = z.object({
+  supplier_id: uuid('合作廠商'),
+  confirmed_date: reqDate('成交日期'),
+  notes: optText(2000),
+});
+
+/**
+ * 快速報價表按「客戶答應了」：合作廠商由使用者自己選（系統不會幫忙選）。
+ * 已經有正式報價單就用報價單的最新版本；沒有的話用這一列的賣價自動建立一張（報價單功能藏起來也一樣），再轉成交案件，
+ * 之後的出貨、客戶請款、廠商結帳都跟一般成交一樣。
+ */
+export async function dealFromQuick(inquiryId: string, input: unknown) {
+  return act(async () => {
+    const user = await actionUser();
+    const d = parse(dealSchema, input);
+    if (!isUuid(inquiryId)) throw new UserError('找不到這筆貨');
+    return tx(async (t) => {
+      const inq = await t.one<any>('select * from inquiries where id = $1 and deleted_at is null for update', [inquiryId]);
+      if (!inq) throw new UserError('找不到這筆貨');
+      if (inq.status === 'cancelled') throw new UserError('這筆已經取消了，不能成交');
+      if (await t.one('select 1 from orders where inquiry_id = $1 and deleted_at is null', [inquiryId])) throw new UserError('這筆已經成交過了');
+      if (!await t.one('select 1 from suppliers where id = $1 and deleted_at is null', [d.supplier_id])) throw new UserError('找不到合作廠商');
+      let q = await t.one<{ id: string; current_version: number }>(
+        `select id, current_version from quotations where inquiry_id = $1 and deleted_at is null and status not in ('cancelled', 'rejected', 'expired')
+          order by created_at desc limit 1`,
+        [inquiryId],
+      );
+      if (!q) {
+        const perKg = inq.sell_pricing === 'per_kg';
+        if (perKg ? inq.sell_unit_price == null : inq.sell_price == null) throw new UserError('先填賣價（給客戶的價格）再按成交');
+        const ch = await chargeableFor(t, inquiryId, null);
+        if (perKg && !D(ch.chargeable_weight_kg).gt(0)) throw new UserError('先填貨重或尺寸，才算得出成交金額');
+        const settings = await getSettings(t);
+        const cur = inq.sell_currency as 'TWD' | 'CNY' | 'USD';
+        const rate = cur === 'TWD' ? '1' : settings.default_rates[cur];
+        if (!rate) throw new UserError(`請先到系統設定 → 一般設定填 ${cur} 的預設匯率`);
+        const sq = await t.one<{ id: string }>(
+          'select id from supplier_quotes where inquiry_id = $1 and supplier_id = $2 and deleted_at is null and superseded_at is null order by created_at desc limit 1',
+          [inquiryId, d.supplier_id],
+        );
+        const r = await writeQuotation(t, user, null, inquiryId, {
+          quote_date: d.confirmed_date, valid_until: null, customer_contact: null,
+          pricing_method: perKg ? 'per_kg' : 'fixed', charge_qty: perKg ? ch.chargeable_weight_kg : '1', unit_price: String(perKg ? inq.sell_unit_price : inq.sell_price),
+          extra_charges: [], discount: null, currency: cur, exchange_rate: rate, terms: settings.quotation.default_terms || null,
+          customer_notes: null, internal_notes: '快速報價表按「客戶答應了」自動建立', selected_supplier_quote_id: sq?.id ?? null, change_note: null,
+        }, canViewCost(user));
+        q = { id: r.id, current_version: r.version };
+      }
+      const o = await writeOrder(t, user, q.id, { version_no: q.current_version, supplier_id: d.supplier_id, supplier_quote_id: null, confirmed_date: d.confirmed_date, notes: d.notes });
+      const order = await t.one<{ order_no: string }>('select order_no from orders where id = $1', [o.id]);
+      return { id: o.id, order_no: order!.order_no };
+    });
+  }, { message: '已成交' });
+}
+
+/**
+ * 按了「複製給客戶」「用 LINE 傳」「存成圖片」：記下報給客戶的時間，狀態改成「等客戶回覆」。
+ * 超過提醒天數客戶還沒答應、也沒說不要，就會出現在今日待辦和每天的 Email（再報一次會重新計算天數）。
+ */
+export async function markSentToCustomer(inquiryId: string) {
+  return act(async () => {
+    const user = await actionUser();
+    if (!isUuid(inquiryId)) throw new UserError('找不到這筆貨');
+    return tx(async (t) => {
+      const inq = await t.one<any>('select id, inquiry_no, status from inquiries where id = $1 and deleted_at is null for update', [inquiryId]);
+      if (!inq) throw new UserError('找不到這筆貨');
+      if (!['pending_cost', 'costed', 'quoted', 'awaiting_customer'].includes(inq.status)) return { marked: false };
+      await t.q(
+        `update inquiries set customer_sent_at = now(), status = 'awaiting_customer',
+            status_changed_at = case when status = 'awaiting_customer' then status_changed_at else now() end
+          where id = $1`,
+        [inquiryId],
+      );
+      if (inq.status !== 'awaiting_customer') {
+        await audit(t, user, { action: 'status', entity: 'inquiry', id: inq.id, summary: `${inq.inquiry_no} 已報給客戶，等客戶回覆`, before: { status: inq.status }, after: { status: 'awaiting_customer' } });
+      }
+      return { marked: true };
+    });
+  });
+}
+
+/** 這位客戶之前的賣價（不是成本，沒有成本權限也看得到） */
+export interface LastPrice {
+  id: string;
+  date: string;
+  product_name: string;
+  transport_mode: string;
+  pricing: 'per_kg' | 'fixed';
+  unit: string | null;
+  total: string | null;
+  currency: string;
+  won: boolean;
+  same_product: boolean;
+}
+
+/** 填客戶時顯示「上次賣這位客戶多少」：同品名的排前面，最多 3 筆 */
+export async function customerLastPrices(customerName: string, productName: string, excludeId: string | null): Promise<ActionResult<LastPrice[]>> {
+  try {
+    await actionUser();
+    const name = String(customerName ?? '').trim().slice(0, 120);
+    const product = String(productName ?? '').trim().slice(0, 200);
+    if (!name) return { ok: true, data: [] };
+    const rows = await db.q<any>(
+      `select i.id, i.inquiry_date::text as date, i.product_name, i.transport_mode, i.sell_pricing, i.sell_unit_price::text, i.sell_price::text, i.sell_currency,
+              v.pricing_method as v_pricing, v.unit_price::text as v_unit, v.total_amount::text as v_total, v.currency as v_currency,
+              exists (select 1 from orders o where o.inquiry_id = i.id and o.deleted_at is null) as won,
+              ($2 <> '' and lower(i.product_name) = lower($2)) as same_product
+         from inquiries i
+         join customers c on c.id = i.customer_id
+         left join lateral (
+           select v.* from quotations q join quotation_versions v on v.quotation_id = q.id and v.version_no = q.current_version
+            where q.inquiry_id = i.id and q.deleted_at is null and q.status <> 'cancelled' order by q.created_at desc limit 1
+         ) v on true
+        where i.deleted_at is null and i.status <> 'cancelled' and lower(c.name) = lower($1) and ($3::uuid is null or i.id <> $3::uuid)
+          and (i.sell_unit_price is not null or i.sell_price is not null or v.total_amount is not null)
+        order by same_product desc, i.inquiry_date desc, i.created_at desc
+        limit 3`,
+      [name, product, isUuid(excludeId) ? excludeId : null],
+    );
+    const data: LastPrice[] = rows.map((r) => {
+      const own = r.sell_pricing === 'per_kg' ? r.sell_unit_price != null : r.sell_price != null;
+      const pricing: 'per_kg' | 'fixed' = own ? r.sell_pricing : r.v_pricing === 'per_kg' ? 'per_kg' : 'fixed';
+      return {
+        id: r.id, date: r.date, product_name: r.product_name, transport_mode: r.transport_mode, pricing,
+        unit: pricing === 'per_kg' ? (own ? r.sell_unit_price : r.v_unit) : null,
+        total: own ? r.sell_price : r.v_total,
+        currency: own ? r.sell_currency : r.v_currency,
+        won: r.won, same_product: r.same_product,
+      };
+    });
+    return { ok: true, data };
+  } catch (e) {
+    if (e instanceof UserError) return { ok: false, error: e.message };
+    console.error(e);
+    return { ok: false, error: '讀取之前的價格失敗' };
+  }
 }

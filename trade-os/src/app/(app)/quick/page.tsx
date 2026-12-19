@@ -3,8 +3,8 @@ import { ChevronLeft, ChevronRight, Download } from 'lucide-react';
 import { canViewCost, requireUser } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { addMonths, currentMonth, isMonth } from '@/lib/dates';
-import { getSettings } from '@/lib/settings';
-import { quickPickLists, quickRules, quickSheet } from '@/lib/queries/quick';
+import { appName, getSettings } from '@/lib/settings';
+import { followupDays, quickPickLists, quickRules, quickSheet } from '@/lib/queries/quick';
 import { demoSummary } from '@/lib/queries/demo';
 import { ensureAutoDemo } from '@/lib/domain/demo';
 import { runPendingRecalc } from '@/lib/domain/recalc';
@@ -22,13 +22,14 @@ export default async function QuickPage({ searchParams }: { searchParams: Promis
   await runPendingRecalc(user);
   const sp = await searchParams;
   const showCost = canViewCost(user);
-  const [suppliers, settings, picks, demo, anyRow] = await Promise.all([
+  const [suppliers, settings, picks, demo, anyRow, waitDays] = await Promise.all([
     // 表上並排的廠商：核心廠商（范范、小小…）
     db.q<QuickSupplier>('select id, name from suppliers where is_core and deleted_at is null order by sort_order, name'),
     getSettings(),
     quickPickLists(),
     demoSummary(),
     db.one<{ yes: boolean }>('select exists (select 1 from inquiries where deleted_at is null) as yes'),
+    followupDays(),
   ]);
   const monthParam = sp.month === 'all' ? 'all' : isMonth(sp.month) ? sp.month : currentMonth();
   const modes = settings.transport_modes.length ? settings.transport_modes : ['海運'];
@@ -110,6 +111,9 @@ export default async function QuickPage({ searchParams }: { searchParams: Promis
         products={picks.products}
         canAdd
         quotations={settings.features.quotations}
+        marginAlert={showCost ? settings.margin_alert : null}
+        followupDays={waitDays}
+        brand={appName(settings)}
       />
       <p className="mt-3 text-xs text-slate-500">
         {showCost ? `${names}欄是一公斤多少錢（NT$55/kg），下面小字是乘上計費重量的約合總金額；綠色打勾的是換算台幣後比較便宜的那家。` : `${names}欄的 ✓ 表示那家已經報價。`}

@@ -40,9 +40,9 @@
     const co = (S.db.settings && S.db.settings.company) || (S.config && S.config.company) || '活動企劃公司';
     const owner = v.role === 'owner';
     const msg = `${v.name ? `${v.name} 您好，` : '您好，'}這是「${co}」營運系統的註冊連結，角色是「${EOS.roleOf(v.role).name}」。
-請打開連結，填您的名字、手機${owner ? '和公司資料（公司名稱、統一編號、電話、地址）' : ''}，再設定一組自己的登入 PIN（4–8 位數字）：
+請點下面這個連結，填您的名字、手機${owner ? '和公司資料（公司名稱、統一編號、電話、地址）' : ''}，再設定一組自己的登入 PIN（4–8 位數字）：
 ${url}
-連結 7 天內有效、只能用一次。註冊好之後，到 ${appBase()} 選您的名字、輸入 PIN 就能登入。`;
+連結 7 天內有效、只能用一次。註冊完成會直接登入，不用另外找登入頁。`;
     const { form } = UI.shareText(owner ? '邀請負責人註冊' : '邀請同事註冊', msg, {
       intro: `把這段訊息傳給${v.name ? esc(v.name) : '他'}。${owner ? '他註冊後會是「負責人」，和你有一樣的全部權限（包含設定、權限、備份）。' : '他註冊後的角色和權限，之後還可以在他的員工資料裡改。'}`,
       done: '已複製，到 LINE 貼給他',

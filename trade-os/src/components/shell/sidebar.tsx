@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useEffect, useState, type ComponentType } from 'react';
 import {
-  LayoutDashboard, Table2, MessageSquareText, Truck, Wallet, Users, CalendarDays, BarChart3, Settings, Menu, X, ChevronDown, ChevronsLeft, ChevronsRight,
+  LayoutDashboard, Table2, MessageSquareText, Truck, Wallet, Users, CalendarDays, BarChart3, Settings, Menu, X, ChevronDown, ChevronsLeft, ChevronsRight, Plus,
 } from 'lucide-react';
 import { cn } from '@/components/ui';
 import { NAV_COOKIE, NAV_WIDTH } from '@/lib/nav';
@@ -160,6 +160,7 @@ export function Sidebar({ appName, suppliers, canCost, userName, initialMini, fe
         <span className="truncate text-sm font-semibold">{appName}</span>
         <span className="w-8" />
       </div>
+      <TabBar path={path} onMenu={() => setDrawer(true)} menuOpen={drawer} />
       {drawer && <div className="fixed inset-0 z-40 bg-black/40 lg:hidden" onClick={() => setDrawer(false)} />}
       <aside
         className={cn(
@@ -193,5 +194,55 @@ export function Sidebar({ appName, suppliers, canCost, userName, initialMini, fe
         </div>
       </aside>
     </>
+  );
+}
+
+/** 是不是在打字的欄位（文字、數字、日期、下拉、多行文字） */
+function isTypingField(el: Element | null) {
+  if (!(el instanceof HTMLElement)) return false;
+  if (el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable) return true;
+  return el.tagName === 'INPUT' && !['button', 'submit', 'reset', 'checkbox', 'radio', 'file', 'range', 'color', 'image', 'hidden'].includes((el as HTMLInputElement).type);
+}
+
+/**
+ * 手機下方的快捷列：首頁、報價表、＋新增、行事曆、選單，單手就按得到。
+ * 打字時先藏起來（html.typing），不會擋到鍵盤上方的欄位和「儲存」。
+ */
+function TabBar({ path, onMenu, menuOpen }: { path: string; onMenu: () => void; menuOpen: boolean }) {
+  const [typing, setTyping] = useState(false);
+  useEffect(() => {
+    const sync = () => {
+      const on = isTypingField(document.activeElement);
+      setTyping(on);
+      document.documentElement.classList.toggle('typing', on);
+    };
+    // 換欄位時 focusout 會先觸發，等焦點落定再判斷，避免快捷列閃一下
+    const later = () => setTimeout(sync, 0);
+    document.addEventListener('focusin', sync);
+    document.addEventListener('focusout', later);
+    return () => {
+      document.removeEventListener('focusin', sync);
+      document.removeEventListener('focusout', later);
+      document.documentElement.classList.remove('typing');
+    };
+  }, []);
+  const tab = 'flex flex-1 flex-col items-center justify-center gap-0.5 text-[11px]';
+  const color = (on: boolean) => (on ? 'text-blue-700 font-medium' : 'text-slate-500');
+  const home = path === '/';
+  const quick = path === '/quick';
+  const cal = path === '/calendar' || path.startsWith('/calendar/');
+  return (
+    <nav aria-label="快捷列" className={cn('no-print fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-2px_8px_rgba(15,23,42,0.06)] backdrop-blur lg:hidden', typing && 'hidden')}>
+      <div className="mx-auto flex h-14 max-w-md items-stretch">
+        <Link href="/" aria-current={home ? 'page' : undefined} className={cn(tab, color(home))}><LayoutDashboard size={20} />首頁</Link>
+        <Link href="/quick" aria-current={quick ? 'page' : undefined} className={cn(tab, color(quick))}><Table2 size={20} />報價表</Link>
+        <Link href="/quick?new=1" aria-label="新增一列" className={cn(tab, 'text-blue-700')}>
+          <span className="flex h-8 w-12 items-center justify-center rounded-full bg-blue-600 text-white shadow-md"><Plus size={22} strokeWidth={2.5} /></span>
+          <span className="font-medium">新增</span>
+        </Link>
+        <Link href="/calendar" aria-current={cal ? 'page' : undefined} className={cn(tab, color(cal))}><CalendarDays size={20} />行事曆</Link>
+        <button type="button" onClick={onMenu} aria-label="更多選單" aria-expanded={menuOpen} className={cn(tab, color(false))}><Menu size={20} />選單</button>
+      </div>
+    </nav>
   );
 }

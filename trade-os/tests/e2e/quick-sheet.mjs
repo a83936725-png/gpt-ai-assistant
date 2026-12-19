@@ -168,6 +168,50 @@ try {
   ok(await cell('電子零件', FAN).innerText() === '—' && !(await isCheaper('電子零件', XIAO)), '清空范范的價格：那格變「—」，只剩一家就不標便宜');
   ok(psql(`select count(*) from supplier_quotes where inquiry_id = '${elecId}' and deleted_at is not null`) === '1', '清空的價格移到資源回收筒（可以復原），不是直接刪掉');
 
+  console.log('5b. 篩選：還缺廠商價格、哪家比較便宜');
+  const chips = page.getByRole('group', { name: '篩選' });
+  const chip = (name) => chips.getByRole('button', { name: new RegExp(`^${name}`) });
+  const rowsNow = () => sheet().locator('tbody tr').count();
+  ok((await chip('全部').innerText()).includes('4') && (await chip('還缺廠商價格').innerText()).includes('2') && (await chip('范范比較便宜').innerText()).includes('2')
+    && (await chip('小小比較便宜').innerText()).includes('0') && (await chip('還沒填賣價').innerText()).includes('0'), '篩選按鈕上有筆數：全部 4、還缺廠商價格 2、范范比較便宜 2、小小比較便宜 0');
+  await chip('還缺廠商價格').click();
+  await page.waitForFunction(() => document.querySelectorAll('table tbody tr').length === 2);
+  const missingText = await sheet().locator('tbody').innerText();
+  ok(missingText.includes('塑膠外殼') && missingText.includes('電子零件') && !missingText.includes('五金零件'), '「還缺廠商價格」只留下還沒報齊的 2 筆');
+  await shot('quick-filter-missing');
+  await chip('范范比較便宜').click();
+  await page.waitForFunction(() => [...document.querySelectorAll('table tbody tr')].map((r) => r.innerText).join('|').includes('布料'));
+  const fanText = await sheet().locator('tbody').innerText();
+  ok(await rowsNow() === 2 && fanText.includes('五金零件') && fanText.includes('布料'), '「范范比較便宜」：五金零件、布料（只是篩選，不會選廠商）');
+  await chip('小小比較便宜').click();
+  await page.getByText('沒有「小小比較便宜」的資料').waitFor();
+  await btn(page, '看全部').click();
+  await page.waitForFunction(() => document.querySelectorAll('table tbody tr').length === 4);
+  ok((await chip('全部').getAttribute('aria-pressed')) === 'true', '沒有資料時按「看全部」回到全部');
+
+  console.log('5c. 首頁：本月快速報價表');
+  await page.goto(`${BASE}/`);
+  const qcard = page.locator('div', { has: page.getByRole('heading', { name: /本月快速報價表/ }) }).last();
+  await qcard.waitFor();
+  const tile = (label) => page.getByRole('link', { name: new RegExp(`^${label}`) }).first();
+  ok((await tile('本月筆數').innerText()).includes('4') && (await tile('還缺廠商價格').innerText()).includes('2') && (await tile('范范比較便宜').innerText()).includes('2'),
+    '首頁看得到本月筆數、還缺廠商價格、哪家比較便宜');
+  ok(await page.getByText('等開始成交後會自動出現在這裡').isVisible() && !(await page.getByText('待出貨', { exact: true }).isVisible()),
+    '只記成本、還沒成交時，首頁不放一堆 0（成交、出貨、請款先收起來）');
+  await shot('home-quick-card');
+  await tile('還缺廠商價格').click();
+  await page.waitForURL(/\/quick/);
+  await page.waitForFunction(() => document.querySelectorAll('table tbody tr').length === 2);
+  ok((await chips.getByRole('button', { name: /^還缺廠商價格/ }).getAttribute('aria-pressed')) === 'true', '點「還缺廠商價格」直接打開篩選好的報價表');
+  await page.goto(`${BASE}/`);
+  await page.getByRole('link', { name: /布料/ }).first().click();
+  await page.waitForURL(/\/quick/);
+  await editor().waitFor();
+  ok(await editor().getByLabel('賣價', { exact: true }).inputValue() === '2000' && (await field(editor(), '品名').locator('input').first().inputValue()) === '布料', '點首頁的「最近幾筆」直接打開那一列');
+  await page.waitForURL((u) => !u.search.includes('edit='));
+  ok(await editor().isVisible(), '網址的 edit= 會拿掉（重新整理不會一直打開），那一列還開著');
+  await btn(editor(), '取消').click();
+
   console.log('6. 詳細頁');
   await page.goto(`${BASE}/inquiries/${inqId}`);
   await see('從快速報價表直接填整批');
@@ -245,6 +289,28 @@ try {
   await nav.waitFor();
   ok((await nav.boundingBox()).width > 200, '可以再展開');
 
+  console.log('10b. 儲存，再新增一筆（同一個客戶連續記好幾筆貨）');
+  await page.goto(`${BASE}/quick`);
+  await btn(page, '新增一列').click();
+  await fill(editor(), '客戶', '新光貿易');
+  await fill(editor(), '品名', '玻璃瓶');
+  await pick(editor(), '進口／出口', '出口');
+  await price(editor(), '范范', '600');
+  await btn(editor(), '儲存，再新增一筆').click();
+  await page.getByText('已儲存「玻璃瓶」').waitFor();
+  ok(await field(editor(), '客戶').locator('input').first().inputValue() === '新光貿易' && await field(editor(), '品名').locator('input').first().inputValue() === '', '下一筆已帶好客戶，品名空白');
+  ok(await editor().getByRole('radio', { name: '出口', exact: true }).getAttribute('aria-checked') === 'true', '進口／出口也跟上一筆一樣');
+  await rowOf('玻璃瓶').waitFor();
+  await fill(editor(), '品名', '紙箱');
+  await price(editor(), '小小', '450');
+  await shot('quick-save-and-next');
+  await btn(editor(), '儲存').click();
+  await rowOf('紙箱').waitFor();
+  ok(psql("select count(*) from inquiries i join customers c on c.id = i.customer_id where c.name = '新光貿易' and i.product_name in ('玻璃瓶', '紙箱') and i.direction = 'export'") === '2',
+    '連續存了兩筆：玻璃瓶、紙箱');
+  await editor().waitFor({ state: 'detached' });
+  ok(true, '最後按「儲存」就收起來');
+
   console.log('11. 手機');
   const phone = await browser.newContext({ ...devices['iPhone 13'], locale: 'zh-TW', timezoneId: 'Asia/Taipei', storageState: await ctx.storageState() });
   const mp = await phone.newPage();
@@ -255,12 +321,26 @@ try {
   const ct = await card.innerText();
   ok(ct.includes('范范') && ct.includes('小小') && ct.includes('TWD 1,400') && ct.includes('TWD 1,450'), '手機卡片：范范、小小的價格並排');
   await mp.screenshot({ path: path.join(OUT, `${String(++n).padStart(2, '0')}-phone-quick.png`) });
-  await mp.getByRole('link', { name: '＋新增' }).click();
+  const tabs = mp.getByRole('navigation', { name: '快捷列' });
+  ok(await tabs.isVisible() && await tabs.getByRole('link', { name: '報價表' }).getAttribute('aria-current') === 'page', '手機下方有快捷列：首頁、報價表、新增、行事曆、選單');
+  await tabs.getByRole('link', { name: '新增一列' }).click();
   await mp.getByLabel('小小 價格').waitFor();
   await mp.waitForTimeout(300);
   await mp.screenshot({ path: path.join(OUT, `${String(++n).padStart(2, '0')}-phone-new-row.png`) });
-  ok(true, '手機上方「＋新增」直接打開空白列');
+  ok(true, '手機快捷列中間的「＋新增」直接打開空白列');
+  const vh = mp.viewportSize().height;
+  const saveBox = await mp.getByRole('button', { name: '儲存', exact: true }).boundingBox();
+  ok(saveBox && saveBox.y + saveBox.height <= vh && saveBox.y > vh - 200, '「儲存」固定在畫面下方（快捷列上面），表單很長也不用捲到底');
+  await mp.getByLabel('小小 價格').focus();
+  await mp.waitForFunction(() => document.documentElement.classList.contains('typing'));
+  ok(!(await tabs.isVisible()), '打字時快捷列先藏起來，不擋鍵盤');
+  await mp.screenshot({ path: path.join(OUT, `${String(++n).padStart(2, '0')}-phone-typing.png`) });
+  await mp.getByLabel('小小 價格').blur();
+  await tabs.waitFor();
+  ok(true, '打完字快捷列就回來');
   await mp.goto(`${BASE}/quick`);
+  await tabs.getByRole('button', { name: '更多選單' }).click();
+  await mp.getByRole('button', { name: '關閉選單' }).click();
   await mp.getByRole('button', { name: '開啟選單' }).click();
   await mp.getByRole('button', { name: '客戶／廠商' }).click();
   await mp.screenshot({ path: path.join(OUT, `${String(++n).padStart(2, '0')}-phone-menu.png`) });

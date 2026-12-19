@@ -36,9 +36,8 @@ export function MobileBar({ features }: { features: Features }) {
         <Search size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
         <input name="q" autoComplete="off" spellCheck={false} aria-label="全站搜尋" placeholder="全站搜尋" className="h-9 w-full rounded-md border border-slate-300 bg-white pl-8 pr-2 text-sm" />
       </form>
-      {features.inquiries
-        ? <Link href="/inquiries/new" className={btnClass('primary', 'sm')}>＋詢價</Link>
-        : <Link href="/quick?new=1" className={btnClass('primary', 'sm')}>＋新增</Link>}
+      {/* 「新增一列」在下方快捷列中間 */}
+      {features.inquiries && <Link href="/inquiries/new" className={btnClass('primary', 'sm')}>＋詢價</Link>}
       {features.quotations && <Link href="/quotations/new" className={btnClass('teal', 'sm')}>＋報價</Link>}
       <button type="button" aria-label="登出" className={btnClass('ghost', 'sm')} onClick={async () => { await logout(); router.replace('/login'); }}><LogOut size={15} /></button>
     </div>

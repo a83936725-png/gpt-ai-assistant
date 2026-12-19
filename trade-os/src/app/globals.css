@@ -10,6 +10,11 @@
   --font-sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
+/* 手機下方快捷列的高度；打字時（html.typing）快捷列先藏起來，桌機沒有快捷列 */
+:root { --tabbar-h: calc(3.5rem + env(safe-area-inset-bottom)); }
+html.typing { --tabbar-h: 0px; }
+@media (min-width: 1024px) { :root, html.typing { --tabbar-h: 0px; } }
+
 @layer base {
   html { -webkit-text-size-adjust: 100%; }
   body { @apply bg-page text-slate-800 antialiased; }
@@ -30,6 +35,7 @@
 
 @media print {
   .no-print { display: none !important; }
+  :root { --tabbar-h: 0px; }
   body { background: white; }
   @page { size: A4; margin: 12mm; }
 }

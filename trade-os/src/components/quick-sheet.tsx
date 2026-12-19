@@ -2,13 +2,13 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { Fragment, useEffect, useMemo, useState } from 'react';
-import { Eye, Pencil, Plus, ExternalLink, FileText, X } from 'lucide-react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, Eye, Pencil, Plus, ExternalLink, FileText, X } from 'lucide-react';
 import { saveQuickRow } from '@/actions/quick';
 import { softDelete } from '@/actions/master';
 import { INQUIRY_STATUS } from '@/lib/constants';
 import { fmtMoney, fmtNum } from '@/lib/format';
-import { cheapestOf, toTwdAmount } from '@/lib/quick-cost';
+import { cheapestOf, missingPrice, missingSell, quickCounts, toTwdAmount } from '@/lib/quick-cost';
 import type { QuickPhoto, QuickRow } from '@/lib/queries/quick';
 import { Badge, Button, Field, Input, Textarea, cn } from './ui';
 import { ErrorText, FileUploader, uploadFile, useAction, useTouchDevice } from './client';
@@ -85,6 +85,18 @@ function sellCell(r: QuickRow) {
   return null;
 }
 
+function EmptyRows({ text, onAll, bare }: { text: string; onAll?: () => void; bare?: boolean }) {
+  return (
+    <div className={cn('px-3 py-10 text-center text-sm text-slate-400', !bare && 'rounded-md border border-slate-200 bg-white')}>
+      {text}
+      {onAll && <div className="mt-2"><Button size="sm" variant="secondary" onClick={onAll}>看全部</Button></div>}
+    </div>
+  );
+}
+
+/** 「儲存，再新增一筆」帶到下一筆的欄位 */
+type Seed = { customer_name: string; inquiry_date: string; direction: 'import' | 'export'; transport_mode: string; source: string };
+
 export function QuickSheet({ title, rows, suppliers, showCost, transportModes, rates, customers, products, canAdd, quotations }: {
   title: string;
   rows: QuickRow[];
@@ -98,18 +110,33 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
   /** 報價單功能有沒有打開（系統設定 → 功能開關） */
   quotations: boolean;
 }) {
-  const [editing, setEditing] = useState<string | null>(null);
+  const [editing, setEditingRaw] = useState<string | null>(null);
+  // 「儲存，再新增一筆」：帶入上一筆的客戶、日期，表單重新開一張
+  const [seed, setSeed] = useState<Seed | null>(null);
+  const [newKey, setNewKey] = useState(0);
+  const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const setEditing = (v: string | null) => { setSeed(null); setSavedMsg(null); setEditingRaw(v); };
   // 上方／首頁的「新增一列」連到 /quick?new=1：打開空白列後把 new=1 拿掉，下次再按一樣會打開
   const sp = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
+  // 首頁「最近幾筆」連到 /quick?edit=<id>：直接打開那一列
   useEffect(() => {
-    if (sp.get('new') !== '1') return;
-    if (canAdd) setEditing('new');
+    const isNew = sp.get('new') === '1';
+    const edit = sp.get('edit');
+    if (!isNew && !edit) return;
+    if (isNew && canAdd) { setSeed(null); setSavedMsg(null); setEditingRaw('new'); }
+    if (edit && rows.some((r) => r.id === edit)) {
+      setEditingRaw(edit);
+      setTimeout(() => document.getElementById(`row-${edit}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 50);
+    }
     const rest = new URLSearchParams(sp.toString());
     rest.delete('new');
+    rest.delete('edit');
     router.replace(rest.size ? `${pathname}?${rest}` : pathname, { scroll: false });
-  }, [sp, canAdd, router, pathname]);
+  }, [sp, canAdd, router, pathname, rows]);
+  // 篩選：全部／還缺廠商價格／哪家比較便宜／還沒填賣價（首頁的連結會帶 ?f=missing）
+  const [filter, setFilter] = useState<string>(() => sp.get('f') ?? 'all');
   const [previewing, setPreviewing] = useState<QuickRow | null>(null);
   // 新增的列已經存好、但有照片沒傳成功時，改打開那一列並顯示提醒
   const [notice, setNotice] = useState<{ id: string; text: string } | null>(null);
@@ -117,10 +144,23 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
   const ids = suppliers.map((s) => s.id);
   const cheapest = (r: QuickRow) => (showCost && r.costs ? cheapestOf(r.costs, ids) : null);
   const cols = 9 + suppliers.length;
+  const counts = quickCounts(rows, ids, showCost);
+  const filters: { key: string; label: string; n: number; test: (r: QuickRow) => boolean }[] = [
+    { key: 'all', label: '全部', n: counts.total, test: () => true },
+    { key: 'missing', label: '還缺廠商價格', n: counts.missing, test: (r) => missingPrice(r, ids, showCost) },
+    ...(showCost && suppliers.length > 1
+      ? suppliers.map((s) => ({ key: `cheap-${s.id}`, label: `${s.name}比較便宜`, n: counts.cheaper[s.id] ?? 0, test: (r: QuickRow) => cheapest(r) === s.id }))
+      : []),
+    { key: 'nosell', label: '還沒填賣價', n: counts.noSell, test: missingSell },
+  ];
+  const active = filters.find((x) => x.key === filter) ?? filters[0];
+  const shown = rows.filter(active.test);
   const editor = (r: QuickRow | null) => (
     <RowEditor
-      key={r?.id ?? 'new'}
+      key={r?.id ?? `new-${newKey}`}
       row={r}
+      seed={r ? undefined : seed ?? undefined}
+      onNext={(next, product) => { setSeed(next); setSavedMsg(`已儲存「${product}」，接著填下一筆（客戶、日期已經幫你帶好）`); setNewKey((k) => k + 1); }}
       suppliers={suppliers}
       showCost={showCost}
       transportModes={transportModes}
@@ -135,27 +175,49 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
     />
   );
   const status = (r: QuickRow) => (r.status !== 'pending_cost' && r.status !== 'costed' ? <Badge tone={INQUIRY_STATUS[r.status]?.tone}>{INQUIRY_STATUS[r.status]?.label}</Badge> : null);
+  const emptyText = rows.length === 0 ? '這個月還沒有資料，按「新增一列」開始記' : `沒有「${active.label}」的資料`;
   return (
     <div>
-      {canAdd && editing !== 'new' && (
-        <div className="mb-3">
-          <Button onClick={() => setEditing('new')}><Plus size={16} />新增一列</Button>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        {canAdd && editing !== 'new' && <Button onClick={() => setEditing('new')}><Plus size={16} />新增一列</Button>}
+        {rows.length > 0 && (
+          <div role="group" aria-label="篩選" className="-mx-1 flex max-w-full gap-1.5 overflow-x-auto px-1 py-0.5 sm:ml-auto sm:flex-wrap sm:overflow-visible">
+            {filters.map((x) => {
+              const on = active.key === x.key;
+              return (
+                <button key={x.key} type="button" aria-pressed={on} onClick={() => setFilter(x.key)}
+                  className={cn('inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-3 text-xs font-medium transition-colors',
+                    on ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 bg-white text-slate-600 hover:border-blue-400 hover:text-blue-700',
+                    !on && x.n === 0 && x.key !== 'all' && 'opacity-60')}>
+                  {x.label}<span className={cn('rounded-full px-1.5 text-[11px] tabular-nums', on ? 'bg-white/20' : 'bg-slate-100')}>{x.n}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+      {editing === 'new' && (
+        <div className="mb-4 rounded-lg border border-blue-200 bg-blue-50/40 p-3">
+          {savedMsg && <div role="status" className="mb-3 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">✓ {savedMsg}</div>}
+          {editor(null)}
         </div>
       )}
-      {editing === 'new' && <div className="mb-4 rounded-lg border border-blue-200 bg-blue-50/40 p-3">{editor(null)}</div>}
       {narrow ? (
         <div className="space-y-2">
           <div className="rounded-md bg-navy-900 px-3 py-2 text-center text-sm font-semibold text-white">{title}</div>
-          {rows.length === 0 && <div className="rounded-md border border-slate-200 bg-white px-3 py-8 text-center text-sm text-slate-400">這個月還沒有資料，按「新增一列」開始記</div>}
-          {rows.map((r) => (
-            <div key={r.id} className={cn('rounded-lg border bg-white shadow-sm', editing === r.id ? 'border-blue-300' : 'border-slate-200')}>
+          {shown.length === 0 && <EmptyRows text={emptyText} onAll={active.key !== 'all' ? () => setFilter('all') : undefined} />}
+          {shown.map((r) => (
+            <div key={r.id} id={`row-${r.id}`} className={cn('scroll-mt-16 rounded-lg border bg-white shadow-sm', editing === r.id ? 'border-blue-300' : 'border-slate-200')}>
               <button type="button" onClick={() => setEditing(editing === r.id ? null : r.id)} className="block w-full px-3 py-2.5 text-left text-sm">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="font-medium">{r.customer_name}<span className="mx-1 text-slate-300">｜</span>{r.product_name}</div>
                     <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-slate-400">{r.inquiry_no}・{r.direction === 'import' ? '進口' : '出口'}{status(r)}</div>
                   </div>
-                  <div className="shrink-0 text-right">{sellCell(r) ?? <span className="text-xs text-slate-400">未填賣價</span>}</div>
+                  <div className="flex shrink-0 items-start gap-1 text-right">
+                    {sellCell(r) ?? <span className="text-xs text-slate-400">未填賣價</span>}
+                    <ChevronDown size={16} aria-hidden className={cn('mt-0.5 text-slate-400 transition-transform', editing === r.id && 'rotate-180')} />
+                  </div>
                 </div>
                 <div className="mt-2 grid grid-cols-3 gap-x-2 gap-y-1 text-xs text-slate-600">
                   <span><span className="text-slate-400">詢價 </span>{md(r.inquiry_date)}</span>
@@ -184,10 +246,11 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
           ))}
         </div>
       ) : (
-      <div className="overflow-x-auto rounded-lg border border-slate-300 bg-white shadow-sm">
+      <div className="overflow-x-auto rounded-lg border border-slate-300 bg-white shadow-sm min-[1360px]:overflow-visible">
+        {/* 寬螢幕放得下整張表時不用橫向捲動，編輯列下方的「儲存」才能固定在畫面底部 */}
         <table className="w-full min-w-[1040px] border-collapse text-sm">
           <thead>
-            <tr><th colSpan={cols} className="border-b border-slate-300 bg-slate-50 py-2 text-center text-base font-semibold tracking-wide text-slate-800">{title}</th></tr>
+            <tr><th colSpan={cols} className="rounded-t-lg border-b border-slate-300 bg-slate-50 py-2 text-center text-base font-semibold tracking-wide text-slate-800">{title}</th></tr>
             <tr className="bg-navy-900 text-left text-[13px] text-white">
               {['客戶', '品名', '詢價時間', '提貨時間', '貨重 / 材積', '進／出口'].map((h) => (
                 <th key={h} className={cn('whitespace-nowrap border-r border-white/10 px-3 py-2 font-medium', h === '品名' && 'min-w-[9rem]')}>{h}</th>
@@ -199,16 +262,17 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
             </tr>
           </thead>
           <tbody>
-            {rows.length === 0 && (
-              <tr><td colSpan={cols} className="px-3 py-10 text-center text-slate-400">這個月還沒有資料，按「新增一列」開始記</td></tr>
+            {shown.length === 0 && (
+              <tr><td colSpan={cols} className="p-0"><EmptyRows text={emptyText} onAll={active.key !== 'all' ? () => setFilter('all') : undefined} bare /></td></tr>
             )}
-            {rows.map((r) => {
+            {shown.map((r) => {
               const best = cheapest(r);
               return (
                 <Fragment key={r.id}>
                   <tr
+                    id={`row-${r.id}`}
                     onClick={() => setEditing(editing === r.id ? null : r.id)}
-                    className={cn('cursor-pointer border-b border-slate-200 align-top hover:bg-blue-50/50', editing === r.id && 'bg-blue-50', ['lost', 'cancelled'].includes(r.status) && 'text-slate-400')}
+                    className={cn('scroll-mt-16 cursor-pointer border-b border-slate-200 align-top hover:bg-blue-50/50', editing === r.id && 'bg-blue-50', ['lost', 'cancelled'].includes(r.status) && 'text-slate-400')}
                   >
                     <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2 font-medium">{r.customer_name}</td>
                     <td className="border-r border-slate-100 px-3 py-2">
@@ -257,8 +321,10 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
 
 type CostForm = { amount: string; currency: string; rate: string };
 
-function RowEditor({ row, suppliers, showCost, transportModes, rates, customers, products, quotations, notice, onSavedWithIssue, onDone, onPreview }: {
+function RowEditor({ row, seed, onNext, suppliers, showCost, transportModes, rates, customers, products, quotations, notice, onSavedWithIssue, onDone, onPreview }: {
   row: QuickRow | null;
+  seed?: Seed;
+  onNext: (seed: Seed, product: string) => void;
   suppliers: QuickSupplier[];
   showCost: boolean;
   transportModes: string[];
@@ -276,19 +342,19 @@ function RowEditor({ row, suppliers, showCost, transportModes, rates, customers,
   const [files, setFiles] = useState<File[]>([]);
   const [upMsg, setUpMsg] = useState<string | null>(null);
   const [f, setF] = useState({
-    customer_name: row?.customer_name ?? '',
+    customer_name: row?.customer_name ?? seed?.customer_name ?? '',
     product_name: row?.product_name ?? '',
-    inquiry_date: row?.inquiry_date ?? today,
+    inquiry_date: row?.inquiry_date ?? seed?.inquiry_date ?? today,
     pickup_date: row?.pickup_date ?? '',
     eta_date: row?.eta_date ?? '',
-    direction: row?.direction ?? 'import',
+    direction: row?.direction ?? seed?.direction ?? 'import',
     bulk_pieces: row?.bulk_pieces != null ? String(row.bulk_pieces) : '',
     bulk_weight_kg: row?.bulk_weight_kg != null ? trim(row.bulk_weight_kg, 3).replace(/,/g, '') : '',
     bulk_cbm: row?.bulk_cbm != null ? trim(row.bulk_cbm, 6).replace(/,/g, '') : '',
     sell_price: row?.sell_price != null ? String(Number(row.sell_price)) : '',
     sell_currency: row?.sell_currency ?? 'TWD',
-    transport_mode: row?.transport_mode ?? transportModes[0] ?? '海運',
-    source: row?.source ?? 'line',
+    transport_mode: row?.transport_mode ?? seed?.transport_mode ?? transportModes[0] ?? '海運',
+    source: row?.source ?? seed?.source ?? 'line',
     notes: row?.notes ?? '',
   });
   const [costs, setCosts] = useState<Record<string, CostForm>>(() => Object.fromEntries(suppliers.map((s) => {
@@ -303,8 +369,15 @@ function RowEditor({ row, suppliers, showCost, transportModes, rates, customers,
   const recentCustomers = customers.slice(0, 6).map((c) => c.name);
   const live = Object.fromEntries(suppliers.map((s) => [s.id, costs[s.id]?.amount.trim() ? { total: costs[s.id].amount.trim(), currency: costs[s.id].currency, rate: rateOf(costs[s.id]) } : null]));
   const best = showCost ? cheapestOf(live, suppliers.map((s) => s.id)) : null;
+  // 新增時游標直接放在要填的欄位（手機不自動跳鍵盤）
+  const customerRef = useRef<HTMLInputElement>(null);
+  const productRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (row || window.matchMedia('(pointer: coarse)').matches) return;
+    (seed ? productRef : customerRef).current?.focus();
+  }, [row, seed]);
 
-  const submit = () => {
+  const submit = (next = false) => {
     const match = customers.find((c) => c.name.trim().toLowerCase() === f.customer_name.trim().toLowerCase());
     const failed: string[] = [];
     run(async () => {
@@ -326,6 +399,7 @@ function RowEditor({ row, suppliers, showCost, transportModes, rates, customers,
     }, {
       onOk: (data) => {
         if (data && failed.length) onSavedWithIssue(data.id, `已儲存，但 ${failed.length} 張照片沒有上傳成功（${failed.join('；')}），請在下面再上傳一次`);
+        else if (next) onNext({ customer_name: f.customer_name.trim(), inquiry_date: f.inquiry_date, direction: f.direction, transport_mode: f.transport_mode, source: f.source }, f.product_name.trim());
         else onDone();
       },
     });
@@ -336,12 +410,12 @@ function RowEditor({ row, suppliers, showCost, transportModes, rates, customers,
       {notice && <div role="status" className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">{notice}</div>}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Field label="客戶" required>
-          <Input list="quick-customers" value={f.customer_name} onChange={(e) => set('customer_name', e.target.value)} placeholder="輸入或點下面的客戶" autoFocus={!row} />
+          <Input ref={customerRef} list="quick-customers" value={f.customer_name} onChange={(e) => set('customer_name', e.target.value)} placeholder="輸入或點下面的客戶" />
           <datalist id="quick-customers">{customers.map((c) => <option key={c.id} value={c.name} />)}</datalist>
           <Chips items={recentCustomers} onPick={(v) => set('customer_name', v)} active={f.customer_name} />
         </Field>
         <Field label="品名" required>
-          <Input list="quick-products" value={f.product_name} onChange={(e) => set('product_name', e.target.value)} placeholder="例如：五金零件" />
+          <Input ref={productRef} list="quick-products" value={f.product_name} onChange={(e) => set('product_name', e.target.value)} placeholder="例如：五金零件" />
           <datalist id="quick-products">{products.map((p) => <option key={p} value={p} />)}</datalist>
           <Chips items={products.slice(0, 5)} onPick={(v) => set('product_name', v)} active={f.product_name} />
         </Field>
@@ -425,15 +499,17 @@ function RowEditor({ row, suppliers, showCost, transportModes, rates, customers,
         </details>
       </div>
 
-      <ErrorText error={error} />
-      <div className="flex flex-wrap items-center gap-2">
+      {!row && <p className="text-xs text-slate-400">只有客戶、品名必填，其他可以之後再補。</p>}
+      {/* 儲存列固定在畫面下方（手機在快捷列上面），表單很長也不用捲到底 */}
+      <div className="sticky bottom-[var(--tabbar-h)] z-10 -mx-3 -mb-3 flex flex-wrap items-center gap-2 rounded-b-lg border-t border-blue-100 bg-white/95 px-3 py-2 backdrop-blur">
+        {error && <div className="w-full"><ErrorText error={error} /></div>}
         <Button type="submit" disabled={pending}>{pending ? (upMsg ?? '儲存中…') : '儲存'}</Button>
+        {!row && <Button type="button" variant="secondary" disabled={pending} onClick={() => submit(true)}>儲存，再新增一筆</Button>}
         <Button type="button" variant="ghost" onClick={onDone}>取消</Button>
         {row && onPreview && <Button type="button" variant="secondary" onClick={onPreview}><Eye size={15} />預覽報價單</Button>}
         {row && quotations && canQuote(row) && <Link href={`/quotations/new?inquiry=${row.id}`} className="ml-auto text-sm font-medium text-blue-700 hover:underline">做正式報價單 →</Link>}
         {row && <Link href={`/inquiries/${row.id}`} className={cn('text-sm text-blue-700 hover:underline', !(quotations && canQuote(row)) && 'ml-auto')}>開啟詳細頁（價格紀錄、其他附件）→</Link>}
       </div>
-      {!row && <p className="text-xs text-slate-400">只有客戶、品名必填，其他可以之後再補。</p>}
     </form>
   );
 }

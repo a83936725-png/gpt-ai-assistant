@@ -17,3 +17,35 @@ export function cheapestOf(costs: Record<string, CostLike | null | undefined>, i
   list.sort((a, b) => D(a.twd).cmp(D(b.twd)));
   return D(list[0].twd).eq(D(list[1].twd)) ? null : list[0].id;
 }
+
+/** 快速報價表的一列（篩選、統計用的欄位） */
+export interface QuickRowLike {
+  costs: Record<string, CostLike> | null;
+  quoted: string[];
+  sell_price: string | null;
+  quote_total: string | null;
+}
+
+/** 還有廠商沒報價（沒有成本權限時看「有沒有報價」） */
+export function missingPrice(r: QuickRowLike, ids: string[], showCost: boolean) {
+  return ids.some((id) => (showCost ? !r.costs?.[id] : !r.quoted.includes(id)));
+}
+
+/** 還沒填賣價（也沒有正式報價單金額） */
+export function missingSell(r: QuickRowLike) {
+  return r.sell_price == null && r.quote_total == null;
+}
+
+/** 本月統計：幾筆、還缺廠商價格、還沒填賣價、各家比較便宜幾筆（只有可看成本的人才算便宜） */
+export function quickCounts(rows: QuickRowLike[], ids: string[], showCost: boolean) {
+  const cheaper: Record<string, number> = Object.fromEntries(ids.map((id) => [id, 0]));
+  let missing = 0;
+  let noSell = 0;
+  for (const r of rows) {
+    if (missingPrice(r, ids, showCost)) missing += 1;
+    if (missingSell(r)) noSell += 1;
+    const best = showCost && r.costs ? cheapestOf(r.costs, ids) : null;
+    if (best) cheaper[best] += 1;
+  }
+  return { total: rows.length, missing, noSell, cheaper };
+}

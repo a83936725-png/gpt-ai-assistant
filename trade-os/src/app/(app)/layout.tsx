@@ -22,7 +22,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <Sidebar appName={appName(settings)} suppliers={suppliers} canCost={canViewCost(user)} userName={user.display_name} initialMini={mini} features={settings.features} />
       <div className="transition-[padding] lg:pl-[var(--nav-w)]">
         <Topbar userName={user.display_name} features={settings.features} />
-        <main className="mx-auto max-w-[1400px] p-3 sm:p-5 lg:p-6">
+        <main className="mx-auto max-w-[1400px] p-3 pb-[calc(var(--tabbar-h)+1rem)] sm:p-5 sm:pb-[calc(var(--tabbar-h)+1.25rem)] lg:p-6">
           <MobileBar features={settings.features} />
           {children}
         </main>

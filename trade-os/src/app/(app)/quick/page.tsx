@@ -42,8 +42,17 @@ export default async function QuickPage({ searchParams }: { searchParams: Promis
     <>
       <PageHeader
         title="快速報價表"
-        sub={`一列一筆貨：填好貨重／材積，${names}的價格並排填在同一列，系統標出哪家比較便宜。點一列就能修改、上傳貨物照片。`}
-        actions={<a href={`/api/export/quick?${new URLSearchParams({ month: monthParam, ...(sp.q ? { q: sp.q } : {}) })}`} className={btnClass('secondary', 'sm')}><Download size={14} />下載 Excel</a>}
+        sub={(
+          <>
+            <span className="sm:hidden">點一筆就能修改、上傳貨物照片。</span>
+            <span className="hidden sm:inline">一列一筆貨：填好貨重／材積，{names}的價格並排填在同一列，系統標出哪家比較便宜。點一列就能修改、上傳貨物照片。</span>
+          </>
+        )}
+        actions={(
+          <a href={`/api/export/quick?${new URLSearchParams({ month: monthParam, ...(sp.q ? { q: sp.q } : {}) })}`} aria-label="下載 Excel" title="下載 Excel" className={btnClass('secondary', 'sm')}>
+            <Download size={14} /><span className="hidden sm:inline">下載 Excel</span>
+          </a>
+        )}
       />
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <form action="/quick" className="flex gap-2">

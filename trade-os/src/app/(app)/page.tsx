@@ -7,6 +7,9 @@ import { D } from '@/lib/calc';
 import { calendarEvents } from '@/lib/domain/calendar';
 import { getSettings } from '@/lib/settings';
 import { dashboardData } from '@/lib/queries/dashboard';
+import { quickSheet, type QuickRow } from '@/lib/queries/quick';
+import { db } from '@/lib/db';
+import { cheapestOf, quickCounts } from '@/lib/quick-cost';
 import { demoSummary } from '@/lib/queries/demo';
 import { ensureAutoDemo } from '@/lib/domain/demo';
 import { Alert, Card, CardHeader, Empty, LinkButton, PageHeader, Stat, cn } from '@/components/ui';
@@ -17,6 +20,43 @@ export const metadata = { title: '首頁儀表板' };
 
 const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
 const DUE_TYPES = ['ar_bill', 'ar_collect', 'settlement_day', 'ap_reconcile', 'ap_pay'];
+
+const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+
+/** 首頁「本月快速報價表」的小格子：點了直接打開快速報價表（帶篩選） */
+function Tile({ href, label, value, tone = 'slate' }: { href: string; label: string; value: number; tone?: 'slate' | 'amber' | 'green' }) {
+  const color = { slate: 'text-slate-900', amber: value ? 'text-amber-700' : 'text-slate-400', green: value ? 'text-green-700' : 'text-slate-400' }[tone];
+  return (
+    <Link href={href} className="block rounded-md border border-slate-200 bg-slate-50/60 px-3 py-2 transition hover:border-blue-300 hover:bg-white">
+      <div className="text-xs text-slate-500">{label}</div>
+      <div className={cn('text-lg font-bold tabular-nums', color)}>{value}</div>
+    </Link>
+  );
+}
+
+/** 最近幾筆：客戶｜品名、范范／小小價格（便宜的打勾）、賣價；點了打開那一列 */
+function RecentRow({ r, suppliers, cost }: { r: QuickRow; suppliers: { id: string; name: string }[]; cost: boolean }) {
+  const best = cost && r.costs ? cheapestOf(r.costs, suppliers.map((s) => s.id)) : null;
+  const sell = r.quote_total != null ? fmtMoney(r.quote_total, r.quote_currency) : r.sell_price != null ? fmtMoney(r.sell_price, r.sell_currency) : null;
+  return (
+    <Link href={`/quick?edit=${r.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm hover:bg-blue-50/50">
+      <span className="w-10 shrink-0 text-xs text-slate-400">{md(r.inquiry_date)}</span>
+      <span className="min-w-0 flex-1 truncate"><span className="font-medium">{r.customer_name}</span><span className="mx-1 text-slate-300">｜</span>{r.product_name}</span>
+      <span className="flex flex-wrap items-center gap-1.5 pl-[3.25rem] sm:pl-0">
+        {suppliers.map((s) => {
+          const c = r.costs?.[s.id];
+          const has = cost ? !!c : r.quoted.includes(s.id);
+          return (
+            <span key={s.id} className={cn('rounded border px-1.5 py-0.5 text-xs', best === s.id ? 'border-green-300 bg-green-50 text-green-800' : has ? 'border-slate-200 text-slate-600' : 'border-dashed border-slate-200 text-slate-400')}>
+              {s.name} {cost ? (c ? <>{best === s.id && '✓ '}{fmtMoney(c.total, c.currency)}</> : '未報價') : has ? '✓' : '未報價'}
+            </span>
+          );
+        })}
+        <span className="text-xs text-slate-500">賣價 {sell ?? '—'}</span>
+      </span>
+    </Link>
+  );
+}
 
 function Amounts({ list, empty = '—' }: { list: { currency: string; outstanding?: string; amount?: string; unpaid?: string }[]; empty?: string }) {
   if (!list.length) return <>{empty}</>;
@@ -33,12 +73,18 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const m = t.slice(0, 7);
   const calStart = startOfWeek(monthStart(m));
   const calEnd = addDays(startOfWeek(monthEnd(m)), 6);
-  const [d, monthEvents, settings, demo] = await Promise.all([
+  const [d, monthEvents, settings, demo, quick, coreSuppliers, deals] = await Promise.all([
     dashboardData(t, cost),
     calendarEvents(calStart < t ? calStart : t, addDays(t, 30) > calEnd ? addDays(t, 30) : calEnd, { cost, today: t }),
     getSettings(),
     demoSummary(),
+    quickSheet({ month: m, showCost: cost }),
+    db.q<{ id: string; name: string }>('select id, name from suppliers where is_core and deleted_at is null order by sort_order, name'),
+    db.one<{ yes: boolean }>('select exists (select 1 from orders where deleted_at is null) as yes'),
   ]);
+  const qc = quickCounts(quick.rows, coreSuppliers.map((s) => s.id), cost);
+  // 只記成本、也還沒有成交時，成交／出貨／請款的數字都是 0，先收起來，首頁只放用得到的東西
+  const lite = !settings.features.quotations && !deals?.yes;
   const { features } = settings;
   const todays = monthEvents.filter((e) => e.date === t && !e.done);
   const upcoming = monthEvents.filter((e) => e.date > t && e.date <= addDays(t, 14) && DUE_TYPES.includes(e.type));
@@ -82,7 +128,42 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </div>
       )}
 
-      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-6">
+      <Card className="mb-4">
+        <CardHeader
+          title={`本月快速報價表（${Number(m.slice(5))} 月）`}
+          sub={coreSuppliers.length > 1 ? `${coreSuppliers.map((s) => s.name).join('、')}的價格並排；點一筆就能修改` : '點一筆就能修改'}
+          actions={<LinkButton href="/quick" size="sm" variant="secondary">打開報價表 →</LinkButton>}
+        />
+        <div className="grid grid-cols-2 gap-2 p-3 sm:grid-cols-3 lg:grid-cols-5">
+          <Tile href="/quick" label="本月筆數" value={qc.total} />
+          <Tile href="/quick?f=missing" label="還缺廠商價格" value={qc.missing} tone="amber" />
+          {cost && coreSuppliers.length > 1 && coreSuppliers.map((s) => (
+            <Tile key={s.id} href={`/quick?f=cheap-${s.id}`} label={`${s.name}比較便宜`} value={qc.cheaper[s.id] ?? 0} tone="green" />
+          ))}
+          <Tile href="/quick?f=nosell" label="還沒填賣價" value={qc.noSell} tone="amber" />
+        </div>
+        {quick.rows.length ? (
+          <div className="divide-y divide-slate-100 border-t border-slate-100">
+            {quick.rows.slice(0, 5).map((r) => <RecentRow key={r.id} r={r} suppliers={coreSuppliers} cost={cost} />)}
+            {quick.rows.length > 5 && <Link href="/quick" className="block px-4 py-2 text-center text-xs text-blue-700 hover:bg-blue-50/50">看本月全部 {quick.rows.length} 筆 →</Link>}
+          </div>
+        ) : (
+          <div className="border-t border-slate-100 px-4 py-6 text-center text-sm text-slate-400">
+            這個月還沒有資料
+            <div className="mt-2"><LinkButton href="/quick?new=1" size="sm">＋ 新增一列</LinkButton></div>
+          </div>
+        )}
+      </Card>
+
+      {lite && (
+        <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+          <Stat label="今日待辦事項" value={todays.length} tone={todays.length ? 'amber' : 'slate'} href={`/calendar?view=day&date=${t}`} sub="點開看今天的行事曆" />
+          <div className="col-span-2 flex items-center rounded-lg border border-dashed border-slate-300 px-4 py-3 text-xs text-slate-500 md:col-span-3">
+            成交、出貨、請款、廠商結帳的數字，等開始成交後會自動出現在這裡（目前只記成本）。
+          </div>
+        </div>
+      )}
+      <div className={cn('mb-4 grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-6', lite && 'hidden')}>
         <Stat label="今日待辦事項" value={todays.length} tone={todays.length ? 'amber' : 'slate'} href={`/calendar?view=day&date=${t}`} sub="點開看今天的行事曆" />
         <Stat label="本月詢價數" value={d.counts.month_inquiries} tone="blue" href={`/inquiries?from=${ms}&to=${me}`} sub={`待報價 ${d.counts.need_quote}・等回覆 ${d.counts.awaiting}`} />
         <Stat label="本月成交數" value={d.counts.month_deals} tone="teal" href={`/orders?from=${ms}&to=${me}`} />

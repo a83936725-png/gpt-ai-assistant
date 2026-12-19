@@ -73,6 +73,23 @@ try {
   ok(p0.includes('大成五金') && p0.includes('五金零件') && p0.includes('27,200') && p0.includes('客戶確認簽章'), '預覽顯示客戶、品名、金額（68 × 400 = 27,200）、簽章欄');
   ok(!/范范|成本|毛利/.test(p0), '客戶版預覽看不到廠商、成本、毛利');
 
+  console.log('2b. 運費報價單版型（預設，跟 Excel 的運費報價單一樣排）');
+  ok(await page.getByRole('radiogroup', { name: '報價單版型' }).getByRole('radio', { name: '運費報價單（表格）', checked: true }).count() === 1, '報價單版型預設「運費報價單（表格）」');
+  ok(['運費報價單', 'FREIGHT QUOTATION', 'To:', 'ATTN:', 'From:', '範例管理者', '起運地', '目的地', '進出口／運輸', '備註說明', '報價總金額'].every((t) => p0.includes(t)),
+    '右邊預覽是運費報價單：抬頭、To／ATTN、From（登入的人）、運費表格、備註說明、總金額');
+  ok(p0.includes('From 底下的分機、手機') && p0.includes('抬頭下方的公司資訊'), '還沒填的分機手機、公司資訊：預覽提示去哪裡填');
+  await field(page, '起運地').getByRole('button', { name: '台中港', exact: true }).click();
+  await field(page, '目的地').getByRole('button', { name: '廈門', exact: true }).click();
+  ok((await input('起運地').inputValue()) === '台中港' && (await input('目的地').inputValue()) === '廈門', '起運地、目的地：點一下常用港口就填好');
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-testid=quote-preview] td')].some((e) => e.offsetParent && e.innerText.trim() === '廈門'));
+  ok(true, '預覽表格的起運地、目的地同步更新');
+  const lay = await page.evaluate(() => {
+    const f = document.querySelector('form').getBoundingClientRect();
+    const p = [...document.querySelectorAll('[data-testid=quote-preview]')].find((e) => e.offsetParent).getBoundingClientRect();
+    return { left: f.left, pv: p.left, w: f.width };
+  });
+  ok(lay.pv > lay.left + lay.w * 0.4, '電腦版：左邊按鈕填寫，右邊預覽並排');
+
   console.log('3. 按鈕填寫');
   await pick('計費方式', '固定價格');
   await btn('+20%').click();
@@ -116,14 +133,23 @@ try {
   await shot('quote-form-preview');
   await shot('quote-form-full', { fullPage: true });
 
-  console.log('5b. 樣式：標題、主色、顯示區塊');
+  console.log('5b. 運費報價單的備註說明；樣式：版型、標題、主色、顯示區塊');
+  await previewHas('OTHER CHARGE:');
+  const pf = await preview().innerText();
+  ok(pf.includes('1.報關費：') && pf.includes('★ 付款方式：月結 30 天') && pf.includes('★ 稅別：未稅'), '備註說明：OTHER CHARGE 一條一條列（1.報關費），條款每行前面加 ★');
+  await pick('報價單版型', '一般');
+  await page.waitForFunction(() => ![...document.querySelectorAll('[data-testid=quote-preview]')].some((e) => e.offsetParent && e.innerText.includes('OTHER CHARGE')));
   await page.getByRole('button', { name: '樣式' }).filter({ visible: true }).click();
+  ok(await page.getByRole('radiogroup', { name: '報價單標題', exact: true }).getByRole('radio', { name: '報價單', exact: true, checked: true }).count() === 1, '切到「一般」版型，標題自動換回「報價單」');
   await pick('報價單標題', '估價單');
   await page.getByRole('radiogroup', { name: '報價單主色' }).getByRole('radio', { name: '綠', exact: true }).click();
   await btn('匯款資訊').click();
   await previewHas('估價單 ESTIMATE');
   await previewHas('匯款資訊還沒填');
-  ok(true, '換成「估價單」、綠色；勾「匯款資訊」但還沒填時，預覽提示去哪裡填');
+  ok(true, '一般版型換成「估價單」、綠色；勾「匯款資訊」但還沒填時，預覽提示去哪裡填');
+  await pick('報價單版型', '運費報價單（表格）');
+  await previewHas('OTHER CHARGE:');
+  ok(await page.getByRole('radiogroup', { name: '報價單標題', exact: true }).getByRole('radio', { name: '估價單', exact: true, checked: true }).count() === 1, '再切回運費報價單：自己選的標題「估價單」保留');
   await shot('quote-form-style');
 
 
@@ -136,8 +162,11 @@ try {
   await pr.goto(`${BASE}/print/quotation/${qid}?mode=customer`);
   const printed = await pr.locator('body').innerText();
   ok(printed.includes('客戶確認簽章') && printed.includes('付款方式：月結 30 天') && !/范范|成本|毛利/.test(printed), '列印／PDF 的客戶版：有簽章欄、付款方式，沒有廠商與成本');
-  ok(printed.includes('估價單') && !printed.includes('匯款資訊還沒填'), '列印用存下來的樣式（估價單），沒填的匯款資訊不會印出提示');
-  ok(psql(`select st.style->>'title' || ',' || (st.style->>'color') || ',' || (st.style->>'show_bank') from quotation_version_styles st join quotation_versions v on v.id = st.version_id where v.quotation_id = '${qid}'`) === '估價單,green,true', '樣式跟著報價版本存檔');
+  ok(printed.includes('估價單') && printed.includes('ESTIMATE') && !printed.includes('匯款資訊還沒填') && !printed.includes('From 底下') && !printed.includes('抬頭下方的公司資訊'),
+    '列印用存下來的樣式（估價單），沒填的匯款資訊、分機、公司資訊不會印出提示');
+  ok(['To:', 'From:', '台中港', '廈門', 'OTHER CHARGE:', '★ 付款方式'].every((t) => printed.includes(t)), '列印是運費報價單版型（起運地台中港、目的地廈門、OTHER CHARGE、★ 條款）');
+  ok(psql(`select st.style->>'layout' || ',' || (st.style->>'title') || ',' || (st.style->>'color') || ',' || (st.style->>'show_bank') from quotation_version_styles st join quotation_versions v on v.id = st.version_id where v.quotation_id = '${qid}'`) === 'freight,估價單,green,true', '樣式（版型、標題、主色）跟著報價版本存檔');
+  ok(psql(`select v.origin || '→' || v.destination || '|' || i.origin || '→' || i.destination from quotation_versions v join quotations q on q.id = v.quotation_id join inquiries i on i.id = q.inquiry_id where v.quotation_id = '${qid}'`) === '台中港→廈門|台中港→廈門', '起運地、目的地存進報價單，也記回這筆案件');
   await pr.screenshot({ path: path.join(OUT, `${String(++n).padStart(2, '0')}-quote-print.png`), fullPage: true });
   await pr.close();
 
@@ -181,9 +210,15 @@ try {
   await btn('五金零件・固定價').waitFor({ state: 'detached' });
   ok(psql('select count(*) from quote_presets') === '0', '常用組合可以刪除（已建立的報價單不受影響）');
 
-  console.log('10. 系統設定：公司資訊、匯款資訊');
+  console.log('10. 系統設定：公司資訊、匯款資訊、我的聯絡方式');
+  await page.goto(`${BASE}/settings/account`);
+  await input('分機／電話').fill('(04)0000-0000 #100');
+  await input('手機').fill('0900-000-000');
+  await input('手機').locator('xpath=ancestor::form[1]').getByRole('button', { name: '儲存' }).click();
+  await page.getByText('已儲存').first().waitFor();
+  ok(psql(`select quote_phone || '|' || quote_mobile from users where username = 'demo'`) === '(04)0000-0000 #100|0900-000-000', '我的帳號：報價單上的分機、手機存好了');
   await page.goto(`${BASE}/settings/general`);
-  await input('報價單抬頭下方的公司資訊').fill('統編 12345678｜電話 082-000000');
+  await input('報價單抬頭下方的公司資訊').fill('Example Trading Co., Ltd.\n統編 12345678｜電話 082-000000');
   await input('匯款資訊').fill('測試銀行 金門分行\n帳號 0000-1111-2222\n戶名 小微貿易');
   await input('匯款資訊').locator('xpath=ancestor::form[1]').getByRole('button', { name: '儲存' }).click();
   await page.getByText('已儲存').first().waitFor();
@@ -196,8 +231,9 @@ try {
   const panel = page.getByRole('complementary', { name: '報價單預覽' });
   await panel.getByTestId('quote-preview').getByText('0000-1111-2222').waitFor();
   let pt = await panel.innerText();
-  ok(pt.includes(qno) && pt.includes('估價單') && pt.includes('統編 12345678') && pt.includes('列印 / PDF') && pt.includes('複製文字') && pt.includes('轉成交'),
-    '點一下那一列，右邊出現預覽（公司資訊、匯款資訊）與列印、複製文字、轉成交等按鈕');
+  ok(pt.includes(qno) && pt.includes('估價單') && pt.includes('Example Trading Co., Ltd.') && pt.includes('統編 12345678') && pt.includes('列印 / PDF') && pt.includes('複製文字') && pt.includes('轉成交'),
+    '點一下那一列，右邊出現預覽（公司資訊一行一項、匯款資訊）與列印、複製文字、轉成交等按鈕');
+  ok(pt.includes('(04)0000-0000 #100') && pt.includes('0900-000-000'), 'From 底下印出報價人的分機、手機');
   await shot('quote-list-preview');
   await panel.getByRole('radiogroup', { name: '報價狀態' }).getByRole('radio', { name: '已發送' }).click();
   await panel.getByRole('radiogroup', { name: '報價狀態' }).getByRole('radio', { name: '已發送', checked: true }).waitFor();
@@ -211,6 +247,15 @@ try {
   const printed2 = await pr2.locator('body').innerText();
   ok(!printed2.includes('客戶確認簽章') && printed2.includes('0000-1111-2222'), '列印跟著改：沒有簽章欄、有匯款資訊');
   await pr2.close();
+  await panel.getByRole('radiogroup', { name: '版型' }).getByRole('radio', { name: '一般', exact: true }).click();
+  for (let i = 0; i < 20 && psql(`select st.style->>'layout' from quotation_version_styles st join quotation_versions v on v.id = st.version_id where v.quotation_id = '${qid}'`) !== 'standard'; i++) await page.waitForTimeout(250);
+  const pr3 = await ctx.newPage();
+  await pr3.goto(`${BASE}/print/quotation/${qid}?mode=customer`);
+  const printed3 = await pr3.locator('body').innerText();
+  ok(!printed3.includes('OTHER CHARGE') && printed3.includes('估價單'), '在預覽上把版型換成「一般」，列印跟著換');
+  await pr3.close();
+  await panel.getByRole('radiogroup', { name: '版型' }).getByRole('radio', { name: '運費報價單（表格）', exact: true }).click();
+  for (let i = 0; i < 20 && psql(`select st.style->>'layout' from quotation_version_styles st join quotation_versions v on v.id = st.version_id where v.quotation_id = '${qid}'`) !== 'freight'; i++) await page.waitForTimeout(250);
   await page.keyboard.press('Escape');
   await page.waitForURL((u) => !u.search.includes('view='));
   ok(true, '按 Esc 關閉預覽');

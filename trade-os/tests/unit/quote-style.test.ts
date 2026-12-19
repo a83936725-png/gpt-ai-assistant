@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_QUOTE_STYLE, colorHex, customerSafeVersion, normalizeStyle } from '@/lib/quote-style';
+import { DEFAULT_QUOTE_STYLE, NEW_QUOTE_STYLE, colorHex, customerSafeVersion, normalizeStyle, starLines, withLayout } from '@/lib/quote-style';
 import { quoteText } from '@/lib/quote-text';
 
 describe('報價單樣式', () => {
@@ -18,6 +18,24 @@ describe('報價單樣式', () => {
   it('可選的標題與顏色', () => {
     const s = normalizeStyle({ title: '估價單', color: 'green', show_signature: false });
     expect(s).toMatchObject({ title: '估價單', color: 'green', show_signature: false, show_terms: true });
+  });
+});
+
+describe('運費報價單版型', () => {
+  it('以前存的樣式沒有版型：維持一般版型；完全沒存才用新的預設（運費報價單）', () => {
+    expect(normalizeStyle({ title: '估價單' }, NEW_QUOTE_STYLE).layout).toBe('standard');
+    expect(normalizeStyle(null, NEW_QUOTE_STYLE)).toMatchObject({ layout: 'freight', title: '運費報價單' });
+    expect(normalizeStyle({ layout: 'freight', title: '估價單' }).layout).toBe('freight');
+    expect(normalizeStyle({ layout: 'excel' }).layout).toBe('standard');
+  });
+  it('換版型：預設標題跟著換，自己選的標題保留', () => {
+    expect(withLayout({ ...DEFAULT_QUOTE_STYLE, title: '報價單' }, 'freight').title).toBe('運費報價單');
+    expect(withLayout({ ...NEW_QUOTE_STYLE }, 'standard')).toMatchObject({ layout: 'standard', title: '報價單' });
+    expect(withLayout({ ...DEFAULT_QUOTE_STYLE, title: '估價單' }, 'freight')).toMatchObject({ layout: 'freight', title: '估價單' });
+  });
+  it('條款變成 ★ 一行一項：拿掉原本的編號、空行', () => {
+    expect(starLines('付款方式：月結 30 天\n1. 以實際尺寸為準。\n\n2、不含關稅\n★ 有效期限如上\n- 其他')).toEqual(['付款方式：月結 30 天', '以實際尺寸為準。', '不含關稅', '有效期限如上', '其他']);
+    expect(starLines(null)).toEqual([]);
   });
 });
 

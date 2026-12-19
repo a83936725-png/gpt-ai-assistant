@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import { appName, getSettings, quoteBrand } from '@/lib/settings';
 import { normalizeStyle } from '@/lib/quote-style';
 import { isUuid } from '@/lib/validate';
+import { QUOTE_CONTACT_COLS } from '@/lib/queries/quotations';
 import { QuoteDocument } from '@/components/quote-document';
 import { PrintButton } from '@/components/client';
 
@@ -18,7 +19,11 @@ export default async function PrintQuotation({ params, searchParams }: { params:
   if (!isUuid(id)) notFound();
   const q = await db.one<any>('select * from quotations where id = $1', [id]);
   if (!q) notFound();
-  const v = await db.one<any>('select v.*, (select st.style from quotation_version_styles st where st.version_id = v.id) as style from quotation_versions v where v.quotation_id = $1 and v.version_no = $2', [id, Number(sp.v) || q.current_version]);
+  const v = await db.one<any>(
+    `select v.*, (select st.style from quotation_version_styles st where st.version_id = v.id) as style, ${QUOTE_CONTACT_COLS}
+       from quotation_versions v left join users u on u.id = v.created_by where v.quotation_id = $1 and v.version_no = $2`,
+    [id, Number(sp.v) || q.current_version],
+  );
   if (!v) notFound();
   const mode = sp.mode === 'internal' && canViewCost(user) ? 'internal' : 'customer';
   const s = await getSettings();

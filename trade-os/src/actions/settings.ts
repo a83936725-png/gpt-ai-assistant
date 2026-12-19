@@ -77,7 +77,7 @@ export async function saveQuotationDefaults(input: unknown) {
   return act(async () => {
     const d = parse(z.object({
       validity_days: int('報價有效天數', { min: 0, max: 365, required: true }), default_terms: optText(3000),
-      company_line: optText(200), bank_info: optText(1000),
+      company_line: optText(500), bank_info: optText(1000),
     }), input);
     const s = await getSettings();
     await saveKey('quotation', {

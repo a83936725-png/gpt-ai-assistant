@@ -10,7 +10,7 @@ import { Check, Download, ExternalLink, FileText, Palette, Pencil, Printer } fro
 import { saveDefaultQuoteStyle } from '@/actions/settings';
 import { getQuotePreview, setQuotationStyle } from '@/actions/quotations';
 import { quoteText } from '@/lib/quote-text';
-import { QUOTE_COLORS, QUOTE_SECTIONS, QUOTE_TITLES, type QuoteBrand, type QuoteStyle } from '@/lib/quote-style';
+import { QUOTE_COLORS, QUOTE_LAYOUTS, withLayout, QUOTE_SECTIONS, QUOTE_TITLES, type QuoteBrand, type QuoteStyle } from '@/lib/quote-style';
 import { Button, btnClass, cn } from './ui';
 import { CopyButton, ErrorText, Modal, useAction } from './client';
 import { Segmented } from './quick';
@@ -36,6 +36,11 @@ export function QuoteStylePicker({ value, onChange, canSaveDefault }: { value: Q
   const [saved, setSaved] = useState(false);
   return (
     <div className="space-y-2.5 rounded-md border border-slate-200 bg-slate-50 p-3 text-xs">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="w-10 shrink-0 text-slate-500">版型</span>
+        <Segmented name="版型" size="sm" options={QUOTE_LAYOUTS} value={value.layout}
+          onChange={(x) => onChange(withLayout(value, x as QuoteStyle['layout']))} />
+      </div>
       <div className="flex flex-wrap items-center gap-2">
         <span className="w-10 shrink-0 text-slate-500">標題</span>
         <Segmented name="報價單標題" size="sm" options={Object.keys(QUOTE_TITLES).map((t) => [t, t] as [string, string])} value={value.title} onChange={(t) => onChange({ ...value, title: t })} />

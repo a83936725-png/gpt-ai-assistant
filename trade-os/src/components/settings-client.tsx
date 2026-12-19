@@ -6,7 +6,7 @@ import {
   saveSecurity, saveSettlementConfig, saveTransportModes, saveUser, sendTestEmail, signOutUserEverywhere, unlockUser,
   saveMailAccount, deleteMailAccount, saveDefaultQuoteStyle, saveFeatures,
 } from '@/actions/settings';
-import { changePassword } from '@/actions/auth';
+import { changePassword, saveMyQuoteContact } from '@/actions/auth';
 import { saveChargeRule } from '@/actions/master';
 import { CHARGEABLE_BASIS, ROLES, ROUND_MODES, SETTLEMENT_BASIS, VOLUMETRIC_METHODS } from '@/lib/constants';
 import type { ActionResult } from '@/lib/errors';
@@ -87,8 +87,8 @@ export function QuotationDefaultsForm({ days, terms, companyLine, bankInfo }: { 
     <MiniForm onSubmit={() => saveQuotationDefaults(f)}>
       <Field label="報價有效天數"><NumberQuick ariaLabel="報價有效天數" value={f.validity_days} onChange={(v) => setF({ ...f, validity_days: v })} quick={[3, 7, 14, 30]} suffix="天" /></Field>
       <Field label="預設報價條款"><Textarea rows={4} value={f.default_terms} onChange={(e) => setF({ ...f, default_terms: e.target.value })} /></Field>
-      <Field label="報價單抬頭下方的公司資訊" hint="例如統一編號、電話、地址；會印在報價單公司名稱下面（空白＝不顯示）">
-        <Textarea rows={2} maxLength={200} value={f.company_line} onChange={(e) => setF({ ...f, company_line: e.target.value })} placeholder="統編 12345678｜電話 02-1234-5678" />
+      <Field label="報價單抬頭下方的公司資訊" hint="一行一項：英文公司名、地址、電話／傳真、Email、統一編號；會印在報價單公司名稱下面（空白＝不顯示）">
+        <Textarea rows={4} maxLength={500} value={f.company_line} onChange={(e) => setF({ ...f, company_line: e.target.value })} placeholder={'Example Logistics Co., Ltd.\n台中市○○區○○路 1 號\nTel: (04)0000-0000  Fax: (04)0000-0001\nE-mail: service@example.com'} />
       </Field>
       <Field label="匯款資訊" hint="報價單樣式勾選「匯款資訊」時才會印出來">
         <Textarea rows={3} maxLength={1000} value={f.bank_info} onChange={(e) => setF({ ...f, bank_info: e.target.value })} placeholder={'銀行：○○銀行 ○○分行（代碼 000）\n帳號：0000-0000-0000\n戶名：○○○'} />
@@ -414,5 +414,19 @@ export function ChargeRuleButton({ id, initial, suppliers, modes, label }: { id:
         </form>
       </Modal>
     </>
+  );
+}
+
+/** 我的帳號：報價單上的聯絡方式（運費報價單 From 底下） */
+export function QuoteContactForm({ name, phone, mobile }: { name: string; phone: string; mobile: string }) {
+  const [f, setF] = useState({ phone, mobile });
+  return (
+    <MiniForm onSubmit={() => saveMyQuoteContact(f)}>
+      <p className="text-xs text-slate-500">報價單（運費報價單版型）右上角會印：From：{name}，下面是這裡填的分機／電話、手機。沒填就不印。</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="分機／電話"><Input value={f.phone} maxLength={60} placeholder="例如：分機 123" onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field>
+        <Field label="手機"><Input inputMode="tel" value={f.mobile} maxLength={60} placeholder="例如：0900-000-000" onChange={(e) => setF({ ...f, mobile: e.target.value })} /></Field>
+      </div>
+    </MiniForm>
   );
 }

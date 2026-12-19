@@ -1,6 +1,6 @@
 import 'server-only';
 import { db, type Db } from './db';
-import { DEFAULT_QUOTE_STYLE, normalizeStyle, type QuoteBrand, type QuoteStyle } from './quote-style';
+import { NEW_QUOTE_STYLE, normalizeStyle, type QuoteBrand, type QuoteStyle } from './quote-style';
 import { DEFAULT_FEATURES, normalizeFeatures, type Features } from './features';
 
 export interface Settings {
@@ -28,7 +28,7 @@ export const DEFAULTS: Settings = {
   notify: { emails: [], app_url: null },
   settlement: { reminder_day: 25, cutoff_day: null, basis: 'ship_date', include_prior_unsettled: true, confirmed: false },
   numbering: { inquiry: 'INQ', quotation: 'QT', order: 'ORD', receivable: 'AR', settlement: 'ST' },
-  quotation: { validity_days: 7, default_terms: '', company_line: '', bank_info: '', style: DEFAULT_QUOTE_STYLE },
+  quotation: { validity_days: 7, default_terms: '', company_line: '', bank_info: '', style: NEW_QUOTE_STYLE },
   transport_modes: ['海運', '海快', '快遞'],
   default_rates: { CNY: null, USD: null },
   security: { max_failed: 5, lock_minutes: 15, session_days: 14 },
@@ -44,7 +44,7 @@ export async function getSettings(t: Db = db): Promise<Settings> {
       out[r.key] = Array.isArray(DEFAULTS[r.key as keyof Settings]) ? r.value : { ...out[r.key], ...r.value };
     }
   }
-  out.quotation.style = normalizeStyle(out.quotation.style);
+  out.quotation.style = normalizeStyle(out.quotation.style, NEW_QUOTE_STYLE);
   out.features = normalizeFeatures(out.features);
   return out as Settings;
 }

@@ -33,6 +33,8 @@ const quoteSchema = z.object({
   selected_supplier_quote_id: optUuid(),
   change_note: optText(300),
   style: z.unknown().optional(),
+  origin: optText(100),
+  destination: optText(100),
 });
 
 /** 建立報價單（v1）或另存新版本（vN）。舊版本永遠保留、不能修改。 */
@@ -180,7 +182,7 @@ export async function getQuotePreview(inquiryId: string): Promise<ActionResult<a
         },
       };
     }
-    const d = await inquiryDraftPreview(inquiryId);
+    const d = await inquiryDraftPreview(inquiryId, user.id);
     if (!d) throw new UserError('找不到這筆詢價');
     return {
       ok: true,

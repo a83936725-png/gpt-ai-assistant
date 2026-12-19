@@ -9,6 +9,21 @@ import { addDays, today } from '../dates';
 import { customerSafeVersion, normalizeStyle } from '../quote-style';
 import { supplierQuotesFor } from './costs';
 
+/**
+ * 報價單上的聯絡資訊（運費報價單版型用）：客戶電話、報價人（建立這個版本的人）的姓名、分機／電話、手機。
+ * 用在 quotation_versions v、users u（建立的人）上。
+ */
+export const QUOTE_CONTACT_COLS = `u.display_name as from_name, u.quote_phone as from_phone, u.quote_mobile as from_mobile,
+  (select c.phone from quotations qq join customers c on c.id = qq.customer_id where qq.id = v.quotation_id) as customer_phone`;
+
+/** 還沒存檔的報價（填寫畫面、草稿預覽）：報價人＝現在登入的人 */
+export async function quoteFrom(userId: string) {
+  const u = await db.one<{ display_name: string; quote_phone: string | null; quote_mobile: string | null }>(
+    'select display_name, quote_phone, quote_mobile from users where id = $1', [userId],
+  );
+  return { from_name: u?.display_name ?? null, from_phone: u?.quote_phone ?? null, from_mobile: u?.quote_mobile ?? null };
+}
+
 export async function quotationFormData(inquiryId: string, withCost: boolean, excludeQuotationId?: string) {
   const inq = await db.one<any>(
     `select i.*, c.name as customer_name from inquiries i join customers c on c.id = i.customer_id where i.id = $1 and i.deleted_at is null`,
@@ -33,8 +48,15 @@ export async function quotationFormData(inquiryId: string, withCost: boolean, ex
       pricing_method: q.pricing_method as string, unit_price: String(q.unit_price), charge_qty: String(q.charge_qty),
     }))
     : [];
-  const customer = await db.one<{ billing_cycle: string; payment_terms_days: number }>(
-    'select billing_cycle, payment_terms_days from customers where id = $1', [inq.customer_id],
+  const customer = await db.one<{ billing_cycle: string; payment_terms_days: number; phone: string | null }>(
+    'select billing_cycle, payment_terms_days, phone from customers where id = $1', [inq.customer_id],
+  );
+  // 起運地、目的地：最近用過的（報價單上點一下就填）
+  const places = await db.q<{ v: string }>(
+    `select v from (select x as v, max(d) as d from (
+        select origin as x, created_at as d from inquiries where deleted_at is null and coalesce(origin, '') <> ''
+        union all select destination, created_at from inquiries where deleted_at is null and coalesce(destination, '') <> '') y
+      group by x) z order by d desc limit 8`,
   );
   // 這位客戶最近的報價（給「沿用上次報價」用；只取客戶看得到的欄位）
   const lastQuotes = await db.q<any>(
@@ -65,7 +87,7 @@ export async function quotationFormData(inquiryId: string, withCost: boolean, ex
   const presets = await db.q<{ id: string; name: string; data: any }>('select id, name, data from quote_presets order by name');
   // 預覽用：跟存檔時寫進報價版本的快照一樣
   const previewBase = {
-    customer_name: inq.customer_name, product_name: inq.product_name, direction: inq.direction, transport_mode: inq.transport_mode,
+    customer_name: inq.customer_name, customer_phone: customer?.phone ?? null, product_name: inq.product_name, direction: inq.direction, transport_mode: inq.transport_mode,
     origin: inq.origin, destination: inq.destination,
     cargo_snapshot: items.map((it) => ({
       name: it.name, packaging: it.packaging, length_cm: it.length_cm, width_cm: it.width_cm, height_cm: it.height_cm,
@@ -74,9 +96,17 @@ export async function quotationFormData(inquiryId: string, withCost: boolean, ex
     pieces: totals.pieces, total_weight_kg: totals.total_weight_kg, total_cbm: totals.total_cbm, chargeable_weight_kg: ch.chargeable_weight_kg,
   };
   return {
-    inq, items, totals, ch, suggest, costs, settings, customer, lastQuotes, feeNames, feeLast, presets, previewBase,
+    inq, items, totals, ch, suggest, costs, settings, customer, lastQuotes, feeNames, feeLast, presets, previewBase, places: withCommonPlaces(places.map((r) => r.v)),
     rates: { TWD: '1', CNY: settings.default_rates.CNY, USD: settings.default_rates.USD } as Record<string, string | null>,
   };
+}
+
+/** 小三通常用的港口：最近用過的排前面，不夠 8 個再補常用的（只是快捷按鈕，不會自動填） */
+const COMMON_PLACES = ['台中港', '基隆港', '高雄港', '金門', '廈門', '泉州'];
+function withCommonPlaces(recent: string[]) {
+  const out = [...recent];
+  for (const p of COMMON_PLACES) if (out.length < 8 && !out.includes(p)) out.push(p);
+  return out;
 }
 
 /**
@@ -90,7 +120,7 @@ export async function quotationView(id: string, versionNo: number | null, user: 
   if (!q) return null;
   const cost = canViewCost(user);
   const versions = await db.q<any>(
-    `select v.*, st.style, u.display_name as created_by_name, s.name as supplier_name from quotation_versions v
+    `select v.*, st.style, u.display_name as created_by_name, s.name as supplier_name, ${QUOTE_CONTACT_COLS} from quotation_versions v
        left join quotation_version_styles st on st.version_id = v.id
        left join users u on u.id = v.created_by left join suppliers s on s.id = v.selected_supplier_id
       where v.quotation_id = $1 order by v.version_no desc`, [id],
@@ -124,7 +154,7 @@ export async function quotationView(id: string, versionNo: number | null, user: 
 }
 
 /** 還沒做報價單的詢價（快速報價表）：用表上的賣價先排一張草稿預覽，不存檔 */
-export async function inquiryDraftPreview(inquiryId: string) {
+export async function inquiryDraftPreview(inquiryId: string, userId?: string) {
   const data = await quotationFormData(inquiryId, false);
   if (!data) return null;
   const { inq, settings } = data;
@@ -144,6 +174,7 @@ export async function inquiryDraftPreview(inquiryId: string) {
     q: { quotation_no: '（草稿，尚未建立報價單）' },
     v: {
       ...data.previewBase,
+      ...(userId ? await quoteFrom(userId) : {}),
       version_no: 1, quote_date: date, valid_until: addDays(date, settings.quotation.validity_days || 7),
       customer_contact: inq.customer_contact ?? null, pricing_method: perKg ? 'per_kg' : 'fixed', charge_qty: qty, unit_price: unit,
       extra_charges: [], discount: '0', currency, total_amount: total,

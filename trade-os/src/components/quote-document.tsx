@@ -1,7 +1,7 @@
 import { DIRECTIONS, PRICING_METHODS, PRICING_UNITS } from '@/lib/constants';
-import { dims, fmtCbm, fmtKg, fmtMoney, fmtNum, fmtPct } from '@/lib/format';
+import { dims, fmtCbm, fmtDate, fmtKg, fmtMoney, fmtNum, fmtPct } from '@/lib/format';
 import { D } from '@/lib/calc';
-import { DEFAULT_QUOTE_STYLE, QUOTE_TITLES, colorHex, normalizeStyle, type QuoteBrand, type QuoteStyle } from '@/lib/quote-style';
+import { DEFAULT_QUOTE_STYLE, QUOTE_TITLES, colorHex, normalizeStyle, starLines, type QuoteBrand, type QuoteStyle } from '@/lib/quote-style';
 
 /**
  * 報價單文件。mode="customer" 只顯示客戶應看到的資訊（不含廠商名稱、成本、毛利）；
@@ -12,10 +12,18 @@ import { DEFAULT_QUOTE_STYLE, QUOTE_TITLES, colorHex, normalizeStyle, type Quote
 export function QuoteDocument({ q, v, company, mode, style: styleProp, brand, hints }: {
   q: any; v: any; company: string; mode: 'customer' | 'internal'; style?: QuoteStyle; brand?: QuoteBrand; hints?: boolean;
 }) {
+  const style = styleProp ?? normalizeStyle(v.style, DEFAULT_QUOTE_STYLE);
+  const props = { q, v, company, mode, style, brand, hints };
+  return style.layout === 'freight' ? <FreightDoc {...props} /> : <StandardDoc {...props} />;
+}
+
+type DocProps = { q: any; v: any; company: string; mode: 'customer' | 'internal'; style: QuoteStyle; brand?: QuoteBrand; hints?: boolean };
+
+/** 一般報價單 */
+function StandardDoc({ q, v, company, mode, style, brand, hints }: DocProps) {
   const cur = v.currency;
   const cargo = (v.cargo_snapshot ?? []) as any[];
   const freight = v.pricing_method === 'fixed' ? D(v.unit_price) : D(v.unit_price).mul(D(v.charge_qty));
-  const style = styleProp ?? normalizeStyle(v.style, DEFAULT_QUOTE_STYLE);
   const hex = colorHex(style);
   const head = { backgroundColor: `${hex}14` };
   return (
@@ -101,6 +109,16 @@ export function QuoteDocument({ q, v, company, mode, style: styleProp, brand, hi
       </table>
       {style.show_terms && v.terms && <div className="mt-3"><div className="font-semibold">報價條款</div><div className="whitespace-pre-line text-xs">{v.terms}</div></div>}
       {v.customer_notes && <div className="mt-2"><div className="font-semibold">備註</div><div className="whitespace-pre-line text-xs">{v.customer_notes}</div></div>}
+      <DocFooter v={v} mode={mode} style={style} brand={brand} hints={hints} />
+    </div>
+  );
+}
+
+/** 匯款資訊、簽章欄、內部資訊（兩種版型共用） */
+function DocFooter({ v, mode, style, brand, hints }: { v: any; mode: 'customer' | 'internal'; style: QuoteStyle; brand?: QuoteBrand; hints?: boolean }) {
+  const cur = v.currency;
+  return (
+    <>
       {style.show_bank && (brand?.bank_info
         ? <div className="mt-3 rounded border border-slate-200 p-2"><div className="font-semibold">匯款資訊</div><div className="whitespace-pre-line text-xs">{brand.bank_info}</div></div>
         : hints && <div className="mt-3 rounded border border-dashed border-slate-300 p-2 text-xs text-slate-400">匯款資訊還沒填：到「系統設定 → 一般設定 → 報價預設值」填一次，之後每張都會帶入（沒填就不會印出來）</div>)}
@@ -139,6 +157,107 @@ export function QuoteDocument({ q, v, company, mode, style: styleProp, brand, hi
           {v.internal_notes && <div className="mt-2 whitespace-pre-line text-xs">內部備註：{v.internal_notes}</div>}
         </div>
       )}
+    </>
+  );
+}
+
+/**
+ * 運費報價單（表格式）：公司名稱置中、下面是抬頭資訊（每行一項）；
+ * 左邊 To／ATTN／TEL、右邊 Date／No.／From／分機／手機；運費表；備註說明（OTHER CHARGE、總金額、★ 條款）。
+ */
+function FreightDoc({ q, v, company, mode, style, brand, hints }: DocProps) {
+  const cur = v.currency;
+  const hex = colorHex(style);
+  const head = { backgroundColor: `${hex}14` };
+  const fixed = v.pricing_method === 'fixed';
+  const freight = fixed ? D(v.unit_price) : D(v.unit_price).mul(D(v.charge_qty));
+  const lines = String(brand?.company_line ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
+  const charges = (v.extra_charges ?? []) as { name: string; amount: string }[];
+  const terms = style.show_terms ? starLines(v.terms) : [];
+  const cargo = (v.cargo_snapshot ?? []) as any[];
+  const cell = 'border border-slate-400 px-2 py-1';
+  const unit = PRICING_UNITS[v.pricing_method] ?? '';
+  const label = 'text-slate-600';
+  return (
+    <div className="bg-white text-[13px] leading-relaxed text-slate-900">
+      <div className="text-center">
+        <div className="pl-[0.3em] text-[22px] font-bold tracking-[0.3em]" style={{ color: hex }}>{company}</div>
+        {lines.map((l, i) => <div key={i} className={i === 0 ? 'text-sm text-slate-700' : 'text-xs text-slate-600'}>{l}</div>)}
+        {hints && !lines.length && (
+          <div className="mx-auto mt-1 max-w-sm rounded border border-dashed border-slate-300 px-2 py-1 text-[11px] text-slate-400">
+            公司英文名、地址、電話／傳真、Email：到「系統設定 → 一般設定 → 報價預設值 → 抬頭下方的公司資訊」填，每行一項（沒填就不印）
+          </div>
+        )}
+      </div>
+      <div className="mt-3 border-y-2 py-1.5 text-center" style={{ borderColor: hex }}>
+        <div className="pl-[0.3em] text-xl font-bold tracking-[0.3em]">{style.title}</div>
+        <div className="text-[10px] tracking-[0.2em] text-slate-500">{mode === 'internal' ? '內部版本，請勿提供給客戶' : QUOTE_TITLES[style.title] ?? ''}</div>
+      </div>
+      <div className="grid grid-cols-2 gap-x-6 py-3">
+        <div className="grid grid-cols-[3.5rem_minmax(0,1fr)] content-start gap-y-0.5">
+          <span className={label}>To:</span><b>{v.customer_name}</b>
+          <span className={label}>ATTN:</span><b>{v.customer_contact || ''}</b>
+          <span className={label}>TEL:</span><span>{v.customer_phone || ''}</span>
+        </div>
+        <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] content-start gap-y-0.5">
+          <span className={label}>Date:</span><b>{fmtDate(v.quote_date).replaceAll('-', '/')}</b>
+          <span className={label}>No.:</span><span>{q.quotation_no}{v.version_no > 1 ? ` (v${v.version_no})` : ''}</span>
+          <span className={label}>From:</span><b>{v.from_name || ''}</b>
+          {v.from_phone && <><span className={label}>分機／電話</span><b>{v.from_phone}</b></>}
+          {v.from_mobile && <><span className={label}>手機</span><b>{v.from_mobile}</b></>}
+          {v.valid_until && <><span className={label}>有效期限</span><span>{fmtDate(v.valid_until).replaceAll('-', '/')}</span></>}
+        </div>
+        {hints && v.from_name && !v.from_phone && !v.from_mobile && (
+          <div className="col-span-2 mt-1 text-right text-[11px] text-slate-400">From 底下的分機、手機：到「系統設定 → 我的帳號」填一次</div>
+        )}
+      </div>
+      <table className="w-full border-collapse text-center text-xs">
+        <thead>
+          <tr style={head}>
+            <th rowSpan={2} className={cell}>起運地</th><th rowSpan={2} className={cell}>目的地</th>
+            <th rowSpan={2} className={cell}>品名</th><th rowSpan={2} className={cell}>進出口／運輸</th>
+            <th colSpan={3} className={cell}>運費（{cur}）</th>
+          </tr>
+          <tr style={head}>
+            <th className={cell}>單價</th><th className={cell}>計費數量</th><th className={cell}>金額</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td className={cell}>{v.origin || '—'}</td><td className={cell}>{v.destination || '—'}</td>
+            <td className={cell}>{v.product_name}</td><td className={cell}>{DIRECTIONS[v.direction]}・{v.transport_mode}</td>
+            <td className={cell}>{fixed ? '整筆' : `${fmtNum(v.unit_price, 2)} / ${unit}`}</td>
+            <td className={cell}>{fixed ? '1' : `${fmtNum(v.charge_qty, 3, true)} ${unit}`}</td>
+            <td className={`${cell} font-semibold`}>{fmtNum(freight.toFixed(2), 2)}</td>
+          </tr>
+        </tbody>
+      </table>
+      {style.show_cargo && (
+        <div className="mt-1.5 text-xs text-slate-700">
+          貨物：{v.pieces ? `${v.pieces} 件｜` : ''}重量 {fmtKg(v.total_weight_kg)} KG｜材積 {fmtCbm(v.total_cbm)} CBM
+          {v.chargeable_weight_kg ? `｜計費重量 ${fmtKg(v.chargeable_weight_kg)} KG` : ''}
+          {cargo.filter((c) => c.length_cm).length > 0 && (
+            <span>｜尺寸 {cargo.filter((c) => c.length_cm).map((c) => `${dims(c.length_cm, c.width_cm, c.height_cm)} cm ×${c.quantity}`).join('、')}</span>
+          )}
+        </div>
+      )}
+      <div className="mt-4 border-b pb-1 text-center text-base font-bold" style={{ borderColor: hex }}><span className="pl-[0.6em] tracking-[0.6em]">備註說明</span></div>
+      <div className="space-y-0.5 pt-2">
+        {charges.length > 0 && (
+          <>
+            <div className="font-bold">OTHER CHARGE:</div>
+            {charges.map((x, i) => <div key={i} className="font-semibold">{i + 1}.{x.name}：{fmtMoney(x.amount, cur, 2)}</div>)}
+          </>
+        )}
+        {D(v.discount).gt(0) && <div className="font-semibold">優惠折扣：−{fmtMoney(v.discount, cur, 2)}</div>}
+        <div className="!mt-2 flex items-baseline justify-between rounded px-3 py-1.5 font-bold" style={head}>
+          <span>報價總金額{charges.length || D(v.discount).gt(0) ? `（運費${charges.length ? '＋其他費用' : ''}${D(v.discount).gt(0) ? '－折扣' : ''}）` : ''}</span>
+          <span className="text-base" style={{ color: hex }}>{fmtMoney(v.total_amount, cur, 2)}</span>
+        </div>
+        {terms.length > 0 && <div className="!mt-2 space-y-0.5 text-xs">{terms.map((t, i) => <div key={i}>★ {t}</div>)}</div>}
+        {v.customer_notes && <div className="!mt-2 whitespace-pre-line text-xs">備註：{v.customer_notes}</div>}
+      </div>
+      <DocFooter v={v} mode={mode} style={style} brand={brand} hints={hints} />
     </div>
   );
 }

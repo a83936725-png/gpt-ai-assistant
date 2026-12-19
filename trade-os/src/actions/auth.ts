@@ -117,3 +117,17 @@ export async function changePassword(input: { current: string; next: string }) {
     });
   }, { message: '密碼已更新' });
 }
+
+/** 自己的聯絡方式：印在報價單（運費報價單版型）From 底下 */
+export async function saveMyQuoteContact(input: { phone?: string; mobile?: string }) {
+  return act(async () => {
+    const u = await actionUser();
+    const clean = (x: unknown) => { const v = String(x ?? '').trim().slice(0, 60); return v || null; };
+    const phone = clean(input?.phone);
+    const mobile = clean(input?.mobile);
+    await tx(async (t) => {
+      await t.q('update users set quote_phone = $2, quote_mobile = $3, updated_at = now() where id = $1', [u.id, phone, mobile]);
+      await audit(t, u, { action: 'update', entity: 'user', id: u.id, summary: `${u.display_name} 更新報價單上的聯絡方式` });
+    });
+  }, { message: '已儲存' });
+}

@@ -15,7 +15,7 @@ import { Button, Card, CardHeader, Field, Input, Textarea, cn } from '@/componen
 import { ErrorText, Modal, useAction } from '@/components/client';
 import { CURRENCY_OPTIONS, DateQuick, Segmented } from '@/components/quick';
 import { QuotePreviewCard } from '@/components/quote-preview';
-import type { QuoteBrand, QuoteStyle } from '@/lib/quote-style';
+import { QUOTE_LAYOUTS, withLayout, type QuoteBrand, type QuoteStyle } from '@/lib/quote-style';
 
 const EXTRA_NAMES = ['報關費', '提貨費', '派送費', '倉儲費', '包裝費', '保險費', '文件費'];
 const MARKUPS = [10, 15, 20, 30];
@@ -29,6 +29,7 @@ export interface QuotationFormValue {
   extra_charges: { name: string; amount: string }[]; discount: string; currency: string; exchange_rate: string; terms: string;
   customer_notes: string; internal_notes: string; selected_supplier_quote_id: string; change_note: string;
   style: QuoteStyle;
+  origin: string; destination: string;
 }
 export interface QuotePreset { id: string; name: string; data: QuotePresetData }
 export interface LastQuote {
@@ -44,7 +45,7 @@ const shortDate = (s: string) => (s ? s.slice(5).replace('-', '/') : '');
 
 export function QuotationForm({
   quotationId, quotationNo, nextVersion, inquiryId, initial, suggest, costs, canCost, rates, isRevision,
-  company, brand, canSaveDefaultStyle, previewBase, presets: initialPresets, lastQuotes, feeNames, feeLast, customerPayment,
+  company, brand, canSaveDefaultStyle, previewBase, presets: initialPresets, lastQuotes, feeNames, feeLast, customerPayment, places = [],
 }: {
   quotationId?: string;
   quotationNo?: string;
@@ -65,6 +66,8 @@ export function QuotationForm({
   feeNames: string[];
   feeLast: Record<string, { amount: string; currency: string }>;
   customerPayment: string | null;
+  /** 最近用過的起運地、目的地 */
+  places?: string[];
 }) {
   const router = useRouter();
   const { pending, error, run } = useAction();
@@ -146,6 +149,8 @@ export function QuotationForm({
   const q = { quotation_no: quotationNo ?? '（存檔後自動編號）' };
   const v = {
     ...previewBase,
+    origin: f.origin.trim() || null,
+    destination: f.destination.trim() || null,
     version_no: nextVersion ?? 1,
     quote_date: f.quote_date,
     valid_until: f.valid_until || null,
@@ -178,8 +183,15 @@ export function QuotationForm({
     <form
       onSubmit={(e) => { e.preventDefault(); run(() => saveQuotation(quotationId ?? null, inquiryId, f), { refresh: false, onOk: (d: any) => { router.push(`/quotations/${d.id}`); router.refresh(); } }); }}
     >
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,0.95fr)]">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
         <div className="min-w-0 space-y-4">
+          {/* 版型：運費報價單（表格）／一般 */}
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-3">
+            <span className="text-sm font-medium text-slate-700">報價單版型</span>
+            <Segmented name="報價單版型" size="sm" options={QUOTE_LAYOUTS} value={f.style.layout}
+              onChange={(x) => setF((p) => ({ ...p, style: withLayout(p.style, x as QuoteStyle['layout']) }))} />
+            <span className="w-full text-[11px] text-slate-400 lg:w-auto">右邊即時預覽；顏色、標題、要顯示的區塊按預覽上方的「樣式」</span>
+          </div>
           {/* ⚡ 一鍵套用 */}
           <Card>
             <CardHeader title={<span className="inline-flex items-center gap-1"><Zap size={15} className="text-amber-500" />一鍵套用</span>} sub="點一下就把計費方式、單價、費用、條款填好，套用後還可以再改" />
@@ -235,10 +247,18 @@ export function QuotationForm({
 
           {/* ① 報價對象與日期 */}
           <Card>
-            <CardHeader title="① 客戶與日期" />
+            <CardHeader title="① 客戶、路線與日期" />
             <div className="grid gap-4 p-4 sm:grid-cols-2">
               <Field label="客戶"><div className="flex h-9 items-center rounded-md bg-slate-50 px-3 text-sm font-medium text-slate-700">{previewBase.customer_name}</div></Field>
-              <Field label="客戶聯絡人"><Input value={f.customer_contact} onChange={set('customer_contact')} /></Field>
+              <Field label="客戶聯絡人（ATTN）"><Input value={f.customer_contact} onChange={set('customer_contact')} /></Field>
+              <Field label="起運地">
+                <Input aria-label="起運地" value={f.origin} maxLength={100} onChange={set('origin')} placeholder="例如：台中港" />
+                <PlaceChips places={places} value={f.origin} onPick={(x) => setF((p) => ({ ...p, origin: x }))} />
+              </Field>
+              <Field label="目的地">
+                <Input aria-label="目的地" value={f.destination} maxLength={100} onChange={set('destination')} placeholder="例如：廈門" />
+                <PlaceChips places={places} value={f.destination} onPick={(x) => setF((p) => ({ ...p, destination: x }))} />
+              </Field>
               <Field label="報價日期" required><DateQuick ariaLabel="報價日期" value={f.quote_date} onChange={(x) => setF({ ...f, quote_date: x })} /></Field>
               <Field label="報價有效期限"><DateQuick ariaLabel="報價有效期限" value={f.valid_until} base={f.quote_date} onChange={(x) => setF({ ...f, valid_until: x })} quick={[['3 天', 3], ['7 天', 7], ['14 天', 14], ['30 天', 30]]} clear /></Field>
             </div>
@@ -362,7 +382,7 @@ export function QuotationForm({
         </div>
 
         {/* 右邊：即時預覽 */}
-        <aside className="hidden min-w-0 xl:block">
+        <aside className="hidden min-w-0 lg:block">
           <div className="sticky top-16 max-h-[calc(100vh-10rem)] overflow-y-auto pb-2">{preview}</div>
         </aside>
       </div>
@@ -376,11 +396,24 @@ export function QuotationForm({
           </div>
         </div>
         {error && <div className="order-first w-full"><ErrorText error={error} /></div>}
-        <Button variant="secondary" aria-label="預覽報價單" className="xl:hidden" onClick={() => setShowPreview(true)}><Eye size={15} />預覽</Button>
+        <Button variant="secondary" aria-label="預覽報價單" className="lg:hidden" onClick={() => setShowPreview(true)}><Eye size={15} />預覽</Button>
         <span className="hidden sm:inline"><Button variant="secondary" onClick={() => router.back()}>取消</Button></span>
         <Button type="submit" disabled={pending}>{pending ? '儲存中…' : isRevision ? '另存新版本' : '建立報價單'}</Button>
       </div>
       <Modal open={showPreview} onClose={() => setShowPreview(false)} title="報價單預覽" wide>{preview}</Modal>
     </form>
+  );
+}
+
+/** 最近用過的地點，點一下就填 */
+function PlaceChips({ places, value, onPick }: { places: string[]; value: string; onPick: (v: string) => void }) {
+  if (!places.length) return null;
+  return (
+    <div className="mt-1.5 flex flex-wrap gap-1">
+      {places.map((p) => (
+        <button key={p} type="button" aria-pressed={value === p} onClick={() => onPick(value === p ? '' : p)}
+          className={cn('h-6 rounded-full border px-2 text-xs', value === p ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-blue-50')}>{p}</button>
+      ))}
+    </div>
   );
 }

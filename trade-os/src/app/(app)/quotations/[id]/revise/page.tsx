@@ -7,7 +7,7 @@ import { isUuid } from '@/lib/validate';
 import { appName, quoteBrand } from '@/lib/settings';
 import { normalizeStyle } from '@/lib/quote-style';
 import { customerPaymentText } from '@/lib/quote-helpers';
-import { quotationFormData } from '@/lib/queries/quotations';
+import { quotationFormData, quoteFrom } from '@/lib/queries/quotations';
 import { Alert, PageHeader } from '@/components/ui';
 import { QuotationForm } from '@/components/forms/quotation-form';
 import { InquirySummary } from '@/components/inquiry-summary';
@@ -47,7 +47,8 @@ export default async function ReviseQuotationPage({ params }: { params: Promise<
             company={appName(data.settings)}
             brand={quoteBrand(data.settings)}
             canSaveDefaultStyle={user.role === 'admin'}
-            previewBase={data.previewBase}
+            previewBase={{ ...data.previewBase, ...(await quoteFrom(user.id)) }}
+            places={data.places}
             presets={data.presets}
             lastQuotes={data.lastQuotes}
             feeNames={data.feeNames}
@@ -64,6 +65,7 @@ export default async function ReviseQuotationPage({ params }: { params: Promise<
               extra_charges: (v.extra_charges ?? []).map((x: any) => ({ name: x.name, amount: n(x.amount) })),
               discount: Number(v.discount) ? n(v.discount) : '', currency: v.currency, exchange_rate: n(v.exchange_rate), terms: s(v.terms),
               customer_notes: s(v.customer_notes), internal_notes: s(v.internal_notes), selected_supplier_quote_id: selected, change_note: '',
+              origin: s(v.origin ?? data.inq.origin), destination: s(v.destination ?? data.inq.destination),
               style: normalizeStyle(v.style, data.settings.quotation.style),
             }}
           />

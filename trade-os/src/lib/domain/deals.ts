@@ -29,6 +29,9 @@ export interface QuoteData {
   selected_supplier_quote_id: string | null;
   change_note: string | null;
   style?: unknown;
+  /** 起運地、目的地（報價單畫面可以改；沒給就用詢價上的） */
+  origin?: string | null;
+  destination?: string | null;
 }
 
 export interface OrderData {
@@ -54,6 +57,12 @@ export async function writeQuotation(t: Db, user: SessionUser, quotationId: stri
   const ch = computeChargeable(totals, rule);
   const priced = quoteTotal(d);
   if (D(priced.total).lt(0)) throw new UserError('折扣不可大於報價金額');
+  const origin = d.origin === undefined ? inq.origin : d.origin;
+  const destination = d.destination === undefined ? inq.destination : d.destination;
+  if ((origin ?? null) !== (inq.origin ?? null) || (destination ?? null) !== (inq.destination ?? null)) {
+    // 報價單上改了起運地、目的地：詢價也一起更新（之後出貨、報表都對得上）
+    await t.q('update inquiries set origin = $2, destination = $3, updated_by = $4, updated_at = now() where id = $1', [inquiryId, origin, destination, user.id]);
+  }
 
   // 內部成本快照（無成本權限的人建立報價時不帶成本）
   const supplierQuotes = await t.q<any>(
@@ -101,7 +110,7 @@ export async function writeQuotation(t: Db, user: SessionUser, quotationId: stri
      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38)
      returning id`,
     [quotation.id, versionNo, d.quote_date, d.valid_until, inq.customer_name, d.customer_contact ?? inq.customer_contact, inq.product_name, inq.direction,
-      inq.transport_mode, inq.origin, inq.destination,
+      inq.transport_mode, origin, destination,
       JSON.stringify(items.map((it) => ({
         name: it.name, packaging: it.packaging, length_cm: it.length_cm, width_cm: it.width_cm, height_cm: it.height_cm,
         unit_weight_kg: it.unit_weight_kg, quantity: it.quantity, unit_cbm: it.unit_cbm, total_cbm: it.total_cbm, total_weight_kg: it.total_weight_kg,

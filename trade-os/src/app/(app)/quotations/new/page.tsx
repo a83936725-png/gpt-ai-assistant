@@ -53,7 +53,8 @@ export default async function NewQuotationPage({ searchParams }: { searchParams:
   const order = await db.one('select 1 from orders where inquiry_id = $1 and deleted_at is null', [inq.id]);
   const cheapest = [...data.costs].sort((a, b) => Number(a.total_twd) - Number(b.total_twd))[0];
   // 從快速報價表來的：直接帶入表上的賣價（固定價格），可以再改
-  const fromSheet = inq.sell_price !== null && inq.sell_price !== undefined && D(inq.sell_price).gt(0);
+  const sheetKg = inq.sell_pricing === 'per_kg' && inq.sell_unit_price != null && D(inq.sell_unit_price).gt(0);
+  const fromSheet = sheetKg || (inq.sell_price !== null && inq.sell_price !== undefined && D(inq.sell_price).gt(0));
   const sheetCur: string = fromSheet ? inq.sell_currency : 'TWD';
   return (
     <>
@@ -61,7 +62,7 @@ export default async function NewQuotationPage({ searchParams }: { searchParams:
       {order ? <Alert tone="red">此詢價已成交，不能再建立報價。</Alert> : (
         <>
           <InquirySummary inq={inq} items={data.items} totals={data.totals} ch={data.ch} />
-          {fromSheet && <Alert tone="blue" className="mb-3">已帶入快速報價表上的賣價 {fmtMoney(inq.sell_price, sheetCur)}（固定價格），可以直接改。</Alert>}
+          {fromSheet && <Alert tone="blue" className="mb-3">已帶入快速報價表上的賣價 {sheetKg ? `${fmtMoney(inq.sell_unit_price, sheetCur, 4).replace(/\.?0+$/, '')}/kg（每公斤）` : `${fmtMoney(inq.sell_price, sheetCur)}（整筆）`}，可以直接改。</Alert>}
           <QuotationForm
             inquiryId={inq.id}
             company={appName(settings)}
@@ -79,8 +80,8 @@ export default async function NewQuotationPage({ searchParams }: { searchParams:
             rates={data.rates}
             initial={{
               quote_date: today(), valid_until: addDays(today(), settings.quotation.validity_days || 7), customer_contact: inq.customer_contact ?? '',
-              pricing_method: fromSheet ? 'fixed' : 'per_kg', charge_qty: fromSheet ? '1' : data.suggest.per_kg,
-              unit_price: fromSheet ? D(inq.sell_price).toString() : '', extra_charges: [], discount: '', currency: sheetCur,
+              pricing_method: fromSheet && !sheetKg ? 'fixed' : 'per_kg', charge_qty: fromSheet && !sheetKg ? '1' : data.suggest.per_kg,
+              unit_price: sheetKg ? D(inq.sell_unit_price).toString() : fromSheet ? D(inq.sell_price).toString() : '', extra_charges: [], discount: '', currency: sheetCur,
               exchange_rate: sheetCur === 'TWD' ? '1' : (data.rates[sheetCur] ?? ''),
               terms: settings.quotation.default_terms, customer_notes: '', internal_notes: '', selected_supplier_quote_id: cheapest?.id ?? '', change_note: '',
               style: settings.quotation.style,

@@ -3,20 +3,26 @@
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Eye, Pencil, Plus, ExternalLink, FileText, X } from 'lucide-react';
+import { ChevronDown, CopyPlus, Eye, ExternalLink, FileText, MessageCircle, Paperclip, Pencil, Plus, X } from 'lucide-react';
 import { saveQuickRow } from '@/actions/quick';
 import { softDelete } from '@/actions/master';
 import { INQUIRY_STATUS } from '@/lib/constants';
-import { fmtMoney, fmtNum } from '@/lib/format';
-import { cheapestOf, missingPrice, missingSell, quickCounts, toTwdAmount } from '@/lib/quick-cost';
-import type { QuickPhoto, QuickRow } from '@/lib/queries/quick';
+import { computeChargeable, D, type ChargeRule } from '@/lib/calc';
+import {
+  cheapestOf, dimsText, dimsTotals, lineQuoteText, missingPrice, missingSell, money, num, perKg, priceGap, quickCounts, toTwdAmount, type CostLike,
+} from '@/lib/quick-cost';
+import { parseLineMessage } from '@/lib/line-parse';
+import type { QuickCost, QuickFile, QuickPhoto, QuickRow } from '@/lib/queries/quick';
 import { Badge, Button, Field, Input, Textarea, cn } from './ui';
-import { ErrorText, FileUploader, uploadFile, useAction, useTouchDevice } from './client';
+import { ErrorText, FileUploader, Modal, uploadFile, useAction, useTouchDevice } from './client';
 import { Chips, DateQuick, Segmented, todayTaipei } from './quick';
 import { QuickRowPreview } from './quote-preview';
 
 /** 表上並排的廠商（范范、小小…） */
 export interface QuickSupplier { id: string; name: string }
+
+type Pricing = 'per_kg' | 'fixed';
+type Rules = Record<string, ChargeRule | null>;
 
 /** 手機（窄螢幕）改用卡片顯示，表格太寬 */
 function useNarrow() {
@@ -32,28 +38,56 @@ function useNarrow() {
 }
 
 const md = (d: string | null) => (d ? `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}` : '');
-const trim = (v: string | number | null | undefined, dp: number) => (v === null || v === undefined || v === '' ? '' : fmtNum(v, dp, true));
 const CURRENCIES: [string, string][] = [['TWD', '台幣 TWD'], ['CNY', '人民幣 CNY'], ['USD', '美元 USD']];
+const PRICINGS: [string, string][] = [['per_kg', '每公斤'], ['fixed', '整筆']];
+const MODE_TONE: Record<string, 'teal' | 'purple' | 'slate'> = { 海運: 'teal', 海快: 'purple', 快遞: 'slate' };
 
-/** 「貨重 / 材積」欄：350 KG / 2.3 CBM（5 件） */
+/** 「貨重 / 材積」欄：350 KG / 2.3 CBM */
 function cargoText(r: QuickRow) {
   const parts = [];
-  if (r.weight_kg != null && Number(r.weight_kg) > 0) parts.push(`${trim(r.weight_kg, 3)} KG`);
-  if (r.cbm != null && Number(r.cbm) > 0) parts.push(`${trim(r.cbm, 4)} CBM`);
+  if (r.weight_kg != null && Number(r.weight_kg) > 0) parts.push(`${num(r.weight_kg)} KG`);
+  if (r.cbm != null && Number(r.cbm) > 0) parts.push(`${num(r.cbm, 4)} CBM`);
   return parts.join(' / ');
 }
 
-/** 一家廠商的價格格子：便宜的那家打勾；沒有成本權限只看得到「有沒有報價」 */
+/** 進口／出口、海運／海快／快遞 */
+function DirMode({ r, stack }: { r: { direction: string; transport_mode: string }; stack?: boolean }) {
+  return (
+    <span className={cn('inline-flex gap-1', stack ? 'flex-col items-start' : 'flex-wrap items-center')}>
+      <Badge tone={r.direction === 'import' ? 'blue' : 'amber'}>{r.direction === 'import' ? '進口' : '出口'}</Badge>
+      <Badge tone={MODE_TONE[r.transport_mode] ?? 'gray'}>{r.transport_mode}</Badge>
+    </span>
+  );
+}
+
+/** 一家廠商的價格：每公斤的顯示「NT$55/kg」，下面小字是約合總金額；便宜的那家打勾 */
 function PriceCell({ r, s, cheapest, showCost }: { r: QuickRow; s: QuickSupplier; cheapest: string | null; showCost: boolean }) {
   if (!showCost) return r.quoted.includes(s.id) ? <span className="text-teal-700">✓ 已報價</span> : <span className="text-slate-300">—</span>;
   const c = r.costs?.[s.id];
   if (!c) return <span className="text-slate-300">—</span>;
   const best = cheapest === s.id;
+  const kg = c.method === 'per_kg';
+  const twd = c.currency !== 'TWD' ? toTwdAmount(c) : null;
+  const sub = [
+    kg ? (D(c.total).gt(0) ? `≈ ${money(c.total, c.currency)}` : '還沒填貨重') : '整筆',
+    twd && D(twd).gt(0) ? `≈ ${money(twd, 'TWD')}` : '',
+  ].filter(Boolean);
   return (
     <span className={cn('inline-flex flex-col items-end', best && 'text-green-700')}>
-      <span className="font-medium">{best && <span aria-label="比較便宜">✓ </span>}{fmtMoney(c.total, c.currency)}</span>
-      {c.currency !== 'TWD' && toTwdAmount(c) && <span className="text-[11px] text-slate-400">≈ TWD {fmtNum(toTwdAmount(c)!, 0)}</span>}
+      <span className="font-medium">{best && <span aria-label="比較便宜">✓ </span>}{kg ? perKg(c.unit, c.currency) : money(c.total, c.currency)}</span>
+      {sub.map((x) => <span key={x} className="text-[11px] leading-tight text-slate-400">{x}</span>)}
+      {c.files.length > 0 && <ReplyLink files={c.files} />}
     </span>
+  );
+}
+
+/** 表上的「📎 截圖」：點開看廠商回覆（不會觸發編輯） */
+function ReplyLink({ files }: { files: QuickFile[] }) {
+  return (
+    <a href={`/api/files/${files[0].id}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} title={files.map((f) => f.file_name).join('、')}
+      className="mt-0.5 inline-flex items-center gap-0.5 text-[11px] text-blue-700 hover:underline">
+      <Paperclip size={11} aria-hidden />回覆截圖{files.length > 1 ? ` ${files.length}` : ''}
+    </a>
   );
 }
 
@@ -77,12 +111,53 @@ function PhotoStrip({ photos, max = 3, size = 'h-9 w-9' }: { photos: QuickPhoto[
 /** 還沒有正式報價單、也還沒成交／取消的列，可以直接做報價單 */
 const canQuote = (r: QuickRow) => !r.quotation_id && ['pending_cost', 'costed', 'quoted', 'awaiting_customer'].includes(r.status);
 
-function sellCell(r: QuickRow) {
+/** 價差文字：比范范多 NT$15/kg（整筆約 NT$7,500，毛利率 27%） */
+function gapText(g: NonNullable<ReturnType<typeof priceGap>>, name?: string) {
+  const main = g.perKg !== null ? g.perKg : g.total!;
+  const more = D(main).gte(0);
+  const abs = D(main).abs().toFixed(4);
+  const head = `${name ? `比${name}` : ''}${more ? '多' : '少'} ${g.perKg !== null ? perKg(abs, 'TWD') : money(abs, 'TWD')}`;
+  const tail = [g.perKg !== null && g.total !== null ? `整筆約 ${D(g.total).gte(0) ? '' : '−'}${money(D(g.total).abs().toFixed(2), 'TWD')}` : '', g.margin !== null ? `毛利率 ${g.margin}%` : '']
+    .filter(Boolean).join('，');
+  return { text: `${head}${tail ? `（${tail}）` : ''}`, loss: !more };
+}
+
+function sellOf(r: QuickRow, rates: Record<string, string | null>) {
+  return { method: r.sell_pricing, unit: r.sell_unit_price, total: r.sell_price, currency: r.sell_currency, rate: r.sell_currency === 'TWD' ? '1' : rates[r.sell_currency] ?? null };
+}
+
+/** 賣價和比較便宜那家（或唯一報價那家）的價差 */
+function rowGap(r: QuickRow, best: string | null, showCost: boolean, rates: Record<string, string | null>) {
+  if (r.quote_total != null || !showCost || !r.costs) return null;
+  const costs = Object.values(r.costs);
+  const ref = best ? r.costs[best] : costs.length === 1 ? costs[0] : undefined;
+  return ref ? priceGap(sellOf(r, rates), ref) : null;
+}
+
+function GapLine({ g }: { g: NonNullable<ReturnType<typeof priceGap>> }) {
+  const gt = gapText(g);
+  return (
+    <span className={cn('text-[11px]', gt.loss ? 'text-red-600' : 'text-green-700')} title={`賣價比成本${gt.text}（成本用比較便宜的那家，換算台幣）`}>
+      價差 {gt.loss ? '−' : '+'}{g.perKg !== null ? perKg(D(g.perKg).abs().toFixed(4), 'TWD') : money(D(g.total!).abs().toFixed(2), 'TWD')}{g.margin !== null ? `（${g.margin}%）` : ''}
+    </span>
+  );
+}
+
+function SellCell({ r, best, showCost, rates, gap = true }: { r: QuickRow; best: string | null; showCost: boolean; rates: Record<string, string | null>; gap?: boolean }) {
   if (r.quote_total != null) {
-    return <Link href={`/quotations/${r.quotation_id}`} className="font-medium text-blue-700 hover:underline" title={`正式報價單 ${r.quotation_no}`}>{fmtMoney(r.quote_total, r.quote_currency)}</Link>;
+    return <Link href={`/quotations/${r.quotation_id}`} className="font-medium text-blue-700 hover:underline" title={`正式報價單 ${r.quotation_no}`}>{money(r.quote_total, r.quote_currency ?? 'TWD')}</Link>;
   }
-  if (r.sell_price != null) return <span className="font-medium">{fmtMoney(r.sell_price, r.sell_currency)}</span>;
-  return null;
+  const kg = r.sell_pricing === 'per_kg' && r.sell_unit_price != null;
+  if (!kg && r.sell_price == null) return null;
+  // 跟最便宜（或唯一報價）的那家比
+  const g = gap ? rowGap(r, best, showCost, rates) : null;
+  return (
+    <span className="inline-flex flex-col items-end">
+      <span className="font-medium">{kg ? perKg(r.sell_unit_price, r.sell_currency) : money(r.sell_price, r.sell_currency)}</span>
+      <span className="text-[11px] text-slate-400">{kg ? (r.sell_price != null ? `≈ ${money(r.sell_price, r.sell_currency)}` : '還沒填貨重') : '整筆'}</span>
+      {g && <GapLine g={g} />}
+    </span>
+  );
 }
 
 function EmptyRows({ text, onAll, bare }: { text: string; onAll?: () => void; bare?: boolean }) {
@@ -94,10 +169,21 @@ function EmptyRows({ text, onAll, bare }: { text: string; onAll?: () => void; ba
   );
 }
 
-/** 「儲存，再新增一筆」帶到下一筆的欄位 */
-type Seed = { customer_name: string; inquiry_date: string; direction: 'import' | 'export'; transport_mode: string; source: string };
+type DimForm = { l: string; w: string; h: string; qty: string };
+const emptyDim = (): DimForm => ({ l: '', w: '', h: '', qty: '' });
 
-export function QuickSheet({ title, rows, suppliers, showCost, transportModes, rates, customers, products, canAdd, quotations }: {
+/** 「儲存，再新增一筆」「複製成新的一列」帶到新一列的欄位 */
+type Seed = {
+  customer_name: string; inquiry_date: string; direction: 'import' | 'export'; transport_mode: string; source: string;
+  product_name?: string; dims?: DimForm[]; bulk_weight_kg?: string; bulk_cbm?: string; bulk_pieces?: string;
+  sell_pricing?: Pricing; sell_price?: string; sell_currency?: string;
+  /** 各家廠商的計價方式、幣別（金額不複製） */
+  cost_kinds?: Record<string, { pricing: Pricing; currency: string }>;
+};
+
+const plain = (v: string | number | null | undefined, dp = 6) => (v === null || v === undefined || v === '' ? '' : D(v).toDecimalPlaces(dp).toString());
+
+export function QuickSheet({ title, rows, suppliers, showCost, transportModes, rates, customers, products, canAdd, quotations, rules, currentUserId, validityDays }: {
   title: string;
   rows: QuickRow[];
   suppliers: QuickSupplier[];
@@ -109,6 +195,11 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
   canAdd: boolean;
   /** 報價單功能有沒有打開（系統設定 → 功能開關） */
   quotations: boolean;
+  /** 計費規則（即時試算計費重量用） */
+  rules: Rules;
+  currentUserId: string;
+  /** 報價有效天數（複製給客戶的文字用） */
+  validityDays: number;
 }) {
   const [editing, setEditingRaw] = useState<string | null>(null);
   // 「儲存，再新增一筆」：帶入上一筆的客戶、日期，表單重新開一張
@@ -120,7 +211,7 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
   const sp = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
-  // 首頁「最近幾筆」連到 /quick?edit=<id>：直接打開那一列
+  // 首頁「最近幾筆」、提醒信連到 /quick?edit=<id>：直接打開那一列
   useEffect(() => {
     const isNew = sp.get('new') === '1';
     const edit = sp.get('edit');
@@ -137,14 +228,20 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
   }, [sp, canAdd, router, pathname, rows]);
   // 篩選：全部／還缺廠商價格／哪家比較便宜／還沒填賣價（首頁的連結會帶 ?f=missing）
   const [filter, setFilter] = useState<string>(() => sp.get('f') ?? 'all');
+  // 只看我建立的（記在這台裝置上）
+  const [mine, setMine] = useState(false);
+  useEffect(() => { setMine(localStorage.getItem('quick-only-mine') === '1'); }, []);
+  const toggleMine = () => setMine((m) => { localStorage.setItem('quick-only-mine', m ? '0' : '1'); return !m; });
   const [previewing, setPreviewing] = useState<QuickRow | null>(null);
+  const [lineRow, setLineRow] = useState<QuickRow | null>(null);
   // 新增的列已經存好、但有照片沒傳成功時，改打開那一列並顯示提醒
   const [notice, setNotice] = useState<{ id: string; text: string } | null>(null);
   const narrow = useNarrow();
   const ids = suppliers.map((s) => s.id);
   const cheapest = (r: QuickRow) => (showCost && r.costs ? cheapestOf(r.costs, ids) : null);
   const cols = 9 + suppliers.length;
-  const counts = quickCounts(rows, ids, showCost);
+  const base = mine ? rows.filter((r) => r.created_by === currentUserId) : rows;
+  const counts = quickCounts(base, ids, showCost);
   const filters: { key: string; label: string; n: number; test: (r: QuickRow) => boolean }[] = [
     { key: 'all', label: '全部', n: counts.total, test: () => true },
     { key: 'missing', label: '還缺廠商價格', n: counts.missing, test: (r) => missingPrice(r, ids, showCost) },
@@ -154,7 +251,26 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
     { key: 'nosell', label: '還沒填賣價', n: counts.noSell, test: missingSell },
   ];
   const active = filters.find((x) => x.key === filter) ?? filters[0];
-  const shown = rows.filter(active.test);
+  const shown = base.filter(active.test);
+  // 複製成新的一列：客戶、品名、尺寸、重量、進出口、運輸、賣價都帶過去；廠商價格要重新問
+  const duplicate = (r: QuickRow) => {
+    setSeed({
+      customer_name: r.customer_name, inquiry_date: todayTaipei(), direction: r.direction, transport_mode: r.transport_mode, source: r.source,
+      product_name: r.product_name,
+      dims: (r.bulk_dims ?? []).map((d) => ({ l: plain(d.l), w: plain(d.w), h: plain(d.h), qty: plain(d.qty) })),
+      bulk_weight_kg: plain(r.item_count ? r.weight_kg : r.bulk_weight_kg, 3),
+      bulk_cbm: r.bulk_dims?.length ? '' : plain(r.item_count ? r.cbm : r.bulk_cbm),
+      bulk_pieces: r.bulk_dims?.length ? '' : plain(r.item_count ? r.pieces : r.bulk_pieces, 0),
+      sell_pricing: r.sell_pricing,
+      sell_price: r.sell_pricing === 'per_kg' ? plain(r.sell_unit_price, 4) : plain(r.sell_price, 2),
+      sell_currency: r.sell_currency,
+      cost_kinds: Object.fromEntries(Object.entries(r.costs ?? {}).map(([sid, c]) => [sid, { pricing: c.method === 'per_kg' ? 'per_kg' : 'fixed', currency: c.currency }])),
+    });
+    setSavedMsg(`已複製「${r.customer_name}｜${r.product_name}」，改一改再儲存（廠商價格要重新填）`);
+    setNewKey((k) => k + 1);
+    setEditingRaw('new');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
   const editor = (r: QuickRow | null) => (
     <RowEditor
       key={r?.id ?? `new-${newKey}`}
@@ -165,6 +281,7 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
       showCost={showCost}
       transportModes={transportModes}
       rates={rates}
+      rules={rules}
       customers={customers}
       products={products}
       quotations={quotations}
@@ -172,16 +289,24 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
       onSavedWithIssue={(id, text) => { setNotice({ id, text }); setEditing(id); }}
       onDone={() => setEditing(null)}
       onPreview={r && quotations ? () => setPreviewing(r) : undefined}
+      onLine={r ? () => setLineRow(r) : undefined}
+      onDuplicate={r && canAdd ? () => duplicate(r) : undefined}
     />
   );
   const status = (r: QuickRow) => (r.status !== 'pending_cost' && r.status !== 'costed' ? <Badge tone={INQUIRY_STATUS[r.status]?.tone}>{INQUIRY_STATUS[r.status]?.label}</Badge> : null);
-  const emptyText = rows.length === 0 ? '這個月還沒有資料，按「新增一列」開始記' : `沒有「${active.label}」的資料`;
+  const emptyText = base.length === 0 ? (mine && rows.length ? '這個月還沒有你建立的資料' : '這個月還沒有資料，按「新增一列」開始記') : `沒有「${active.label}」的資料`;
+  const iconBtn = 'inline-block rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-blue-700';
   return (
     <div>
       <div className="mb-3 flex flex-wrap items-center gap-2">
         {canAdd && editing !== 'new' && <Button onClick={() => setEditing('new')}><Plus size={16} />新增一列</Button>}
         {rows.length > 0 && (
           <div role="group" aria-label="篩選" className="-mx-1 flex max-w-full gap-1.5 overflow-x-auto px-1 py-0.5 sm:ml-auto sm:flex-wrap sm:overflow-visible">
+            <button type="button" aria-pressed={mine} onClick={toggleMine} title="只看我建立的"
+              className={cn('inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full border px-3 text-xs font-medium transition-colors',
+                mine ? 'border-violet-600 bg-violet-600 text-white' : 'border-dashed border-slate-300 bg-white text-slate-600 hover:border-violet-400 hover:text-violet-700')}>
+              {mine ? '✓ ' : ''}只看我的
+            </button>
             {filters.map((x) => {
               const on = active.key === x.key;
               return (
@@ -212,10 +337,11 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="font-medium">{r.customer_name}<span className="mx-1 text-slate-300">｜</span>{r.product_name}</div>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-slate-400">{r.inquiry_no}・{r.direction === 'import' ? '進口' : '出口'}{status(r)}</div>
+                    <div className="mt-1 flex flex-wrap items-center gap-1 text-[11px] text-slate-400"><DirMode r={r} />{r.inquiry_no}{r.created_by_name ? `・${r.created_by_name}` : ''}{status(r)}</div>
                   </div>
                   <div className="flex shrink-0 items-start gap-1 text-right">
-                    {sellCell(r) ?? <span className="text-xs text-slate-400">未填賣價</span>}
+                    <SellCell r={r} best={cheapest(r)} showCost={showCost} rates={rates} gap={false} />
+                    {r.quote_total == null && r.sell_price == null && r.sell_unit_price == null && <span className="text-xs text-slate-400">未填賣價</span>}
                     <ChevronDown size={16} aria-hidden className={cn('mt-0.5 text-slate-400 transition-transform', editing === r.id && 'rotate-180')} />
                   </div>
                 </div>
@@ -224,6 +350,7 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
                   <span><span className="text-slate-400">提貨 </span>{md(r.pickup_date) || '—'}</span>
                   <span><span className="text-slate-400">ETA </span>{md(r.eta_date) || '—'}</span>
                   <span className="col-span-3">{cargoText(r) || '—'}{r.pieces ? `（${r.pieces} 件）` : ''}</span>
+                  {r.bulk_dims?.length ? <span className="col-span-3 text-slate-500">尺寸 {dimsText(r.bulk_dims)}</span> : null}
                 </div>
                 <div className={cn('mt-2 grid gap-1.5 text-xs', suppliers.length > 1 ? 'grid-cols-2' : 'grid-cols-1')}>
                   {suppliers.map((s) => (
@@ -233,12 +360,21 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
                     </div>
                   ))}
                 </div>
+                {(() => { const g = rowGap(r, cheapest(r), showCost, rates); return g ? <div className="mt-1 text-right"><GapLine g={g} /></div> : null; })()}
               </button>
               {editing !== r.id && r.photos.length > 0 && <div className="px-3 pb-2.5"><PhotoStrip photos={r.photos} max={5} size="h-12 w-12" /></div>}
-              {editing !== r.id && quotations && (
-                <div className="flex justify-end border-t border-slate-100 px-2 py-1">
-                  <button type="button" onClick={() => setPreviewing(r)} aria-label={`預覽 ${r.customer_name} ${r.product_name}`}
-                    className="inline-flex h-7 items-center gap-1 rounded px-2 text-xs text-blue-700 hover:bg-blue-50"><Eye size={14} aria-hidden />{r.quotation_id ? '預覽報價單' : '預覽（草稿）'}</button>
+              {editing !== r.id && (
+                <div className="flex flex-wrap justify-end gap-1 border-t border-slate-100 px-2 py-1">
+                  <button type="button" onClick={() => setLineRow(r)} aria-label={`複製給客戶 ${r.customer_name} ${r.product_name}`}
+                    className="inline-flex h-8 items-center gap-1 rounded px-2 text-xs font-medium text-green-700 hover:bg-green-50"><MessageCircle size={14} aria-hidden />複製給客戶</button>
+                  {canAdd && (
+                    <button type="button" onClick={() => duplicate(r)} aria-label={`複製成新的一列 ${r.product_name}`}
+                      className="inline-flex h-8 items-center gap-1 rounded px-2 text-xs text-slate-600 hover:bg-slate-100"><CopyPlus size={14} aria-hidden />複製一列</button>
+                  )}
+                  {quotations && (
+                    <button type="button" onClick={() => setPreviewing(r)} aria-label={`預覽 ${r.customer_name} ${r.product_name}`}
+                      className="inline-flex h-8 items-center gap-1 rounded px-2 text-xs text-blue-700 hover:bg-blue-50"><Eye size={14} aria-hidden />{r.quotation_id ? '預覽報價單' : '預覽'}</button>
+                  )}
                 </div>
               )}
               {editing === r.id && <div className="border-t border-blue-200 bg-blue-50/40 p-3">{editor(r)}</div>}
@@ -248,12 +384,12 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
       ) : (
       <div className="overflow-x-auto rounded-lg border border-slate-300 bg-white shadow-sm min-[1360px]:overflow-visible">
         {/* 寬螢幕放得下整張表時不用橫向捲動，編輯列下方的「儲存」才能固定在畫面底部 */}
-        <table className="w-full min-w-[1040px] border-collapse text-sm">
+        <table className="w-full min-w-[1000px] border-collapse text-sm">
           <thead>
             <tr><th colSpan={cols} className="rounded-t-lg border-b border-slate-300 bg-slate-50 py-2 text-center text-base font-semibold tracking-wide text-slate-800">{title}</th></tr>
             <tr className="bg-navy-900 text-left text-[13px] text-white">
-              {['客戶', '品名', '詢價時間', '提貨時間', '貨重 / 材積', '進／出口'].map((h) => (
-                <th key={h} className={cn('whitespace-nowrap border-r border-white/10 px-3 py-2 font-medium', h === '品名' && 'min-w-[9rem]')}>{h}</th>
+              {['客戶', '品名', '詢價', '提貨', '尺寸 / 貨重 / 材積', '進出口 運輸'].map((h) => (
+                <th key={h} className={cn('border-r border-white/10 px-3 py-2 font-medium', h === '品名' && 'min-w-[8rem]', h === '進出口 運輸' ? 'w-16 leading-tight' : 'whitespace-nowrap')}>{h}</th>
               ))}
               {suppliers.map((s) => <th key={s.id} className="whitespace-nowrap border-r border-white/10 bg-white/5 px-3 py-2 text-right font-semibold">{s.name}</th>)}
               <th className="whitespace-nowrap border-r border-white/10 px-3 py-2 font-medium">ETA</th>
@@ -274,31 +410,41 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
                     onClick={() => setEditing(editing === r.id ? null : r.id)}
                     className={cn('scroll-mt-16 cursor-pointer border-b border-slate-200 align-top hover:bg-blue-50/50', editing === r.id && 'bg-blue-50', ['lost', 'cancelled'].includes(r.status) && 'text-slate-400')}
                   >
-                    <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2 font-medium">{r.customer_name}</td>
+                    <td className="min-w-[6.5rem] border-r border-slate-100 px-3 py-2 font-medium">{r.customer_name}</td>
                     <td className="border-r border-slate-100 px-3 py-2">
                       <div>{r.product_name}</div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-slate-400"><span className="whitespace-nowrap">{r.inquiry_no}</span>{status(r)}</div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-slate-400">
+                        <span className="whitespace-nowrap">{r.inquiry_no}</span>
+                        {r.created_by_name && <span className="whitespace-nowrap" title={`建立：${r.created_by_name}${r.updated_by_name ? `，最後修改：${r.updated_by_name} ${r.updated_at}` : ''}`}>・{r.created_by_name}</span>}
+                        {status(r)}
+                      </div>
                       {r.photos.length > 0 && <div className="mt-1.5"><PhotoStrip photos={r.photos} /></div>}
                     </td>
                     <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2">{md(r.inquiry_date)}</td>
                     <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2">{md(r.pickup_date)}</td>
-                    <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2">
-                      {cargoText(r)}
-                      {r.pieces ? <span className="ml-1 text-xs text-slate-400">（{r.pieces} 件）</span> : null}
+                    <td className="border-r border-slate-100 px-3 py-2">
+                      <div className="whitespace-nowrap">{cargoText(r)}</div>
+                      {r.bulk_dims?.length
+                        ? <div className="mt-0.5 max-w-[13rem] text-[11px] text-slate-500">{dimsText(r.bulk_dims)}</div>
+                        : r.pieces ? <div className="mt-0.5 text-[11px] text-slate-400">{r.pieces} 件</div> : null}
                     </td>
-                    <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2">{r.direction === 'import' ? '進口' : '出口'}</td>
+                    <td className="border-r border-slate-100 px-3 py-2"><DirMode r={r} stack /></td>
                     {suppliers.map((s) => (
                       <td key={s.id} className={cn('whitespace-nowrap border-r border-slate-100 px-3 py-2 text-right', best === s.id && 'bg-green-50')}>
                         <PriceCell r={r} s={s} cheapest={best} showCost={showCost} />
                       </td>
                     ))}
                     <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2">{md(r.eta_date)}</td>
-                    <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2 text-right">{sellCell(r)}</td>
-                    <td className="whitespace-nowrap px-2 py-1.5 text-right" onClick={(e) => e.stopPropagation()}>
-                      {quotations && <button type="button" aria-label={`預覽 ${r.customer_name} ${r.product_name}`} title={r.quotation_id ? `預覽報價單 ${r.quotation_no}` : '預覽報價單（草稿）'} onClick={() => setPreviewing(r)} className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-blue-700"><Eye size={15} /></button>}
-                      <button type="button" aria-label="編輯這一列" title="編輯" onClick={() => setEditing(editing === r.id ? null : r.id)} className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-blue-700"><Pencil size={15} /></button>
-                      {quotations && canQuote(r) && <Link aria-label="做報價單" title="做正式報價單（帶入這列的賣價）" href={`/quotations/new?inquiry=${r.id}`} className="inline-block rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-blue-700"><FileText size={15} /></Link>}
-                      <Link aria-label="開啟詳細頁" title="詳細頁（貨物照片、價格紀錄）" href={`/inquiries/${r.id}`} className="inline-block rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-blue-700"><ExternalLink size={15} /></Link>
+                    <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2 text-right"><SellCell r={r} best={best} showCost={showCost} rates={rates} /></td>
+                    <td className="w-[4.5rem] px-1.5 py-1.5" onClick={(e) => e.stopPropagation()}>
+                      <div className="grid grid-cols-2 justify-items-center">
+                      <button type="button" aria-label={`複製給客戶 ${r.customer_name} ${r.product_name}`} title="複製報價文字給客戶（LINE）" onClick={() => setLineRow(r)} className={cn(iconBtn, 'hover:text-green-700')}><MessageCircle size={15} /></button>
+                      {canAdd && <button type="button" aria-label={`複製成新的一列 ${r.product_name}`} title="複製成新的一列（同客戶、同尺寸）" onClick={() => duplicate(r)} className={iconBtn}><CopyPlus size={15} /></button>}
+                      {quotations && <button type="button" aria-label={`預覽 ${r.customer_name} ${r.product_name}`} title={r.quotation_id ? `預覽報價單 ${r.quotation_no}` : '預覽報價單（草稿）'} onClick={() => setPreviewing(r)} className={iconBtn}><Eye size={15} /></button>}
+                      <button type="button" aria-label="編輯這一列" title="編輯" onClick={() => setEditing(editing === r.id ? null : r.id)} className={iconBtn}><Pencil size={15} /></button>
+                      {quotations && canQuote(r) && <Link aria-label="做報價單" title="做正式報價單（帶入這列的賣價）" href={`/quotations/new?inquiry=${r.id}`} className={iconBtn}><FileText size={15} /></Link>}
+                      <Link aria-label="開啟詳細頁" title="詳細頁（貨物照片、價格紀錄）" href={`/inquiries/${r.id}`} className={iconBtn}><ExternalLink size={15} /></Link>
+                      </div>
                     </td>
                   </tr>
                   {editing === r.id && (
@@ -315,13 +461,56 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
         <QuickRowPreview inquiryId={previewing.id} open onClose={() => setPreviewing(null)}
           title={`${previewing.customer_name}｜${previewing.product_name}　${previewing.quotation_id ? '報價單預覽' : '報價單預覽（草稿）'}`} />
       )}
+      {lineRow && <LineCopy row={lineRow} validityDays={validityDays} onClose={() => setLineRow(null)} />}
     </div>
   );
 }
 
-type CostForm = { amount: string; currency: string; rate: string };
+/** 一鍵複製給客戶：只有賣價，沒有廠商、沒有成本；文字可以先改再複製 */
+function LineCopy({ row, validityDays, onClose }: { row: QuickRow; validityDays: number; onClose: () => void }) {
+  const [text, setText] = useState(() => lineQuoteText({
+    customer_name: row.customer_name, product_name: row.product_name, direction: row.direction, transport_mode: row.transport_mode,
+    dims: row.bulk_dims, weight_kg: row.weight_kg, cbm: row.cbm, pieces: row.pieces, charge_kg: row.charge_kg,
+    sell_pricing: row.sell_pricing, sell_unit_price: row.sell_unit_price, sell_price: row.quote_total ?? row.sell_price,
+    sell_currency: row.quote_total != null ? row.quote_currency ?? 'TWD' : row.sell_currency,
+    pickup_date: row.pickup_date, eta_date: row.eta_date, validity_days: validityDays,
+  }));
+  const [done, setDone] = useState<string | null>(null);
+  const area = useRef<HTMLTextAreaElement>(null);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setDone('已複製，打開 LINE 貼上就可以了');
+    } catch {
+      area.current?.select();
+      const ok = document.execCommand('copy');
+      setDone(ok ? '已複製，打開 LINE 貼上就可以了' : '這台裝置不能自動複製，請長按文字選「全選」→「複製」');
+    }
+  };
+  const noPrice = row.quote_total == null && row.sell_price == null && row.sell_unit_price == null;
+  return (
+    <Modal open onClose={onClose} title={`複製給客戶：${row.customer_name}｜${row.product_name}`}>
+      <div className="space-y-3">
+        <p className="text-xs text-slate-500">只有給客戶看的內容（賣價、尺寸、重量、日期），<b>不會出現廠商名稱和成本</b>。可以先改字再複製。</p>
+        {noPrice && <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">這筆還沒填賣價，先在表上填好賣價再複製比較完整。</div>}
+        <Textarea ref={area} aria-label="給客戶的報價文字" rows={10} value={text} onChange={(e) => { setText(e.target.value); setDone(null); }} className="font-[inherit] text-sm leading-relaxed" />
+        {done && <div role="status" className="rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">✓ {done}</div>}
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={copy}>複製文字</Button>
+          <a href={`https://line.me/R/share?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer"
+            className="inline-flex h-9 items-center gap-1.5 rounded-md border border-green-600 bg-white px-3 text-sm font-medium text-green-700 hover:bg-green-50">
+            <MessageCircle size={15} aria-hidden />用 LINE 傳
+          </a>
+          <Button variant="ghost" onClick={onClose}>關閉</Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
 
-function RowEditor({ row, seed, onNext, suppliers, showCost, transportModes, rates, customers, products, quotations, notice, onSavedWithIssue, onDone, onPreview }: {
+type CostForm = { pricing: Pricing; amount: string; currency: string; rate: string };
+
+function RowEditor({ row, seed, onNext, suppliers, showCost, transportModes, rates, rules, customers, products, quotations, notice, onSavedWithIssue, onDone, onPreview, onLine, onDuplicate }: {
   row: QuickRow | null;
   seed?: Seed;
   onNext: (seed: Seed, product: string) => void;
@@ -329,6 +518,7 @@ function RowEditor({ row, seed, onNext, suppliers, showCost, transportModes, rat
   showCost: boolean;
   transportModes: string[];
   rates: Record<string, string | null>;
+  rules: Rules;
   customers: { id: string; name: string }[];
   products: string[];
   quotations: boolean;
@@ -336,39 +526,78 @@ function RowEditor({ row, seed, onNext, suppliers, showCost, transportModes, rat
   onSavedWithIssue: (id: string, text: string) => void;
   onDone: () => void;
   onPreview?: () => void;
+  onLine?: () => void;
+  onDuplicate?: () => void;
 }) {
   const today = todayTaipei();
   // 新增的列：先選好照片，按「儲存」後自動上傳
   const [files, setFiles] = useState<File[]>([]);
+  // 還沒有價格的廠商：先選好回覆截圖，存好價格後自動上傳
+  const [replyFiles, setReplyFiles] = useState<Record<string, File[]>>({});
   const [upMsg, setUpMsg] = useState<string | null>(null);
+  const [localErr, setLocalErr] = useState<string | null>(null);
+  const sellKg = row ? row.sell_pricing === 'per_kg' : (seed?.sell_pricing ?? 'per_kg') === 'per_kg';
   const [f, setF] = useState({
     customer_name: row?.customer_name ?? seed?.customer_name ?? '',
-    product_name: row?.product_name ?? '',
+    product_name: row?.product_name ?? seed?.product_name ?? '',
     inquiry_date: row?.inquiry_date ?? seed?.inquiry_date ?? today,
     pickup_date: row?.pickup_date ?? '',
     eta_date: row?.eta_date ?? '',
     direction: row?.direction ?? seed?.direction ?? 'import',
-    bulk_pieces: row?.bulk_pieces != null ? String(row.bulk_pieces) : '',
-    bulk_weight_kg: row?.bulk_weight_kg != null ? trim(row.bulk_weight_kg, 3).replace(/,/g, '') : '',
-    bulk_cbm: row?.bulk_cbm != null ? trim(row.bulk_cbm, 6).replace(/,/g, '') : '',
-    sell_price: row?.sell_price != null ? String(Number(row.sell_price)) : '',
-    sell_currency: row?.sell_currency ?? 'TWD',
+    bulk_pieces: row ? plain(row.bulk_pieces, 0) : seed?.bulk_pieces ?? '',
+    bulk_weight_kg: row ? plain(row.bulk_weight_kg, 3) : seed?.bulk_weight_kg ?? '',
+    bulk_cbm: row ? plain(row.bulk_cbm) : seed?.bulk_cbm ?? '',
+    sell_pricing: (row?.sell_pricing ?? seed?.sell_pricing ?? 'per_kg') as Pricing,
+    sell_price: row ? (sellKg ? plain(row.sell_unit_price, 4) : plain(row.sell_price, 2)) : seed?.sell_price ?? '',
+    sell_currency: row?.sell_currency ?? seed?.sell_currency ?? 'TWD',
     transport_mode: row?.transport_mode ?? seed?.transport_mode ?? transportModes[0] ?? '海運',
     source: row?.source ?? seed?.source ?? 'line',
     notes: row?.notes ?? '',
   });
+  const [dims, setDims] = useState<DimForm[]>(() => {
+    const list = row ? (row.bulk_dims ?? []).map((d) => ({ l: plain(d.l), w: plain(d.w), h: plain(d.h), qty: plain(d.qty) })) : seed?.dims ?? [];
+    return list.length ? list : [emptyDim()];
+  });
   const [costs, setCosts] = useState<Record<string, CostForm>>(() => Object.fromEntries(suppliers.map((s) => {
     const c = row?.costs?.[s.id];
-    return [s.id, c ? { amount: String(Number(c.total)), currency: c.currency, rate: c.currency === 'TWD' ? '' : String(Number(c.rate)) } : { amount: '', currency: 'TWD', rate: '' }];
+    if (c) {
+      const kg = c.method === 'per_kg';
+      return [s.id, { pricing: kg ? 'per_kg' : 'fixed', amount: kg ? plain(c.unit, 4) : plain(c.total, 2), currency: c.currency, rate: c.currency === 'TWD' ? '' : plain(c.rate) }];
+    }
+    const k = seed?.cost_kinds?.[s.id];
+    return [s.id, { pricing: k?.pricing ?? 'per_kg', amount: '', currency: k?.currency ?? 'TWD', rate: '' }];
   })));
   const set = (k: keyof typeof f, v: string) => setF((p) => ({ ...p, [k]: v }));
   const setCost = (id: string, k: keyof CostForm, v: string) => setCosts((p) => ({ ...p, [id]: { ...p[id], [k]: v } }));
-  const rateOf = (c: CostForm) => (c.currency === 'TWD' ? '1' : c.rate || rates[c.currency] || '');
+  const rateOf = (cur: string, typed?: string) => (cur === 'TWD' ? '1' : typed || rates[cur] || '');
   const { pending, error, run } = useAction();
   const hasItems = (row?.item_count ?? 0) > 0;
   const recentCustomers = customers.slice(0, 6).map((c) => c.name);
-  const live = Object.fromEntries(suppliers.map((s) => [s.id, costs[s.id]?.amount.trim() ? { total: costs[s.id].amount.trim(), currency: costs[s.id].currency, rate: rateOf(costs[s.id]) } : null]));
+
+  // 即時試算：尺寸 → 材積、件數；計費重量（依計費規則）
+  const dt = hasItems ? null : dimsTotals(dims);
+  const cbmLive = hasItems ? row?.cbm ?? '' : dt ? dt.cbm : f.bulk_cbm;
+  const piecesLive = hasItems ? row?.pieces ?? 0 : dt ? dt.pieces : Number(f.bulk_pieces || 0);
+  const weightLive = hasItems ? row?.weight_kg ?? '' : f.bulk_weight_kg;
+  const totals = { pieces: piecesLive, total_weight_kg: D(weightLive).toFixed(3), total_cbm: D(cbmLive).toFixed(6), volume_cm3: D(cbmLive).mul(1_000_000).toFixed(2) };
+  const ruleFor = (sid: string | null) => rules[`${sid ?? '-'}|${f.transport_mode}`] ?? null;
+  const chFor = (sid: string | null) => computeChargeable(totals, ruleFor(sid));
+  const sellCh = chFor(null);
+  const hasCargo = D(weightLive).gt(0) || D(cbmLive).gt(0);
+  const liveCost = (sid: string): (CostLike & { kg: string }) | null => {
+    const c = costs[sid];
+    if (!c?.amount.trim()) return null;
+    const kg = chFor(sid).chargeable_weight_kg;
+    const total = c.pricing === 'per_kg' ? D(c.amount).mul(D(kg)).toFixed(2) : c.amount.trim();
+    return { total, currency: c.currency, rate: rateOf(c.currency, c.rate), method: c.pricing, unit: c.pricing === 'per_kg' ? c.amount.trim() : null, kg };
+  };
+  const live = Object.fromEntries(suppliers.map((s) => [s.id, liveCost(s.id)]));
   const best = showCost ? cheapestOf(live, suppliers.map((s) => s.id)) : null;
+  const sellTotal = f.sell_price.trim()
+    ? f.sell_pricing === 'per_kg' ? (D(sellCh.chargeable_weight_kg).gt(0) ? D(f.sell_price).mul(D(sellCh.chargeable_weight_kg)).toFixed(2) : null) : f.sell_price.trim()
+    : null;
+  const sellLive = { method: f.sell_pricing, unit: f.sell_pricing === 'per_kg' ? f.sell_price.trim() || null : null, total: sellTotal, currency: f.sell_currency, rate: rateOf(f.sell_currency) };
+
   // 新增時游標直接放在要填的欄位（手機不自動跳鍵盤）
   const customerRef = useRef<HTMLInputElement>(null);
   const productRef = useRef<HTMLInputElement>(null);
@@ -377,37 +606,78 @@ function RowEditor({ row, seed, onNext, suppliers, showCost, transportModes, rat
     (seed ? productRef : customerRef).current?.focus();
   }, [row, seed]);
 
+  // 從 LINE 貼上
+  const applyLine = (text: string, keepNote: boolean) => {
+    const r = parseLineMessage(text, { today, customers: customers.map((c) => c.name), products, transportModes });
+    setF((p) => ({
+      ...p,
+      ...(r.customer_name ? { customer_name: r.customer_name } : {}),
+      ...(r.product_name ? { product_name: r.product_name } : {}),
+      ...(r.direction ? { direction: r.direction } : {}),
+      ...(r.transport_mode ? { transport_mode: r.transport_mode } : {}),
+      ...(r.bulk_weight_kg ? { bulk_weight_kg: r.bulk_weight_kg } : {}),
+      ...(r.bulk_cbm ? { bulk_cbm: r.bulk_cbm } : {}),
+      ...(r.bulk_pieces ? { bulk_pieces: r.bulk_pieces } : {}),
+      ...(r.pickup_date ? { pickup_date: r.pickup_date } : {}),
+      ...(r.eta_date ? { eta_date: r.eta_date } : {}),
+      ...(keepNote ? { notes: p.notes.trim() ? `${p.notes.trim()}\n${text.trim()}` : text.trim() } : {}),
+    }));
+    if (r.dims?.length) setDims(r.dims);
+    return r.found;
+  };
+
   const submit = (next = false) => {
+    setLocalErr(null);
+    const filled = dims.filter((d) => d.l.trim() || d.w.trim() || d.h.trim() || d.qty.trim());
+    if (filled.some((d) => !(d.l.trim() && d.w.trim() && d.h.trim() && d.qty.trim()))) {
+      setLocalErr('尺寸要填完整：長、寬、高（公分）和件數；不用的那行按 ✕ 拿掉');
+      return;
+    }
     const match = customers.find((c) => c.name.trim().toLowerCase() === f.customer_name.trim().toLowerCase());
     const failed: string[] = [];
     run(async () => {
       const r = await saveQuickRow(row?.id ?? null, {
         ...f,
+        bulk_cbm: dt ? null : f.bulk_cbm,
+        bulk_pieces: dt ? null : f.bulk_pieces,
+        bulk_dims: hasItems ? [] : filled,
         customer_id: match?.id ?? null,
         customer_name: f.customer_name.trim(),
-        costs: showCost ? suppliers.map((s) => ({ supplier_id: s.id, amount: costs[s.id].amount, currency: costs[s.id].currency, rate: rateOf(costs[s.id]) })) : [],
+        costs: showCost ? suppliers.map((s) => ({ supplier_id: s.id, pricing: costs[s.id].pricing, amount: costs[s.id].amount, currency: costs[s.id].currency, rate: rateOf(costs[s.id].currency, costs[s.id].rate) })) : [],
       });
-      if (r.ok && r.data && files.length) {
-        for (let i = 0; i < files.length; i += 1) {
-          setUpMsg(`上傳照片 ${i + 1}/${files.length}…`);
-          const err = await uploadFile(files[i], { inquiry_id: r.data.id, category: 'photo' });
-          if (err) failed.push(`「${files[i].name}」${err}`);
+      if (r.ok && r.data) {
+        const jobs: { file: File; fields: Record<string, string> }[] = files.map((file) => ({ file, fields: { inquiry_id: r.data!.id, category: 'photo' } }));
+        for (const [sid, list] of Object.entries(replyFiles)) {
+          const qid = r.data.quotes?.[sid];
+          if (qid) list.forEach((file) => jobs.push({ file, fields: { supplier_quote_id: qid, category: 'supplier_reply' } }));
+        }
+        for (let i = 0; i < jobs.length; i += 1) {
+          setUpMsg(`上傳 ${i + 1}/${jobs.length}…`);
+          const err = await uploadFile(jobs[i].file, jobs[i].fields);
+          if (err) failed.push(`「${jobs[i].file.name}」${err}`);
         }
         setUpMsg(null);
       }
       return r;
     }, {
       onOk: (data) => {
-        if (data && failed.length) onSavedWithIssue(data.id, `已儲存，但 ${failed.length} 張照片沒有上傳成功（${failed.join('；')}），請在下面再上傳一次`);
+        if (data && failed.length) onSavedWithIssue(data.id, `已儲存，但 ${failed.length} 個檔案沒有上傳成功（${failed.join('；')}），請在下面再上傳一次`);
         else if (next) onNext({ customer_name: f.customer_name.trim(), inquiry_date: f.inquiry_date, direction: f.direction, transport_mode: f.transport_mode, source: f.source }, f.product_name.trim());
         else onDone();
       },
     });
   };
 
+  const gapLines = showCost ? suppliers.flatMap((s) => {
+    const c = live[s.id];
+    const g = c ? priceGap(sellLive, c) : null;
+    return g ? [{ id: s.id, ...gapText(g, s.name) }] : [];
+  }) : [];
+
   return (
     <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); submit(); }}>
       {notice && <div role="status" className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">{notice}</div>}
+      {!row && <PasteFromLine onApply={applyLine} />}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Field label="客戶" required>
           <Input ref={customerRef} list="quick-customers" value={f.customer_name} onChange={(e) => set('customer_name', e.target.value)} placeholder="輸入或點下面的客戶" />
@@ -428,52 +698,84 @@ function RowEditor({ row, seed, onNext, suppliers, showCost, transportModes, rat
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Field label="貨重 / 材積" hint={hasItems ? '這筆有逐件尺寸明細，要改請到詳細頁' : '不用填尺寸，直接填整批'} className="lg:col-span-2">
-          {hasItems ? (
-            <div className="flex h-9 items-center rounded-md border border-slate-200 bg-slate-50 px-2.5 text-sm text-slate-600">{row ? cargoText(row) || '—' : ''}{row?.pieces ? `（${row.pieces} 件）` : ''}</div>
-          ) : (
-            <div className="grid grid-cols-3 gap-1.5">
-              {([['bulk_weight_kg', '貨重 KG', 'KG', 'decimal'], ['bulk_cbm', '材積 CBM', 'CBM', 'decimal'], ['bulk_pieces', '件數', '件', 'numeric']] as const).map(([k, label, unit, mode]) => (
-                <div key={k} className="relative">
-                  <Input inputMode={mode} aria-label={label} className="pr-10" value={f[k]} onChange={(e) => set(k, e.target.value)} />
-                  <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-slate-400">{unit}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </Field>
         <Field label="進口 / 出口" required>
           <Segmented name="進口／出口" value={f.direction} onChange={(v) => set('direction', v)} options={[['import', '進口'], ['export', '出口']]} />
         </Field>
-        <Field label="ETA">
+        <Field label="海運 / 海快" required>
+          <Segmented name="運輸方式" value={f.transport_mode} onChange={(v) => set('transport_mode', v)} options={transportModes.map((m) => [m, m] as [string, string])} />
+        </Field>
+        <Field label="ETA" className="lg:col-span-2">
           <DateQuick ariaLabel="ETA" value={f.eta_date} onChange={(v) => set('eta_date', v)} base={f.pickup_date || today} quick={[['+3 天', 3], ['+5 天', 5], ['+7 天', 7]]} clear />
         </Field>
+      </div>
+
+      <div className="rounded-md border border-slate-200 bg-white p-3">
+        <div className="mb-2 flex flex-wrap items-baseline gap-x-2 text-sm font-medium text-slate-700">
+          尺寸 / 貨重 / 材積
+          <span className="text-xs font-normal text-slate-400">{hasItems ? '這筆有逐件尺寸明細，要改請到詳細頁' : '填長寬高（公分）會自動算材積；也可以只填總重、總材積'}</span>
+        </div>
+        {hasItems ? (
+          <div className="flex h-9 items-center rounded-md border border-slate-200 bg-slate-50 px-2.5 text-sm text-slate-600">{row ? cargoText(row) || '—' : ''}{row?.pieces ? `（${row.pieces} 件）` : ''}</div>
+        ) : (
+          <>
+            <DimsEditor dims={dims} setDims={setDims} />
+            <div className="mt-2 grid grid-cols-3 gap-1.5 sm:max-w-xl">
+              <UnitInput label="貨重 KG" unit="KG" mode="decimal" value={f.bulk_weight_kg} onChange={(v) => set('bulk_weight_kg', v)} />
+              <UnitInput label="材積 CBM" unit="CBM" mode="decimal" value={dt ? D(dt.cbm).toDecimalPlaces(4).toString() : f.bulk_cbm} onChange={(v) => set('bulk_cbm', v)} auto={!!dt} />
+              <UnitInput label="件數" unit="件" mode="numeric" value={dt ? String(dt.pieces) : f.bulk_pieces} onChange={(v) => set('bulk_pieces', v)} auto={!!dt} />
+            </div>
+            {dt && <p className="mt-1 text-xs text-slate-500">材積、件數由上面的尺寸自動算。</p>}
+          </>
+        )}
+        {hasCargo && (
+          <p className="mt-2 text-xs text-slate-600">
+            計費重量 <b className="text-slate-800">{num(sellCh.chargeable_weight_kg)} kg</b>
+            <span className="text-slate-400">
+              （{ruleFor(null) ? `依「${sellCh.rule_name}」` : `「${f.transport_mode}」沒有計費規則，用實重`}
+              {D(sellCh.volumetric_weight_kg).gt(D(weightLive)) ? `，材積重 ${num(sellCh.volumetric_weight_kg)} kg 比實重大` : ''}；規則在系統設定 → 計費規則）
+            </span>
+          </p>
+        )}
       </div>
 
       {showCost && (
         <div className="rounded-md border border-slate-200 bg-white p-3">
           <div className="mb-2 flex flex-wrap items-baseline gap-x-2 text-sm font-medium text-slate-700">
-            廠商價格<span className="text-xs font-normal text-slate-400">整筆金額；沒報價就空白。只有可看成本的人看得到，改金額會另存新版本</span>
+            廠商價格<span className="text-xs font-normal text-slate-400">填一公斤多少錢（也可以選整筆）；沒報價就空白。只有可看成本的人看得到，改價格會另存新版本</span>
           </div>
           <div className={cn('grid gap-3', suppliers.length > 1 && 'sm:grid-cols-2')}>
             {suppliers.map((s) => {
               const c = costs[s.id];
-              const twd = toTwdAmount(live[s.id]);
+              const lc = live[s.id];
+              const twd = lc && c.currency !== 'TWD' ? toTwdAmount(lc) : null;
               return (
                 <div key={s.id} className={cn('rounded-md border p-2.5', best === s.id ? 'border-green-400 bg-green-50' : 'border-slate-200')}>
-                  <div className="mb-1.5 flex items-center justify-between text-sm">
+                  <div className="mb-1.5 flex items-center justify-between gap-2 text-sm">
                     <span className="font-semibold">{s.name}</span>
                     {best === s.id && <span className="text-xs font-medium text-green-700">✓ 比較便宜</span>}
+                    <span className="ml-auto"><Segmented name={`${s.name} 計價`} size="sm" value={c.pricing} onChange={(v) => setCost(s.id, 'pricing', v)} options={PRICINGS} /></span>
                   </div>
-                  <Input inputMode="decimal" aria-label={`${s.name} 價格`} placeholder="例如 1500" value={c.amount} onChange={(e) => setCost(s.id, 'amount', e.target.value)} />
+                  <div className="relative">
+                    <Input inputMode="decimal" aria-label={`${s.name} 價格`} className="pr-14" placeholder={c.pricing === 'per_kg' ? '例如 55' : '例如 1500'} value={c.amount} onChange={(e) => setCost(s.id, 'amount', e.target.value)} />
+                    <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-slate-400">{c.pricing === 'per_kg' ? `${c.currency}/kg` : `${c.currency} 整筆`}</span>
+                  </div>
                   <div className="mt-1.5"><Segmented name={`${s.name} 幣別`} size="sm" value={c.currency} onChange={(v) => setCost(s.id, 'currency', v)} options={CURRENCIES} /></div>
                   {c.currency !== 'TWD' && (
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
                       匯率 1 {c.currency} =
                       <Input inputMode="decimal" aria-label={`${s.name} 匯率`} className="h-7 w-24" value={c.rate || rates[c.currency] || ''} onChange={(e) => setCost(s.id, 'rate', e.target.value)} /> TWD
-                      {twd && <span>≈ TWD {fmtNum(twd, 0)}</span>}
                     </div>
                   )}
+                  {lc && (
+                    <div className="mt-1.5 text-xs text-slate-600">
+                      {c.pricing === 'per_kg'
+                        ? (D(lc.kg).gt(0) ? <>× 計費 {num(lc.kg)} kg ≈ <b>{money(lc.total, c.currency)}</b></> : <span className="text-amber-700">填了貨重或尺寸才算得出總金額</span>)
+                        : <>整筆 {money(lc.total, c.currency)}</>}
+                      {twd && D(twd).gt(0) && <span className="text-slate-400">（≈ {money(twd, 'TWD')}）</span>}
+                    </div>
+                  )}
+                  <ReplyShots name={s.name} cost={row?.costs?.[s.id]} files={replyFiles[s.id] ?? []} hasAmount={!!c.amount.trim()}
+                    setFiles={(list) => setReplyFiles((p) => ({ ...p, [s.id]: list }))} />
                 </div>
               );
             })}
@@ -482,30 +784,52 @@ function RowEditor({ row, seed, onNext, suppliers, showCost, transportModes, rat
         </div>
       )}
 
-      <RowPhotos row={row} files={files} setFiles={setFiles} />
-
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Field label="賣價" hint={row?.quote_total != null ? `已有正式報價單 ${row.quotation_no}，表上顯示報價單金額` : '給客戶的價格'}>
-          <Input inputMode="decimal" aria-label="賣價" placeholder="例如 2500" value={f.sell_price} onChange={(e) => set('sell_price', e.target.value)} />
-          <div className="mt-1.5"><Segmented name="賣價幣別" size="sm" value={f.sell_currency} onChange={(v) => set('sell_currency', v)} options={CURRENCIES} /></div>
-        </Field>
-        <details className="sm:col-span-2 lg:col-span-3" open={!!row?.notes}>
-          <summary className="cursor-pointer text-sm text-slate-500">更多（運輸方式、來源、備註）</summary>
-          <div className="mt-2 grid gap-3 sm:grid-cols-2">
-            <Field label="運輸方式"><Segmented name="運輸方式" value={f.transport_mode} onChange={(v) => set('transport_mode', v)} options={transportModes.map((m) => [m, m] as [string, string])} /></Field>
-            <Field label="詢價來源"><Segmented name="詢價來源" value={f.source} onChange={(v) => set('source', v)} options={[['line', 'LINE'], ['teams', 'Teams'], ['phone', '電話'], ['other', '其他']]} /></Field>
-            <Field label="備註" className="sm:col-span-2"><Textarea rows={2} value={f.notes} onChange={(e) => set('notes', e.target.value)} /></Field>
+      <div className="rounded-md border border-slate-200 bg-white p-3">
+        <div className="mb-2 flex flex-wrap items-center gap-2 text-sm font-medium text-slate-700">
+          賣價<span className="text-xs font-normal text-slate-400">{row?.quote_total != null ? `已有正式報價單 ${row.quotation_no}，表上顯示報價單金額` : '給客戶的價格'}</span>
+          <span className="ml-auto"><Segmented name="賣價計價" size="sm" value={f.sell_pricing} onChange={(v) => set('sell_pricing', v)} options={PRICINGS} /></span>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-[minmax(0,16rem)_1fr] sm:items-start">
+          <div className="relative">
+            <Input inputMode="decimal" aria-label="賣價" className="pr-14" placeholder={f.sell_pricing === 'per_kg' ? '例如 70' : '例如 2500'} value={f.sell_price} onChange={(e) => set('sell_price', e.target.value)} />
+            <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-slate-400">{f.sell_pricing === 'per_kg' ? `${f.sell_currency}/kg` : `${f.sell_currency} 整筆`}</span>
           </div>
-        </details>
+          <Segmented name="賣價幣別" size="sm" value={f.sell_currency} onChange={(v) => set('sell_currency', v)} options={CURRENCIES} />
+        </div>
+        {f.sell_price.trim() && f.sell_pricing === 'per_kg' && (
+          <p className="mt-1.5 text-xs text-slate-600">
+            {sellTotal ? <>× 計費 {num(sellCh.chargeable_weight_kg)} kg ≈ <b>{money(sellTotal, f.sell_currency)}</b></> : <span className="text-amber-700">填了貨重或尺寸才算得出總金額</span>}
+          </p>
+        )}
+        {gapLines.length > 0 && (
+          <ul className="mt-1.5 space-y-0.5 text-xs" aria-label="價差">
+            {gapLines.map((g) => <li key={g.id} className={g.loss ? 'text-red-600' : 'text-green-700'}>{g.text}{g.loss ? '　⚠ 賣價比成本低' : ''}</li>)}
+          </ul>
+        )}
       </div>
 
+      <RowPhotos row={row} files={files} setFiles={setFiles} />
+
+      <details className="rounded-md border border-slate-200 bg-white px-3 py-2" open={!!row?.notes || (!row && !!f.notes)}>
+        <summary className="cursor-pointer text-sm text-slate-500">更多（詢價來源、備註）</summary>
+        <div className="mt-2 grid gap-3 pb-1 sm:grid-cols-2">
+          <Field label="詢價來源"><Segmented name="詢價來源" value={f.source} onChange={(v) => set('source', v)} options={[['line', 'LINE'], ['teams', 'Teams'], ['phone', '電話'], ['other', '其他']]} /></Field>
+          <Field label="備註" className="sm:col-span-2"><Textarea rows={2} value={f.notes} onChange={(e) => set('notes', e.target.value)} /></Field>
+        </div>
+      </details>
+
+      {row && (row.created_by_name || row.updated_by_name) && (
+        <p className="text-xs text-slate-400">建立：{row.created_by_name ?? '—'}　最後修改：{row.updated_by_name ?? '—'}（{row.updated_at}）</p>
+      )}
       {!row && <p className="text-xs text-slate-400">只有客戶、品名必填，其他可以之後再補。</p>}
       {/* 儲存列固定在畫面下方（手機在快捷列上面），表單很長也不用捲到底 */}
       <div className="sticky bottom-[var(--tabbar-h)] z-10 -mx-3 -mb-3 flex flex-wrap items-center gap-2 rounded-b-lg border-t border-blue-100 bg-white/95 px-3 py-2 backdrop-blur">
-        {error && <div className="w-full"><ErrorText error={error} /></div>}
+        {(localErr || error) && <div className="w-full"><ErrorText error={localErr ?? error} /></div>}
         <Button type="submit" disabled={pending}>{pending ? (upMsg ?? '儲存中…') : '儲存'}</Button>
         {!row && <Button type="button" variant="secondary" disabled={pending} onClick={() => submit(true)}>儲存，再新增一筆</Button>}
         <Button type="button" variant="ghost" onClick={onDone}>取消</Button>
+        {row && onLine && <Button type="button" variant="secondary" onClick={onLine}><MessageCircle size={15} />複製給客戶</Button>}
+        {row && onDuplicate && <Button type="button" variant="secondary" onClick={onDuplicate}><CopyPlus size={15} />複製成新的一列</Button>}
         {row && onPreview && <Button type="button" variant="secondary" onClick={onPreview}><Eye size={15} />預覽報價單</Button>}
         {row && quotations && canQuote(row) && <Link href={`/quotations/new?inquiry=${row.id}`} className="ml-auto text-sm font-medium text-blue-700 hover:underline">做正式報價單 →</Link>}
         {row && <Link href={`/inquiries/${row.id}`} className={cn('text-sm text-blue-700 hover:underline', !(quotations && canQuote(row)) && 'ml-auto')}>開啟詳細頁（價格紀錄、其他附件）→</Link>}
@@ -514,7 +838,128 @@ function RowEditor({ row, seed, onNext, suppliers, showCost, transportModes, rat
   );
 }
 
+function UnitInput({ label, unit, mode, value, onChange, auto }: { label: string; unit: string; mode: 'decimal' | 'numeric'; value: string; onChange: (v: string) => void; auto?: boolean }) {
+  return (
+    <div className="relative">
+      <Input inputMode={mode} aria-label={label} className={cn('pr-10', auto && 'bg-slate-50 text-slate-600')} value={value} readOnly={auto} title={auto ? '由尺寸自動算' : undefined}
+        onChange={(e) => onChange(e.target.value)} />
+      <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-slate-400">{unit}</span>
+    </div>
+  );
+}
+
+/** 長 × 寬 × 高（公分）× 件數，可以好幾種尺寸 */
+function DimsEditor({ dims, setDims }: { dims: DimForm[]; setDims: (d: DimForm[]) => void }) {
+  const upd = (i: number, k: keyof DimForm, v: string) => setDims(dims.map((d, j) => (j === i ? { ...d, [k]: v } : d)));
+  const cell = (i: number, k: keyof DimForm, label: string, hint: string, mode: 'decimal' | 'numeric' = 'decimal') => (
+    <span className="w-[4.25rem] shrink-0">
+      <Input inputMode={mode} aria-label={`${label}${dims.length > 1 ? ` 第 ${i + 1} 種` : ''}`} placeholder={hint} className="px-1.5 text-center" value={dims[i][k]} onChange={(e) => upd(i, k, e.target.value)} />
+    </span>
+  );
+  return (
+    <div className="space-y-1.5">
+      {dims.map((d, i) => {
+        const n = dims.length > 1 ? ` 第 ${i + 1} 種` : '';
+        return (
+          <div key={i} className="flex flex-wrap items-center gap-1 text-sm text-slate-500">
+            {cell(i, 'l', '長', '長')}×{cell(i, 'w', '寬', '寬')}×{cell(i, 'h', '高', '高')}
+            <span className="text-xs">cm ×</span>
+            {cell(i, 'qty', '件數', '件數', 'numeric')}
+            <span className="text-xs">件</span>
+            {(dims.length > 1 || d.l || d.w || d.h || d.qty) && (
+              <button type="button" aria-label={`拿掉尺寸${n}`} onClick={() => setDims(dims.length > 1 ? dims.filter((_, j) => j !== i) : [emptyDim()])}
+                className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-red-600"><X size={14} /></button>
+            )}
+          </div>
+        );
+      })}
+      {dims.length < 20 && (
+        <button type="button" onClick={() => setDims([...dims, emptyDim()])} className="text-xs font-medium text-blue-700 hover:underline">＋ 再加一種尺寸</button>
+      )}
+    </div>
+  );
+}
+
+/** 新增一列時：把客戶的 LINE 訊息貼上，自動填欄位（不會自動儲存） */
+function PasteFromLine({ onApply }: { onApply: (text: string, keepNote: boolean) => string[] }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState('');
+  const [keep, setKeep] = useState(true);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)}
+        className="inline-flex h-8 items-center gap-1.5 rounded-md border border-dashed border-green-500 bg-green-50 px-3 text-xs font-medium text-green-800 hover:bg-green-100">
+        <MessageCircle size={14} aria-hidden />從 LINE 貼上，自動填
+      </button>
+    );
+  }
+  return (
+    <div className="rounded-md border border-green-200 bg-green-50/60 p-3">
+      <div className="mb-1.5 text-sm font-medium text-green-900">從 LINE 貼上</div>
+      <Textarea aria-label="貼上 LINE 訊息" rows={3} value={text} onChange={(e) => { setText(e.target.value); setMsg(null); }}
+        placeholder={'把客戶傳的訊息整段貼在這裡，例如：\n新光貿易 布料 出口 海運 60*40*50 12箱 350公斤 明天提貨'} />
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <Button type="button" size="sm" disabled={!text.trim()} onClick={() => {
+          const found = onApply(text, keep);
+          setMsg(found.length ? { ok: true, text: `已填入：${found.join('、')}。請檢查一下再儲存。` } : { ok: false, text: '看不出客戶、尺寸或重量，請自己填。' });
+        }}>自動填入</Button>
+        <label className="inline-flex items-center gap-1.5 text-xs text-slate-600">
+          <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />原文放進備註
+        </label>
+        <Button type="button" size="sm" variant="ghost" onClick={() => { setOpen(false); setText(''); setMsg(null); }}>收起</Button>
+      </div>
+      {msg && <p role="status" className={cn('mt-2 text-xs', msg.ok ? 'text-green-800' : 'text-amber-800')}>{msg.text}</p>}
+    </div>
+  );
+}
+
 const pickBtn = 'inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-dashed border-blue-300 bg-blue-50 px-2.5 text-xs font-medium text-blue-700 hover:bg-blue-100';
+
+/** 廠商回覆截圖：放在價格旁邊，對價格有疑問時點開就看得到 */
+function ReplyShots({ name, cost, files, setFiles, hasAmount }: {
+  name: string; cost?: QuickCost; files: File[]; setFiles: (f: File[]) => void; hasAmount: boolean;
+}) {
+  const previews = useMemo(() => files.map((f) => (f.type.startsWith('image/') ? URL.createObjectURL(f) : '')), [files]);
+  useEffect(() => () => previews.forEach((u) => u && URL.revokeObjectURL(u)), [previews]);
+  const box = 'block h-14 w-14 overflow-hidden rounded border border-slate-200 bg-slate-50';
+  const saved = cost?.files ?? [];
+  return (
+    <div className="mt-2 border-t border-slate-100 pt-2">
+      <div className="mb-1 text-[11px] text-slate-500">回覆截圖（LINE 截圖、報價單）</div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {saved.map((x) => (
+          <div key={x.id} className="relative">
+            <a href={`/api/files/${x.id}`} target="_blank" rel="noreferrer" title={x.file_name} className={cn(box, 'hover:border-blue-400')}>
+              {x.mime.startsWith('image/')
+                ? <img src={`/api/files/${x.id}?v=thumb`} alt={x.file_name} loading="lazy" className="h-full w-full object-cover" />
+                : <span className="flex h-full w-full items-center justify-center p-1 text-center text-[10px] text-slate-600">{x.file_name.slice(-12)}</span>}
+            </a>
+            <DeletePhoto id={x.id} name={x.file_name} what="截圖" />
+          </div>
+        ))}
+        {files.map((f, i) => (
+          <div key={`${f.name}-${i}`} className="relative">
+            <span className={box}>{previews[i] ? <img src={previews[i]} alt={f.name} className="h-full w-full object-cover" /> : <span className="flex h-full items-center justify-center p-1 text-[10px]">{f.name.slice(-12)}</span>}</span>
+            <button type="button" aria-label={`拿掉截圖 ${f.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}
+              className="absolute -right-1.5 -top-1.5 rounded-full border border-slate-200 bg-white p-0.5 text-slate-500 shadow-sm hover:text-red-600"><X size={13} /></button>
+          </div>
+        ))}
+        {cost ? (
+          <FileUploader refs={{ supplier_quote_id: cost.id }} category="supplier_reply" label={`${name} 截圖`} accept="image/*,application/pdf" />
+        ) : hasAmount ? (
+          <label className={pickBtn} title="存好價格後自動上傳">＋ {name} 截圖
+            <input type="file" multiple accept="image/*,application/pdf" className="sr-only" aria-label={`選 ${name} 回覆截圖`}
+              onChange={(e) => { setFiles([...files, ...Array.from(e.target.files ?? [])]); e.target.value = ''; }} />
+          </label>
+        ) : (
+          <span className="text-[11px] text-slate-400">先填價格，再放截圖</span>
+        )}
+      </div>
+      {!cost && files.length > 0 && <p className="mt-1 text-[11px] text-slate-500">按「儲存」後會自動上傳這 {files.length} 個檔案。</p>}
+    </div>
+  );
+}
 
 /** 編輯列裡的「貨物照片」：已存的列直接上傳／刪除；新增的列先選照片，儲存後自動上傳 */
 function RowPhotos({ row, files, setFiles }: { row: QuickRow | null; files: File[]; setFiles: (f: File[]) => void }) {
@@ -562,12 +1007,12 @@ function RowPhotos({ row, files, setFiles }: { row: QuickRow | null; files: File
   );
 }
 
-function DeletePhoto({ id, name }: { id: string; name: string }) {
+function DeletePhoto({ id, name, what = '照片' }: { id: string; name: string; what?: string }) {
   const { pending, error, run } = useAction();
   return (
     <>
-      <button type="button" aria-label={`刪除照片 ${name}`} disabled={pending} title="刪除（可在資源回收筒復原）"
-        onClick={() => { if (window.confirm(`刪除這張照片？（可在系統設定的資源回收筒復原）`)) run(() => softDelete('attachment', id)); }}
+      <button type="button" aria-label={`刪除${what} ${name}`} disabled={pending} title="刪除（可在資源回收筒復原）"
+        onClick={() => { if (window.confirm(`刪除這個${what}？（可在系統設定的資源回收筒復原）`)) run(() => softDelete('attachment', id)); }}
         className="absolute -right-1.5 -top-1.5 rounded-full border border-slate-200 bg-white p-0.5 text-slate-500 shadow-sm hover:text-red-600 disabled:opacity-50"><X size={13} /></button>
       {error && <span className="absolute left-0 top-full w-40 text-[11px] text-red-600">{error}</span>}
     </>

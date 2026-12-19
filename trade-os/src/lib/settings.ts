@@ -27,7 +27,7 @@ export const DEFAULTS: Settings = {
   settlement: { reminder_day: 25, cutoff_day: null, basis: 'ship_date', include_prior_unsettled: true, confirmed: false },
   numbering: { inquiry: 'INQ', quotation: 'QT', order: 'ORD', receivable: 'AR', settlement: 'ST' },
   quotation: { validity_days: 7, default_terms: '', company_line: '', bank_info: '', style: DEFAULT_QUOTE_STYLE },
-  transport_modes: ['海運', '快遞'],
+  transport_modes: ['海運', '海快', '快遞'],
   default_rates: { CNY: null, USD: null },
   security: { max_failed: 5, lock_minutes: 15, session_days: 14 },
   features: DEFAULT_FEATURES,

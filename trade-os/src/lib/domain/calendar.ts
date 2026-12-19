@@ -8,6 +8,7 @@ import { fmtMoney } from '../format';
 import { getSettings } from '../settings';
 import { AR_SELECT } from './accounting';
 import { SETTLEMENT_SELECT } from '../queries/settlements';
+import { missingQuoteDays, missingQuotes } from '../queries/quick';
 
 export interface CalEvent {
   key: string;
@@ -102,6 +103,16 @@ export async function calendarEvents(start: string, end: string, opts: { cost: b
         const cd = dayInMonth(m, cut);
         if (cd >= start && cd <= end) ev.push({ key: `rec-${s.id}-${m}`, date: cd, type: 'ap_reconcile', title: `${s.name} 對帳截止`, sub: `${m} 結帳期間最後一天`, href: `/settlements?supplier=${s.id}` });
       }
+    }
+  }
+  // 今天還在等廠商回價的貨（只放在今天，回價後就消失）
+  if (opts.today >= start && opts.today <= end) {
+    const days = await missingQuoteDays(t);
+    for (const m of await missingQuotes(opts.today, days ?? 1, t)) {
+      ev.push({
+        key: `qm-${m.id}`, date: opts.today, type: 'quote_missing', title: `等回價：${m.customer_name}｜${m.product_name}`,
+        sub: `${m.missing.join('、')}還沒報價（詢價 ${m.days} 天）`, href: `/quick?month=${m.inquiry_date.slice(0, 7)}&edit=${m.id}`,
+      });
     }
   }
   for (const c of custom) {

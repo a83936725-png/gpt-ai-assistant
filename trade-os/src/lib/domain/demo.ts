@@ -9,31 +9,38 @@ import type { SessionUser } from '../auth';
 import { audit } from '../audit';
 import { addDays, currentMonth, monthStart, today } from '../dates';
 import { getSettings, type Settings } from '../settings';
-import { writeSupplierQuote } from './costs';
+import { D } from '../calc';
+import { chargeableFor, writeSupplierQuote } from './costs';
 import { saveFile } from '../storage';
 import { DEMO_PHOTOS } from '../demo-photos';
 import { DEMO_CUSTOMER_PREFIX, DEMO_NO_PREFIX } from '../queries/demo';
 
 const NOTE = '示範資料：看完可以在快速報價表上方按「清除示範資料」，一鍵清掉';
 
-type Price = [amount: string, currency: 'TWD' | 'CNY' | 'USD'] | null;
+/** 價格：一公斤多少錢（per_kg），或整筆（fixed） */
+type Price = [amount: string, currency: 'TWD' | 'CNY' | 'USD', method?: 'per_kg' | 'fixed'] | null;
+type Dim = { l: number; w: number; h: number; qty: number };
 interface DemoRow {
-  customer: string; product: string; direction: 'import' | 'export'; ago: number; pickup: number | null; eta: number | null;
-  kg: string; cbm: string; pieces: number | null; prices: [Price, Price]; sell: string; photo?: keyof typeof DEMO_PHOTOS;
+  customer: string; product: string; direction: 'import' | 'export'; mode: string; ago: number; pickup: number | null; eta: number | null;
+  kg: string; dims?: Dim[]; cbm?: string; pieces?: number | null; prices: [Price, Price]; sell: string; photo?: keyof typeof DEMO_PHOTOS;
 }
 
 const ROWS: DemoRow[] = [
-  { customer: '大成五金', product: '五金零件', direction: 'import', ago: 3, pickup: 1, eta: 6, kg: '350', cbm: '2.3', pieces: 12, prices: [['1400', 'TWD'], ['1450', 'TWD']], sell: '2500', photo: 'hardware' },
-  { customer: '新光貿易', product: '布料', direction: 'export', ago: 2, pickup: 2, eta: 9, kg: '520', cbm: '3.1', pieces: null, prices: [['300', 'CNY'], ['1380', 'TWD']], sell: '2000', photo: 'fabric' },
-  { customer: '新光貿易', product: '機械配件', direction: 'import', ago: 1, pickup: 3, eta: 8, kg: '200', cbm: '1.2', pieces: 4, prices: [['45', 'USD'], ['1500', 'TWD']], sell: '2300' },
-  { customer: '大成五金', product: '塑膠外殼', direction: 'import', ago: 1, pickup: null, eta: null, kg: '80', cbm: '0.6', pieces: null, prices: [null, null], sell: '900' },
-  { customer: '大成五金', product: '電子零件', direction: 'import', ago: 0, pickup: 0, eta: 3, kg: '120', cbm: '0.8', pieces: 5, prices: [null, ['800', 'TWD']], sell: '1300', photo: 'electronics' },
+  { customer: '大成五金', product: '五金零件', direction: 'import', mode: '海運', ago: 3, pickup: 1, eta: 6, kg: '350', dims: [{ l: 40, w: 30, h: 30, qty: 12 }],
+    prices: [['50', 'TWD'], ['52', 'TWD']], sell: '70', photo: 'hardware' },
+  { customer: '新光貿易', product: '布料', direction: 'export', mode: '海快', ago: 2, pickup: 2, eta: 9, kg: '520', dims: [{ l: 60, w: 40, h: 50, qty: 8 }],
+    prices: [['10', 'CNY'], ['48', 'TWD']], sell: '65', photo: 'fabric' },
+  { customer: '新光貿易', product: '機械配件', direction: 'import', mode: '海運', ago: 1, pickup: 3, eta: 8, kg: '200', cbm: '0.15', pieces: 4,
+    prices: [['1.6', 'USD'], ['11000', 'TWD', 'fixed']], sell: '75' },
+  { customer: '大成五金', product: '塑膠外殼', direction: 'import', mode: '海運', ago: 1, pickup: null, eta: null, kg: '80', cbm: '0.06', pieces: null, prices: [null, null], sell: '80' },
+  { customer: '大成五金', product: '電子零件', direction: 'import', mode: '快遞', ago: 0, pickup: 0, eta: 3, kg: '120', dims: [{ l: 50, w: 40, h: 40, qty: 5 }],
+    prices: [null, ['85', 'TWD']], sell: '120', photo: 'electronics' },
 ];
 
 /** 在交易裡放入示範資料，回傳筆數 */
 export async function seedDemo(t: Db, user: SessionUser, settings: Settings, label = '放入示範資料') {
   const rate = { TWD: '1', CNY: settings.default_rates.CNY || '4.5', USD: settings.default_rates.USD || '32' };
-  const mode = settings.transport_modes[0] ?? '海運';
+  const modeOf = (m: string) => (settings.transport_modes.includes(m) ? m : settings.transport_modes[0] ?? '海運');
   const d0 = today();
   const first = monthStart(currentMonth());
   // 詢價日期都放在這個月，打開快速報價表就看得到
@@ -55,22 +62,26 @@ export async function seedDemo(t: Db, user: SessionUser, settings: Settings, lab
     seq += 1;
     const no = `${DEMO_NO_PREFIX}${String(seq).padStart(2, '0')}`;
     const inquiryDate = day(r.ago);
+    // 有尺寸就用尺寸算材積、件數
+    const cbm = r.dims ? r.dims.reduce((a, d) => a.add(D(d.l).mul(d.w).mul(d.h).mul(d.qty).div(1_000_000)), D(0)).toFixed(6) : r.cbm ?? null;
+    const pieces = r.dims ? r.dims.reduce((a, d) => a + d.qty, 0) : r.pieces ?? null;
     const inq = await t.one<{ id: string }>(
       `insert into inquiries (inquiry_no, inquiry_date, customer_id, product_name, direction, transport_mode, source, pickup_date, eta_date,
-          bulk_pieces, bulk_weight_kg, bulk_cbm, sell_price, sell_currency, notes, created_by, updated_by)
-       values ($1, $2, $3, $4, $5, $6, 'line', $7, $8, $9, $10, $11, $12, 'TWD', $13, $14, $14) returning id`,
-      [no, inquiryDate, customerIds[r.customer], r.product, r.direction, mode,
+          bulk_pieces, bulk_weight_kg, bulk_cbm, bulk_dims, sell_pricing, sell_unit_price, sell_currency, notes, created_by, updated_by)
+       values ($1, $2, $3, $4, $5, $6, 'line', $7, $8, $9, $10, $11, $12, 'per_kg', $13, 'TWD', $14, $15, $15) returning id`,
+      [no, inquiryDate, customerIds[r.customer], r.product, r.direction, modeOf(r.mode),
         r.pickup === null ? null : addDays(inquiryDate, r.pickup), r.eta === null ? null : addDays(inquiryDate, r.eta),
-        r.pieces, r.kg, r.cbm, r.sell, NOTE, user.id],
+        pieces, r.kg, cbm, r.dims ? JSON.stringify(r.dims) : null, r.sell, NOTE, user.id],
     );
+    const ch = await chargeableFor(t, inq!.id, null);
+    await t.q('update inquiries set sell_price = $2 where id = $1', [inq!.id, D(r.sell).mul(D(ch.chargeable_weight_kg)).toFixed(2)]);
     for (let i = 0; i < r.prices.length; i += 1) {
       const p = r.prices[i];
       const s = suppliers[i];
       if (!p || !s) continue;
-      await writeSupplierQuote(t, user, inq!.id, null, {
-        supplier_id: s.id, quote_date: inquiryDate, pricing_method: 'fixed', unit_price: p[0], charge_qty: '1',
-        currency: p[1], exchange_rate: rate[p[1]], min_charge_amount: '0', notes: NOTE,
-      });
+      await writeSupplierQuote(t, user, inq!.id, null, p[2] === 'fixed'
+        ? { supplier_id: s.id, quote_date: inquiryDate, pricing_method: 'fixed', unit_price: p[0], charge_qty: '1', currency: p[1], exchange_rate: rate[p[1]], min_charge_amount: '0', notes: NOTE }
+        : { supplier_id: s.id, quote_date: inquiryDate, pricing_method: 'per_kg', unit_price: p[0], charge_qty: '0', auto_qty: true, currency: p[1], exchange_rate: rate[p[1]], min_charge_amount: null, notes: NOTE });
     }
     if (r.photo) {
       const ph = DEMO_PHOTOS[r.photo];

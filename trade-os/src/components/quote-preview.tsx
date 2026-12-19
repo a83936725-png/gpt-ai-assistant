@@ -173,7 +173,7 @@ export function QuickRowPreview({ inquiryId, open, onClose, title }: { inquiryId
       {data?.kind === 'draft' && draftStyle && (
         <div className="space-y-3">
           <div className="rounded-md border border-amber-200 bg-amber-50 p-2.5 text-sm text-amber-900">
-            這列還沒有正式報價單，下面是用表上的賣價排出來的<b>草稿</b>（固定價格、預設條款）。{data.hasPrice ? '' : '還沒填賣價，所以金額是 0。'}
+            這列還沒有正式報價單，下面是用表上的賣價排出來的<b>草稿</b>（照表上的計價方式、預設條款）。{data.hasPrice ? '' : '還沒填賣價，所以金額是 0。'}
             {data.canQuote && (
               <div className="mt-2"><Link className={btnClass('primary', 'sm')} href={`/quotations/new?inquiry=${data.inquiryId}`}><FileText size={14} />做正式報價單 →</Link>
                 <span className="ml-2 text-xs text-amber-800">做成正式報價單後才能列印、複製文字、標記已發送、轉成交</span></div>

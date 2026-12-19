@@ -1,6 +1,6 @@
 import 'server-only';
 import { db } from '../db';
-import { inquiryCargoTotals, computeChargeable, suggestChargeQty } from '../calc';
+import { D, inquiryCargoTotals, computeChargeable, suggestChargeQty } from '../calc';
 import { resolveRule } from '../domain/rules';
 import { appName, getSettings, quoteBrand } from '../settings';
 import { canViewCost, type SessionUser } from '../auth';
@@ -128,9 +128,14 @@ export async function inquiryDraftPreview(inquiryId: string) {
   const data = await quotationFormData(inquiryId, false);
   if (!data) return null;
   const { inq, settings } = data;
+  const perKg = inq.sell_pricing === 'per_kg' && inq.sell_unit_price != null;
   const price = inq.sell_price !== null && inq.sell_price !== undefined ? String(inq.sell_price) : '0';
   const currency: string = inq.sell_currency || 'TWD';
   const date = today();
+  // 表上是「一公斤多少錢」：草稿也用每公斤單價 × 計費重量
+  const qty = perKg ? data.suggest.per_kg : '1';
+  const unit = perKg ? String(inq.sell_unit_price) : price;
+  const total = perKg ? D(inq.sell_unit_price).mul(D(qty)).toFixed(2) : price;
   return {
     inq,
     company: appName(settings),
@@ -140,8 +145,8 @@ export async function inquiryDraftPreview(inquiryId: string) {
     v: {
       ...data.previewBase,
       version_no: 1, quote_date: date, valid_until: addDays(date, settings.quotation.validity_days || 7),
-      customer_contact: inq.customer_contact ?? null, pricing_method: 'fixed', charge_qty: '1', unit_price: price,
-      extra_charges: [], discount: '0', currency, total_amount: price,
+      customer_contact: inq.customer_contact ?? null, pricing_method: perKg ? 'per_kg' : 'fixed', charge_qty: qty, unit_price: unit,
+      extra_charges: [], discount: '0', currency, total_amount: total,
       terms: settings.quotation.default_terms, customer_notes: '', cost_snapshot: [],
     },
   };

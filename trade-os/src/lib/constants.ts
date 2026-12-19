@@ -70,7 +70,8 @@ export const SETTLEMENT_BASIS: Record<string, string> = {
 
 export const BILLING_CYCLES: Record<string, string> = { per_shipment: '每筆出貨後請款', monthly: '月結' };
 
-export const EVENT_TYPES: Record<string, { label: string; color: string; dot: string }> = {
+/** auto：系統自動產生、不能自己新增的類型 */
+export const EVENT_TYPES: Record<string, { label: string; color: string; dot: string; auto?: boolean }> = {
   ar_bill: { label: '客戶請款', color: 'bg-orange-100 text-orange-800 border-orange-200', dot: 'bg-orange-500' },
   ar_collect: { label: '客戶收款', color: 'bg-green-100 text-green-800 border-green-200', dot: 'bg-green-600' },
   ap_reconcile: { label: '廠商對帳', color: 'bg-violet-100 text-violet-800 border-violet-200', dot: 'bg-violet-500' },
@@ -80,7 +81,11 @@ export const EVENT_TYPES: Record<string, { label: string; color: string; dot: st
   arrive: { label: '預計到貨', color: 'bg-teal-100 text-teal-800 border-teal-200', dot: 'bg-teal-500' },
   quote_expire: { label: '報價到期', color: 'bg-amber-100 text-amber-800 border-amber-200', dot: 'bg-amber-500' },
   todo: { label: '自訂待辦', color: 'bg-slate-100 text-slate-800 border-slate-200', dot: 'bg-slate-500' },
+  quote_missing: { label: '等廠商回價', color: 'bg-yellow-100 text-yellow-900 border-yellow-300', dot: 'bg-yellow-500', auto: true },
 };
+
+/** 自己可以新增的行事曆類型 */
+export const CUSTOM_EVENT_TYPES = Object.fromEntries(Object.entries(EVENT_TYPES).filter(([, v]) => !v.auto));
 
 export const RECURRENCE: Record<string, string> = { none: '不重複', weekly: '每週', monthly: '每月', yearly: '每年' };
 
@@ -91,6 +96,7 @@ export const REMINDER_TYPES: Record<string, { label: string; hint: string }> = {
   ar_overdue: { label: '客戶逾期未付款', hint: '付款期限過後第 N 天寄出' },
   ship_expected: { label: '預計出貨提醒', hint: '預計出貨日前 N 天寄出' },
   todo: { label: '自訂待辦事項', hint: '依每個待辦事項自己的提醒天數' },
+  quote_missing: { label: '還缺廠商價格（范范、小小還沒回價）', hint: '詢價後超過 N 天還沒報齊就列進每天的清單（有好幾個天數時用最小的）' },
 };
 
 export const ATTACHMENT_CATEGORY: Record<string, string> = {

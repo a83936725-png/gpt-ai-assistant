@@ -1,5 +1,8 @@
 /* 快速報價表＋左側選單測試（Playwright，真實資料庫與伺服器）
  * 仿「小三通報價.xlsx」：一列一筆貨，同一列並排填范范、小小的價格，系統標出比較便宜的那家（只標示、不自動選）。
+ * 價格是「一公斤多少錢」（NT$55/kg），乘上計費重量（依系統設定的計費規則）得到約合總金額；也可以選「整筆」。
+ * 也測：長寬高尺寸、進口／出口、海運／海快、價差、複製給客戶（LINE）、複製一列、從 LINE 貼上、廠商回覆截圖、
+ * 只看我的、等回價提醒、范范／小小比價報表、加到手機主畫面。
  * 預設只記成本：詢價管理、報價單藏起來（系統設定 → 一般設定 → 功能開關）。
  *
  * 用法（請先重設「本機」資料庫並啟動伺服器）：
@@ -28,6 +31,7 @@ const psql = (sql) => execFileSync('psql', [DB, '-Atc', sql], { encoding: 'utf8'
 
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ locale: 'zh-TW', timezoneId: 'Asia/Taipei', viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(BASE).origin });
 const page = await ctx.newPage();
 page.on('dialog', (d) => d.accept());
 const errors = [];
@@ -46,15 +50,19 @@ const shot = (name, opts = {}) => page.screenshot({ path: path.join(OUT, `${Stri
 const sheet = () => page.locator('table').first();
 const rowOf = (text) => sheet().locator('tbody tr', { hasText: text }).first();
 const editor = () => page.locator('form').filter({ has: page.getByRole('button', { name: '儲存', exact: true }) }).first();
-/** 表格第 i 欄（0 起算）；欄位：客戶、品名、詢價時間、提貨時間、貨重/材積、進/出口、范范、小小、ETA、賣價 */
+/** 表格第 i 欄（0 起算）；欄位：客戶、品名、詢價、提貨、尺寸/貨重/材積、進出口 運輸、范范、小小、ETA、賣價、操作 */
 const cell = (text, i) => rowOf(text).locator('td').nth(i);
 const FAN = 6;
 const XIAO = 7;
 const isCheaper = async (text, i) => (await cell(text, i).getAttribute('class')).includes('bg-green-50') && (await cell(text, i).innerText()).startsWith('✓');
+const SELL = 9;
 const waitText = (t) => page.waitForFunction((t) => document.querySelector('table')?.innerText.includes(t), t);
+const tomorrow = () => { const d = new Date(Date.now() + 8 * 3600e3 + 86400e3); return d.toISOString().slice(0, 10); };
+const png = async (x = 0) => page.screenshot({ clip: { x, y: 0, width: 320, height: 240 } });
 
-/** 一家廠商的價格；cur/rate 不填就是台幣 */
-async function price(f, name, amount, cur, rate) {
+/** 一家廠商的價格（預設每公斤；kind＝'整筆' 改成整筆）；cur/rate 不填就是台幣 */
+async function price(f, name, amount, cur, rate, kind) {
+  if (kind) await pick(f, `${name} 計價`, kind);
   await f.getByLabel(`${name} 價格`, { exact: true }).fill(amount);
   if (cur) await pick(f, `${name} 幣別`, cur);
   if (rate) await f.getByLabel(`${name} 匯率`, { exact: true }).fill(rate);
@@ -66,13 +74,22 @@ async function addRow(r) {
   await fill(f, '客戶', r.customer);
   await fill(f, '品名', r.product);
   if (r.pickup) await f.getByRole('button', { name: r.pickup, exact: true }).first().click();
+  if (r.dims) {
+    const [l, w, h, q] = r.dims;
+    await f.getByLabel('長', { exact: true }).fill(l);
+    await f.getByLabel('寬', { exact: true }).fill(w);
+    await f.getByLabel('高', { exact: true }).fill(h);
+    await f.getByLabel('件數', { exact: true }).first().fill(q);
+  }
   await f.getByLabel('貨重 KG').fill(r.kg);
-  await f.getByLabel('材積 CBM').fill(r.cbm);
-  if (r.pieces) await f.getByLabel('件數').fill(r.pieces);
+  if (r.cbm) await f.getByLabel('材積 CBM').fill(r.cbm);
+  if (r.pieces) await f.getByLabel('件數', { exact: true }).last().fill(r.pieces);
   await pick(f, '進口／出口', r.dir);
+  if (r.mode) await pick(f, '運輸方式', r.mode);
   if (r.fan) await price(f, '范范', ...r.fan);
   if (r.xiao) await price(f, '小小', ...r.xiao);
   if (r.eta) await f.getByRole('button', { name: r.eta, exact: true }).click();
+  if (r.sellFixed) await pick(f, '賣價計價', '整筆');
   if (r.sell) await f.getByLabel('賣價', { exact: true }).fill(r.sell);
   if (r.check) await r.check(f);
   if (r.shot) await shot(r.shot);
@@ -112,59 +129,102 @@ try {
   await editor().waitFor();
   await page.waitForURL((u) => !u.search.includes('new=1'));
   ok(await editor().getByLabel('范范 價格').isVisible() && await editor().getByLabel('小小 價格').isVisible(), '直接打開空白列，范范、小小的價格放在一起填');
+  ok(await editor().getByRole('radiogroup', { name: '范范 計價' }).getByRole('radio', { name: '每公斤' }).getAttribute('aria-checked') === 'true'
+    && await editor().getByRole('radiogroup', { name: '賣價計價' }).getByRole('radio', { name: '每公斤' }).getAttribute('aria-checked') === 'true', '廠商價格、賣價預設都是「每公斤」');
+  ok(JSON.stringify(await editor().getByRole('radiogroup', { name: '運輸方式' }).getByRole('radio').allInnerTexts()) === JSON.stringify(['海運', '海快', '快遞']), '運輸方式按鈕：海運、海快、快遞');
   await btn(editor(), '取消').click();
   await see('這個月還沒有資料');
   ok(await page.getByText('第一次用？先放幾筆示範資料看看').isVisible() && await btn(page, '放入示範資料').isVisible(), '第一次用（還沒有任何資料）時，提示可以「放入示範資料」');
   const head = await sheet().locator('thead tr').nth(1).innerText();
-  ok(['客戶', '品名', '貨重 / 材積', '范范', '小小', 'ETA', '賣價'].every((h) => head.includes(h)), '表頭：客戶、品名…范范、小小並排，後面是 ETA、賣價');
+  ok(['客戶', '品名', '尺寸 / 貨重 / 材積', '進出口', '運輸', '范范', '小小', 'ETA', '賣價'].every((h) => head.includes(h)), '表頭：客戶、品名…尺寸、進出口／運輸、范范、小小並排，後面是 ETA、賣價');
   ok((await sheet().locator('thead tr').first().innerText()).includes('范范／小小 價格'), '表格標題「范范／小小 價格（N 月）」');
 
-  console.log('4. 一列同時填兩家');
+  console.log('4. 一列同時填兩家（一公斤多少錢）');
   await addRow({
-    customer: '大成五金', product: '五金零件', pickup: '明天', kg: '350', cbm: '2.3', pieces: '12', dir: '進口',
-    fan: ['1500'], xiao: ['1450'], eta: '+5 天', sell: '2600',
-    check: async (f) => ok(await f.getByText('✓ 比較便宜').isVisible(), '還沒存，填的時候就標出比較便宜的那家'),
+    customer: '大成五金', product: '五金零件', pickup: '明天', kg: '350', cbm: '0.3', pieces: '12', dir: '進口',
+    fan: ['55'], xiao: ['52'], eta: '+5 天', sell: '70',
+    check: async (f) => {
+      ok(await f.getByText('✓ 比較便宜').isVisible(), '還沒存，填的時候就標出比較便宜的那家');
+      const t = await f.innerText();
+      ok(t.includes('計費重量 350 kg') && t.includes('依「'), '海運依計費規則算計費重量（350 kg 實重比材積重 300 kg 大）');
+      ok(t.includes('× 計費 350 kg ≈ NT$19,250') && t.includes('× 計費 350 kg ≈ NT$18,200') && t.includes('× 計費 350 kg ≈ NT$24,500'), '每公斤單價 × 計費重量，馬上看到約合總金額');
+      ok(await f.getByRole('list', { name: '價差' }).innerText().then((x) => x.includes('比小小多 NT$18/kg')), '賣價旁邊直接看到價差：比小小多 NT$18/kg');
+    },
     shot: 'quick-add-row',
   });
   const t1 = await rowOf('五金零件').innerText();
-  ok(t1.includes('大成五金') && t1.includes('350 KG / 2.3 CBM') && t1.includes('TWD 1,500') && t1.includes('TWD 1,450') && t1.includes('TWD 2,600'),
-    '同一列：客戶、品名、貨重／材積、范范 1,500、小小 1,450、賣價');
+  ok(t1.includes('大成五金') && t1.includes('350 KG / 0.3 CBM') && t1.includes('12 件') && t1.includes('進口') && t1.includes('海運'),
+    '同一列：客戶、品名、貨重／材積、件數、進口、海運');
+  ok(t1.includes('NT$55/kg') && t1.includes('≈ NT$19,250') && t1.includes('NT$52/kg') && t1.includes('≈ NT$18,200') && t1.includes('NT$70/kg') && t1.includes('≈ NT$24,500'),
+    '價格顯示成「NT$55/kg」，下面小字是約合總金額；賣價也是每公斤');
+  ok(t1.includes('價差 +NT$18/kg'), '賣價下面顯示價差：+NT$18/kg（跟比較便宜的小小比）');
   ok(await isCheaper('五金零件', XIAO) && !(await isCheaper('五金零件', FAN)), '小小比較便宜 → 小小那格綠色打勾');
   const inqId = psql("select id from inquiries where product_name = '五金零件'");
   ok(psql(`select count(*) from supplier_quotes where inquiry_id = '${inqId}' and superseded_at is null and deleted_at is null`) === '2', '兩家的價格各存一筆');
+  ok(psql(`select string_agg(pricing_method || ' ' || unit_price::numeric(10,0) || ' ' || charge_qty::numeric(10,0) || ' ' || estimated_total, ',' order by unit_price) from supplier_quotes where inquiry_id = '${inqId}'`) === 'per_kg 52 350 18200.00,per_kg 55 350 19250.00',
+    '資料庫存的是每公斤單價和計費重量（52 × 350、55 × 350）');
+  ok(psql(`select sell_pricing || ' ' || sell_unit_price::numeric(10,0) || ' ' || sell_price from inquiries where id = '${inqId}'`) === 'per_kg 70 24500.00', '賣價存每公斤 70，約合 24,500');
   ok(psql('select count(*) from orders') === '0' && psql('select count(*) from quotations') === '0', '只是標示，不會自動選廠商、不會自動建報價單或成交');
 
-  await addRow({ customer: '新光貿易', product: '布料', pickup: '後天', kg: '520', cbm: '3.1', dir: '出口', fan: ['300', '人民幣 CNY', '4.5'], xiao: ['1380'], eta: '+7 天', sell: '2000' });
+  await addRow({
+    customer: '新光貿易', product: '布料', pickup: '後天', dims: ['60', '40', '50', '8'], kg: '520', dir: '出口', fan: ['10', '人民幣 CNY', '4.5'], xiao: ['48'], eta: '+7 天', sell: '65',
+    check: async (f) => {
+      ok(await f.getByLabel('材積 CBM').inputValue() === '0.96' && await f.getByLabel('件數', { exact: true }).last().inputValue() === '8', '填長寬高、件數 → 材積 0.96、件數 8 自動算好');
+      const t = await f.innerText();
+      ok(t.includes('計費重量 960 kg') && t.includes('材積重 960 kg 比實重大'), '材積重 960 kg 比實重 520 kg 大 → 用 960 kg 計費');
+    },
+    shot: 'quick-add-dims',
+  });
   const t2 = await rowOf('布料').innerText();
-  ok(t2.includes('CNY 300') && t2.includes('≈ TWD 1,350') && t2.includes('TWD 1,380'), '范范報人民幣 300，另外顯示約合台幣 1,350；幣別不混在一起');
-  ok(await isCheaper('布料', FAN), '換算台幣後比較：范范（約 1,350）比小小（1,380）便宜');
-  await addRow({ customer: '大成五金', product: '塑膠外殼', kg: '80', cbm: '0.6', dir: '進口', sell: '900' });
+  ok(t2.includes('520 KG / 0.96 CBM') && t2.includes('60×40×50 cm ×8') && t2.includes('出口'), '表上看得到長寬高尺寸：60×40×50 cm ×8');
+  ok(t2.includes('RMB 10/kg') && t2.includes('≈ RMB 9,600') && t2.includes('≈ NT$43,200') && t2.includes('NT$48/kg') && t2.includes('≈ NT$46,080'),
+    '范范報人民幣每公斤 10，另外顯示約合 RMB 9,600 ≈ NT$43,200；幣別不混在一起');
+  ok(await isCheaper('布料', FAN), '換算台幣後比較：范范（約 NT$45/kg）比小小（NT$48/kg）便宜');
+  ok(t2.includes('NT$65/kg') && t2.includes('≈ NT$62,400') && t2.includes('價差 +NT$20/kg'), '賣價 NT$65/kg ≈ NT$62,400，價差 +NT$20/kg');
+  await addRow({ customer: '大成五金', product: '塑膠外殼', kg: '80', cbm: '0.06', dir: '進口', sellFixed: true, sell: '900' });
   ok(await cell('塑膠外殼', FAN).innerText() === '—' && await cell('塑膠外殼', XIAO).innerText() === '—', '還沒有價格的那家顯示「—」');
-  await addRow({ customer: '大成五金', product: '電子零件', pickup: '今天', kg: '120', cbm: '0.8', dir: '進口', fan: ['900'], xiao: ['800'], eta: '+3 天', sell: '1300' });
+  ok((await cell('塑膠外殼', SELL).innerText()).replace(/\s+/g, ' ') === 'NT$900 整筆', '賣價也可以選「整筆」');
+  await addRow({
+    customer: '大成五金', product: '電子零件', pickup: '今天', kg: '120', cbm: '0.08', dir: '進口', mode: '海快', fan: ['900', null, null, '整筆'], xiao: ['6'], eta: '+3 天', sell: '10',
+    check: async (f) => ok((await f.innerText()).includes('「海快」沒有計費規則，用實重'), '海快還沒設計費規則 → 用實重，畫面上直接講'),
+  });
+  const t4 = await rowOf('電子零件').innerText();
+  ok(t4.includes('海快') && t4.includes('NT$900') && t4.includes('整筆') && t4.includes('NT$6/kg') && t4.includes('≈ NT$720'), '一家報整筆、一家報每公斤也能並排');
+  ok(await isCheaper('電子零件', XIAO), '整筆 NT$900 和每公斤 6 × 120 kg ≈ NT$720 比 → 小小比較便宜');
   ok((await sheet().locator('tbody tr').count()) === 4, '四筆貨都在同一張表');
   await shot('quick-sheet', { fullPage: true });
 
   console.log('5. 修改');
   await rowOf('五金零件').click();
-  await editor().getByLabel('賣價', { exact: true }).fill('2500');
+  await editor().getByLabel('賣價', { exact: true }).fill('68');
   await btn(editor(), '儲存').click();
-  await waitText('TWD 2,500');
+  await waitText('NT$68/kg');
   ok(psql(`select count(*) from supplier_quotes where inquiry_id = '${inqId}'`) === '2', '只改賣價時，廠商價格不會多一個版本');
   await rowOf('五金零件').click();
+  ok((await editor().innerText()).includes('建立：範例管理者'), '編輯時看得到誰建立、誰最後修改');
   await shot('quick-edit-row');
-  await editor().getByLabel('范范 價格', { exact: true }).fill('1400');
+  await editor().getByLabel('范范 價格', { exact: true }).fill('50');
   await btn(editor(), '儲存').click();
-  await waitText('TWD 1,400');
+  await waitText('NT$50/kg');
   const fanId = psql("select id from suppliers where name = '范范'");
+  const xiaoId = psql("select id from suppliers where name = '小小'");
   ok(psql(`select count(*) || '/' || count(*) filter (where superseded_at is null) from supplier_quotes where inquiry_id = '${inqId}' and supplier_id = '${fanId}'`) === '2/1',
     '改范范的價格會另存新版本，舊版本保留');
-  ok(await isCheaper('五金零件', FAN) && !(await isCheaper('五金零件', XIAO)), '范范降到 1,400 → 改成范范比較便宜');
+  ok(await isCheaper('五金零件', FAN) && !(await isCheaper('五金零件', XIAO)), '范范降到每公斤 50 → 改成范范比較便宜');
+  await rowOf('五金零件').click();
+  await editor().getByLabel('貨重 KG').fill('400');
+  await btn(editor(), '儲存').click();
+  await waitText('400 KG');
+  const act = (sid) => psql(`select charge_qty::numeric(10,0) || ' ' || estimated_total from supplier_quotes where inquiry_id = '${inqId}' and supplier_id = '${sid}' and superseded_at is null and deleted_at is null`);
+  ok(act(fanId) === '400 20000.00' && act(xiaoId) === '400 20800.00', '貨重改成 400 kg：兩家的每公斤價格自動重算總金額（50 × 400、52 × 400）');
+  const t1b = await rowOf('五金零件').innerText();
+  ok(t1b.includes('≈ NT$20,000') && t1b.includes('≈ NT$20,800') && t1b.includes('≈ NT$27,200'), '表上的約合金額跟著更新，賣價約合 NT$27,200');
 
   const elecId = psql("select id from inquiries where product_name = '電子零件'");
   await rowOf('電子零件').click();
   await editor().getByLabel('范范 價格', { exact: true }).fill('');
   await btn(editor(), '儲存').click();
-  await page.waitForFunction(() => ![...document.querySelectorAll('table tbody tr')].some((r) => r.innerText.includes('電子零件') && r.innerText.includes('TWD 900')));
+  await page.waitForFunction(() => ![...document.querySelectorAll('table tbody tr')].some((r) => r.innerText.includes('電子零件') && r.innerText.includes('整筆') && r.innerText.includes('NT$900')));
   ok(await cell('電子零件', FAN).innerText() === '—' && !(await isCheaper('電子零件', XIAO)), '清空范范的價格：那格變「—」，只剩一家就不標便宜');
   ok(psql(`select count(*) from supplier_quotes where inquiry_id = '${elecId}' and deleted_at is not null`) === '1', '清空的價格移到資源回收筒（可以復原），不是直接刪掉');
 
@@ -198,6 +258,7 @@ try {
     '首頁看得到本月筆數、還缺廠商價格、哪家比較便宜');
   ok(await page.getByText('等開始成交後會自動出現在這裡').isVisible() && !(await page.getByText('待出貨', { exact: true }).isVisible()),
     '只記成本、還沒成交時，首頁不放一堆 0（成交、出貨、請款先收起來）');
+  ok((await page.getByRole('link', { name: /布料/ }).first().innerText()).includes('NT$65/kg'), '首頁「最近幾筆」也是每公斤價格');
   await shot('home-quick-card');
   await tile('還缺廠商價格').click();
   await page.waitForURL(/\/quick/);
@@ -207,17 +268,29 @@ try {
   await page.getByRole('link', { name: /布料/ }).first().click();
   await page.waitForURL(/\/quick/);
   await editor().waitFor();
-  ok(await editor().getByLabel('賣價', { exact: true }).inputValue() === '2000' && (await field(editor(), '品名').locator('input').first().inputValue()) === '布料', '點首頁的「最近幾筆」直接打開那一列');
+  ok(await editor().getByLabel('賣價', { exact: true }).inputValue() === '65' && (await field(editor(), '品名').locator('input').first().inputValue()) === '布料', '點首頁的「最近幾筆」直接打開那一列');
+  ok(await editor().getByLabel('長', { exact: true }).inputValue() === '60' && await editor().getByLabel('件數', { exact: true }).first().inputValue() === '8', '打開時尺寸也帶回來');
   await page.waitForURL((u) => !u.search.includes('edit='));
   ok(await editor().isVisible(), '網址的 edit= 會拿掉（重新整理不會一直打開），那一列還開著');
   await btn(editor(), '取消').click();
+
+  console.log('5d. 廠商回覆截圖放在價格旁邊');
+  await rowOf('五金零件').click();
+  const fanBox = editor().locator('div.rounded-md.border', { has: page.getByRole('radiogroup', { name: '范范 計價' }) }).first();
+  await fanBox.locator('label', { hasText: '范范 截圖' }).locator('input[type=file]').setInputFiles({ name: 'fan-reply.png', mimeType: 'image/png', buffer: await png() });
+  await fanBox.locator('img[alt^="fan-reply"]').waitFor(); // 照片會壓縮成 JPEG（檔名變 .jpg）
+  ok(psql("select category || ' ' || (supplier_quote_id is not null) || ' ' || (inquiry_id is null) from cargo_attachments where file_name like 'fan-reply%'") === 'supplier_reply true true',
+    '截圖存在范范這次的報價底下（不是貨物照片，沒有成本權限的人看不到）');
+  await btn(editor(), '取消').click();
+  ok((await cell('五金零件', FAN).innerText()).includes('回覆截圖') && !(await cell('五金零件', XIAO).innerText()).includes('回覆截圖'), '表上范范的價格下面多一個「回覆截圖」，點了就看得到');
+  ok((await cell('五金零件', FAN).locator('a', { hasText: '回覆截圖' }).getAttribute('href')).startsWith('/api/files/'), '「回覆截圖」連到截圖檔案');
 
   console.log('6. 詳細頁');
   await page.goto(`${BASE}/inquiries/${inqId}`);
   await see('從快速報價表直接填整批');
   const detail = await page.locator('body').innerText();
-  ok(detail.includes('350') && detail.includes('2.3') && detail.includes('TWD 2,500'), '詳細頁顯示整批貨重材積、提貨時間、ETA、賣價');
-  ok(detail.includes('1,400') && detail.includes('1,450'), '詳細頁的價格紀錄看得到范范、小小的價格');
+  ok(detail.includes('400') && detail.includes('0.3') && detail.includes('27,200'), '詳細頁顯示整批貨重材積、提貨時間、ETA、賣價');
+  ok(detail.includes('20,000') && detail.includes('20,800'), '詳細頁的價格紀錄看得到范范、小小的價格');
   ok(!detail.includes('建立客戶報價'), '報價單藏起來時，詳細頁沒有「建立客戶報價」');
   ok(await page.locator('main').getByRole('link', { name: '← 快速報價表' }).isVisible(), '返回連結回到快速報價表');
 
@@ -229,24 +302,39 @@ try {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buf);
   const ws = wb.worksheets[0];
-  const xhead = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((c) => ws.getCell(2, c).value);
+  const XHEAD = ['客戶', '品名', '詢價時間', '提貨時間', '尺寸（公分）', '貨重 / 材積', '計費重量 KG', '進／出口', '海運／海快', '范范（每公斤）', '小小（每公斤）', 'ETA', '賣價', '賣價約合'];
+  const xhead = XHEAD.map((_, i) => ws.getCell(2, i + 1).value);
   ok(String(ws.getCell(1, 1).value).startsWith('范范／小小') && ws.getCell(1, 1).isMerged, '第一列是合併置中的「范范／小小 價格」');
-  ok(JSON.stringify(xhead) === JSON.stringify(['客戶', '品名', '詢價時間', '提貨時間', '貨重 / 材積', '進／出口', '范范', '小小', 'ETA', '賣價']), `第二列欄位：${xhead.join('、')}`);
-  ok(ws.rowCount === 6 && ws.getColumn(2).width === 36, `資料 4 列、品名欄寬跟原本一樣（共 ${ws.rowCount} 列）`);
+  ok(JSON.stringify(xhead) === JSON.stringify(XHEAD), `第二列欄位：${xhead.join('、')}`);
+  ok(ws.rowCount === 6 && ws.getColumn(2).width === 30, `資料 4 列、品名欄夠寬（共 ${ws.rowCount} 列）`);
   const xr = [3, 4, 5, 6].find((r) => ws.getCell(r, 2).value === '五金零件');
-  ok(ws.getCell(xr, 7).font?.bold && String(ws.getCell(xr, 7).fill?.fgColor?.argb).endsWith('DCFCE7') && !ws.getCell(xr, 8).font?.bold, 'Excel 裡比較便宜的那格也是綠底粗體');
+  const fc = ws.getCell(xr, 10);
+  ok(fc.value === 50 && String(fc.numFmt).includes('/kg') && fc.font?.bold && String(fc.fill?.fgColor?.argb).endsWith('DCFCE7') && !ws.getCell(xr, 11).font?.bold,
+    'Excel 裡是每公斤單價（數字可以計算，顯示 NT$50/kg），比較便宜的那格綠底粗體');
+  ok(ws.getCell(xr, 7).value === 400 && ws.getCell(xr, 13).value === 68 && ws.getCell(xr, 14).value === 27200, 'Excel 有計費重量 400、賣價每公斤 68、約合 27,200');
+  const br = [3, 4, 5, 6].find((r) => ws.getCell(r, 2).value === '布料');
+  ok(ws.getCell(br, 5).value === '60×40×50 cm ×8' && ws.getCell(br, 8).value === '出口' && ws.getCell(br, 9).value === '海運', 'Excel 有尺寸、進／出口、海運／海快');
 
   console.log('8. 沒有成本權限的帳號');
   psql(`update users set role = 'staff', can_view_cost = false where username = 'demo'`);
   try {
     const html = await (await page.request.get(`${BASE}/quick`)).text();
-    ok(!/1,400|1400\.00|1,450|1450\.00/.test(html), '傳到瀏覽器的資料沒有廠商價格');
+    ok(!/NT\$52\/kg|20,800|20800\.00|52\.0000|fan-reply/.test(html), '傳到瀏覽器的資料沒有廠商價格、沒有回覆截圖');
+    const dhtml = await (await page.request.get(`${BASE}/inquiries/${inqId}`)).text();
+    ok(!/fan-reply|20,800/.test(dhtml), '詳細頁也看不到廠商價格和回覆截圖');
     await page.goto(`${BASE}/quick`);
     await rowOf('五金零件').waitFor();
     ok(await cell('五金零件', FAN).innerText() === '✓ 已報價' && await cell('塑膠外殼', FAN).innerText() === '—', '只看得到「✓ 已報價」，看不到金額');
+    ok(!(await rowOf('五金零件').innerText()).includes('價差'), '也看不到價差');
     await rowOf('塑膠外殼').click();
     ok(await editor().getByLabel('范范 價格').count() === 0, '編輯時也沒有廠商價格欄');
     await btn(editor(), '取消').click();
+    await rowOf('電子零件').click();
+    await editor().getByLabel('貨重 KG').fill('150');
+    await btn(editor(), '儲存').click();
+    await waitText('150 KG');
+    ok(psql(`select charge_qty::numeric(10,0) || ' ' || estimated_total from supplier_quotes where inquiry_id = '${elecId}' and supplier_id = '${xiaoId}' and superseded_at is null and deleted_at is null`) === '150 900.00',
+      '沒有成本權限的人改了貨重，廠商的每公斤價格一樣自動重算（6 × 150 = 900）');
   } finally {
     psql(`update users set role = 'admin', can_view_cost = true where username = 'demo'`);
   }
@@ -295,14 +383,14 @@ try {
   await fill(editor(), '客戶', '新光貿易');
   await fill(editor(), '品名', '玻璃瓶');
   await pick(editor(), '進口／出口', '出口');
-  await price(editor(), '范范', '600');
+  await price(editor(), '范范', '45');
   await btn(editor(), '儲存，再新增一筆').click();
   await page.getByText('已儲存「玻璃瓶」').waitFor();
   ok(await field(editor(), '客戶').locator('input').first().inputValue() === '新光貿易' && await field(editor(), '品名').locator('input').first().inputValue() === '', '下一筆已帶好客戶，品名空白');
   ok(await editor().getByRole('radio', { name: '出口', exact: true }).getAttribute('aria-checked') === 'true', '進口／出口也跟上一筆一樣');
   await rowOf('玻璃瓶').waitFor();
   await fill(editor(), '品名', '紙箱');
-  await price(editor(), '小小', '450');
+  await price(editor(), '小小', '42');
   await shot('quick-save-and-next');
   await btn(editor(), '儲存').click();
   await rowOf('紙箱').waitFor();
@@ -319,7 +407,10 @@ try {
   const card = mp.getByRole('button', { name: /五金零件/ }).first();
   await card.waitFor();
   const ct = await card.innerText();
-  ok(ct.includes('范范') && ct.includes('小小') && ct.includes('TWD 1,400') && ct.includes('TWD 1,450'), '手機卡片：范范、小小的價格並排');
+  ok(ct.includes('范范') && ct.includes('小小') && ct.includes('NT$50/kg') && ct.includes('NT$52/kg') && ct.includes('進口') && ct.includes('海運') && ct.includes('價差'),
+    '手機卡片：進口・海運、范范、小小的每公斤價格並排，下面是價差');
+  ok(await mp.getByRole('button', { name: '複製給客戶 大成五金 五金零件' }).isVisible() && await mp.getByRole('button', { name: '複製成新的一列 五金零件' }).isVisible(),
+    '手機卡片下面有「複製給客戶」「複製一列」按鈕');
   await mp.screenshot({ path: path.join(OUT, `${String(++n).padStart(2, '0')}-phone-quick.png`) });
   const tabs = mp.getByRole('navigation', { name: '快捷列' });
   ok(await tabs.isVisible() && await tabs.getByRole('link', { name: '報價表' }).getAttribute('aria-current') === 'page', '手機下方有快捷列：首頁、報價表、新增、行事曆、選單');
@@ -345,7 +436,140 @@ try {
   await mp.getByRole('button', { name: '客戶／廠商' }).click();
   await mp.screenshot({ path: path.join(OUT, `${String(++n).padStart(2, '0')}-phone-menu.png`) });
   ok(await mp.getByRole('link', { name: '范范' }).isVisible(), '手機選單一樣可以展開子項目');
+  await mp.goto(`${BASE}/`);
+  const tip = mp.getByRole('note', { name: '加到主畫面' });
+  await tip.waitFor();
+  ok((await tip.innerText()).includes('「分享」') && (await tip.innerText()).includes('加入主畫面'), 'iPhone 首頁教怎麼「加入主畫面」（分享 → 加入主畫面）');
+  await mp.screenshot({ path: path.join(OUT, `${String(++n).padStart(2, '0')}-phone-install-tip.png`) });
+  await tip.getByRole('button', { name: '不用了，不再提示' }).click();
+  await tip.waitFor({ state: 'detached' });
+  await mp.reload();
+  await mp.getByRole('navigation', { name: '快捷列' }).waitFor();
+  await mp.waitForTimeout(800);
+  ok(await tip.count() === 0, '按「不用了」之後就不再出現');
   await phone.close();
+
+  console.log('12. 複製給客戶（LINE）');
+  await page.goto(`${BASE}/quick`);
+  await rowOf('布料').waitFor();
+  await page.getByRole('button', { name: '複製給客戶 新光貿易 布料' }).click();
+  const lineBox = page.getByRole('textbox', { name: '給客戶的報價文字' });
+  await lineBox.waitFor();
+  const lt = await lineBox.inputValue();
+  ok(lt.includes('新光貿易 您好') && lt.includes('品名：布料') && lt.includes('出口・海運') && lt.includes('尺寸：60×40×50 cm ×8'), '給客戶的文字：品名、出口・海運、長寬高尺寸');
+  ok(lt.includes('運費：NT$65/kg') && lt.includes('計費重量 960 kg（依材積計），合計約 NT$62,400'), '運費寫一公斤多少錢，再附計費重量和合計');
+  ok(!/范范|小小|RMB|NT\$48|NT\$45/.test(lt), '文字裡沒有廠商名稱、沒有成本');
+  await shot('line-copy');
+  await btn(page, '複製文字').click();
+  await page.getByText('已複製，打開 LINE 貼上就可以了').waitFor();
+  ok((await page.evaluate(() => navigator.clipboard.readText())) === lt, '按「複製文字」就複製好了，到 LINE 貼上');
+  const share = await page.getByRole('link', { name: '用 LINE 傳' }).getAttribute('href');
+  ok(share.startsWith('https://line.me/R/share?text=') && decodeURIComponent(share.split('text=')[1]) === lt, '手機可以按「用 LINE 傳」直接分享');
+  await page.getByRole('dialog').getByRole('button', { name: '關閉', exact: true }).last().click();
+  await lineBox.waitFor({ state: 'detached' });
+
+  console.log('12b. 複製成新的一列');
+  await page.getByRole('button', { name: '複製成新的一列 布料' }).click();
+  await page.getByText('已複製「新光貿易｜布料」').waitFor();
+  const df = editor();
+  ok(await field(df, '客戶').locator('input').first().inputValue() === '新光貿易' && await field(df, '品名').locator('input').first().inputValue() === '布料'
+    && await df.getByLabel('長', { exact: true }).inputValue() === '60' && await df.getByLabel('件數', { exact: true }).first().inputValue() === '8'
+    && await df.getByLabel('貨重 KG').inputValue() === '520' && await df.getByLabel('賣價', { exact: true }).inputValue() === '65', '客戶、品名、尺寸、貨重、賣價都帶好');
+  ok(await df.getByLabel('范范 價格').inputValue() === '' && await df.getByRole('radiogroup', { name: '范范 幣別' }).getByRole('radio', { name: '人民幣 CNY' }).getAttribute('aria-checked') === 'true'
+    && await df.getByRole('radio', { name: '出口', exact: true }).getAttribute('aria-checked') === 'true', '廠商價格空白要重新問（幣別先照上次選好）；出口也跟著帶');
+  await fill(df, '品名', '布料（第二批）');
+  await btn(df, '儲存').click();
+  await rowOf('布料（第二批）').waitFor();
+  ok(psql("select jsonb_array_length(bulk_dims) || ' ' || bulk_cbm::numeric(10,2) || ' ' || direction || ' ' || sell_unit_price::numeric(10,0) from inquiries where product_name = '布料（第二批）'") === '1 0.96 export 65',
+    '改個品名就存成新的一列（尺寸、出口、賣價每公斤 65 都在）');
+
+  console.log('12c. 從 LINE 貼上，自動填');
+  await btn(page, '新增一列').click();
+  const nf = editor();
+  await nf.getByRole('button', { name: '從 LINE 貼上，自動填' }).click();
+  await nf.getByLabel('貼上 LINE 訊息').fill('新光貿易 品名：玻璃杯 出口 海快 50*40*30 10箱 共200公斤 明天提貨');
+  await btn(nf, '自動填入').click();
+  await nf.getByText('已填入：').waitFor();
+  await shot('line-paste');
+  ok(await field(nf, '客戶').locator('input').first().inputValue() === '新光貿易' && await field(nf, '品名').locator('input').first().inputValue() === '玻璃杯', '客戶、品名自動填好');
+  ok(await nf.getByRole('radio', { name: '出口', exact: true }).getAttribute('aria-checked') === 'true' && await nf.getByRole('radio', { name: '海快', exact: true }).getAttribute('aria-checked') === 'true', '出口、海快自動選好');
+  ok(await nf.getByLabel('長', { exact: true }).inputValue() === '50' && await nf.getByLabel('寬', { exact: true }).inputValue() === '40' && await nf.getByLabel('高', { exact: true }).inputValue() === '30'
+    && await nf.getByLabel('件數', { exact: true }).first().inputValue() === '10' && await nf.getByLabel('貨重 KG').inputValue() === '200' && await nf.getByLabel('材積 CBM').inputValue() === '0.6',
+    '尺寸 50×40×30 × 10 箱、貨重 200 公斤、材積 0.6 自動填好');
+  ok(await nf.locator('input[aria-label="提貨時間"]').inputValue() === tomorrow(), '「明天提貨」→ 提貨時間填明天');
+  await price(nf, '范范', '30');
+  await nf.getByLabel('選 范范 回覆截圖').setInputFiles({ name: 'glass-reply.png', mimeType: 'image/png', buffer: await png(320) });
+  ok(await nf.getByRole('button', { name: '拿掉截圖 glass-reply.png' }).isVisible(), '新的一列也可以先選廠商回覆截圖，儲存後自動上傳');
+  await btn(nf, '儲存').click();
+  await rowOf('玻璃杯').waitFor();
+  await nf.waitFor({ state: 'detached' });
+  ok(psql("select transport_mode || ' ' || direction || ' ' || bulk_weight_kg::numeric(10,0) || ' ' || bulk_cbm::numeric(10,2) || ' ' || bulk_pieces || ' ' || pickup_date from inquiries where product_name = '玻璃杯'") === `海快 export 200 0.60 10 ${tomorrow()}`,
+    '存好：海快、出口、200 kg、0.6 CBM、10 件、明天提貨');
+  ok(psql("select notes from inquiries where product_name = '玻璃杯'").includes('50*40*30 10箱'), 'LINE 原文放進備註');
+  ok(psql("select category || ' ' || (supplier_quote_id is not null) || ' ' || (inquiry_id is null) from cargo_attachments where file_name like 'glass-reply%'") === 'supplier_reply true true', '回覆截圖跟著范范的價格存好');
+  await page.reload();
+  await waitText('回覆截圖');
+  ok((await cell('玻璃杯', FAN).innerText()).includes('回覆截圖'), '表上范范價格下面有「回覆截圖」');
+
+  console.log('12d. 只看我的');
+  psql("update inquiries set created_by = null where product_name = '塑膠外殼'");
+  await page.reload();
+  await rowOf('塑膠外殼').waitFor();
+  const mineBtn = chips.getByRole('button', { name: /只看我的/ });
+  ok(await mineBtn.getAttribute('aria-pressed') === 'false' && (await chip('全部').innerText()).includes('8'), '一開始看全部（8 筆）');
+  await mineBtn.click();
+  await page.waitForFunction(() => !document.querySelector('table tbody')?.innerText.includes('塑膠外殼'));
+  ok(await mineBtn.getAttribute('aria-pressed') === 'true' && (await chip('全部').innerText()).includes('7') && (await sheet().locator('tbody').innerText()).includes('五金零件'),
+    '按「只看我的」：別人建立的（塑膠外殼）先藏起來，筆數也跟著變');
+  await shot('quick-only-mine');
+  await page.reload();
+  await rowOf('五金零件').waitFor();
+  await page.waitForFunction(() => [...document.querySelectorAll('[aria-label="篩選"] button[aria-pressed="true"]')].some((b) => b.textContent.includes('只看我的')));
+  await page.waitForFunction(() => !document.querySelector('table tbody')?.innerText.includes('塑膠外殼'));
+  ok(true, '重新整理後還是「只看我的」（記在這台裝置）');
+  await mineBtn.click();
+  await rowOf('塑膠外殼').waitFor();
+  ok(true, '再按一次就看全部');
+  psql("update inquiries set created_by = (select id from users where username = 'demo') where product_name = '塑膠外殼'");
+
+  console.log('12e. 報表：范范／小小比價');
+  await page.goto(`${BASE}/reports?r=compare`);
+  await see('合計');
+  const rep = await page.locator('main').innerText();
+  ok(rep.includes('范范 報價') && rep.includes('小小 報價') && rep.includes('兩家都有報') && rep.includes('范范 比較便宜') && rep.includes('平均每公斤'), '月底比價報表：兩家各報幾筆、誰比較便宜、平均每公斤多少');
+  await shot('report-compare', { fullPage: true });
+
+  console.log('12f. 加到手機主畫面（網頁 App）');
+  const mf = await page.request.get(`${BASE}/manifest.webmanifest`);
+  const mj = await mf.json();
+  ok(mf.status() === 200 && mj.short_name === '小三通' && mj.display === 'standalone' && mj.start_url === '/', '有 App 設定檔：名稱「小三通」、全螢幕打開');
+  for (const ic of mj.icons) {
+    const r = await page.request.get(new URL(ic.src, BASE).href);
+    ok(r.status() === 200 && r.headers()['content-type'] === 'image/png', `圖示 ${ic.src} ${ic.sizes}`);
+  }
+  const headHtml = await page.content();
+  ok(headHtml.includes('rel="manifest"') && headHtml.includes('apple-touch-icon'), '網頁有連到 App 設定檔和 iPhone 圖示');
+
+  console.log('13. 還缺廠商價格的提醒（今日待辦、每天的 Email）');
+  psql("update inquiries set inquiry_date = (now() at time zone 'Asia/Taipei')::date - 3 where product_name = '塑膠外殼'");
+  await page.goto(`${BASE}/`);
+  const todo = page.getByText('等回價：大成五金｜塑膠外殼').first();
+  await todo.waitFor();
+  ok((await page.locator('body').innerText()).includes('范范、小小還沒報價（詢價 3 天）'), '詢價超過 1 天還沒報齊 → 首頁「今日待辦」出現「等回價」，寫清楚哪幾家還沒報');
+  ok(!(await page.locator('body').innerText()).includes('等回價：大成五金｜電子零件'), '今天才問的不會馬上提醒');
+  await shot('home-quote-missing');
+  await todo.click();
+  await page.waitForURL(/\/quick/);
+  await editor().waitFor();
+  ok(await field(editor(), '品名').locator('input').first().inputValue() === '塑膠外殼', '點一下直接打開那一列去填價格');
+  psql(`insert into system_settings (key, value) values ('notify', '{"emails":["e2e@example.com"],"app_url":null}') on conflict (key) do update set value = excluded.value`);
+  await page.goto(`${BASE}/settings/reminders`);
+  ok(await page.getByText('還缺廠商價格').first().isVisible(), '提醒設定多了「還缺廠商價格（范范、小小還沒回價）」，可以改天數、關掉');
+  await btn(page, '立即執行今天的提醒').click();
+  await page.getByText('已執行：').waitFor();
+  const nrow = psql("select status || '|' || subject || '|' || item_count from notifications where rule_type = 'quote_missing'");
+  ok(nrow.startsWith('skipped|') && nrow.includes('還有 1 筆貨等廠商回價') && nrow.endsWith('|1'), `每天的提醒信多一封「還有 1 筆貨等廠商回價」（本機沒設寄信，所以記成未寄出）：${nrow}`);
+
 
   ok(errors.length === 0, `沒有伺服器錯誤${errors.length ? `：${errors.join('；')}` : ''}`);
   console.log('\n全部通過');

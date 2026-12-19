@@ -58,7 +58,7 @@ try {
   const f = editor();
   await f.getByText('貨物照片').first().waitFor();
   const files = [await photo('貨物-1.png'), await photo('貨物-2.png', 400)];
-  await f.locator('input[type=file][multiple]').setInputFiles(files);
+  await f.locator('input[type=file][multiple][accept="image/*"]').setInputFiles(files);
   await until(async () => photosOf('五金零件') === '2', '照片存進資料庫');
   await f.getByRole('link').filter({ has: page.locator('img[src*="v=thumb"]') }).nth(1).waitFor();
   ok(true, '在編輯列裡按「＋ 上傳照片」，一次上傳 2 張');
@@ -86,7 +86,7 @@ try {
   await nf.locator('xpath=.//label[normalize-space(text()[1])="客戶"]/parent::*').locator('input').first().fill('新光貿易');
   await nf.locator('xpath=.//label[normalize-space(text()[1])="品名"]/parent::*').locator('input').first().fill('陶瓷杯');
   await nf.getByLabel('范范 價格').fill('600');
-  await nf.locator('input[type=file][multiple]').setInputFiles([await photo('杯子-1.png'), await photo('杯子-2.png', 400), await photo('杯子-3.png', 800)]);
+  await nf.locator('input[type=file][multiple][accept="image/*"]').setInputFiles([await photo('杯子-1.png'), await photo('杯子-2.png', 400), await photo('杯子-3.png', 800)]);
   await nf.getByRole('button', { name: /^拿掉照片 / }).nth(2).waitFor();
   await nf.getByRole('button', { name: '拿掉照片 杯子-2.png' }).click();
   ok(await nf.getByRole('button', { name: /^拿掉照片 / }).count() === 2 && await nf.getByText('按「儲存」後會自動上傳這 2 張照片').isVisible(), '選了 3 張、拿掉 1 張，還沒存不會上傳');
@@ -104,8 +104,9 @@ try {
   ok(await mp.getByRole('link', { name: /^看照片 / }).count() === 3, '手機卡片也看得到照片縮圖');
   await mp.getByRole('button', { name: /五金零件/ }).first().click();
   await mp.getByText('貨物照片').first().waitFor();
-  await mp.getByText('拍照', { exact: true }).waitFor();
+  await mp.locator('div.rounded-md.border').filter({ hasText: '貨物照片' }).last().getByText('拍照', { exact: true }).waitFor();
   ok(true, '手機上有「拍照」可以直接用相機');
+  ok(await mp.getByText('拍照', { exact: true }).filter({ visible: true }).count() === 3, '范范、小小的回覆截圖也可以直接拍（拍紙本報價單）');
   await mp.screenshot({ path: path.join(OUT, `${String(++n).padStart(2, '0')}-phone-photos.png`) });
   await phone.close();
 
@@ -123,8 +124,11 @@ try {
   await page.goto(`${BASE}/quick`);
   await page.getByText('筆示範資料').first().waitFor();
   const demoText = await sheet().innerText();
-  ok(['示範-01', '（示範）大成五金', '（示範）新光貿易', 'CNY 300', 'USD 45', '≈ TWD 1,440'].every((t) => demoText.includes(t)), '表上看得到示範資料：范范／小小價格、人民幣、美元換算台幣');
-  ok(await rowOf('機械配件').locator('td').nth(6).innerText().then((t) => t.startsWith('✓')), '范范 USD 45（約 1,440）比小小 1,500 便宜 → 打勾');
+  ok(['示範-01', '（示範）大成五金', '（示範）新光貿易', 'RMB 10/kg', 'US$1.6/kg', '≈ NT$10,240', '40×30×30 cm ×12'].every((t) => demoText.includes(t)),
+    '表上看得到示範資料：每公斤價格、人民幣、美元換算台幣、長寬高尺寸');
+  const hw = await sheet().locator('tbody tr', { hasText: '示範-' }).filter({ hasText: '五金零件' }).first().innerText();
+  ok(hw.includes('NT$50/kg') && hw.includes('≈ NT$21,600') && hw.includes('NT$70/kg') && hw.includes('≈ NT$30,240'), '示範五金零件：材積重 432 kg 比實重大，用 432 kg 算（50 × 432、賣價 70 × 432）');
+  ok(await rowOf('機械配件').locator('td').nth(6).innerText().then((t) => t.startsWith('✓')), '范范每公斤 US$1.6（約 NT$10,240）比小小整筆 NT$11,000 便宜 → 打勾');
   ok(await sheet().getByRole('link', { name: /^看照片 示範照片/ }).count() === 3, '示範照片顯示在表上');
   const demoImg = await page.request.get(`${BASE}${await sheet().getByRole('link', { name: '看照片 示範照片-五金零件.jpg' }).getAttribute('href')}`);
   ok(demoImg.status() === 200 && (await demoImg.body()).length > 20_000, '點示範照片可以看原圖');

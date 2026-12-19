@@ -4,7 +4,7 @@ import { canViewCost, requireUser } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { addMonths, currentMonth, isMonth } from '@/lib/dates';
 import { getSettings } from '@/lib/settings';
-import { quickPickLists, quickSheet } from '@/lib/queries/quick';
+import { quickPickLists, quickRules, quickSheet } from '@/lib/queries/quick';
 import { demoSummary } from '@/lib/queries/demo';
 import { ensureAutoDemo } from '@/lib/domain/demo';
 import { DemoClearButton, DemoLoadButton } from '@/components/demo-client';
@@ -28,7 +28,12 @@ export default async function QuickPage({ searchParams }: { searchParams: Promis
     db.one<{ yes: boolean }>('select exists (select 1 from inquiries where deleted_at is null) as yes'),
   ]);
   const monthParam = sp.month === 'all' ? 'all' : isMonth(sp.month) ? sp.month : currentMonth();
-  const { rows, month } = await quickSheet({ month: monthParam, q: sp.q, showCost });
+  const modes = settings.transport_modes.length ? settings.transport_modes : ['海運'];
+  const [{ rows, month }, rules] = await Promise.all([
+    quickSheet({ month: monthParam, q: sp.q, showCost }),
+    // 沒有成本權限的人只拿到賣價用的計費規則
+    quickRules(modes, showCost ? suppliers.map((s) => s.id) : []),
+  ]);
   const href = (p: Record<string, string | undefined>) => {
     const q = new URLSearchParams(Object.entries({ month: monthParam, q: sp.q, ...p }).filter(([, v]) => v) as [string, string][]);
     return `/quick?${q.toString()}`;
@@ -45,7 +50,7 @@ export default async function QuickPage({ searchParams }: { searchParams: Promis
         sub={(
           <>
             <span className="sm:hidden">點一筆就能修改、上傳貨物照片。</span>
-            <span className="hidden sm:inline">一列一筆貨：填好貨重／材積，{names}的價格並排填在同一列，系統標出哪家比較便宜。點一列就能修改、上傳貨物照片。</span>
+            <span className="hidden sm:inline">一列一筆貨：填尺寸、貨重，{names}一公斤多少錢並排填在同一列，系統標出哪家比較便宜。點一列就能修改、上傳照片。</span>
           </>
         )}
         actions={(
@@ -93,7 +98,10 @@ export default async function QuickPage({ searchParams }: { searchParams: Promis
         rows={rows}
         suppliers={suppliers}
         showCost={showCost}
-        transportModes={settings.transport_modes.length ? settings.transport_modes : ['海運']}
+        transportModes={modes}
+        rules={rules}
+        currentUserId={user.id}
+        validityDays={settings.quotation.validity_days || 7}
         rates={{ TWD: '1', CNY: settings.default_rates.CNY, USD: settings.default_rates.USD }}
         customers={picks.customers}
         products={picks.products}
@@ -101,8 +109,8 @@ export default async function QuickPage({ searchParams }: { searchParams: Promis
         quotations={settings.features.quotations}
       />
       <p className="mt-3 text-xs text-slate-500">
-        {showCost ? `${names}欄是廠商報的整筆金額，人民幣、美元會另外顯示約合台幣；綠色打勾的是換算台幣後比較便宜的那家。` : `${names}欄的 ✓ 表示那家已經報價。`}
-        點一列就能上傳貨物照片（手機可以直接拍照）；要看價格修改紀錄，按每列最右邊的箭頭開啟詳細頁。
+        {showCost ? `${names}欄是一公斤多少錢（NT$55/kg），下面小字是乘上計費重量的約合總金額；綠色打勾的是換算台幣後比較便宜的那家。` : `${names}欄的 ✓ 表示那家已經報價。`}
+        每列右邊的對話框圖示可以「複製給客戶」（LINE 文字，不含廠商和成本）；要看價格修改紀錄，按最右邊的箭頭開啟詳細頁。
       </p>
     </>
   );

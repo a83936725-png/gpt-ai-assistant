@@ -20,6 +20,8 @@ export interface CostInput {
   min_charge_amount?: string | null;
   actual_total?: string | null;
   notes?: string | null;
+  /** 每公斤單價時，計費數量自動用計費重量（依計費規則：實重、材積重取大、進位、最低計費重量） */
+  auto_qty?: boolean;
 }
 
 /**
@@ -37,7 +39,8 @@ export async function writeSupplierQuote(t: Db, user: SessionUser, inquiryId: st
   const totals = inquiryCargoTotals(items, inq);
   const chargeable = computeChargeable(totals, rule);
   const minCharge = d.min_charge_amount ?? rule?.min_charge_amount ?? sup.min_charge_amount ?? null;
-  const cost = supplierCost({ ...d, base_fee: d.base_fee ?? null, extra_fees: d.extra_fees ?? null, min_charge_amount: minCharge });
+  const qty = d.auto_qty && d.pricing_method === 'per_kg' ? chargeable.chargeable_weight_kg : d.charge_qty;
+  const cost = supplierCost({ ...d, charge_qty: qty, base_fee: d.base_fee ?? null, extra_fees: d.extra_fees ?? null, min_charge_amount: minCharge });
   let revision = 1;
   let rootId: string | null = null;
   let prev: any = null;
@@ -53,7 +56,7 @@ export async function writeSupplierQuote(t: Db, user: SessionUser, inquiryId: st
         base_fee, extra_fees, extra_fee_note, min_charge_amount, estimated_total, actual_total, charge_rule_id, calc_snapshot, notes,
         revision, root_id, supersedes_id, created_by)
      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21) returning *`,
-    [inquiryId, d.supplier_id, d.quote_date, d.pricing_method, d.unit_price, d.charge_qty, d.currency, d.exchange_rate,
+    [inquiryId, d.supplier_id, d.quote_date, d.pricing_method, d.unit_price, qty, d.currency, d.exchange_rate,
       d.base_fee ?? 0, d.extra_fees ?? 0, d.extra_fee_note ?? null, minCharge, cost.total, d.actual_total ?? null, rule?.id ?? null,
       JSON.stringify({ ...totals, ...chargeable, freight: cost.freight, min_applied: cost.minApplied }), d.notes ?? null,
       revision, rootId, prev?.id ?? null, user.id],
@@ -72,4 +75,13 @@ export async function writeSupplierQuote(t: Db, user: SessionUser, inquiryId: st
     await t.q("update inquiries set status = 'costed', status_changed_at = now(), updated_at = now() where id = $1", [inquiryId]);
   }
   return { id: row.id as string, total: cost.total };
+}
+
+/** 這筆貨的計費重量（依廠商＋運輸方式的計費規則；supplierId 為 null 時用預設規則，給賣價用） */
+export async function chargeableFor(t: Db, inquiryId: string, supplierId: string | null) {
+  const inq = await t.one<any>('select * from inquiries where id = $1', [inquiryId]);
+  if (!inq) throw new UserError('找不到詢價');
+  const items = await t.q<any>('select * from cargo_items where inquiry_id = $1 order by line_no', [inquiryId]);
+  const rule = await resolveRule(t, supplierId, inq.transport_mode);
+  return computeChargeable(inquiryCargoTotals(items, inq), rule);
 }

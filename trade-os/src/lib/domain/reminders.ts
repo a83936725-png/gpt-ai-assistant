@@ -14,6 +14,7 @@ import { REMINDER_TYPES } from '../constants';
 import { AR_SELECT } from './accounting';
 import { occurrences } from './calendar';
 import { SETTLEMENT_SELECT } from '../queries/settlements';
+import { missingQuotes } from '../queries/quick';
 
 interface Item { text: string; href: string }
 interface Batch { rule: string; lead: number; title: string; items: Item[] }
@@ -37,6 +38,17 @@ async function collect(today: string): Promise<Batch[]> {
         }
       }
       for (const [lead, items] of byLead) out.push({ rule: 'todo', lead, title: lead ? `${lead} 天後的待辦事項` : '今天的待辦事項', items });
+      continue;
+    }
+    if (r.rule_type === 'quote_missing') {
+      // 每天一封：詢價後超過 N 天，范范或小小還沒回價的貨
+      const lead = Math.min(...leads);
+      const rows = await missingQuotes(today, lead);
+      const items = rows.map((m) => ({
+        text: `${m.customer_name}｜${m.product_name}：${m.missing.join('、')}還沒回價（詢價 ${m.days} 天）`,
+        href: `/quick?month=${m.inquiry_date.slice(0, 7)}&edit=${m.id}`,
+      }));
+      if (items.length) out.push({ rule: 'quote_missing', lead, title: `還有 ${items.length} 筆貨等廠商回價`, items });
       continue;
     }
     for (const lead of leads) {

@@ -4,14 +4,14 @@ import { tx } from '@/lib/db';
 import { act } from '@/lib/act';
 import { audit } from '@/lib/audit';
 import { actionUser } from '@/lib/auth';
-import { EVENT_TYPES, RECURRENCE } from '@/lib/constants';
+import { CUSTOM_EVENT_TYPES, RECURRENCE } from '@/lib/constants';
 import { UserError } from '@/lib/errors';
 import { changed } from '@/lib/diff';
 import { parse, z, reqText, optText, reqDate, optDate, oneOf } from '@/lib/validate';
 
 const schema = z.object({
   title: reqText('標題', 200),
-  event_type: oneOf('事件類型', Object.keys(EVENT_TYPES) as [string, ...string[]]),
+  event_type: oneOf('事件類型', Object.keys(CUSTOM_EVENT_TYPES) as [string, ...string[]]),
   event_date: reqDate('日期'),
   event_time: z.preprocess((v) => (v === '' || v === null || v === undefined ? null : v), z.string().regex(/^\d{2}:\d{2}$/, '時間格式錯誤').nullable()),
   recurrence: oneOf('重複', Object.keys(RECURRENCE) as [string, ...string[]]),

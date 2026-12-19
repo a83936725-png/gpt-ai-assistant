@@ -62,18 +62,21 @@ try {
   const row = page.locator('table tbody tr', { hasText: '五金零件' }).first();
   await row.getByRole('link', { name: '做報價單' }).click();
   await page.waitForURL(/\/quotations\/new\?inquiry=/);
-  await page.getByText('已帶入快速報價表上的賣價').waitFor();
-  ok((await page.getByRole('radio', { name: '固定價格', exact: true }).getAttribute('aria-checked')) === 'true' && (await input('固定價格').inputValue()) === '2500',
-    '快速報價表的賣價 2,500 直接帶入（固定價格）');
+  const sheetMsg = page.getByText('已帶入快速報價表上的賣價');
+  await sheetMsg.waitFor();
+  ok((await sheetMsg.innerText()).includes('68/kg（每公斤）') && (await page.getByRole('radio', { name: '依公斤', exact: true }).getAttribute('aria-checked')) === 'true'
+    && (await input('銷售單價').inputValue()) === '68' && Number(await input('計費數量').inputValue()) === 400,
+    '快速報價表的賣價每公斤 68 直接帶入（依公斤 × 計費重量 400 kg）');
 
   console.log('2. 右邊即時預覽');
   const p0 = await preview().innerText();
-  ok(p0.includes('大成五金') && p0.includes('五金零件') && p0.includes('2,500') && p0.includes('客戶確認簽章'), '預覽顯示客戶、品名、金額、簽章欄');
+  ok(p0.includes('大成五金') && p0.includes('五金零件') && p0.includes('27,200') && p0.includes('客戶確認簽章'), '預覽顯示客戶、品名、金額（68 × 400 = 27,200）、簽章欄');
   ok(!/范范|成本|毛利/.test(p0), '客戶版預覽看不到廠商、成本、毛利');
 
   console.log('3. 按鈕填寫');
+  await pick('計費方式', '固定價格');
   await btn('+20%').click();
-  ok((await input('固定價格').inputValue()) === '1680', '「成本 +20%」：成本 1,400 × 1.2 = 1,680');
+  ok((await input('固定價格').inputValue()) === '24000', '改成固定價格，「成本 +20%」：成本 20,000 × 1.2 = 24,000');
   await input('固定價格').fill('2480');
   await btn('報關費').click();
   await page.getByLabel('金額', { exact: true }).last().fill('500');
@@ -108,7 +111,7 @@ try {
   await btn('存成組合').click();
   await btn('五金零件・固定價').waitFor();
   const presetJson = psql("select data::text from quote_presets where name = '五金零件・固定價'");
-  ok(presetJson.includes('2480') && presetJson.includes('報關費') && !/1400|范范|supplier/.test(presetJson), '常用組合存了單價、費用、條款；沒有存廠商與成本');
+  ok(presetJson.includes('2480') && presetJson.includes('報關費') && !/20000|范范|supplier/.test(presetJson), '常用組合存了單價、費用、條款；沒有存廠商與成本');
   await page.evaluate(() => window.scrollTo(0, 0));
   await shot('quote-form-preview');
   await shot('quote-form-full', { fullPage: true });
@@ -236,7 +239,7 @@ try {
   dlg = page.getByRole('dialog');
   await dlg.getByTestId('quote-preview').waitFor();
   dt = await dlg.innerText();
-  ok(dt.includes('新光貿易') && dt.includes('2,000') && dt.includes('做正式報價單'), '還沒做報價單的列：用表上的賣價排草稿，有「做正式報價單」');
+  ok(dt.includes('新光貿易') && dt.includes('62,400') && dt.includes('做正式報價單'), '還沒做報價單的列：用表上的賣價排草稿（每公斤 65 × 960 kg），有「做正式報價單」');
   await shot('quick-preview-draft');
   await dlg.getByRole('link', { name: /做正式報價單/ }).click();
   await page.waitForURL(/\/quotations\/new\?inquiry=/);
@@ -248,7 +251,7 @@ try {
     await page.goto(`${BASE}/quotations?view=${qid}`);
     await page.getByRole('complementary', { name: '報價單預覽' }).getByTestId('quote-preview').waitFor();
     const html = await page.content();
-    ok(!/est_profit|est_margin|internal_notes|1,400|1400\.00/.test(html), '報價清單預覽：傳到瀏覽器的資料沒有成本、毛利、內部備註');
+    ok(!/est_profit|est_margin|internal_notes|20,000|20000\.00|20,800|20800\.00/.test(html), '報價清單預覽：傳到瀏覽器的資料沒有成本、毛利、內部備註');
     ok(await page.getByRole('radio', { name: '內部版（含成本）' }).count() === 0, '沒有「內部版」可以切換');
     const bodies = [];
     const onResp = async (r) => { if (r.request().method() === 'POST') bodies.push(await r.text().catch(() => '')); };
@@ -258,7 +261,7 @@ try {
     await page.getByRole('dialog').getByTestId('quote-preview').waitFor();
     await page.waitForTimeout(300);
     page.off('response', onResp);
-    ok(bodies.length > 0 && bodies.every((b) => !/est_profit|est_margin|internal_notes|1400\.00/.test(b)), '快速報價表預覽：回傳的資料沒有成本、毛利');
+    ok(bodies.length > 0 && bodies.every((b) => !/est_profit|est_margin|internal_notes|20000\.00|20800\.00/.test(b)), '快速報價表預覽：回傳的資料沒有成本、毛利');
   } finally {
     psql(`update users set role = 'admin', can_view_cost = true where username = 'demo'`);
   }

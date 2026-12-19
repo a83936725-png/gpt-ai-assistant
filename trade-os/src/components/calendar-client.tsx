@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { saveCalendarEvent, toggleEventDone } from '@/actions/calendar';
 import { softDelete } from '@/actions/master';
-import { EVENT_TYPES, RECURRENCE } from '@/lib/constants';
+import { CUSTOM_EVENT_TYPES, EVENT_TYPES, RECURRENCE } from '@/lib/constants';
 import { Button, Field, Input, Textarea, cn } from './ui';
 import { ErrorText, Modal, useAction } from './client';
 import { DateQuick, Segmented, todayTaipei } from './quick';
@@ -27,7 +27,7 @@ function EventForm({ initial, id, onDone }: { initial: any; id: string | null; o
           <button key={x} type="button" onClick={() => setF({ ...f, title: x })} className="h-6 rounded-full border border-slate-200 bg-slate-50 px-2 text-xs text-slate-600 hover:bg-teal-50">{x}</button>
         ))}</div>
       </Field>
-      <Field label="類型"><Segmented name="類型" size="sm" options={Object.entries(EVENT_TYPES).map(([k, v]) => [k, v.label])} value={f.event_type} onChange={(v) => setF({ ...f, event_type: v })} /></Field>
+      <Field label="類型"><Segmented name="類型" size="sm" options={Object.entries(CUSTOM_EVENT_TYPES).map(([k, v]) => [k, v.label])} value={f.event_type} onChange={(v) => setF({ ...f, event_type: v })} /></Field>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="日期" required><DateQuick ariaLabel="日期" value={f.event_date} onChange={(v) => setF({ ...f, event_date: v })} quick={[['今天', 0], ['明天', 1], ['+3天', 3], ['+7天', 7]]} /></Field>
         <Field label="時間（可空白）">

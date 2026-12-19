@@ -6,9 +6,12 @@ import { DEAL_STATUSES, PAY_STATUS, RECONCILE_STATUS, SETTLEMENT_STATUS } from '
 import { AR_SELECT } from '../domain/accounting';
 import { SETTLEMENT_SELECT } from './settlements';
 import type { Col } from '../excel';
+import { getSettings } from '../settings';
+import { cheapestOf, unitTwd, type CostLike } from '../quick-cost';
 
 export interface ReportDef { key: string; label: string; cost: boolean; hint: string }
 export const REPORTS: ReportDef[] = [
+  { key: 'compare', label: '范范／小小比價', cost: true, hint: '依詢價日期，每月各家報了幾筆、誰比較便宜幾次、平均一公斤多少錢（換算台幣）' },
   { key: 'monthly', label: '月營收／成本／毛利', cost: false, hint: '依實際出貨日統計；台幣金額依每筆記錄的匯率換算，原幣金額分開列示' },
   { key: 'conversion', label: '詢價成交率', cost: false, hint: '依詢價日期統計每月詢價、成交、未成交' },
   { key: 'customers', label: '客戶統計', cost: false, hint: '各客戶詢價數、成交數、出貨營收與未收款' },
@@ -24,6 +27,68 @@ const CURS = ['TWD', 'CNY', 'USD'];
 
 export async function runReport(key: string, from: string, to: string, today: string, cost: boolean): Promise<ReportResult> {
   switch (key) {
+    case 'compare': {
+      if (!cost) return { columns: [], rows: [] };
+      const [sups, settings] = await Promise.all([
+        db.q<{ id: string; name: string }>('select id, name from suppliers where is_core and deleted_at is null order by sort_order, name'),
+        getSettings(),
+      ]);
+      const list = await db.q<{ month: string; costs: Record<string, CostLike>; sell_pricing: string; sell_unit_price: string | null; sell_currency: string }>(
+        `select to_char(i.inquiry_date, 'YYYY-MM') as month, i.sell_pricing, i.sell_unit_price, i.sell_currency,
+            (select coalesce(json_object_agg(x.supplier_id, json_build_object('total', coalesce(x.actual_total, x.estimated_total)::text,
+                'currency', x.currency, 'rate', x.exchange_rate::text, 'method', x.pricing_method, 'unit', x.unit_price::text)), '{}'::json)
+               from (select distinct on (supplier_id) * from supplier_quotes
+                      where inquiry_id = i.id and deleted_at is null and superseded_at is null order by supplier_id, created_at desc) x) as costs
+           from inquiries i
+          where i.deleted_at is null and i.status <> 'cancelled' and i.inquiry_date between $1 and $2
+          order by i.inquiry_date`,
+        [from, to],
+      );
+      const ids = sups.map((x) => x.id);
+      const rate = (cur: string) => (cur === 'TWD' ? '1' : (settings.default_rates as Record<string, string | null>)[cur] ?? null);
+      const avg = (xs: string[]) => (xs.length ? D(sum(xs, 4)).div(xs.length).toFixed(2) : null);
+      const stat = (label: string, rows: typeof list) => {
+        const out: Record<string, unknown> = { month: label, n: rows.length };
+        let all = 0;
+        const gaps: string[] = [];
+        const sells: string[] = [];
+        sups.forEach((sp, k) => {
+          const quoted = rows.filter((r) => r.costs[sp.id]);
+          out[`q${k}`] = quoted.length;
+          out[`c${k}`] = rows.filter((r) => cheapestOf(r.costs, ids) === sp.id).length;
+          out[`kg${k}`] = avg(quoted.map((r) => unitTwd(r.costs[sp.id])).filter((v): v is string => v !== null));
+        });
+        for (const r of rows) {
+          if (ids.every((id) => r.costs[id])) all += 1;
+          if (ids.length === 2) {
+            const a = unitTwd(r.costs[ids[0]]);
+            const b = unitTwd(r.costs[ids[1]]);
+            if (a !== null && b !== null) gaps.push(D(b).sub(D(a)).toFixed(4));
+          }
+          const sr = rate(r.sell_currency);
+          if (r.sell_pricing === 'per_kg' && r.sell_unit_price != null && sr) sells.push(D(r.sell_unit_price).mul(D(sr)).toFixed(4));
+        }
+        out.all = all;
+        out.gap = avg(gaps);
+        out.sell = avg(sells);
+        return out;
+      };
+      const months = [...new Set(list.map((r) => r.month))];
+      return {
+        columns: [
+          { header: '月份', key: 'month' }, { header: '詢價筆數', key: 'n', type: 'int' },
+          ...sups.map((sp, k) => ({ header: `${sp.name} 報價`, key: `q${k}`, type: 'int' as const })),
+          { header: sups.length > 2 ? '每家都有報' : '兩家都有報', key: 'all', type: 'int', width: 12 },
+          ...sups.map((sp, k) => ({ header: `${sp.name} 比較便宜`, key: `c${k}`, type: 'int' as const, width: 12 })),
+          ...sups.map((sp, k) => ({ header: `${sp.name} 平均每公斤（台幣）`, key: `kg${k}`, type: 'num' as const, width: 18 })),
+          ...(sups.length === 2 ? [{ header: `${sups[1].name}比${sups[0].name} 每公斤平均差`, key: 'gap', type: 'num' as const, width: 20 }] : []),
+          { header: '平均賣價每公斤（台幣）', key: 'sell', type: 'num', width: 18 },
+        ],
+        rows: months.map((m) => stat(m, list.filter((r) => r.month === m))),
+        totals: list.length ? [stat('合計', list)] : [],
+        note: '「比較便宜」：兩家都有報價時，換算台幣後比總金額（還沒填貨重時比每公斤單價）。平均每公斤只算「每公斤」計價的報價；人民幣、美元依各筆的匯率換算，賣價依系統設定的預設匯率換算。正數的「每公斤平均差」表示後面那家比較貴。',
+      };
+    }
     case 'monthly': {
       const rows = await db.q<any>(
         `select to_char(sh.actual_ship_date, 'YYYY-MM') as month, count(*)::int as n,

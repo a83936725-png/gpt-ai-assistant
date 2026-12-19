@@ -1,4 +1,4 @@
-/** 快速報價表匯出：一列一筆，范范、小小價格並排（比較便宜的標綠色），第一列標題合併置中 */
+/** 快速報價表匯出：一列一筆，范范、小小價格並排（一公斤多少錢；比較便宜的標綠色），第一列標題合併置中 */
 import ExcelJS from 'exceljs';
 import { canViewCost } from '@/lib/auth';
 import { db } from '@/lib/db';
@@ -6,11 +6,19 @@ import { today } from '@/lib/dates';
 import { contentDisposition } from '@/lib/http';
 import { exportGuard, logExport } from '@/lib/export-guard';
 import { quickSheet } from '@/lib/queries/quick';
-import { cheapestOf } from '@/lib/quick-cost';
+import { D } from '@/lib/calc';
+import { cheapestOf, dimsText } from '@/lib/quick-cost';
 
 export const dynamic = 'force-dynamic';
 
-const moneyFmt = (cur: string | null | undefined) => (cur === 'TWD' || !cur ? '"TWD "#,##0' : `"${cur} "#,##0.00`);
+const SYM: Record<string, string> = { TWD: 'NT$', CNY: 'RMB ', USD: 'US$' };
+const sym = (cur: string | null | undefined) => SYM[cur ?? 'TWD'] ?? `${cur} `;
+const moneyFmt = (cur: string | null | undefined, suffix = '') => `"${sym(cur)}"#,##0${cur === 'TWD' || !cur ? '' : '.00'}${suffix ? `"${suffix}"` : ''}`;
+/** NT$55/kg：小數有幾位就顯示幾位（最多 4 位），數字仍然可以計算 */
+function perKgFmt(v: string, cur: string) {
+  const dp = Math.min(4, D(v).decimalPlaces());
+  return `"${sym(cur)}"#,##0${dp ? `.${'0'.repeat(dp)}` : ''}"/kg"`;
+}
 const asDate = (s: string | null) => (s ? new Date(`${s}T00:00:00Z`) : null);
 
 export async function GET(req: Request) {
@@ -20,10 +28,10 @@ export async function GET(req: Request) {
   const suppliers = await db.q<{ id: string; name: string }>('select id, name from suppliers where is_core and deleted_at is null order by sort_order, name');
   const { rows, month } = await quickSheet({ month: g.sp.month, q: g.sp.q, showCost, limit: 5000 });
   const title = `${suppliers.map((s) => s.name).join('／') || '廠商'} 價格`;
-  const HEAD = ['客戶', '品名', '詢價時間', '提貨時間', '貨重 / 材積', '進／出口', ...suppliers.map((s) => s.name), 'ETA', '賣價'];
-  const WIDTH = [13.6, 36, 12, 12, 22, 9, ...suppliers.map(() => 18), 12, 16];
-  const supCol = (i: number) => 7 + i;
-  const etaCol = 7 + suppliers.length;
+  const HEAD = ['客戶', '品名', '詢價時間', '提貨時間', '尺寸（公分）', '貨重 / 材積', '計費重量 KG', '進／出口', '海運／海快', ...suppliers.map((s) => `${s.name}（每公斤）`), 'ETA', '賣價', '賣價約合'];
+  const WIDTH = [13.6, 30, 12, 12, 26, 22, 12, 9, 10, ...suppliers.map(() => 18), 12, 16, 16];
+  const supCol = (i: number) => 10 + i;
+  const etaCol = 10 + suppliers.length;
   const sellCol = etaCol + 1;
 
   const wb = new ExcelJS.Workbook();
@@ -56,15 +64,23 @@ export async function GET(req: Request) {
     row.getCell(2).value = x.product_name;
     row.getCell(3).value = asDate(x.inquiry_date);
     row.getCell(4).value = asDate(x.pickup_date);
-    row.getCell(5).value = cargo || null;
-    row.getCell(6).value = x.direction === 'import' ? '進口' : '出口';
+    row.getCell(5).value = dimsText(x.bulk_dims) || null;
+    row.getCell(6).value = cargo || null;
+    row.getCell(7).value = D(x.charge_kg).gt(0) ? Number(x.charge_kg) : null;
+    row.getCell(8).value = x.direction === 'import' ? '進口' : '出口';
+    row.getCell(9).value = x.transport_mode;
     const best = showCost && x.costs ? cheapestOf(x.costs, suppliers.map((s) => s.id)) : null;
     suppliers.forEach((s, i) => {
       const cc = row.getCell(supCol(i));
       const c = x.costs?.[s.id];
       if (showCost && c) {
-        cc.value = Number(c.total);
-        cc.numFmt = moneyFmt(c.currency);
+        if (c.method === 'per_kg') {
+          cc.value = Number(c.unit);
+          cc.numFmt = perKgFmt(c.unit, c.currency);
+        } else {
+          cc.value = Number(c.total);
+          cc.numFmt = moneyFmt(c.currency, ' 整筆');
+        }
         if (best === s.id) {
           cc.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDCFCE7' } };
           cc.font = { bold: true, color: { argb: 'FF15803D' } };
@@ -75,8 +91,17 @@ export async function GET(req: Request) {
       }
     });
     row.getCell(etaCol).value = asDate(x.eta_date);
-    const sell = x.quote_total ?? x.sell_price;
-    if (sell != null) { row.getCell(sellCol).value = Number(sell); row.getCell(sellCol).numFmt = moneyFmt(x.quote_total != null ? x.quote_currency : x.sell_currency); }
+    if (x.quote_total != null) {
+      row.getCell(sellCol).value = Number(x.quote_total);
+      row.getCell(sellCol).numFmt = moneyFmt(x.quote_currency);
+    } else if (x.sell_pricing === 'per_kg' && x.sell_unit_price != null) {
+      row.getCell(sellCol).value = Number(x.sell_unit_price);
+      row.getCell(sellCol).numFmt = perKgFmt(x.sell_unit_price, x.sell_currency);
+      if (x.sell_price != null) { row.getCell(sellCol + 1).value = Number(x.sell_price); row.getCell(sellCol + 1).numFmt = moneyFmt(x.sell_currency); }
+    } else if (x.sell_price != null) {
+      row.getCell(sellCol).value = Number(x.sell_price);
+      row.getCell(sellCol).numFmt = moneyFmt(x.sell_currency, ' 整筆');
+    }
     for (const c of [3, 4, etaCol]) row.getCell(c).numFmt = 'm/d';
     r += 1;
   }

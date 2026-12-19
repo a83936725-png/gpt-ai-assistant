@@ -9,10 +9,11 @@ import { getSettings } from '@/lib/settings';
 import { dashboardData } from '@/lib/queries/dashboard';
 import { quickSheet, type QuickRow } from '@/lib/queries/quick';
 import { db } from '@/lib/db';
-import { cheapestOf, quickCounts } from '@/lib/quick-cost';
+import { cheapestOf, money, perKg, quickCounts } from '@/lib/quick-cost';
 import { demoSummary } from '@/lib/queries/demo';
 import { ensureAutoDemo } from '@/lib/domain/demo';
 import { Alert, Card, CardHeader, Empty, LinkButton, PageHeader, Stat, cn } from '@/components/ui';
+import { InstallTip } from '@/components/install-tip';
 import { EventChip, NewEventButton } from '@/components/calendar-client';
 import { DemoClearButton } from '@/components/demo-client';
 
@@ -37,18 +38,21 @@ function Tile({ href, label, value, tone = 'slate' }: { href: string; label: str
 /** 最近幾筆：客戶｜品名、范范／小小價格（便宜的打勾）、賣價；點了打開那一列 */
 function RecentRow({ r, suppliers, cost }: { r: QuickRow; suppliers: { id: string; name: string }[]; cost: boolean }) {
   const best = cost && r.costs ? cheapestOf(r.costs, suppliers.map((s) => s.id)) : null;
-  const sell = r.quote_total != null ? fmtMoney(r.quote_total, r.quote_currency) : r.sell_price != null ? fmtMoney(r.sell_price, r.sell_currency) : null;
+  const sell = r.quote_total != null ? money(r.quote_total, r.quote_currency ?? 'TWD')
+    : r.sell_pricing === 'per_kg' && r.sell_unit_price != null ? perKg(r.sell_unit_price, r.sell_currency)
+      : r.sell_price != null ? money(r.sell_price, r.sell_currency) : null;
   return (
     <Link href={`/quick?edit=${r.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm hover:bg-blue-50/50">
       <span className="w-10 shrink-0 text-xs text-slate-400">{md(r.inquiry_date)}</span>
-      <span className="min-w-0 flex-1 truncate"><span className="font-medium">{r.customer_name}</span><span className="mx-1 text-slate-300">｜</span>{r.product_name}</span>
+      <span className="min-w-0 flex-1 truncate"><span className="font-medium">{r.customer_name}</span><span className="mx-1 text-slate-300">｜</span>{r.product_name}
+        <span className="ml-1.5 text-xs text-slate-400">{r.direction === 'import' ? '進口' : '出口'}・{r.transport_mode}</span></span>
       <span className="flex flex-wrap items-center gap-1.5 pl-[3.25rem] sm:pl-0">
         {suppliers.map((s) => {
           const c = r.costs?.[s.id];
           const has = cost ? !!c : r.quoted.includes(s.id);
           return (
             <span key={s.id} className={cn('rounded border px-1.5 py-0.5 text-xs', best === s.id ? 'border-green-300 bg-green-50 text-green-800' : has ? 'border-slate-200 text-slate-600' : 'border-dashed border-slate-200 text-slate-400')}>
-              {s.name} {cost ? (c ? <>{best === s.id && '✓ '}{fmtMoney(c.total, c.currency)}</> : '未報價') : has ? '✓' : '未報價'}
+              {s.name} {cost ? (c ? <>{best === s.id && '✓ '}{c.method === 'per_kg' ? perKg(c.unit, c.currency) : money(c.total, c.currency)}</> : '未報價') : has ? '✓' : '未報價'}
             </span>
           );
         })}
@@ -111,6 +115,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           </>
         )}
       />
+      <InstallTip />
       {sp.denied === 'cost' && <Alert tone="red" className="mb-3">您沒有檢視成本與廠商結帳的權限，請聯絡管理者。</Alert>}
       {sp.denied === 'admin' && <Alert tone="red" className="mb-3">這個功能只有管理者可以使用。</Alert>}
       {demo.n > 0 && (

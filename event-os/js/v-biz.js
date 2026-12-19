@@ -162,10 +162,10 @@
         <p>原本的抓周空間當成<b>活動基地、展示場地、客戶入口和營收來源</b>，再逐步拓展到外部活動市場。採「<b>核心團隊＋外部合作廠商</b>」的輕資產模式：訂單還沒進來以前，不先把人事成本拉高。</p></section>
       ${flowCards}
       <section class="card"><h3>四大業務</h3><div class="lines">${LINES.map(([n, d, c, k]) => { const cnt = S.list('events').filter((e) => EOS.counted(e) && EOS.typeLine(e.type).k === k).length; return `<div style="--c:${c}"><b>${n}</b><p>${d}</p>${cnt ? `<small>已辦 ${cnt} 場</small>` : ''}</div>`; }).join('')}</div></section>
-      <div class="cols"><section class="card"><h3>六大職能部門 <small class="muted">（不代表要聘六個部門，初期由少數人兼任）</small></h3><table class="tbl"><thead><tr><th>部門</th><th>負責</th><th>初期配置</th><th>目前</th></tr></thead><tbody>
-        ${DEPT.map(([n, d, p]) => `<tr><td><b>${n}</b></td><td>${d}</td><td>${p}</td><td><small>${esc((staffBy[n] || []).join('、'))}</small></td></tr>`).join('')}</tbody></table></section>
-        <section class="card"><h3>核心團隊 <small class="muted">（台中活動企劃月薪約 32,000～45,000）</small></h3><table class="tbl"><thead><tr><th>人員</th><th class="r">每月預估薪資</th><th>優先</th></tr></thead><tbody>
-        ${TEAM.map(([n, s, p]) => `<tr><td>${n}</td><td class="r">${s}</td><td>${UI.chip(p, p === '必須' ? '#2E4C6D' : p === '第二階段' ? '#A57F2C' : '#8C8780')}</td></tr>`).join('')}</tbody></table>
+      <div class="cols"><section class="card"><h3>六大職能部門 <small class="muted">（不代表要聘六個部門，初期由少數人兼任）</small></h3><div class="table-wrap"><table class="tbl"><thead><tr><th>部門</th><th>負責</th><th>初期配置</th><th>目前</th></tr></thead><tbody>
+        ${DEPT.map(([n, d, p]) => `<tr><td><b>${n}</b></td><td>${d}</td><td>${p}</td><td><small>${esc((staffBy[n] || []).join('、'))}</small></td></tr>`).join('')}</tbody></table></div></section>
+        <section class="card"><h3>核心團隊 <small class="muted">（台中活動企劃月薪約 32,000～45,000）</small></h3><div class="table-wrap"><table class="tbl"><thead><tr><th>人員</th><th class="r">每月預估薪資</th><th>優先</th></tr></thead><tbody>
+        ${TEAM.map(([n, s, p]) => `<tr><td>${n}</td><td class="r">${s}</td><td>${UI.chip(p, p === '必須' ? '#2E4C6D' : p === '第二階段' ? '#A57F2C' : '#8C8780')}</td></tr>`).join('')}</tbody></table></div>
         <p class="note">初期只聘兩位正職，加上老闆共三人，其他依活動規模調配。</p></section></div>
       ${cov.length ? `<section class="card"><h3>外部資源庫 <a class="more" href="#/vendors">管理 →</a></h3><div class="covmini">${cov.map((c) => `<a href="#/vendors/${c.k}" class="${c.ok ? 'ok' : c.backup ? '' : 'bad'}">${UI.seal(c.mark)}<b>${c.count}/${c.target}</b><small>${esc(c.name)}</small></a>`).join('')}</div>
         <p class="muted small">每家都要記：合作價格、對外售價、作品集、服務區域、付款方式、取消條款、備援廠商。每個重要類別至少 2 家能替代。</p></section>` : ''}

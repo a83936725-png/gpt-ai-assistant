@@ -443,6 +443,9 @@ textarea { resize: vertical; line-height: 1.7; }
 .auth .side { padding: 38px 40px 34px; }
 .auth .side > .lead { color: var(--ink2); margin-top: 0; }
 .auth form { display: grid; gap: 16px; margin-top: 18px; }
+.auth .note.first { margin: 20px 0 0; line-height: 1.8; }
+.auth .note.first b { display: block; color: var(--ai); }
+.auth .note.first code { font: inherit; font-weight: 600; white-space: nowrap; }
 .auth .move { border: 1px solid var(--line); border-left: 3px solid var(--shu); background: var(--tint); padding: 12px 14px; font-size: 14px; }
 .auth .move p { margin: 0 0 8px; }
 .err { color: var(--beni); font-weight: 600; margin: 0; }

@@ -114,6 +114,7 @@
         <p class="err" hidden></p>
         <button class="primary big">登入</button>
       </form>
+      <p class="note first"><b>第一次用、名單上沒有你的名字？</b>這裡是登入頁，還不能註冊。請回到 LINE，點負責人傳給你的「註冊連結」（網址中間有 <code>/join/</code>）。</p>
       <p class="small">忘記 PIN：請負責人或行政會計到「員工資料」幫你重設。</p>
     </div></div></div>`;
   }

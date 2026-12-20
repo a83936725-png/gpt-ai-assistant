@@ -9,6 +9,7 @@ import { normalizeStyle } from '@/lib/quote-style';
 import { customerPaymentText } from '@/lib/quote-helpers';
 import { quotationFormData, quoteFrom } from '@/lib/queries/quotations';
 import { Alert, PageHeader } from '@/components/ui';
+import { defaultContainers, isKind, normalizeFreightDetail, normalizeRateLines } from '@/lib/quote-kind';
 import { QuotationForm } from '@/components/forms/quotation-form';
 import { InquirySummary } from '@/components/inquiry-summary';
 
@@ -59,6 +60,8 @@ export default async function ReviseQuotationPage({ params }: { params: Promise<
             costs={data.costs}
             canCost={cost}
             rates={data.rates}
+            kindTemplates={data.settings.quote_kinds}
+            rateLast={data.rateLast}
             initial={{
               quote_date: today(), valid_until: s(v.valid_until), customer_contact: s(v.customer_contact), pricing_method: v.pricing_method,
               charge_qty: n(v.charge_qty), unit_price: n(v.unit_price),
@@ -67,6 +70,9 @@ export default async function ReviseQuotationPage({ params }: { params: Promise<
               customer_notes: s(v.customer_notes), internal_notes: s(v.internal_notes), selected_supplier_quote_id: selected, change_note: '',
               origin: s(v.origin ?? data.inq.origin), destination: s(v.destination ?? data.inq.destination),
               style: normalizeStyle(v.style, data.settings.quotation.style),
+              quote_kind: isKind(v.quote_kind) ? v.quote_kind : 'mini',
+              freight_detail: (() => { const fd = normalizeFreightDetail(v.freight_detail); return fd.containers.length ? fd : { ...fd, containers: defaultContainers() }; })(),
+              rate_lines: normalizeRateLines(v.rate_lines),
             }}
           />
         </>

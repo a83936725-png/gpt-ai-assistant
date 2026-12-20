@@ -9,6 +9,7 @@ import { inquiryCargoTotals, computeChargeable, profit, quoteTotal, toTwd, D } f
 import { UserError } from '../errors';
 import { nextNo } from '../numbering';
 import { normalizeStyle } from '../quote-style';
+import type { FreightDetail, QuoteKind, RateLine } from '../quote-kind';
 import { getSettings } from '../settings';
 import { resolveRule } from './rules';
 
@@ -32,6 +33,10 @@ export interface QuoteData {
   /** 起運地、目的地（報價單畫面可以改；沒給就用詢價上的） */
   origin?: string | null;
   destination?: string | null;
+  /** 報價類型（沒給＝小三通）、船公司等與整櫃櫃型、費率表 */
+  quote_kind?: QuoteKind;
+  freight_detail?: FreightDetail;
+  rate_lines?: RateLine[];
 }
 
 export interface OrderData {
@@ -106,8 +111,8 @@ export async function writeQuotation(t: Db, user: SessionUser, quotationId: stri
         transport_mode, origin, destination, cargo_snapshot, pieces, total_weight_kg, total_cbm, volumetric_weight_kg, chargeable_weight_kg,
         pricing_method, charge_qty, unit_price, extra_charges, extra_total, discount, currency, exchange_rate, total_amount, terms,
         customer_notes, internal_notes, selected_supplier_quote_id, selected_supplier_id, est_cost, est_cost_twd, est_profit, est_margin,
-        cost_snapshot, change_note, created_by)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38)
+        cost_snapshot, change_note, created_by, quote_kind, freight_detail, rate_lines)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41)
      returning id`,
     [quotation.id, versionNo, d.quote_date, d.valid_until, inq.customer_name, d.customer_contact ?? inq.customer_contact, inq.product_name, inq.direction,
       inq.transport_mode, origin, destination,
@@ -119,7 +124,7 @@ export async function writeQuotation(t: Db, user: SessionUser, quotationId: stri
       d.pricing_method, d.charge_qty, d.unit_price, JSON.stringify(d.extra_charges), priced.extra_total, priced.discount, d.currency, d.exchange_rate,
       priced.total, d.terms, d.customer_notes, d.internal_notes, selected?.id ?? null, selected?.supplier_id ?? null,
       est?.cost_in_sales ?? null, selected ? toTwd(selected.estimated_total, selected.exchange_rate) : null, est?.profit ?? null, est?.margin ?? null,
-      JSON.stringify(supplierQuotes), d.change_note, user.id],
+      JSON.stringify(supplierQuotes), d.change_note, user.id, d.quote_kind ?? 'mini', JSON.stringify(d.freight_detail ?? {}), JSON.stringify(d.rate_lines ?? [])],
   );
   const style = normalizeStyle(d.style, (await getSettings(t)).quotation.style);
   await t.q('insert into quotation_version_styles (version_id, style, updated_by) values ($1, $2, $3)', [v!.id, JSON.stringify(style), user.id]);
@@ -144,6 +149,7 @@ export async function writeOrder(t: Db, user: SessionUser, quotationId: string, 
   if (await t.one('select 1 from orders where inquiry_id = $1 and deleted_at is null', [q.inquiry_id])) throw new UserError('此詢價已經成交過了');
   const v = await t.one<any>('select * from quotation_versions where quotation_id = $1 and version_no = $2', [quotationId, d.version_no]);
   if (!v) throw new UserError('找不到報價版本');
+  if (v.quote_kind === 'fcl' && !D(v.total_amount).gt(0)) throw new UserError('這版整櫃報價只報每櫃價格、沒有總金額：請先「另存新版本」填上櫃數，再轉成交');
   const sup = await t.one<any>('select * from suppliers where id = $1 and deleted_at is null', [d.supplier_id]);
   if (!sup) throw new UserError('找不到合作廠商');
   let sq: any = null;

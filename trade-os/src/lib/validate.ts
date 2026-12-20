@@ -86,3 +86,15 @@ export const optUuid = () => z.preprocess(emptyToNull, z.string().uuid().nullabl
 export const currency = () => oneOf('幣別', ['TWD', 'CNY', 'USD'] as const);
 
 export const isUuid = (s: unknown): s is string => typeof s === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
+
+/** 費率表一行（報價單的 LOCAL CHARGE） */
+export const rateLineSchema = z.object({
+  name: reqText('費用名稱', 60),
+  currency: z.enum(['TWD', 'USD', 'CNY']).default('TWD'),
+  price: decimal('費用金額', { min: 0 }),
+  unit: optText(20),
+  price2: decimal('第二個價格', { min: 0 }),
+  unit2: optText(20),
+  note: optText(120),
+  at_cost: z.boolean().default(false),
+});

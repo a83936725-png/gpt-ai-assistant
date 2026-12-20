@@ -2,6 +2,21 @@ import { DIRECTIONS, PRICING_METHODS, PRICING_UNITS } from '@/lib/constants';
 import { dims, fmtCbm, fmtDate, fmtKg, fmtMoney, fmtNum, fmtPct } from '@/lib/format';
 import { D } from '@/lib/calc';
 import { DEFAULT_QUOTE_STYLE, QUOTE_TITLES, colorHex, normalizeStyle, starLines, type QuoteBrand, type QuoteStyle } from '@/lib/quote-style';
+import { fmtRate, isKind, normalizeFreightDetail, normalizeRateLines, pricedContainers, rateText, type QuoteKind } from '@/lib/quote-kind';
+
+/** 報價類型相關的資料（以前的報價單沒有＝小三通） */
+function kindInfo(v: any) {
+  const kind: QuoteKind = isKind(v.quote_kind) ? v.quote_kind : 'mini';
+  const fd = normalizeFreightDetail(v.freight_detail);
+  const boxes = kind === 'fcl' ? pricedContainers(fd.containers) : [];
+  const counted = boxes.filter((c) => Number(c.qty) > 0);
+  const rates = normalizeRateLines(v.rate_lines);
+  // 散貨、整櫃表格右邊的欄位：整櫃固定有船公司、結關日、航程（跟 Excel 一樣），其他有填才顯示
+  const extra = ([['船公司', fd.carrier], ['結關日', fd.cutoff], ['航程', fd.transit], ['Remark', fd.remark]] as [string, string][])
+    .filter(([k, x]) => (kind === 'fcl' && k !== 'Remark') || (kind !== 'mini' && x));
+  const showTotal = kind === 'mini' || D(v.total_amount).gt(0);
+  return { kind, sea: kind !== 'mini', fd, boxes, counted, rates, extra, showTotal, title: fd.charge_title || 'LOCAL CHARGE' };
+}
 
 /**
  * 報價單文件。mode="customer" 只顯示客戶應看到的資訊（不含廠商名稱、成本、毛利）；
@@ -26,6 +41,8 @@ function StandardDoc({ q, v, company, mode, style, brand, hints }: DocProps) {
   const freight = v.pricing_method === 'fixed' ? D(v.unit_price) : D(v.unit_price).mul(D(v.charge_qty));
   const hex = colorHex(style);
   const head = { backgroundColor: `${hex}14` };
+  const k = kindInfo(v);
+  const td = 'border border-slate-300 px-2 py-1';
   return (
     <div className="bg-white text-[13px] leading-relaxed text-slate-800">
       <div className="flex items-start justify-between border-b-2 pb-3" style={{ borderColor: hex }}>
@@ -45,7 +62,10 @@ function StandardDoc({ q, v, company, mode, style, brand, hints }: DocProps) {
         <div><span className="text-slate-500">聯絡人：</span>{v.customer_contact ?? '—'}</div>
         <div><span className="text-slate-500">品名：</span>{v.product_name}</div>
         <div><span className="text-slate-500">進出口／運輸：</span>{DIRECTIONS[v.direction]}・{v.transport_mode}</div>
-        <div className="col-span-2"><span className="text-slate-500">起運地 → 目的地：</span>{v.origin ?? '—'} → {v.destination ?? '—'}</div>
+        <div className="col-span-2"><span className="text-slate-500">{k.sea ? '起運港 → 目的港：' : '起運地 → 目的地：'}</span>{v.origin ?? '—'} → {v.destination ?? '—'}</div>
+        {k.extra.filter(([, x]) => x).length > 0 && (
+          <div className="col-span-2">{k.extra.filter(([, x]) => x).map(([l, x]) => <span key={l} className="mr-4"><span className="text-slate-500">{l}：</span>{x}</span>)}</div>
+        )}
       </div>
       {style.show_cargo && <table className="w-full border-collapse text-xs">
         <thead>
@@ -82,13 +102,23 @@ function StandardDoc({ q, v, company, mode, style, brand, hints }: DocProps) {
           </tr>
         </thead>
         <tbody>
-          <tr>
-            <td className="border border-slate-300 px-2 py-1">運費</td>
-            <td className="border border-slate-300 px-2 py-1 text-center">{PRICING_METHODS[v.pricing_method]}</td>
-            <td className="border border-slate-300 px-2 py-1 text-right">{v.pricing_method === 'fixed' ? '1' : `${fmtNum(v.charge_qty, 3, true)} ${PRICING_UNITS[v.pricing_method]}`}</td>
-            <td className="border border-slate-300 px-2 py-1 text-right">{fmtNum(v.unit_price, 2)}</td>
-            <td className="border border-slate-300 px-2 py-1 text-right">{fmtNum(freight.toFixed(2), 2)}</td>
-          </tr>
+          {k.kind === 'fcl' ? k.boxes.map((c) => (
+            <tr key={c.type}>
+              <td className={td}>海運費 {c.type}</td>
+              <td className={`${td} text-center`}>每櫃</td>
+              <td className={`${td} text-right`}>{Number(c.qty) > 0 ? c.qty : '—'}</td>
+              <td className={`${td} text-right`}>{fmtNum(c.price, 2)}</td>
+              <td className={`${td} text-right`}>{Number(c.qty) > 0 ? fmtNum(D(c.price).mul(c.qty).toFixed(2), 2) : '—'}</td>
+            </tr>
+          )) : (
+            <tr>
+              <td className={td}>{k.sea ? '海運費' : '運費'}</td>
+              <td className={`${td} text-center`}>{PRICING_METHODS[v.pricing_method]}</td>
+              <td className={`${td} text-right`}>{v.pricing_method === 'fixed' ? '1' : `${fmtNum(v.charge_qty, 3, true)} ${PRICING_UNITS[v.pricing_method]}`}</td>
+              <td className={`${td} text-right`}>{fmtNum(v.unit_price, 2)}</td>
+              <td className={`${td} text-right`}>{fmtNum(freight.toFixed(2), 2)}</td>
+            </tr>
+          )}
           {(v.extra_charges ?? []).map((x: any, i: number) => (
             <tr key={i}>
               <td className="border border-slate-300 px-2 py-1" colSpan={4}>{x.name}</td>
@@ -101,12 +131,22 @@ function StandardDoc({ q, v, company, mode, style, brand, hints }: DocProps) {
               <td className="border border-slate-300 px-2 py-1 text-right">−{fmtNum(v.discount, 2)}</td>
             </tr>
           )}
-          <tr className="bg-slate-50 text-sm font-bold">
-            <td className="border border-slate-300 px-2 py-1.5" colSpan={4}>報價總金額</td>
-            <td className="border border-slate-300 px-2 py-1.5 text-right" style={{ color: hex }}>{fmtMoney(v.total_amount, cur, 2)}</td>
-          </tr>
+          {k.showTotal ? (
+            <tr className="bg-slate-50 text-sm font-bold">
+              <td className="border border-slate-300 px-2 py-1.5" colSpan={4}>報價總金額</td>
+              <td className="border border-slate-300 px-2 py-1.5 text-right" style={{ color: hex }}>{fmtMoney(v.total_amount, cur, 2)}</td>
+            </tr>
+          ) : (
+            <tr><td className={`${td} text-xs text-slate-500`} colSpan={5}>以上為每櫃運費，依實際櫃數計收</td></tr>
+          )}
         </tbody>
       </table>
+      {k.rates.length > 0 && (
+        <div className="mt-3 rounded border border-slate-200 p-2">
+          <div className="font-semibold">{k.title}</div>
+          {k.rates.map((l, i) => <div key={i} className="text-xs">{i + 1}.{l.name}：{rateText(l)}</div>)}
+        </div>
+      )}
       {style.show_terms && v.terms && <div className="mt-3"><div className="font-semibold">報價條款</div><div className="whitespace-pre-line text-xs">{v.terms}</div></div>}
       {v.customer_notes && <div className="mt-2"><div className="font-semibold">備註</div><div className="whitespace-pre-line text-xs">{v.customer_notes}</div></div>}
       <DocFooter v={v} mode={mode} style={style} brand={brand} hints={hints} />
@@ -178,6 +218,8 @@ function FreightDoc({ q, v, company, mode, style, brand, hints }: DocProps) {
   const cell = 'border border-slate-400 px-2 py-1';
   const unit = PRICING_UNITS[v.pricing_method] ?? '';
   const label = 'text-slate-600';
+  const k = kindInfo(v);
+  const xcols = k.extra.length;
   return (
     <div className="bg-white text-[13px] leading-relaxed text-slate-900">
       <div className="text-center">
@@ -211,27 +253,55 @@ function FreightDoc({ q, v, company, mode, style, brand, hints }: DocProps) {
           <div className="col-span-2 mt-1 text-right text-[11px] text-slate-400">From 底下的分機、手機：到「系統設定 → 我的帳號」填一次</div>
         )}
       </div>
-      <table className="w-full border-collapse text-center text-xs">
-        <thead>
-          <tr style={head}>
-            <th rowSpan={2} className={cell}>起運地</th><th rowSpan={2} className={cell}>目的地</th>
-            <th rowSpan={2} className={cell}>品名</th><th rowSpan={2} className={cell}>進出口／運輸</th>
-            <th colSpan={3} className={cell}>運費（{cur}）</th>
-          </tr>
-          <tr style={head}>
-            <th className={cell}>單價</th><th className={cell}>計費數量</th><th className={cell}>金額</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td className={cell}>{v.origin || '—'}</td><td className={cell}>{v.destination || '—'}</td>
-            <td className={cell}>{v.product_name}</td><td className={cell}>{DIRECTIONS[v.direction]}・{v.transport_mode}</td>
-            <td className={cell}>{fixed ? '整筆' : `${fmtNum(v.unit_price, 2)} / ${unit}`}</td>
-            <td className={cell}>{fixed ? '1' : `${fmtNum(v.charge_qty, 3, true)} ${unit}`}</td>
-            <td className={`${cell} font-semibold`}>{fmtNum(freight.toFixed(2), 2)}</td>
-          </tr>
-        </tbody>
-      </table>
+      {k.kind === 'fcl' ? (
+        <table className="w-full border-collapse text-center text-xs">
+          <thead>
+            <tr style={head}>
+              <th rowSpan={2} className={cell}>起運港</th><th rowSpan={2} className={cell}>目的港</th>
+              <th colSpan={Math.max(1, k.boxes.length)} className={cell}>海運費（{cur}）</th>
+              {k.extra.map(([l]) => <th key={l} rowSpan={2} className={cell}>{l}</th>)}
+            </tr>
+            <tr style={head}>{k.boxes.length ? k.boxes.map((c) => <th key={c.type} className={cell}>{c.type}</th>) : <th className={cell}>—</th>}</tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td className={cell}>{v.origin || '—'}</td><td className={cell}>{v.destination || '—'}</td>
+              {k.boxes.length ? k.boxes.map((c) => <td key={c.type} className={`${cell} font-semibold`}>{fmtRate(c.price)}</td>) : <td className={cell}>—</td>}
+              {k.extra.map(([l, x]) => <td key={l} className={cell}>{x}</td>)}
+            </tr>
+          </tbody>
+        </table>
+      ) : (
+        <table className="w-full border-collapse text-center text-xs">
+          <thead>
+            <tr style={head}>
+              <th rowSpan={2} className={cell}>{k.sea ? '起運港' : '起運地'}</th><th rowSpan={2} className={cell}>{k.sea ? '目的港' : '目的地'}</th>
+              <th rowSpan={2} className={cell}>品名</th>{!k.sea && <th rowSpan={2} className={cell}>進出口／運輸</th>}
+              <th colSpan={3} className={cell}>{k.sea ? '海運費' : '運費'}（{cur}）</th>
+              {k.extra.map(([l]) => <th key={l} rowSpan={2} className={cell}>{l}</th>)}
+            </tr>
+            <tr style={head}>
+              <th className={cell}>單價</th><th className={cell}>計費數量</th><th className={cell}>金額</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td className={cell}>{v.origin || '—'}</td><td className={cell}>{v.destination || '—'}</td>
+              <td className={cell}>{v.product_name}</td>{!k.sea && <td className={cell}>{DIRECTIONS[v.direction]}・{v.transport_mode}</td>}
+              <td className={cell}>{fixed ? '整筆' : `${fmtNum(v.unit_price, 2)} / ${unit}`}</td>
+              <td className={cell}>{fixed ? '1' : `${fmtNum(v.charge_qty, 3, true)} ${unit}`}</td>
+              <td className={`${cell} font-semibold`}>{fmtNum(freight.toFixed(2), 2)}</td>
+              {k.extra.map(([l, x]) => <td key={l} className={cell}>{x}</td>)}
+            </tr>
+          </tbody>
+        </table>
+      )}
+      {k.kind === 'fcl' && (
+        <div className="mt-1.5 text-xs text-slate-700">
+          品名：{v.product_name}
+          {k.counted.length > 0 && <span>｜櫃數：{k.counted.map((c) => `${c.type} × ${c.qty}`).join('、')}（海運費 {fmtMoney(freight.toFixed(2), cur, 2)}）</span>}
+        </div>
+      )}
       {style.show_cargo && (
         <div className="mt-1.5 text-xs text-slate-700">
           貨物：{v.pieces ? `${v.pieces} 件｜` : ''}重量 {fmtKg(v.total_weight_kg)} KG｜材積 {fmtCbm(v.total_cbm)} CBM
@@ -243,17 +313,25 @@ function FreightDoc({ q, v, company, mode, style, brand, hints }: DocProps) {
       )}
       <div className="mt-4 border-b pb-1 text-center text-base font-bold" style={{ borderColor: hex }}><span className="pl-[0.6em] tracking-[0.6em]">備註說明</span></div>
       <div className="space-y-0.5 pt-2">
+        {k.rates.length > 0 && (
+          <>
+            <div className="font-bold">{k.title}:</div>
+            {k.rates.map((l, i) => <div key={i} className="font-semibold">{i + 1}.{l.name}：{rateText(l)}</div>)}
+          </>
+        )}
         {charges.length > 0 && (
           <>
-            <div className="font-bold">OTHER CHARGE:</div>
+            <div className={k.rates.length ? '!mt-2 font-bold' : 'font-bold'}>{k.rates.length ? '加收費用（含在總金額）:' : 'OTHER CHARGE:'}</div>
             {charges.map((x, i) => <div key={i} className="font-semibold">{i + 1}.{x.name}：{fmtMoney(x.amount, cur, 2)}</div>)}
           </>
         )}
         {D(v.discount).gt(0) && <div className="font-semibold">優惠折扣：−{fmtMoney(v.discount, cur, 2)}</div>}
-        <div className="!mt-2 flex items-baseline justify-between rounded px-3 py-1.5 font-bold" style={head}>
-          <span>報價總金額{charges.length || D(v.discount).gt(0) ? `（運費${charges.length ? '＋其他費用' : ''}${D(v.discount).gt(0) ? '－折扣' : ''}）` : ''}</span>
-          <span className="text-base" style={{ color: hex }}>{fmtMoney(v.total_amount, cur, 2)}</span>
-        </div>
+        {k.showTotal && (
+          <div className="!mt-2 flex items-baseline justify-between rounded px-3 py-1.5 font-bold" style={head}>
+            <span>報價總金額{charges.length || D(v.discount).gt(0) ? `（${k.sea ? '海運費' : '運費'}${charges.length ? '＋其他費用' : ''}${D(v.discount).gt(0) ? '－折扣' : ''}）` : ''}</span>
+            <span className="text-base" style={{ color: hex }}>{fmtMoney(v.total_amount, cur, 2)}</span>
+          </div>
+        )}
         {terms.length > 0 && <div className="!mt-2 space-y-0.5 text-xs">{terms.map((t, i) => <div key={i}>★ {t}</div>)}</div>}
         {v.customer_notes && <div className="!mt-2 whitespace-pre-line text-xs">備註：{v.customer_notes}</div>}
       </div>

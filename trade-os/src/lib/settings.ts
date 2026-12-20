@@ -2,6 +2,7 @@ import 'server-only';
 import { db, type Db } from './db';
 import { NEW_QUOTE_STYLE, normalizeStyle, type QuoteBrand, type QuoteStyle } from './quote-style';
 import { DEFAULT_FEATURES, normalizeFeatures, type Features } from './features';
+import { DEFAULT_KIND_TEMPLATES, normalizeKindTemplates, type KindTemplate } from './quote-kind';
 
 export interface Settings {
   company: { name: string | null };
@@ -21,6 +22,8 @@ export interface Settings {
   features: Features;
   /** 價差提醒：賣價比成本（比較便宜的那家）每公斤多不到 min_per_kg 台幣、或毛利率低於 min_percent% 就提醒（只提醒、不擋） */
   margin_alert: { enabled: boolean; min_per_kg: string | null; min_percent: string | null };
+  /** 散貨、整櫃報價的預設費率表（報價單畫面切換類型時帶入，可以在報價單上直接改） */
+  quote_kinds: Record<'lcl' | 'fcl', KindTemplate>;
 }
 
 export const DEFAULTS: Settings = {
@@ -34,6 +37,7 @@ export const DEFAULTS: Settings = {
   security: { max_failed: 5, lock_minutes: 15, session_days: 14 },
   features: DEFAULT_FEATURES,
   margin_alert: { enabled: true, min_per_kg: '10', min_percent: '15' },
+  quote_kinds: DEFAULT_KIND_TEMPLATES,
 };
 
 export async function getSettings(t: Db = db): Promise<Settings> {
@@ -46,6 +50,7 @@ export async function getSettings(t: Db = db): Promise<Settings> {
   }
   out.quotation.style = normalizeStyle(out.quotation.style, NEW_QUOTE_STYLE);
   out.features = normalizeFeatures(out.features);
+  out.quote_kinds = normalizeKindTemplates(out.quote_kinds);
   return out as Settings;
 }
 

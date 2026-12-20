@@ -1,4 +1,5 @@
 import 'server-only';
+import { normalizeRateLines, type RateLine } from '../quote-kind';
 import { db } from '../db';
 import { D, inquiryCargoTotals, computeChargeable, suggestChargeQty } from '../calc';
 import { resolveRule } from '../domain/rules';
@@ -62,12 +63,19 @@ export async function quotationFormData(inquiryId: string, withCost: boolean, ex
   const lastQuotes = await db.q<any>(
     `select q.id, q.quotation_no, v.version_no, v.quote_date::text as quote_date, v.valid_until::text as valid_until, v.product_name,
             v.pricing_method, v.unit_price::text as unit_price, v.currency, v.exchange_rate::text as exchange_rate,
-            v.extra_charges, v.terms, v.customer_notes, v.total_amount::text as total_amount
+            v.extra_charges, v.terms, v.customer_notes, v.total_amount::text as total_amount, v.quote_kind, v.freight_detail, v.rate_lines
        from quotations q join quotation_versions v on v.quotation_id = q.id and v.version_no = q.current_version
       where q.customer_id = $1 and q.deleted_at is null and q.status <> 'cancelled' and q.id is distinct from $2::uuid
       order by v.quote_date desc, q.created_at desc limit 3`,
     [inq.customer_id, excludeQuotationId ?? null],
   );
+  // 費率表：記住每個名稱最近一次的價格與單位（點名稱按鈕時帶入）
+  const rateRows = await db.q<{ line: unknown }>(
+    `select x as line from quotation_versions v cross join lateral jsonb_array_elements(v.rate_lines) x
+      where v.created_at > now() - interval '365 days' order by v.created_at desc limit 300`,
+  );
+  const rateLast: Record<string, RateLine> = {};
+  for (const l of normalizeRateLines(rateRows.map((r) => r.line))) if (!rateLast[l.name]) rateLast[l.name] = l;
   // 額外收費：記住每個名稱最近一次的金額，常用的排前面
   const feeRows = await db.q<{ name: string; amount: string; currency: string }>(
     `select x->>'name' as name, x->>'amount' as amount, v.currency
@@ -96,7 +104,7 @@ export async function quotationFormData(inquiryId: string, withCost: boolean, ex
     pieces: totals.pieces, total_weight_kg: totals.total_weight_kg, total_cbm: totals.total_cbm, chargeable_weight_kg: ch.chargeable_weight_kg,
   };
   return {
-    inq, items, totals, ch, suggest, costs, settings, customer, lastQuotes, feeNames, feeLast, presets, previewBase, places: withCommonPlaces(places.map((r) => r.v)),
+    inq, items, totals, ch, suggest, costs, settings, customer, lastQuotes, feeNames, feeLast, presets, previewBase, places: withCommonPlaces(places.map((r) => r.v)), rateLast,
     rates: { TWD: '1', CNY: settings.default_rates.CNY, USD: settings.default_rates.USD } as Record<string, string | null>,
   };
 }

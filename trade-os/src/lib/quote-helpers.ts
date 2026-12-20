@@ -96,4 +96,8 @@ export interface QuotePresetData {
   terms: string;
   customer_notes: string;
   valid_days: number | null;
+  /** 以前存的組合沒有這幾項（當成小三通） */
+  quote_kind?: string;
+  freight_detail?: unknown;
+  rate_lines?: unknown;
 }

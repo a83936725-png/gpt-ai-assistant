@@ -11,6 +11,7 @@ import { customerPaymentText } from '@/lib/quote-helpers';
 import { fmtMoney } from '@/lib/format';
 import { quotationFormData, quoteFrom } from '@/lib/queries/quotations';
 import { Alert, Card, Empty, LinkButton, PageHeader, StatusBadge, TableWrap } from '@/components/ui';
+import { defaultContainers, emptyFreightDetail } from '@/lib/quote-kind';
 import { QuotationForm } from '@/components/forms/quotation-form';
 import { InquirySummary } from '@/components/inquiry-summary';
 
@@ -79,6 +80,8 @@ export default async function NewQuotationPage({ searchParams }: { searchParams:
             costs={data.costs}
             canCost={cost}
             rates={data.rates}
+            kindTemplates={settings.quote_kinds}
+            rateLast={data.rateLast}
             initial={{
               quote_date: today(), valid_until: addDays(today(), settings.quotation.validity_days || 7), customer_contact: inq.customer_contact ?? '',
               pricing_method: fromSheet && !sheetKg ? 'fixed' : 'per_kg', charge_qty: fromSheet && !sheetKg ? '1' : data.suggest.per_kg,
@@ -86,6 +89,7 @@ export default async function NewQuotationPage({ searchParams }: { searchParams:
               exchange_rate: sheetCur === 'TWD' ? '1' : (data.rates[sheetCur] ?? ''), origin: inq.origin ?? '', destination: inq.destination ?? '',
               terms: settings.quotation.default_terms, customer_notes: '', internal_notes: '', selected_supplier_quote_id: cheapest?.id ?? '', change_note: '',
               style: settings.quotation.style,
+              quote_kind: 'mini', freight_detail: { ...emptyFreightDetail(), containers: defaultContainers() }, rate_lines: [],
             }}
           />
         </>

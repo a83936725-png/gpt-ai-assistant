@@ -7,6 +7,7 @@ import { exportGuard, logExport } from '@/lib/export-guard';
 import { appName, getSettings, quoteBrand } from '@/lib/settings';
 import { normalizeStyle } from '@/lib/quote-style';
 import { isUuid } from '@/lib/validate';
+import { KIND_LABELS, isKind, normalizeFreightDetail, normalizeRateLines, pricedContainers, rateText, type QuoteKind } from '@/lib/quote-kind';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,11 +28,22 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const cur = v.currency;
   const freight = v.pricing_method === 'fixed' ? D(v.unit_price) : D(v.unit_price).mul(D(v.charge_qty));
   const cargo = (v.cargo_snapshot ?? []) as any[];
+  const kind: QuoteKind = isKind(v.quote_kind) ? v.quote_kind : 'mini';
+  const fd = normalizeFreightDetail(v.freight_detail);
+  const rates = normalizeRateLines(v.rate_lines);
+  const sea = [fd.carrier && `船公司：${fd.carrier}`, fd.cutoff && `結關日：${fd.cutoff}`, fd.transit && `航程：${fd.transit}`, fd.remark && `Remark：${fd.remark}`].filter(Boolean) as string[];
+  const freightRows = kind === 'fcl'
+    ? pricedContainers(fd.containers).map((c) => ({
+      item: `海運費 ${c.type}`, desc: '每櫃', qty: Number(c.qty) > 0 ? c.qty : null, unit: '櫃', price: c.price,
+      amount: Number(c.qty) > 0 ? D(c.price).mul(c.qty).toFixed(2) : null,
+    }))
+    : [{ item: kind === 'lcl' ? '海運費' : '運費', desc: PRICING_METHODS[v.pricing_method], qty: v.pricing_method === 'fixed' ? 1 : v.charge_qty, unit: PRICING_UNITS[v.pricing_method], price: v.unit_price, amount: freight.toFixed(2) }];
   const meta = [
     ...(brand.company_line ? [brand.company_line.replace(/\n+/g, '　')] : []),
     `報價單號：${q.quotation_no}${v.version_no > 1 ? ` (v${v.version_no})` : ''}　報價日期：${v.quote_date}${v.valid_until ? `　有效期限：${v.valid_until}` : ''}`,
     `客戶：${v.customer_name}${v.customer_contact ? `（${v.customer_contact}）` : ''}　品名：${v.product_name}`,
-    `${DIRECTIONS[v.direction]}・${v.transport_mode}　${v.origin ?? '—'} → ${v.destination ?? '—'}`,
+    `${KIND_LABELS[kind]}　${DIRECTIONS[v.direction]}・${v.transport_mode}　${v.origin ?? '—'} → ${v.destination ?? '—'}`,
+    ...(kind !== 'mini' && sea.length ? [sea.join('　')] : []),
   ];
   const sheets: SheetSpec[] = [
     {
@@ -44,7 +56,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         { header: `金額 (${cur})`, key: 'amount', type: 'money', width: 15 },
       ],
       rows: [
-        { item: '運費', desc: PRICING_METHODS[v.pricing_method], qty: v.pricing_method === 'fixed' ? 1 : v.charge_qty, unit: PRICING_UNITS[v.pricing_method], price: v.unit_price, amount: freight.toFixed(2) },
+        ...freightRows,
         ...((v.extra_charges ?? []) as any[]).map((x) => ({ item: x.name, amount: x.amount })),
         ...(D(v.discount).gt(0) ? [{ item: '優惠折扣', amount: D(v.discount).neg().toFixed(2) }] : []),
       ],
@@ -63,6 +75,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   ];
   const terms = style.show_terms ? v.terms : null;
   const bank = style.show_bank ? brand.bank_info : '';
+  if (rates.length) sheets[0].meta!.push(`${fd.charge_title || 'LOCAL CHARGE'}：${rates.map((l, i) => `${i + 1}.${l.name}：${rateText(l)}`).join('　')}`);
   if (terms || v.customer_notes || bank) {
     sheets[0].meta!.push(...[terms && `條款：${terms}`, v.customer_notes && `備註：${v.customer_notes}`, bank && `匯款資訊：${bank}`].filter(Boolean) as string[]);
   }

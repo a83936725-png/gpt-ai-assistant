@@ -11,8 +11,9 @@ import { GMAIL, explainSmtpError, getMailAccount, mailConfigured, sendMail, smtp
 import { canEncrypt, open as openSecret, seal } from '@/lib/secret-box';
 import { runReminders } from '@/lib/domain/reminders';
 import { appName, appUrl, getSettings, setSetting, notifyEmails, type Settings } from '@/lib/settings';
-import { parse, z, reqText, optText, int, decimal, oneOf } from '@/lib/validate';
+import { parse, z, reqText, optText, int, decimal, oneOf, rateLineSchema } from '@/lib/validate';
 import { normalizeStyle } from '@/lib/quote-style';
+import { DEFAULT_KIND_TEMPLATES, KIND_LABELS, normalizeRateLines } from '@/lib/quote-kind';
 import { normalizeFeatures } from '@/lib/features';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -88,6 +89,23 @@ export async function saveQuotationDefaults(input: unknown) {
 }
 
 /** 報價單預設樣式（新報價單一開始就用這個樣式） */
+/** 把報價單上的費率表存成散貨／整櫃的範本（之後切到這個類型就帶入）；reset=true 恢復原本的範本 */
+export async function saveKindTemplate(input: unknown) {
+  return act(async () => {
+    const d = parse(z.object({
+      kind: oneOf('報價類型', ['lcl', 'fcl'] as const),
+      title: optText(60),
+      lines: z.array(rateLineSchema).max(30).default([]),
+      reset: z.boolean().optional(),
+    }), input);
+    const s = await getSettings();
+    const tpl = d.reset ? DEFAULT_KIND_TEMPLATES[d.kind] : { title: d.title ?? '', lines: normalizeRateLines(d.lines) };
+    await saveKey('quote_kinds', { ...s.quote_kinds, [d.kind]: tpl },
+      d.reset ? `${KIND_LABELS[d.kind]}報價範本恢復預設` : `修改${KIND_LABELS[d.kind]}報價範本（${tpl.lines.length} 項費用）`);
+    return tpl;
+  }, { message: '已存成範本' });
+}
+
 export async function saveDefaultQuoteStyle(input: unknown) {
   return act(async () => {
     const style = normalizeStyle(input);

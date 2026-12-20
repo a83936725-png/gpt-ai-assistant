@@ -13,8 +13,9 @@ import { today } from '@/lib/dates';
 import { inquiryDraftPreview, quotationView } from '@/lib/queries/quotations';
 import { writeOrder, writeQuotation } from '@/lib/domain/deals';
 import {
-  parse, z, reqText, optText, decimal, reqDecimal, reqDate, optDate, oneOf, optUuid, uuid, int, isUuid,
+  parse, z, reqText, optText, decimal, reqDecimal, reqDate, optDate, oneOf, optUuid, uuid, int, isUuid, rateLineSchema,
 } from '@/lib/validate';
+import { fclFreight, normalizeFreightDetail, normalizeRateLines } from '@/lib/quote-kind';
 
 const quoteSchema = z.object({
   quote_date: reqDate('報價日期'),
@@ -35,13 +36,29 @@ const quoteSchema = z.object({
   style: z.unknown().optional(),
   origin: optText(100),
   destination: optText(100),
+  quote_kind: oneOf('報價類型', ['mini', 'lcl', 'fcl'] as const).default('mini'),
+  freight_detail: z.object({
+    carrier: optText(60), cutoff: optText(20), transit: optText(30), remark: optText(200), charge_title: optText(60),
+    containers: z.array(z.object({ type: reqText('櫃型', 12), price: decimal('櫃型運費', { min: 0 }), qty: int('櫃數', { min: 0, max: 999 }) })).max(8).default([]),
+  }).default({ carrier: null, cutoff: null, transit: null, remark: null, charge_title: null, containers: [] }),
+  rate_lines: z.array(rateLineSchema).max(30).default([]),
 });
+
+/** 整櫃：海運費＝各櫃型 單價 × 櫃數（伺服器重算，不信任畫面送來的金額） */
+function withKind(d: z.output<typeof quoteSchema>) {
+  const fd = normalizeFreightDetail(d.freight_detail);
+  const lines = normalizeRateLines(d.rate_lines);
+  if (d.quote_kind !== 'fcl') return { ...d, freight_detail: { ...fd, containers: [] }, rate_lines: lines };
+  for (const c of fd.containers) if (c.qty && Number(c.qty) > 0 && !c.price) throw new UserError(`${c.type} 填了櫃數，請填運費`);
+  if (!fd.containers.some((c) => c.price)) throw new UserError('整櫃報價：請至少填一種櫃型的海運費');
+  return { ...d, pricing_method: 'fixed' as const, charge_qty: '1', unit_price: fclFreight(fd.containers), freight_detail: fd, rate_lines: lines };
+}
 
 /** 建立報價單（v1）或另存新版本（vN）。舊版本永遠保留、不能修改。 */
 export async function saveQuotation(quotationId: string | null, inquiryId: string, input: unknown) {
   return act(async () => {
     const user = await actionUser();
-    const d = parse(quoteSchema, input);
+    const d = withKind(parse(quoteSchema, input));
     if (d.currency === 'TWD' && D(d.exchange_rate).cmp(1) !== 0) throw new UserError('台幣的匯率必須是 1');
     if (d.valid_until && d.valid_until < d.quote_date) throw new UserError('有效期限不可早於報價日期');
     const cost = canViewCost(user);
@@ -93,6 +110,9 @@ const presetSchema = z.object({
   terms: optText(5000),
   customer_notes: optText(3000),
   valid_days: int('有效天數', { min: 0, max: 365 }),
+  quote_kind: oneOf('報價類型', ['mini', 'lcl', 'fcl'] as const).default('mini'),
+  freight_detail: z.unknown().optional(),
+  rate_lines: z.array(rateLineSchema).max(30).default([]),
 });
 
 /** 把目前填好的報價內容存成常用組合；同名就覆蓋。只存客戶看得到的欄位，不存廠商與成本。 */
@@ -104,6 +124,10 @@ export async function saveQuotePreset(input: unknown) {
       pricing_method: d.pricing_method, unit_price: d.unit_price ?? '', currency: d.currency,
       extra_charges: d.extra_charges.map((x) => ({ name: x.name, amount: x.amount ?? '' })),
       terms: d.terms ?? '', customer_notes: d.customer_notes ?? '', valid_days: d.valid_days ?? null,
+      // 報價類型、整櫃各櫃型的價格（不存櫃數）、船公司等、費率表
+      quote_kind: d.quote_kind,
+      freight_detail: (() => { const fd = normalizeFreightDetail(d.freight_detail); return { ...fd, containers: fd.containers.map((c) => ({ ...c, qty: '' })) }; })(),
+      rate_lines: normalizeRateLines(d.rate_lines),
     };
     return tx(async (t) => {
       const n = await t.one<{ n: number }>('select count(*)::int as n from quote_presets');

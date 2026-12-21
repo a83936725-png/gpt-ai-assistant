@@ -51,6 +51,8 @@ const textIn = (scope, label) => field(scope, label).locator('input:not([type=ra
 const pick = (scope, group, option) => scope.getByRole('radiogroup', { name: group, exact: true }).getByRole('radio', { name: option, exact: true }).click();
 const btn = (scope, name) => scope.getByRole('button', { name, exact: true });
 const editor = (p = page) => p.locator('form').filter({ has: p.getByRole('button', { name: '儲存', exact: true }) }).first();
+/** 尺寸／材積／件數是選填，平常收起來：要填時先打開 */
+const openMore = (f) => f.getByRole('button', { name: '＋ 加尺寸 / 材積 / 件數（選填）', exact: true }).click();
 const card = (text, p = page) => p.getByRole('button', { name: new RegExp(text) }).first();
 const tabs = (p = page) => p.getByRole('navigation', { name: '快捷列' });
 const settle = (p) => p.waitForLoadState('networkidle').catch(() => {});
@@ -122,6 +124,8 @@ try {
   await textIn(f, '客戶').fill('大成五金');
   await textIn(f, '品名').fill('五金零件');
   await f.getByRole('button', { name: '明天', exact: true }).first().click();
+  await inside(page, f.getByLabel('貨重 KG'), '貨重（預設只要填這個）');
+  await openMore(f);
   for (const [label, v] of [['長', '40'], ['寬', '30'], ['高', '30']]) await f.getByLabel(label, { exact: true }).fill(v);
   await f.getByLabel('件數', { exact: true }).first().fill('12');
   await f.getByLabel('貨重 KG').fill('350');
@@ -352,6 +356,9 @@ try {
     await e.waitFor();
     await settle(p);
     await fits(p, `${name}：新增一列`);
+    await inside(p, e.getByLabel('貨重 KG'), `${name}：貨重`);
+    await openMore(e);
+    await fits(p, `${name}：打開尺寸（選填）`);
     for (const l of ['長', '寬', '高']) await inside(p, e.getByLabel(l, { exact: true }), `${name}：尺寸「${l}」`);
     await inside(p, e.getByLabel('件數', { exact: true }).first(), `${name}：尺寸「件數」`);
     await inside(p, e.getByLabel('范范 價格'), `${name}：范范 價格`);

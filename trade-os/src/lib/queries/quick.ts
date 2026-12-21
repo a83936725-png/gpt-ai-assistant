@@ -52,11 +52,15 @@ export interface QuickRow {
   bulk_dims: Dim[] | null;
   /** 賣價的計費重量（依計費規則：實重、材積重取大…） */
   charge_kg: string;
+  /** 材積重比實重大、用材積重計費（只是進位的不算） */
+  charge_by_volume: boolean;
   /** 廠商 id → 最新報價；沒有成本權限時是 null */
   costs: Record<string, QuickCost> | null;
   /** 有報價的廠商 id（沒有成本權限也看得到「有沒有報價」） */
   quoted: string[];
   photos: QuickPhoto[];
+  /** 貨物明細表、出貨電子檔（PDF／Excel） */
+  docs: QuickPhoto[];
   /** 賣價總金額（每公斤的＝單價 × 計費重量） */
   sell_price: string | null;
   sell_currency: string;
@@ -111,6 +115,8 @@ export async function quickSheet(opts: { month?: string; q?: string; showCost: b
         array(select distinct x.supplier_id::text from supplier_quotes x where x.inquiry_id = i.id and x.deleted_at is null and x.superseded_at is null) as quoted,
         (select coalesce(json_agg(json_build_object('id', a.id, 'file_name', a.file_name) order by a.created_at), '[]'::json)
            from cargo_attachments a where a.inquiry_id = i.id and a.deleted_at is null and a.category = 'photo' and a.mime_type like 'image/%') as photos,
+        (select coalesce(json_agg(json_build_object('id', a.id, 'file_name', a.file_name) order by a.created_at), '[]'::json)
+           from cargo_attachments a where a.inquiry_id = i.id and a.deleted_at is null and a.category = 'document') as docs,
         i.sell_price, i.sell_currency, i.sell_pricing, i.sell_unit_price,
         i.created_by, cu.display_name as created_by_name, uu.display_name as updated_by_name,
         to_char(i.updated_at at time zone 'Asia/Taipei', 'FMMM/FMDD HH24:MI') as updated_at,
@@ -144,7 +150,9 @@ export async function quickSheet(opts: { month?: string; q?: string; showCost: b
   for (const r of rows as (QuickRow & { volume_cm3?: string | null })[]) {
     const cbm = D(r.cbm);
     const totals = { pieces: r.pieces ?? 0, total_weight_kg: D(r.weight_kg).toFixed(3), total_cbm: cbm.toFixed(6), volume_cm3: r.item_count ? D(r.volume_cm3).toFixed(2) : cbm.mul(1_000_000).toFixed(2) };
-    r.charge_kg = computeChargeable(totals, rules.get(r.transport_mode)).chargeable_weight_kg;
+    const ch = computeChargeable(totals, rules.get(r.transport_mode));
+    r.charge_kg = ch.chargeable_weight_kg;
+    r.charge_by_volume = D(ch.volumetric_weight_kg).gt(D(r.weight_kg));
     delete r.volume_cm3;
   }
   return { rows, month };

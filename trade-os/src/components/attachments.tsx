@@ -41,12 +41,25 @@ export function Thumbs({ files, size = 'md', canDelete = true }: { files: any[];
   );
 }
 
-export async function AttachmentsCard({ title = '貨物照片與附件', refCol, id, category = 'photo', sub }: { title?: string; refCol: Ref; id: string; category?: string; sub?: string }) {
+export async function AttachmentsCard({ title = '貨物照片與附件', refCol, id, category = 'photo', sub, also }: {
+  title?: string; refCol: Ref; id: string; category?: string; sub?: string;
+  /** 一併顯示別處傳的檔案（例如成交頁顯示報價時傳的貨物明細表），這裡只看不刪 */
+  also?: { refCol: Ref; id: string; category: string; label: string };
+}) {
   const files = await loadAttachments(refCol, [id]);
+  const extra = also ? (await loadAttachments(also.refCol, [also.id])).filter((f) => f.category === also.category) : [];
   return (
     <Card>
-      <CardHeader title={`${title}（${files.length}）`} sub={sub ?? '照片永久保存在系統內，不受 LINE／Teams 下載期限影響'} actions={<FileUploader refs={{ [refCol]: id }} category={category} label="上傳照片／檔案" />} />
-      <div className="p-4">{files.length ? <Thumbs files={files} /> : <Empty>尚未上傳</Empty>}</div>
+      <CardHeader title={`${title}（${files.length + extra.length}）`} sub={sub ?? '照片永久保存在系統內，不受 LINE／Teams 下載期限影響'} actions={<FileUploader refs={{ [refCol]: id }} category={category} label="上傳照片／檔案" />} />
+      <div className="p-4">
+        {extra.length > 0 && also && (
+          <div className={files.length ? 'mb-4' : ''}>
+            <div className="mb-1.5 text-xs text-slate-500">{also.label}</div>
+            <Thumbs files={extra} canDelete={false} />
+          </div>
+        )}
+        {files.length ? <Thumbs files={files} /> : !extra.length && <Empty>尚未上傳</Empty>}
+      </div>
     </Card>
   );
 }

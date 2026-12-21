@@ -151,6 +151,8 @@ export interface LineQuoteInput {
   cbm: string | null;
   pieces: number | null;
   charge_kg: string | null;
+  /** 用材積重計費（材積重比實重大）；只是進位到 1 公斤的不算 */
+  charge_by_volume?: boolean;
   sell_pricing: 'per_kg' | 'fixed';
   sell_unit_price: string | null;
   sell_price: string | null;
@@ -177,7 +179,7 @@ export function lineQuoteText(r: LineQuoteInput): string {
   if (r.sell_pricing === 'per_kg' && r.sell_unit_price) {
     lines.push(`運費：${perKg(r.sell_unit_price, r.sell_currency)}`);
     if (r.charge_kg && D(r.charge_kg).gt(0)) {
-      const byVol = r.weight_kg != null && !D(r.charge_kg).eq(D(r.weight_kg));
+      const byVol = r.charge_by_volume ?? (r.weight_kg != null && !D(r.charge_kg).eq(D(r.weight_kg)));
       lines.push(`計費重量 ${num(r.charge_kg)} kg${byVol ? '（依材積計）' : ''}，合計約 ${money(D(r.sell_unit_price).mul(D(r.charge_kg)).toFixed(2), r.sell_currency)}`);
     }
   } else if (r.sell_price) {

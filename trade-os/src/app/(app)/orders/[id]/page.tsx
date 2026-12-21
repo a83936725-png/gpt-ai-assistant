@@ -152,7 +152,8 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           />
         </div>
       )}
-      <div className="mb-4"><AttachmentsCard title="出貨文件與附件" refCol="order_id" id={id} category="document" sub="提單、報關文件、簽收單等" /></div>
+      <div className="mb-4"><AttachmentsCard title="出貨文件與附件" refCol="order_id" id={id} category="document" sub="提單、報關文件、簽收單、貨物明細表（出貨電子檔）等"
+        also={{ refCol: 'inquiry_id', id: o.inquiry_id, category: 'document', label: '報價時傳的貨物明細表' }} /></div>
       <AuditTrail cost={cost} entity={['order', 'shipment', 'receivable', 'payable']} ids={[id, sh?.id, ar?.id, ap?.id].filter(Boolean) as string[]} />
     </>
   );

@@ -39,6 +39,10 @@ export async function POST(req: Request) {
     const thumb = thumbField instanceof Blob && thumbField.size ? Buffer.from(await thumbField.arrayBuffer()) : null;
     let mime = file.type || 'application/octet-stream';
     if (mime === 'application/octet-stream' && /\.(heic|heif)$/i.test(name)) mime = 'image/heic';
+    // 有些電腦選 Excel／PDF 時瀏覽器給不出類型：照副檔名補上（仍只收允許的類型）
+    else if (mime === 'application/octet-stream' && /\.pdf$/i.test(name)) mime = 'application/pdf';
+    else if (mime === 'application/octet-stream' && /\.xlsx$/i.test(name)) mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    else if (mime === 'application/octet-stream' && /\.xls$/i.test(name)) mime = 'application/vnd.ms-excel';
     const id = await tx(async (t) => {
       for (const [c, v] of Object.entries(refs)) {
         const ok = await t.one(`select 1 from ${TABLE[c as RefColumn]} where id = $1`, [v]);

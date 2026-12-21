@@ -62,7 +62,7 @@ export function ShipmentForm({ orderId, initial, salesCurrency, quotedSales, est
         </div>
       </Card>
       <Card>
-        <CardHeader title="實際尺寸及重量" sub="與詢價時的預估資料分開保存，不會覆蓋原始詢價" />
+        <CardHeader title="實際尺寸及重量（選填）" sub="有出貨電子檔（貨物明細表）就不用打，傳在成交頁的「出貨文件與附件」；請款單會帶報價時填的貨重。這裡填了也不會覆蓋原始詢價" />
         <div className="p-4">
           {f.items.length ? (
             <CargoEditor rows={f.items} onChange={(items) => { setSaved(false); setF({ ...f, items }); }} rule={rule} />

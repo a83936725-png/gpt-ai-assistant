@@ -55,8 +55,8 @@ export default async function QuickPage({ searchParams }: { searchParams: Promis
           <>
             <span className="sm:hidden">點一筆就能修改、上傳貨物照片。</span>
             <span className="hidden sm:inline">{showCost
-              ? <>一列一筆貨：填尺寸、貨重，{names}一公斤多少錢並排填在同一列，系統標出哪家比較便宜。點一列就能修改、上傳照片。</>
-              : <>一列一筆貨：填客戶、品名、尺寸、貨重和賣價；{names}有沒有報價會打勾。點一列就能修改、上傳照片。</>}</span>
+              ? <>一列一筆貨：填貨重，{names}一公斤多少錢並排填在同一列，系統標出哪家比較便宜。點一列就能修改、上傳照片或明細表。</>
+              : <>一列一筆貨：填客戶、品名、貨重和賣價；{names}有沒有報價會打勾。點一列就能修改、上傳照片或明細表。</>}</span>
           </>
         )}
         actions={(

@@ -3,6 +3,7 @@
  * - 成交時系統不會幫你選廠商；成交案件頁有「下一步」提示（出貨 → 請款 → 收款 → 結帳 → 結案）
  * - 沒登入點連結 → 登入後回到原本那一頁（只接受站內網址）
  * - 搜尋：% 不會變成「全部」、編號不用打 -；報表起訖日填反會自動對調；中文 404
+ * - 客戶請款單；只填貨重就能算運費，貨物明細表（出貨電子檔）直接上傳
  *
  * 用法（請先重設「本機」資料庫並啟動伺服器，不要開 DEMO_AUTOSEED）：
  *   DATABASE_URL=postgres://postgres@localhost:5433/tradeos node scripts/reset-local-db.mjs --yes
@@ -247,6 +248,58 @@ try {
     && await pp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), '手機開請款單：按鈕看得到，整頁不用左右滑');
   await pp.screenshot({ path: path.join(OUT, `${String(++n).padStart(2, '0')}-billing-phone.png`) });
   await phone.close();
+
+  console.log('8. 只填貨重就能算運費；貨物明細表（出貨電子檔）直接上傳，不用打細項');
+  await page.goto(`${BASE}/quick`);
+  await btn(page, '新增一列').first().click();
+  const qf = page.locator('form').filter({ has: btn(page, '儲存') }).first();
+  await qf.waitFor();
+  const MORE = '＋ 加尺寸 / 材積 / 件數（選填）';
+  ok(await qf.getByLabel('貨重 KG').isVisible() && await qf.getByLabel('長', { exact: true }).count() === 0
+    && await qf.getByLabel('材積 CBM').count() === 0 && await btn(qf, MORE).isVisible(),
+    '新增一列：只看到「貨重 KG」，尺寸／材積／件數收在「選填」裡');
+  await fill(qf, '客戶', '測試只填重量貿易');
+  await fill(qf, '品名', '雜貨');
+  await qf.getByRole('radiogroup', { name: '進口／出口' }).getByRole('radio', { name: '進口' }).click();
+  await qf.getByRole('radiogroup', { name: '運輸方式' }).getByRole('radio', { name: '海運' }).click();
+  await qf.getByLabel('貨重 KG').fill('266.8');
+  await qf.getByLabel('范范 價格').fill('55');
+  await qf.getByLabel('賣價', { exact: true }).fill('70');
+  let qt = await qf.innerText();
+  ok(qt.includes('計費重量 267 kg') && qt.includes('貨重 266.8 kg') && qt.includes('進位'), '只填貨重 266.8 kg → 計費重量依海運規則 1 公斤進位成 267 kg（畫面寫清楚）');
+  ok(qt.includes('× 計費 267 kg ≈ NT$14,685') && qt.includes('× 計費 267 kg ≈ NT$18,690'), '運費＝每公斤 × 計費重量：范范 55 × 267 = NT$14,685、賣價 70 × 267 = NT$18,690');
+  const PDF = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
+  await qf.getByLabel('選明細表檔案').setInputFiles({ name: 'cargo-list.pdf', mimeType: 'application/pdf', buffer: PDF });
+  ok(await qf.getByText('cargo-list.pdf').isVisible() && await qf.getByText('按「儲存」後會自動上傳這 1 個檔案').isVisible(), '選了明細表 PDF：先列出來，按儲存才上傳');
+  await shot(page, 'weight-only-new-row');
+  await btn(qf, '儲存').click();
+  await qf.waitFor({ state: 'detached' });
+  const saved = psql("select bulk_weight_kg || '|' || coalesce(bulk_cbm::text, '-') || '|' || coalesce(bulk_pieces::text, '-') || '|' || coalesce(jsonb_array_length(bulk_dims)::text, '0') from inquiries where product_name = '雜貨'");
+  ok(saved === '266.800|-|-|0', `存的是貨重 266.8 kg，沒有尺寸、材積、件數（${saved}）`);
+  ok(psql("select a.category || '|' || a.mime_type from cargo_attachments a join inquiries i on i.id = a.inquiry_id where i.product_name = '雜貨' and a.deleted_at is null") === 'document|application/pdf',
+    '明細表存成這筆的「文件」（PDF），不是貨物照片');
+  const docLink = page.getByRole('link', { name: '看明細表 cargo-list.pdf' }).first();
+  await docLink.waitFor();
+  ok(await docLink.isVisible(), '表上這一列有「明細表」連結');
+  const res = await page.request.get(new URL(await docLink.getAttribute('href'), BASE).toString());
+  ok(res.status() === 200 && (res.headers()['content-type'] || '').includes('application/pdf'), '點「明細表」打得開 PDF');
+  // 給客戶的 LINE 文字：只是進位到 267 kg，不能寫成「依材積計」
+  await btn(page, '複製給客戶 測試只填重量貿易 雜貨').click();
+  const wlt = await page.getByRole('textbox', { name: '給客戶的報價文字' }).inputValue();
+  ok(wlt.includes('貨重 266.8 kg') && wlt.includes('計費重量 267 kg，合計約 NT$18,690') && !wlt.includes('依材積計') && !wlt.includes('尺寸'),
+    '給客戶的文字：貨重 266.8 kg、計費重量 267 kg 合計約 NT$18,690（進位不是材積，不會寫「依材積計」）');
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').waitFor({ state: 'detached' });
+  // 成交後：成交案件頁的「出貨文件與附件」看得到報價時傳的明細表；實際尺寸是選填
+  await page.getByRole('button', { name: /^客戶答應了 測試只填重量貿易 雜貨$/ }).click();
+  const deal3 = page.getByRole('dialog');
+  await deal3.getByRole('radiogroup', { name: '合作廠商' }).getByRole('radio', { name: '范范' }).click();
+  await btn(deal3, '確認成交').click();
+  await deal3.getByRole('link', { name: '看成交案件（出貨、請款）' }).click();
+  await page.waitForURL(/\/orders\/[0-9a-f-]{36}/);
+  ok(await page.getByText('報價時傳的貨物明細表').isVisible() && await page.getByText('實際尺寸及重量（選填）').isVisible(),
+    '成交案件頁：看得到報價時傳的貨物明細表；實際尺寸重量是選填');
+  await shot(page, 'weight-only-order');
 
   ok(errors.length === 0, `沒有伺服器錯誤${errors.length ? `：${errors.join('；')}` : ''}`);
   console.log('\n全部通過');

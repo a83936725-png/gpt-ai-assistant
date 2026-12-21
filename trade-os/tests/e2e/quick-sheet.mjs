@@ -50,6 +50,12 @@ const shot = (name, opts = {}) => page.screenshot({ path: path.join(OUT, `${Stri
 const sheet = () => page.locator('table').first();
 const rowOf = (text) => sheet().locator('tbody tr', { hasText: text }).first();
 const editor = () => page.locator('form').filter({ has: page.getByRole('button', { name: '儲存', exact: true }) }).first();
+/** 尺寸／材積／件數是選填，平常收起來：要填時先打開 */
+const MORE = '＋ 加尺寸 / 材積 / 件數（選填）';
+async function openMore(f) {
+  const b = f.getByRole('button', { name: MORE, exact: true });
+  if (await b.count()) await b.click();
+}
 /** 表格第 i 欄（0 起算）；欄位：客戶、品名、詢價、提貨、尺寸/貨重/材積、進出口 運輸、范范、小小、ETA、賣價、操作 */
 const cell = (text, i) => rowOf(text).locator('td').nth(i);
 const FAN = 6;
@@ -74,6 +80,7 @@ async function addRow(r) {
   await fill(f, '客戶', r.customer);
   await fill(f, '品名', r.product);
   if (r.pickup) await f.getByRole('button', { name: r.pickup, exact: true }).first().click();
+  if (r.dims || r.cbm || r.pieces) await openMore(f);
   if (r.dims) {
     const [l, w, h, q] = r.dims;
     await f.getByLabel('長', { exact: true }).fill(l);
@@ -136,7 +143,7 @@ try {
   await see('這個月還沒有資料');
   ok(await page.getByText('第一次用？先放幾筆示範資料看看').isVisible() && await btn(page, '放入示範資料').isVisible(), '第一次用（還沒有任何資料）時，提示可以「放入示範資料」');
   const head = await sheet().locator('thead tr').nth(1).innerText();
-  ok(['客戶', '品名', '尺寸 / 貨重 / 材積', '進出口', '運輸', '范范', '小小', 'ETA', '賣價'].every((h) => head.includes(h)), '表頭：客戶、品名…尺寸、進出口／運輸、范范、小小並排，後面是 ETA、賣價');
+  ok(['客戶', '品名', '貨重', '進出口', '運輸', '范范', '小小', 'ETA', '賣價'].every((h) => head.includes(h)), '表頭：客戶、品名…尺寸、進出口／運輸、范范、小小並排，後面是 ETA、賣價');
   ok((await sheet().locator('thead tr').first().innerText()).includes('范范／小小 價格'), '表格標題「范范／小小 價格（N 月）」');
 
   console.log('4. 一列同時填兩家（一公斤多少錢）');
@@ -752,7 +759,8 @@ try {
   await editor().getByLabel('賣價', { exact: true }).fill('45');
   await btn(editor(), '儲存').click();
   await editor().waitFor({ state: 'detached' });
-  await waitText('NT$45/kg');
+  // 要等「玻璃杯」這一列更新（玻璃瓶那列本來就有 NT$45/kg，只等文字會太早點）
+  await sheet().locator('tbody tr', { hasText: '玻璃杯' }).filter({ hasText: 'NT$45/kg' }).first().waitFor();
   await rowOf('玻璃杯').click();
   await btn(editor(), '客戶答應了').click();
   const deal2 = page.getByRole('dialog').filter({ hasText: '客戶答應了：新光貿易｜玻璃杯' });

@@ -78,11 +78,13 @@ export async function writeQuotation(t: Db, user: SessionUser, quotationId: stri
   );
   let selected = null as any;
   let keepSelection = d.selected_supplier_quote_id;
+  let internalNotes = d.internal_notes;
   if (!cost && quotationId) {
-    // 沒有成本權限：沿用上一版選擇的廠商
-    const prev = await t.one<any>('select v.selected_supplier_quote_id from quotation_versions v join quotations q on q.id = v.quotation_id and v.version_no = q.current_version where q.id = $1', [quotationId]);
+    // 沒有成本權限：看不到「內部」區塊，沿用上一版選擇的廠商與內部備註（不會被清掉）
+    const prev = await t.one<any>('select v.selected_supplier_quote_id, v.internal_notes from quotation_versions v join quotations q on q.id = v.quotation_id and v.version_no = q.current_version where q.id = $1', [quotationId]);
     keepSelection = prev?.selected_supplier_quote_id ?? null;
-  }
+    internalNotes = prev?.internal_notes ?? null;
+  } else if (!cost) internalNotes = null;
   if (keepSelection) {
     selected = await t.one<any>('select * from supplier_quotes where id = $1 and inquiry_id = $2 and deleted_at is null', [keepSelection, inquiryId]);
     if (!selected) throw new UserError('採用的廠商成本不存在');
@@ -122,7 +124,7 @@ export async function writeQuotation(t: Db, user: SessionUser, quotationId: stri
       }))),
       totals.pieces, totals.total_weight_kg, totals.total_cbm, ch.volumetric_weight_kg, ch.chargeable_weight_kg,
       d.pricing_method, d.charge_qty, d.unit_price, JSON.stringify(d.extra_charges), priced.extra_total, priced.discount, d.currency, d.exchange_rate,
-      priced.total, d.terms, d.customer_notes, d.internal_notes, selected?.id ?? null, selected?.supplier_id ?? null,
+      priced.total, d.terms, d.customer_notes, internalNotes, selected?.id ?? null, selected?.supplier_id ?? null,
       est?.cost_in_sales ?? null, selected ? toTwd(selected.estimated_total, selected.exchange_rate) : null, est?.profit ?? null, est?.margin ?? null,
       JSON.stringify(supplierQuotes), d.change_note, user.id, d.quote_kind ?? 'mini', JSON.stringify(d.freight_detail ?? {}), JSON.stringify(d.rate_lines ?? [])],
   );

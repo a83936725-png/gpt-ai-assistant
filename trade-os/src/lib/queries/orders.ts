@@ -1,7 +1,7 @@
 import 'server-only';
 import { db } from '../db';
 import { isDate } from '../dates';
-import { isUuid } from '../validate';
+import { isUuid, likeAny } from '../validate';
 import { DEAL_STATUSES } from '../constants';
 import { AR_RECEIVED_JOIN, arStatusSql } from '../domain/accounting';
 
@@ -16,7 +16,7 @@ export function orderWhere(f: OrderFilters, today: string) {
   // $1 一定要出現在 SQL 中（計數查詢也共用同一組參數）
   const where = ['o.deleted_at is null', '$1::date is not null'];
   if (f.q?.trim()) {
-    const k = p(`%${f.q.trim()}%`);
+    const k = p(likeAny(f.q));
     where.push(`(o.order_no ilike ${k} or i.inquiry_no ilike ${k} or c.name ilike ${k} or i.product_name ilike ${k} or sh.tracking_no ilike ${k} or i.origin ilike ${k} or i.destination ilike ${k})`);
   }
   if (f.status && [...DEAL_STATUSES, 'cancelled'].includes(f.status)) where.push(`i.status = ${p(f.status)}`);

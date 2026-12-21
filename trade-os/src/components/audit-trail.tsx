@@ -39,20 +39,29 @@ function short(k: string, v: unknown) {
   return mapped.length > 60 ? `${mapped.slice(0, 60)}…` : mapped;
 }
 
-/** 修改紀錄（誰、什麼時候、改了什麼） */
-export async function AuditTrail({ entity, ids, title = '修改紀錄' }: { entity: string | string[]; ids: string[]; title?: string }) {
-  const entities = Array.isArray(entity) ? entity : [entity];
-  const rows = await db.q<any>(
+/** 只有「可以看成本」的人才看得到的紀錄種類與欄位（實際運費、額外成本、應付、廠商成本…） */
+const COST_ENTITIES = ['payable', 'supplier_quote', 'settlement', 'supplier_payment'];
+const COST_FIELDS = new Set([
+  'actual_freight', 'extra_cost', 'extra_cost_note', 'cost_currency', 'cost_rate', 'estimated_total', 'supplier_stated_amount',
+  'est_cost', 'est_cost_currency', 'est_cost_rate', 'supplier_quote_id', 'selected_supplier_quote_id', 'cost_snapshot', 'profit', 'margin',
+]);
+
+/** 修改紀錄（誰、什麼時候、改了什麼）。cost = 這個人能不能看成本；不能看的話，成本相關的紀錄和欄位都不送到畫面上 */
+export async function AuditTrail({ entity, ids, cost, title = '修改紀錄' }: { entity: string | string[]; ids: string[]; cost: boolean; title?: string }) {
+  const entities = (Array.isArray(entity) ? entity : [entity]).filter((e) => cost || !COST_ENTITIES.includes(e));
+  const raw = entities.length ? await db.q<any>(
     `select * from audit_logs where entity_type = any($1) and entity_id = any($2) order by created_at desc, id desc limit 100`,
     [entities, ids],
-  );
+  ) : [];
+  const strip = (o: any) => (o && typeof o === 'object' && !Array.isArray(o) ? Object.fromEntries(Object.entries(o).filter(([k]) => !COST_FIELDS.has(k))) : o);
+  const rows = cost ? raw : raw.map((r) => ({ ...r, before: strip(r.before), after: strip(r.after) }));
   return (
     <Card>
       <CardHeader title={title} sub="所有修改都會保留，不能刪除" />
       {rows.length ? (
         <ul className="divide-y divide-slate-100 text-sm">
           {rows.map((r) => {
-            const after = r.after && typeof r.after === 'object' && r.before ? r.after : null;
+            const after = r.after && typeof r.after === 'object' && r.before && Object.keys(r.after).length ? r.after : null;
             return (
               <li key={r.id} className="px-4 py-2">
                 <div className="flex flex-wrap items-baseline gap-x-2">

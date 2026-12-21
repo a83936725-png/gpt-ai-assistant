@@ -6,14 +6,14 @@ import { login, setupSystem } from '@/actions/auth';
 import { Button, Field, Input } from '@/components/ui';
 import { ErrorText, useAction } from '@/components/client';
 
-export function LoginForm() {
+export function LoginForm({ next }: { next?: string | null }) {
   const router = useRouter();
   const { pending, error, run } = useAction();
   const [f, setF] = useState({ username: '', password: '' });
   return (
     <form
       className="space-y-4"
-      onSubmit={(e) => { e.preventDefault(); run(() => login(f), { onOk: () => router.replace('/'), refresh: false }); }}
+      onSubmit={(e) => { e.preventDefault(); run(() => login(f), { onOk: () => router.replace(next || '/'), refresh: false }); }}
     >
       <Field label="帳號"><Input name="username" autoComplete="username" autoFocus value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} /></Field>
       <Field label="密碼"><Input name="password" type="password" autoComplete="current-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></Field>

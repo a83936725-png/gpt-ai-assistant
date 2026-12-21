@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { canViewCost, requireUser } from '@/lib/auth';
+import { D } from '@/lib/calc';
 import { db } from '@/lib/db';
 import {
   CHARGEABLE_BASIS, DIRECTIONS, INQUIRY_STATUS, PAY_STATUS, PRICING_METHODS, PRICING_UNITS, SETTLEMENT_BASIS, SETTLEMENT_STATUS, VOLUMETRIC_METHODS,
@@ -47,7 +48,12 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
         group by p.currency`, [id]),
   ]) : [[], [], [], [], []];
 
-  const owed = settlements.filter((x: any) => x.pay_status !== 'paid');
+  // 已鎖定（已結帳）但還沒付清的，依幣別分開加總（草稿還沒結帳，不算）
+  const owed = Object.values(settlements.filter((x: any) => x.status === 'locked' && x.pay_status !== 'paid')
+    .reduce((m: Record<string, { currency: string; v: ReturnType<typeof D> }>, x: any) => {
+      m[x.currency] = { currency: x.currency, v: (m[x.currency]?.v ?? D(0)).add(D(x.total_amount).sub(D(x.paid))) };
+      return m;
+    }, {}));
   return (
     <>
       <PageHeader
@@ -67,7 +73,7 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
           <Stat label="歷史詢價成本" value={new Set(quotes.map((q: any) => q.inquiry_id)).size} sub="件詢價" />
           <Stat label="成交案件" value={orders.length} />
           <Stat label="待結帳金額（尚未進結帳單）" tone="amber" value={unsettled.map((u: any) => fmtMoney(u.amount, u.currency)).join(' / ') || '0'} sub={`${unsettled.reduce((a: number, u: any) => a + u.n, 0)} 筆`} />
-          <Stat label="待付款金額（已結帳未付）" tone="red" value={owed.map((x: any) => fmtMoney(Number(x.total_amount) - Number(x.paid), x.currency)).join(' / ') || '0'} href={`/settlements?supplier=${id}`} />
+          <Stat label="待付款金額（已結帳未付）" tone="red" value={owed.map((x) => fmtMoney(x.v.toFixed(2), x.currency)).join(' / ') || '0'} href={`/settlements?supplier=${id}`} />
         </div>
       )}
       <Card className="mb-4">
@@ -164,7 +170,7 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
               {!settlements.length && <Empty />}
             </TableWrap>
           </Card>
-          <AuditTrail entity="supplier" ids={[id]} />
+          <AuditTrail entity="supplier" ids={[id]} cost={cost} />
         </>
       )}
     </>

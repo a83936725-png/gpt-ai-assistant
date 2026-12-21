@@ -1,7 +1,7 @@
 import 'server-only';
 import { db } from '../db';
 import { isDate } from '../dates';
-import { isUuid } from '../validate';
+import { isUuid, likeAny } from '../validate';
 import { DEAL_STATUSES, INQUIRY_STATUS } from '../constants';
 
 export interface InquiryFilters {
@@ -13,7 +13,7 @@ export function inquiryWhere(f: InquiryFilters) {
   const params: unknown[] = [];
   const p = (v: unknown) => { params.push(v); return `$${params.length}`; };
   if (f.q?.trim()) {
-    const k = p(`%${f.q.trim()}%`);
+    const k = p(likeAny(f.q));
     where.push(`(i.inquiry_no ilike ${k} or c.name ilike ${k} or i.product_name ilike ${k} or i.origin ilike ${k} or i.destination ilike ${k}
       or exists (select 1 from cargo_items ci where ci.inquiry_id = i.id and ci.name ilike ${k}))`);
   }

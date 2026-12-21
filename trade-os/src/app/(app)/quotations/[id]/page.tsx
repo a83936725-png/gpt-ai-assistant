@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { requireUser } from '@/lib/auth';
+import { canViewCost, requireUser } from '@/lib/auth';
 import { QUOTATION_STATUS } from '@/lib/constants';
 import { fmtDateTime, fmtMoney, fmtNum, fmtPct } from '@/lib/format';
 import { today } from '@/lib/dates';
@@ -34,7 +34,7 @@ export default async function QuotationPage({ params, searchParams }: { params: 
         back={{ href: '/quotations', label: '報價管理' }}
         actions={editable && (
           <>
-            <ConvertButton quotationId={id} versions={versions.map((x) => x.version_no)} current={q.current_version} suppliers={convertSuppliers} defaultSupplierId={defSupplier} defaultQuoteId={defQuote} today={today()} />
+            <ConvertButton quotationId={id} versions={versions.map((x) => x.version_no)} current={q.current_version} suppliers={convertSuppliers} defaultSupplierId={defSupplier} defaultQuoteId={defQuote} today={today()} showCost={cost} />
             <LinkButton variant="secondary" href={`/quotations/${id}/revise`}>修改報價（另存新版）</LinkButton>
             <QuotationStatusControl id={id} status={q.status} />
             <ActionButton size="md" variant="dangerOutline" confirm="確定刪除這張報價單？（可在資源回收筒復原）" action={softDelete.bind(null, 'quotation', id)}>刪除</ActionButton>
@@ -80,7 +80,7 @@ export default async function QuotationPage({ params, searchParams }: { params: 
           </table>
         </TableWrap>
       </Card>
-      <AuditTrail entity="quotation" ids={[id]} />
+      <AuditTrail entity="quotation" ids={[id]} cost={canViewCost(user)} />
     </>
   );
 }

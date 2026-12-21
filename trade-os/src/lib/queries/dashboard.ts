@@ -54,7 +54,7 @@ export async function dashboardData(today: string, cost: boolean) {
           and not exists (select 1 from settlement_items si where si.payable_id = p.id)
         group by p.supplier_id, p.currency`,
     ) : Promise.resolve([]),
-    cost ? db.q<any>(`select supplier_id, currency, sum(unpaid) as unpaid, count(*)::int as n from (${SETTLEMENT_SELECT}) x where pay_status <> 'paid' group by supplier_id, currency`) : Promise.resolve([]),
+    cost ? db.q<any>(`select supplier_id, currency, sum(unpaid) as unpaid, count(*)::int as n from (${SETTLEMENT_SELECT}) x where pay_status <> 'paid' and x.status = 'locked' group by supplier_id, currency`) : Promise.resolve([]),
   ]);
   /** 依幣別分開加總（不同幣別不相加） */
   const arBy = (statuses: string[]) => {

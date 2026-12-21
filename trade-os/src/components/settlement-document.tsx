@@ -7,15 +7,15 @@ import { D } from '@/lib/calc';
 type Detail = NonNullable<Awaited<ReturnType<typeof import('@/lib/queries/settlements').settlementDetail>>>;
 
 /** 結帳單明細表（頁面與列印共用）。actions：每列最後一欄（例如「移除」按鈕） */
-export function SettlementTable({ d, links = true, actions }: { d: Detail; links?: boolean; actions?: (itemId: string) => ReactNode }) {
+export function SettlementTable({ d, links = true, actions, compact = false }: { d: Detail; links?: boolean; actions?: (itemId: string) => ReactNode; compact?: boolean }) {
   const { s, lines, totals } = d;
   const cur = s.currency;
   return (
-    <div className="overflow-x-auto">
-      <table className="tbl text-[13px]">
+    <div className={compact ? '' : 'overflow-x-auto'}>
+      <table className={compact ? 'tbl tbl-compact' : 'tbl text-[13px]'}>
         <thead>
           <tr>
-            <th>#</th><th>出貨日期</th><th>案件編號</th><th>客戶</th><th>品名</th><th>進／出口</th><th>運輸</th><th>尺寸 (cm)</th>
+            <th>#</th><th>出貨日期</th><th>案件編號</th><th>客戶</th><th>品名</th><th>進出口／運輸</th><th>尺寸 (cm)</th>
             <th className="num">件數</th><th className="num">重量 KG</th><th className="num">材積 CBM</th><th>計價方式</th><th className="num">單價</th>
             <th className="num">運費</th><th className="num">額外費用</th><th className="num">調整</th><th className="num">金額</th><th className="num">已付</th><th className="num">未付</th>
             {actions && <th className="no-print" />}
@@ -29,11 +29,10 @@ export function SettlementTable({ d, links = true, actions }: { d: Detail; links
                 <td>{i + 1}</td>
                 <td className="whitespace-nowrap">{sn.ship_date ?? '—'}{s.basis !== 'ship_date' && sn.basis_date && <div className="text-[11px] text-slate-400">{SETTLEMENT_BASIS[s.basis]} {sn.basis_date}</div>}</td>
                 <td className="whitespace-nowrap">{links ? <Link className="link" href={`/orders/${l.order_id}`}>{sn.order_no}</Link> : sn.order_no}</td>
-                <td className="min-w-24">{sn.customer_name}</td>
-                <td className="min-w-28 max-w-48">{sn.product_name}</td>
-                <td className="whitespace-nowrap">{DIRECTIONS[sn.direction] ?? '—'}</td>
-                <td className="whitespace-nowrap">{sn.transport_mode}</td>
-                <td className="min-w-28 max-w-40 text-xs">{sn.dims || '—'}{sn.actual_source === 'estimated' && <div className="text-[11px] text-amber-700">（預估尺寸）</div>}</td>
+                <td className={compact ? '' : 'min-w-24'}>{sn.customer_name}</td>
+                <td className={compact ? 'max-w-32' : 'min-w-28 max-w-48'}>{sn.product_name}</td>
+                <td className="whitespace-nowrap">{[DIRECTIONS[sn.direction], sn.transport_mode].filter(Boolean).join('・') || '—'}</td>
+                <td className={compact ? 'max-w-32' : 'min-w-28 max-w-40 text-xs'}>{sn.dims || '—'}{sn.actual_source === 'estimated' && <div className="text-[11px] text-amber-700">（預估尺寸）</div>}</td>
                 <td className="num">{sn.pieces ?? '—'}</td>
                 <td className="num">{fmtKg(sn.weight_kg)}</td>
                 <td className="num">{fmtCbm(sn.cbm)}</td>
@@ -52,7 +51,7 @@ export function SettlementTable({ d, links = true, actions }: { d: Detail; links
         </tbody>
         <tfoot className="bg-slate-50 font-semibold">
           <tr>
-            <td colSpan={8}>合計（{lines.length} 筆）</td>
+            <td colSpan={7}>合計（{lines.length} 筆）</td>
             <td className="num">{totals.pieces}</td>
             <td className="num">{fmtKg(totals.weight)}</td>
             <td className="num">{fmtCbm(totals.cbm)}</td>

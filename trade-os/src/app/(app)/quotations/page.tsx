@@ -114,7 +114,7 @@ async function QuotationPanel({ id, user, closeHref }: { id: string; user: Sessi
               <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-slate-500">狀態</span><QuotationStatusControl id={id} status={view.q.status} /></div>
               <div className="flex flex-wrap items-center gap-1.5">
                 <ConvertButton size="sm" label="轉成交" quotationId={id} versions={view.versions.map((x) => x.version_no)} current={view.q.current_version}
-                  suppliers={view.convertSuppliers} defaultSupplierId={view.defSupplier} defaultQuoteId={view.defQuote} today={today()} />
+                  suppliers={view.convertSuppliers} defaultSupplierId={view.defSupplier} defaultQuoteId={view.defQuote} today={today()} showCost={view.cost} />
                 <Link className={btnClass('secondary', 'sm')} href={`/quotations/${id}/revise`}><Pencil size={14} />修改（另存新版）</Link>
                 <Link className={btnClass('ghost', 'sm')} href={`/quotations/${id}`}><ExternalLink size={14} />開啟完整頁面</Link>
               </div>

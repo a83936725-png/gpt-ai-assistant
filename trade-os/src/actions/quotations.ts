@@ -76,7 +76,13 @@ export async function setQuotationStatus(id: string, status: string) {
       if (q.status === 'accepted') throw new UserError('已成交的報價不能變更狀態');
       await t.q('update quotations set status = $2, updated_by = $3, updated_at = now() where id = $1', [id, status, user.id]);
       if (status === 'sent') {
-        await t.q("update inquiries set status = 'awaiting_customer', status_changed_at = now(), updated_at = now() where id = $1 and status in ('pending_cost','costed','quoted')", [q.inquiry_id]);
+        // 跟快速報價表的「複製給客戶」一樣記下報價時間，「等客戶回覆」的提醒才會算天數
+        await t.q(
+          `update inquiries set customer_sent_at = now(), status = 'awaiting_customer',
+              status_changed_at = case when status = 'awaiting_customer' then status_changed_at else now() end, updated_at = now()
+            where id = $1 and status in ('pending_cost','costed','quoted','awaiting_customer')`,
+          [q.inquiry_id],
+        );
       }
       await audit(t, user, { action: 'status', entity: 'quotation', id, summary: `${q.quotation_no} 狀態：${QUOTATION_STATUS[q.status].label} → ${QUOTATION_STATUS[status].label}`, before: { status: q.status }, after: { status } });
     });
@@ -202,7 +208,7 @@ export async function getQuotePreview(inquiryId: string): Promise<ActionResult<a
           q: { quotation_no: view.q.quotation_no }, status: view.q.status, v: view.clientV, company: view.company, brand: view.brand, style: view.style,
           canCost: view.cost, canSaveDefault: user.role === 'admin', editable: view.editable,
           order: view.order ? { id: view.order.id, order_no: view.order.order_no } : null,
-          versions: view.versions.map((x) => x.version_no), suppliers: view.convertSuppliers, defSupplier: view.defSupplier, defQuote: view.defQuote, today: today(),
+          versions: view.versions.map((x) => x.version_no), suppliers: view.convertSuppliers, defSupplier: view.defSupplier, defQuote: view.defQuote, today: today(), cost: view.cost,
         },
       };
     }

@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: { default: 'Mini Trade OS', template: '%s｜Mini Trade OS' },
+  title: { default: '小三通管理系統', template: '%s｜小三通' },
   description: '進出口小三通管理系統',
   robots: { index: false, follow: false },
   applicationName: '小三通',

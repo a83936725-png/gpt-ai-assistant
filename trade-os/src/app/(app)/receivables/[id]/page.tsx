@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { requireUser } from '@/lib/auth';
+import { canViewCost, requireUser } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { today } from '@/lib/dates';
 import { AR_STATUS, BILLING_CYCLES, DIRECTIONS } from '@/lib/constants';
@@ -16,7 +16,7 @@ import { AdjustArButton, ArInfoButton, BillButton, ReceiptButton, UnbillButton, 
 export const metadata = { title: '客戶請款' };
 
 export default async function ReceivablePage({ params }: { params: Promise<{ id: string }> }) {
-  await requireUser();
+  const user = await requireUser();
   const { id } = await params;
   if (!isUuid(id)) notFound();
   const r = await db.one<any>(`${AR_SELECT('$2')} and r.id = $1`, [id, today()]);
@@ -96,7 +96,7 @@ export default async function ReceivablePage({ params }: { params: Promise<{ id:
         </TableWrap>
       </Card>
       <div className="mb-4"><AttachmentsCard title="請款單與匯款證明" refCol="receivable_id" id={id} category="invoice" sub="請款單、發票、匯款截圖等" /></div>
-      <AuditTrail entity="receivable" ids={[id]} />
+      <AuditTrail entity="receivable" ids={[id]} cost={canViewCost(user)} />
     </>
   );
 }

@@ -75,7 +75,7 @@ export async function calendarEvents(start: string, end: string, opts: { cost: b
        where q.deleted_at is null and q.status in ('draft', 'sent') and v.valid_until between $1 and $2`, [start, end]),
     t.q<any>(`select * from calendar_events where deleted_at is null and event_date <= $2
         and (recurrence = 'none' and event_date >= $1 or recurrence <> 'none' and (recurrence_until is null or recurrence_until >= $1))`, [start, end]),
-    opts.cost ? t.q<any>(`select * from (${SETTLEMENT_SELECT}) x where pay_status <> 'paid' and due_date between $1 and $2`, [start, end]) : Promise.resolve([]),
+    opts.cost ? t.q<any>(`select * from (${SETTLEMENT_SELECT}) x where pay_status <> 'paid' and x.status = 'locked' and due_date between $1 and $2`, [start, end]) : Promise.resolve([]),
     opts.cost ? t.q<any>('select id, name, settlement_cutoff_day from suppliers where deleted_at is null and is_core order by sort_order, name') : Promise.resolve([]),
   ]);
   const ev: CalEvent[] = [];

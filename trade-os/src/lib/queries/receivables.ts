@@ -1,7 +1,7 @@
 import 'server-only';
 import { db } from '../db';
 import { isDate } from '../dates';
-import { isUuid } from '../validate';
+import { isUuid, likeAny } from '../validate';
 import { AR_SELECT, arStatusSql } from '../domain/accounting';
 
 export interface ArFilters { q?: string; status?: string; customer?: string; currency?: string; from?: string; to?: string; due?: string }
@@ -12,7 +12,7 @@ export function arWhere(f: ArFilters, today: string) {
   const p = (v: unknown) => { params.push(v); return `$${params.length}`; };
   const where: string[] = ["i.status <> 'cancelled'"];
   if (f.q?.trim()) {
-    const k = p(`%${f.q.trim()}%`);
+    const k = p(likeAny(f.q));
     where.push(`(r.receivable_no ilike ${k} or o.order_no ilike ${k} or c.name ilike ${k} or i.product_name ilike ${k})`);
   }
   const st = arStatusSql('$1');

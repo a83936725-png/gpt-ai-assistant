@@ -10,8 +10,10 @@ import { ErrorText, Modal, useAction } from './client';
 
 export interface ConvertSupplier { id: string; name: string; quotes: { id: string; label: string }[] }
 
-export function ConvertButton({ quotationId, versions, current, suppliers, defaultSupplierId, defaultQuoteId, today, label = '一鍵轉為成交案件', size = 'md' }: {
+export function ConvertButton({ quotationId, versions, current, suppliers, defaultSupplierId, defaultQuoteId, today, label = '一鍵轉為成交案件', size = 'md', showCost = true }: {
   quotationId: string; versions: number[]; current: number; suppliers: ConvertSupplier[]; defaultSupplierId: string; defaultQuoteId: string; today: string;
+  /** 沒有成本權限：只選廠商，不顯示「採用的廠商成本」 */
+  showCost?: boolean;
   label?: string; size?: 'sm' | 'md';
 }) {
   const router = useRouter();
@@ -34,7 +36,7 @@ export function ConvertButton({ quotationId, versions, current, suppliers, defau
           <Field label="合作廠商（由您決定）" required>
             <Segmented name="合作廠商" options={suppliers.map((s) => [s.id, s.name])} value={f.supplier_id} onChange={(v) => { const s = suppliers.find((x) => x.id === v); setF({ ...f, supplier_id: v, supplier_quote_id: s?.quotes[0]?.id ?? '' }); }} />
           </Field>
-          {sup && (
+          {sup && showCost && (
             <Field label="採用的廠商成本" hint={sup.quotes.length ? undefined : '這家廠商沒有成本紀錄，成交後可在出貨時填寫實際運費'}>
               <div className="space-y-1">
                 {[{ id: '', label: '（不指定）' }, ...sup.quotes].map((q) => (

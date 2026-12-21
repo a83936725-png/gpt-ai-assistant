@@ -120,7 +120,7 @@ const isOpen = (r: QuickRow) => !r.order_id && ['pending_cost', 'costed', 'quote
 function gapText(g: NonNullable<ReturnType<typeof priceGap>>, name?: string) {
   const main = g.perKg !== null ? g.perKg : g.total!;
   const more = D(main).gte(0);
-  const abs = D(main).abs().toFixed(4);
+  const abs = D(main).abs().toFixed(g.perKg !== null ? 2 : 0);
   const head = `${name ? `比${name}` : ''}${more ? '多' : '少'} ${g.perKg !== null ? perKg(abs, 'TWD') : money(abs, 'TWD')}`;
   const tail = [g.perKg !== null && g.total !== null ? `整筆約 ${D(g.total).gte(0) ? '' : '−'}${money(D(g.total).abs().toFixed(2), 'TWD')}` : '', g.margin !== null ? `毛利率 ${g.margin}%` : '']
     .filter(Boolean).join('，');
@@ -142,9 +142,11 @@ function rowGap(r: QuickRow, best: string | null, showCost: boolean, rates: Reco
 function GapLine({ g, low }: { g: NonNullable<ReturnType<typeof priceGap>>; low?: string | null }) {
   const gt = gapText(g);
   return (
-    <span className={cn('text-[11px]', gt.loss ? 'text-red-600' : low ? 'font-medium text-amber-700' : 'text-green-700')}
+    <span className={cn('whitespace-normal text-right text-[11px]', gt.loss ? 'text-red-600' : low ? 'font-medium text-amber-700' : 'text-green-700')}
       title={low ? `價差偏低：${low}（只是提醒）` : `賣價比成本${gt.text}（成本用比較便宜的那家，換算台幣）`}>
-      {low && !gt.loss ? '⚠ ' : ''}價差 {gt.loss ? '−' : '+'}{g.perKg !== null ? perKg(D(g.perKg).abs().toFixed(4), 'TWD') : money(D(g.total!).abs().toFixed(2), 'TWD')}{g.margin !== null ? `（${g.margin}%）` : ''}
+      {/* 畫面窄時（％）換到下一行，表格才放得下 */}
+      <span className="whitespace-nowrap">{low && !gt.loss ? '⚠ ' : ''}價差 {gt.loss ? '−' : '+'}{g.perKg !== null ? perKg(D(g.perKg).abs().toFixed(2), 'TWD') : money(D(g.total!).abs().toFixed(2), 'TWD')}</span>
+      {g.margin !== null && <span className="whitespace-nowrap">（{g.margin}%）</span>}
     </span>
   );
 }
@@ -418,12 +420,12 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
             <tr><th colSpan={cols} className="rounded-t-lg border-b border-slate-300 bg-slate-50 py-2 text-center text-base font-semibold tracking-wide text-slate-800">{title}</th></tr>
             <tr className="bg-navy-900 text-left text-[13px] text-white">
               {['客戶', '品名', '詢價', '提貨', '尺寸 / 貨重 / 材積', '進出口 運輸'].map((h) => (
-                <th key={h} className={cn('border-r border-white/10 px-3 py-2 font-medium', h === '品名' && 'min-w-[8rem]', h === '進出口 運輸' ? 'w-16 leading-tight' : 'whitespace-nowrap')}>{h}</th>
+                <th key={h} className={cn('border-r border-white/10 px-2 py-2 min-[1440px]:px-3 font-medium', h === '品名' && 'min-w-[8rem]', h === '進出口 運輸' ? 'w-16 leading-tight' : 'whitespace-nowrap')}>{h}</th>
               ))}
-              {suppliers.map((s) => <th key={s.id} className="whitespace-nowrap border-r border-white/10 bg-white/5 px-3 py-2 text-right font-semibold">{s.name}</th>)}
-              <th className="whitespace-nowrap border-r border-white/10 px-3 py-2 font-medium">ETA</th>
-              <th className="whitespace-nowrap border-r border-white/10 px-3 py-2 text-right font-medium">賣價</th>
-              <th className="px-3 py-2" aria-label="操作" />
+              {suppliers.map((s) => <th key={s.id} className="whitespace-nowrap border-r border-white/10 bg-white/5 px-2 py-2 min-[1440px]:px-3 text-right font-semibold">{s.name}</th>)}
+              <th className="whitespace-nowrap border-r border-white/10 px-2 py-2 min-[1440px]:px-3 font-medium">ETA</th>
+              <th className="whitespace-nowrap border-r border-white/10 px-2 py-2 min-[1440px]:px-3 text-right font-medium">賣價</th>
+              <th className="sticky right-0 bg-navy-900 px-2 py-2 min-[1440px]:px-3" aria-label="操作" />
             </tr>
           </thead>
           <tbody>
@@ -439,8 +441,8 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
                     onClick={() => setEditing(editing === r.id ? null : r.id)}
                     className={cn('scroll-mt-16 cursor-pointer border-b border-slate-200 align-top hover:bg-blue-50/50', editing === r.id && 'bg-blue-50', ['lost', 'cancelled'].includes(r.status) && 'text-slate-400')}
                   >
-                    <td className="min-w-[6.5rem] border-r border-slate-100 px-3 py-2 font-medium">{r.customer_name}</td>
-                    <td className="border-r border-slate-100 px-3 py-2">
+                    <td className="min-w-[6.5rem] border-r border-slate-100 px-2 py-2 min-[1440px]:px-3 font-medium">{r.customer_name}</td>
+                    <td className="border-r border-slate-100 px-2 py-2 min-[1440px]:px-3">
                       <div>{r.product_name}</div>
                       <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-slate-400">
                         <span className="whitespace-nowrap">{r.inquiry_no}</span>
@@ -449,24 +451,25 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
                       </div>
                       {r.photos.length > 0 && <div className="mt-1.5"><PhotoStrip photos={r.photos} /></div>}
                     </td>
-                    <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2">{md(r.inquiry_date)}</td>
-                    <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2">{md(r.pickup_date)}</td>
-                    <td className="border-r border-slate-100 px-3 py-2">
+                    <td className="whitespace-nowrap border-r border-slate-100 px-2 py-2 min-[1440px]:px-3">{md(r.inquiry_date)}</td>
+                    <td className="whitespace-nowrap border-r border-slate-100 px-2 py-2 min-[1440px]:px-3">{md(r.pickup_date)}</td>
+                    <td className="border-r border-slate-100 px-2 py-2 min-[1440px]:px-3">
                       <div className="whitespace-nowrap">{cargoText(r)}</div>
                       {r.bulk_dims?.length
                         ? <div className="mt-0.5 max-w-[13rem] text-[11px] text-slate-500">{dimsText(r.bulk_dims)}</div>
                         : r.pieces ? <div className="mt-0.5 text-[11px] text-slate-400">{r.pieces} 件</div> : null}
                     </td>
-                    <td className="border-r border-slate-100 px-3 py-2"><DirMode r={r} stack /></td>
+                    <td className="border-r border-slate-100 px-2 py-2 min-[1440px]:px-3"><DirMode r={r} stack /></td>
                     {suppliers.map((s) => (
-                      <td key={s.id} className={cn('whitespace-nowrap border-r border-slate-100 px-3 py-2 text-right', best === s.id && 'bg-green-50')}>
+                      <td key={s.id} className={cn('whitespace-nowrap border-r border-slate-100 px-2 py-2 min-[1440px]:px-3 text-right', best === s.id && 'bg-green-50')}>
                         <PriceCell r={r} s={s} cheapest={best} showCost={showCost} />
                       </td>
                     ))}
-                    <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2">{md(r.eta_date)}</td>
-                    <td className={cn('whitespace-nowrap border-r border-slate-100 px-3 py-2 text-right', lowOf(r) && 'bg-amber-50')}><SellCell r={r} best={best} showCost={showCost} rates={rates} low={lowOf(r)} /></td>
-                    <td className="w-[4.5rem] px-1.5 py-1.5" onClick={(e) => e.stopPropagation()}>
-                      <div className="grid grid-cols-2 justify-items-center">
+                    <td className="whitespace-nowrap border-r border-slate-100 px-2 py-2 min-[1440px]:px-3">{md(r.eta_date)}</td>
+                    <td className={cn('whitespace-nowrap border-r border-slate-100 px-2 py-2 min-[1440px]:px-3 text-right', lowOf(r) && 'bg-amber-50')}><SellCell r={r} best={best} showCost={showCost} rates={rates} low={lowOf(r)} /></td>
+                    {/* 操作欄固定在右邊：表格要橫向捲動（筆電畫面）時按鈕也一直看得到；欄寬固定，圖示不會擠在一起 */}
+                    <td className={cn('sticky right-0 w-[4.5rem] border-l border-slate-200 px-1.5 py-1.5', editing === r.id ? 'bg-blue-50' : 'bg-white')} onClick={(e) => e.stopPropagation()}>
+                      <div className="grid grid-cols-[repeat(2,1.875rem)] justify-items-center">
                       {isOpen(r) && <button type="button" aria-label={`客戶答應了 ${r.customer_name} ${r.product_name}`} title="客戶答應了 → 成交（自己選廠商）" onClick={() => setDealRow(r)} className={cn(iconBtn, 'text-teal-600 hover:text-teal-700')}><Handshake size={15} /></button>}
                       {r.order_id && <Link aria-label={`成交案件 ${r.order_no}`} title={`成交案件 ${r.order_no}（出貨、請款）`} href={`/orders/${r.order_id}`} className={cn(iconBtn, 'text-teal-600 hover:text-teal-700')}><Handshake size={15} /></Link>}
                       <button type="button" aria-label={`複製給客戶 ${r.customer_name} ${r.product_name}`} title="複製報價文字給客戶（LINE）" onClick={() => setLineRow(r)} className={cn(iconBtn, 'hover:text-green-700')}><MessageCircle size={15} /></button>

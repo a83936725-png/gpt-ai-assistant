@@ -91,6 +91,12 @@ try {
   ok(lay.pv > lay.left + lay.w * 0.4, '電腦版：左邊按鈕填寫，右邊預覽並排');
 
   console.log('3. 按鈕填寫');
+  const supRadios = page.locator('form input[type=radio][name=sel]');
+  ok(await supRadios.count() >= 2 && await page.locator('form input[type=radio][name=sel]:checked').count() === 0
+    && await page.locator('form label', { hasText: '范范' }).first().getByText('比較便宜', { exact: true }).isVisible(),
+  '採用哪家廠商成本：系統只標「比較便宜」，不會幫你選');
+  ok(await btn('+20%').count() === 0, '還沒選廠商，就沒有「成本加成」按鈕');
+  await page.locator('form label', { hasText: '范范' }).first().locator('input[type=radio][name=sel]').check();
   await pick('計費方式', '固定價格');
   await btn('+20%').click();
   ok((await input('固定價格').inputValue()) === '24000', '改成固定價格，「成本 +20%」：成本 20,000 × 1.2 = 24,000');

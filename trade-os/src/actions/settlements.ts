@@ -69,16 +69,20 @@ export async function addAdjustment(id: string, input: unknown) {
     const d = parse(adjSchema, input);
     if (D(d.amount).isZero()) throw new UserError('調整金額不可為 0');
     return tx(async (t) => {
+      // 草稿、已鎖定都可以加調整（只能新增、會留紀錄）；鎖定後明細不能改，差額就用調整記錄，不必解除鎖定
       const s = await loadSt(t, id);
-      draftOnly(s);
       if (d.settlement_item_id) {
-        const it = await t.one('select id from settlement_items where id = $1 and settlement_id = $2', [d.settlement_item_id, id]);
+        const it = await t.one<any>(
+          `select si.id, o.order_no, i.status from settlement_items si join payables ap on ap.id = si.payable_id
+             join orders o on o.id = ap.order_id join inquiries i on i.id = o.inquiry_id
+            where si.id = $1 and si.settlement_id = $2`, [d.settlement_item_id, id]);
         if (!it) throw new UserError('找不到這筆明細');
+        if (it.status === 'closed') throw new UserError(`${it.order_no} 已結案，不能再調整；要更正請先請管理者重新開啟案件`);
       }
       await t.q('insert into settlement_adjustments (settlement_id, settlement_item_id, amount, reason, created_by) values ($1, $2, $3, $4, $5)',
         [id, d.settlement_item_id, d.amount, d.reason, user.id]);
       await recalcSettlement(t, id);
-      await audit(t, user, { action: 'adjust', entity: 'settlement', id, summary: `${s.settlement_no} 金額調整 ${s.currency} ${D(d.amount).toFixed(2)}：${d.reason}` });
+      await audit(t, user, { action: 'adjust', entity: 'settlement', id, summary: `${s.settlement_no}${s.status === 'locked' ? '（已鎖定）' : ''} 金額調整 ${s.currency} ${D(d.amount).toFixed(2)}：${d.reason}` });
     });
   });
 }

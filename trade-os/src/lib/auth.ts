@@ -96,10 +96,24 @@ export function canViewCost(u: SessionUser | null | undefined): boolean {
   return !!u && (u.role === 'admin' || u.can_view_cost);
 }
 
+/** 登入後要回去的頁面：只接受站內路徑（/ 開頭、不是 // 或 /\ 開頭），其他一律回首頁 */
+export function safeNext(p: string | null | undefined): string | null {
+  if (!p || typeof p !== 'string' || p.length > 500) return null;
+  if (!p.startsWith('/') || p.startsWith('//') || p.startsWith('/\\') || /[\r\n]/.test(p)) return null;
+  if (p === '/' || p.startsWith('/login') || p.startsWith('/setup')) return null;
+  return p;
+}
+
+/** 沒登入：導向登入頁，並記下原本要開的頁面（從 LINE、Email 點連結進來，登入後直接回到那一頁） */
+export async function redirectToLogin(): Promise<never> {
+  const next = safeNext((await headers()).get('x-trade-path'));
+  redirect(next ? `/login?next=${encodeURIComponent(next)}` : '/login');
+}
+
 /** 頁面用：沒登入就導向登入頁。 */
 export async function requireUser(): Promise<SessionUser> {
   const u = await getUser();
-  if (!u) redirect('/login');
+  if (!u) return redirectToLogin();
   return u;
 }
 

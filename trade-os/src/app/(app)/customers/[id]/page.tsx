@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { canViewCost, requireUser } from '@/lib/auth';
 import { db } from '@/lib/db';
+import { getSettings } from '@/lib/settings';
 import { AR_STATUS, BILLING_CYCLES, DIRECTIONS, INQUIRY_STATUS, QUOTATION_STATUS } from '@/lib/constants';
 import { fmtMoney, fmtNum, fmtPct } from '@/lib/format';
 import { today } from '@/lib/dates';
@@ -21,6 +22,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
   const c = await db.one<any>('select * from customers where id = $1', [id]);
   if (!c) notFound();
   const cost = canViewCost(user);
+  const { features } = await getSettings();
   const [inquiries, quotes, shipments, ars] = await Promise.all([
     db.q<any>(`select * from inquiries where customer_id = $1 and deleted_at is null order by inquiry_date desc, inquiry_no desc limit 100`, [id]),
     db.q<any>(
@@ -45,7 +47,9 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
         back={{ href: '/customers', label: '客戶管理' }}
         actions={!c.deleted_at && (
           <>
-            <LinkButton href={`/inquiries/new?customer=${id}`}>＋ 新增詢價</LinkButton>
+            {features.inquiries
+              ? <LinkButton href={`/inquiries/new?customer=${id}`}>＋ 新增詢價</LinkButton>
+              : <LinkButton href="/quick?new=1">＋ 新增一列（快速報價表）</LinkButton>}
             <LinkButton variant="secondary" href={`/customers/${id}/edit`}>編輯</LinkButton>
             <ActionButton variant="dangerOutline" confirm={`確定刪除客戶「${c.name}」？（可在資源回收筒復原）`} action={softDelete.bind(null, 'customer', id)}>刪除</ActionButton>
           </>
@@ -76,7 +80,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
             <thead><tr><th>詢價編號</th><th>日期</th><th>品名</th><th>方向</th><th>運輸</th><th>路線</th><th>狀態</th></tr></thead>
             <tbody>{inquiries.map((i) => (
               <tr key={i.id}>
-                <td><Link className="link" href={`/inquiries/${i.id}`}>{i.inquiry_no}</Link></td><td>{i.inquiry_date}</td><td>{i.product_name}</td>
+                <td><Link className="link" href={features.inquiries ? `/inquiries/${i.id}` : `/quick?month=all&q=${encodeURIComponent(i.inquiry_no)}`}>{i.inquiry_no}</Link></td><td>{i.inquiry_date}</td><td>{i.product_name}</td>
                 <td>{DIRECTIONS[i.direction]}</td><td>{i.transport_mode}</td><td>{i.origin ?? '—'} → {i.destination ?? '—'}</td>
                 <td><StatusBadge map={INQUIRY_STATUS} value={i.status} /></td>
               </tr>
@@ -138,7 +142,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
           </TableWrap>
         </Card>
       </div>
-      <AuditTrail entity="customer" ids={[id]} />
+      <AuditTrail entity="customer" ids={[id]} cost={cost} />
     </>
   );
 }

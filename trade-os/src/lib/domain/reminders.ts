@@ -79,7 +79,12 @@ async function collect(today: string): Promise<Batch[]> {
         ]);
         items = [
           ...pending.map((p) => ({ text: `${p.name}：待結帳 ${p.n} 筆，${fmtMoney(p.amount, p.currency)}`, href: `/settlements?supplier=${p.id}` })),
-          ...unpaid.map((s) => ({ text: `${s.supplier_name} ${s.settlement_no}（${s.period}）尚未付 ${fmtMoney(s.unpaid, s.currency)}${s.due_date ? `，付款期限 ${s.due_date}` : ''}`, href: `/settlements/${s.id}` })),
+          ...unpaid.map((s) => ({
+            text: s.status === 'locked'
+              ? `${s.supplier_name} ${s.settlement_no}（${s.period}）尚未付 ${fmtMoney(s.unpaid, s.currency)}${s.due_date ? `，付款期限 ${s.due_date}` : ''}`
+              : `${s.supplier_name} ${s.settlement_no}（${s.period}）草稿還沒鎖定：${fmtMoney(s.total_amount, s.currency)}，對完帳請鎖定`,
+            href: `/settlements/${s.id}`,
+          })),
         ];
         title = lead ? `${lead} 天後（${day}）是每月結帳日` : `今天（${day}）是每月結帳日`;
       } else if (r.rule_type === 'ar_to_bill') {

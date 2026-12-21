@@ -137,7 +137,12 @@ export function parseLineMessage(
   const kg = text.match(new RegExp(`${NUM}\\s*(?:kgs?|KGS?|Kgs?|公斤|千克)`));
   if (kg) out.bulk_weight_kg = clean(kg[1]);
   else if (ton) out.bulk_weight_kg = clean(D(ton[1]).mul(1000).toString());
-  if (out.bulk_weight_kg) out.found.push(`貨重 ${out.bulk_weight_kg} kg`);
+  // 「每箱15kg」「單件 15kg」「15kg/箱」「@15kg」：寫的是一件的重量，下面有件數時乘上去
+  const wm = kg ?? ton;
+  const perUnit = !!wm && (
+    /(?:每|單)\s*(?:一)?\s*(?:件|箱|個|包|板|托|ctn|CTN|pc|PC)?\s*(?:重|約|大約)?\s*$|(?:each|EACH|Each|@)\s*$/.test(text.slice(Math.max(0, (wm.index ?? 0) - 8), wm.index))
+    || /^[^\n\d]{0,6}?\s*[/／]\s*(?:件|箱|個|包|板|托|ctn|CTN|pc|PC)/.test(text.slice((wm.index ?? 0) + wm[0].length))
+  );
 
   const cbm = text.match(new RegExp(`${NUM}\\s*(?:cbm|CBM|Cbm|立方米|立方|方|m3|M3|m³)`));
   if (cbm) out.bulk_cbm = clean(cbm[1]);
@@ -149,6 +154,21 @@ export function parseLineMessage(
     // 只有一種尺寸、件數另外寫（例如「60*40*50 共12箱」）
     if (dims.length === 1 && !dims[0].qty && out.bulk_pieces) dims[0].qty = out.bulk_pieces;
     for (const d of dims) if (!d.qty) d.qty = '1';
+  }
+  const pieceCount = dims.length ? dims.reduce((a, d) => a + Number(d.qty || 1), 0) : Number(out.bulk_pieces || 0);
+  if (out.bulk_weight_kg) {
+    if (perUnit && pieceCount > 1) {
+      const each = out.bulk_weight_kg;
+      out.bulk_weight_kg = clean(D(each).mul(pieceCount).toString());
+      out.found.push(`貨重 ${out.bulk_weight_kg} kg（每件 ${each} kg × ${pieceCount}）`);
+    } else if (perUnit) {
+      out.found.push(`貨重 ${out.bulk_weight_kg} kg（訊息寫的是每件重量，沒寫件數，請確認）`);
+    } else {
+      out.found.push(`貨重 ${out.bulk_weight_kg} kg`);
+    }
+  }
+
+  if (dims.length) {
     out.dims = dims.map((d) => ({ l: String(d.l), w: String(d.w), h: String(d.h), qty: String(d.qty) }));
     out.found.push(`尺寸 ${out.dims.map((d) => `${d.l}×${d.w}×${d.h}${d.qty !== '1' ? ` ×${d.qty}` : ''}`).join('、')}`);
     delete out.bulk_cbm;

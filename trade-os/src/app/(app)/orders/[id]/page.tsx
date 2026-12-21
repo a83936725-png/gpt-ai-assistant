@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { canViewCost, requireUser } from '@/lib/auth';
@@ -36,7 +37,9 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
     db.q<any>('select * from shipment_items where shipment_id = (select id from shipments where order_id = $1) order by line_no', [id]),
     db.q<any>('select * from cargo_items where inquiry_id = $1 order by line_no', [o.inquiry_id]),
     db.one<any>(`${AR_SELECT('$2')} and r.order_id = $1`, [id, today()]),
-    cost ? db.one<any>(`select p.*, s.id as st_id, s.settlement_no, s.status as st_status from payables p left join settlement_items si on si.payable_id = p.id
+    cost ? db.one<any>(`select p.*, s.id as st_id, s.settlement_no, s.status as st_status, s.total_amount as st_total,
+        coalesce((select sum(x.amount) from payments x where x.settlement_id = s.id and x.voided_at is null), 0) as st_paid
+      from payables p left join settlement_items si on si.payable_id = p.id
       left join settlements s on s.id = si.settlement_id where p.order_id = $1 and p.deleted_at is null`, [id]) : Promise.resolve(null),
     getSettings(),
   ]);
@@ -51,6 +54,18 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const actualCost = sh?.actual_freight ? D(sh.actual_freight).add(D(sh.extra_cost)).toString() : null;
   const actualProfit = cost && actualCost ? profit(actualSales, sh.sales_rate, actualCost, sh.cost_rate) : null;
   const locked = ['closed', 'cancelled'].includes(o.status) || !!o.deleted_at;
+  // 下一步提示：照「出貨 → 請款 → 收款 → 廠商結帳付款 → 結案」的順序，只講現在該做的那一件
+  const arLink = ar ? <Link className="link font-medium" href={`/receivables/${ar.id}`}>{ar.receivable_no}</Link> : null;
+  let next: ReactNode = null;
+  if (!o.deleted_at && !locked) {
+    if (!sh?.actual_ship_date) next = <>下一步：貨出了以後，在下面「出貨日期與進度」填<b>實際出貨日</b>並儲存，系統才會產生客戶應收{cost ? '和廠商應付' : ''}。</>;
+    else if (ar && ar.status === 'to_bill') next = <>下一步：寄請款單給客戶，然後到 {arLink} 按「標記已請款」。</>;
+    else if (ar && ar.status !== 'paid') next = <>下一步：等客戶付款（{ar.status === 'overdue' ? <b className="text-red-700">已逾期</b> : `未收 ${fmtMoney(ar.outstanding, ar.currency)}`}），收到錢後到 {arLink} 按「記錄收款」。</>;
+    else if (cost && ap && !ap.st_id) next = <>客戶已收清。下一步：到 <Link className="link font-medium" href={`/settlements?supplier=${o.supplier_id}`}>廠商結帳</Link> 把這筆放進本期結帳單。</>;
+    else if (cost && ap && (ap.st_status !== 'locked' || D(ap.st_paid).lt(D(ap.st_total)))) next = <>客戶已收清。下一步：到結帳單 <Link className="link font-medium" href={`/settlements/${ap.st_id}`}>{ap.settlement_no}</Link> {ap.st_status !== 'locked' ? '對完帳按「鎖定」，再' : ''}記錄付款給廠商。</>;
+    else if (cost) next = <>錢都收付清了，可以按右上角「<b>結案</b>」。</>;
+    else next = <>客戶已收清。廠商付款由能看成本的人處理，付清後就可以結案。</>;
+  }
 
   return (
     <>
@@ -60,6 +75,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
         back={{ href: '/orders', label: '成交案件' }}
         actions={!o.deleted_at && <OrderActions id={id} status={o.status} isAdmin={user.role === 'admin'} />}
       />
+      {next && <Alert tone="blue" className="mb-3" >{next}</Alert>}
       {o.status === 'cancelled' && <Alert tone="red" className="mb-3">此案件已取消{o.lost_reason ? `：${o.lost_reason}` : ''}，不列入任何帳務。</Alert>}
       <div className="mb-4 grid gap-4 lg:grid-cols-2">
         <Card>
@@ -69,7 +85,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
               ['客戶', <Link key="c" className="link" href={`/customers/${o.customer_id}`}>{o.customer_name}</Link>],
               ['合作廠商', <Link key="s" className="link" href={`/suppliers/${o.supplier_id}`}>{o.supplier_name}</Link>],
               ['成交日期', o.confirmed_date],
-              ['詢價／報價', <span key="q"><Link className="link" href={`/inquiries/${o.inquiry_id}`}>{o.inquiry_no}</Link>／<Link className="link" href={`/quotations/${o.quotation_id}?v=${o.version_no}`}>{o.quotation_no} v{o.version_no}</Link></span>],
+              ['詢價／報價', <span key="q"><Link className="link" href={settings.features.inquiries ? `/inquiries/${o.inquiry_id}` : `/quick?month=all&q=${encodeURIComponent(o.inquiry_no)}`}>{o.inquiry_no}</Link>／<Link className="link" href={`/quotations/${o.quotation_id}?v=${o.version_no}`}>{o.quotation_no} v{o.version_no}</Link></span>],
               ['路線', `${o.origin ?? '—'} → ${o.destination ?? '—'}`],
               ['報價金額', fmtMoney(o.sales_amount, o.sales_currency)],
               ...(cost ? [
@@ -137,7 +153,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
         </div>
       )}
       <div className="mb-4"><AttachmentsCard title="出貨文件與附件" refCol="order_id" id={id} category="document" sub="提單、報關文件、簽收單等" /></div>
-      <AuditTrail entity={['order', 'shipment', 'receivable', 'payable']} ids={[id, sh?.id, ar?.id, ap?.id].filter(Boolean) as string[]} />
+      <AuditTrail cost={cost} entity={['order', 'shipment', 'receivable', 'payable']} ids={[id, sh?.id, ar?.id, ap?.id].filter(Boolean) as string[]} />
     </>
   );
 }

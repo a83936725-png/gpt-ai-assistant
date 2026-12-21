@@ -49,6 +49,7 @@ export interface LastQuote {
   pricing_method: string; unit_price: string; currency: string; exchange_rate: string; extra_charges: { name: string; amount: string }[];
   terms: string | null; customer_notes: string | null; total_amount: string;
   quote_kind?: string; freight_detail?: unknown; rate_lines?: unknown;
+  origin?: string | null; destination?: string | null; customer_contact?: string | null;
 }
 /** 預覽用的詢價快照（客戶、品名、貨物、合計），跟存檔時寫進報價版本的一樣 */
 export type PreviewBase = Record<string, any>;
@@ -100,6 +101,8 @@ export function QuotationForm({
   const [tplSaved, setTplSaved] = useState<string | null>(null);
   // 小三通的 LOCAL CHARGE 費率表平常收起來（少一排按鈕）；有內容或按「列費率表」才展開
   const [rateOpen, setRateOpen] = useState(false);
+  // 幣別提醒：換幣別時數字不會自動換算（台幣 500 不會變成美金 16）
+  const [curNote, setCurNote] = useState<string | null>(null);
   const set = (k: keyof QuotationFormValue) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF((p) => ({ ...p, [k]: e.target.value }));
   const kind = f.quote_kind;
   const fd = f.freight_detail;
@@ -109,6 +112,8 @@ export function QuotationForm({
     : f), [f, kind, fd]);
   const priced = useMemo(() => quoteTotal({ ...eff, pricing_method: eff.pricing_method as any }), [eff]);
   const selected = costs.find((c) => c.id === f.selected_supplier_quote_id);
+  // 只標出哪家比較便宜，不幫使用者選（採用哪家由業務自己決定）
+  const cheapestId = costs.length > 1 ? [...costs].sort((a, b) => Number(a.total_twd) - Number(b.total_twd))[0]?.id : undefined;
   const rateOk = D(f.exchange_rate).gt(0);
   const est = selected && rateOk ? profit(priced.total, f.exchange_rate, selected.estimated_total, selected.exchange_rate) : null;
   const costInSales = selected && rateOk ? convert(selected.estimated_total, selected.exchange_rate, f.exchange_rate) : null;
@@ -121,6 +126,7 @@ export function QuotationForm({
     pricing_method: string; unit_price: string; currency: string; exchange_rate?: string; extra_charges: { name: string; amount: string }[];
     terms?: string | null; customer_notes?: string | null; valid_days?: number | null;
     quote_kind?: string; freight_detail?: unknown; rate_lines?: unknown;
+    origin?: string | null; destination?: string | null; customer_contact?: string | null;
   }) => {
     // 有存報價類型的（新的組合、上次的報價）：類型、船公司、櫃型價格、費率表一起帶入；櫃數用這次的
     const kindPart = isKind(d.quote_kind) ? (() => {
@@ -142,6 +148,10 @@ export function QuotationForm({
       extra_charges: (d.extra_charges ?? []).map((x) => ({ name: x.name, amount: num(x.amount) })),
       terms: d.terms || p.terms,
       customer_notes: d.customer_notes || p.customer_notes,
+      // 沿用上次報價：起運地、目的地、ATTN 這次還沒填才帶入（不蓋掉這次的資料）
+      origin: p.origin || d.origin || '',
+      destination: p.destination || d.destination || '',
+      customer_contact: p.customer_contact || d.customer_contact || '',
       valid_until: d.valid_days !== null && d.valid_days !== undefined ? addDays(p.quote_date, d.valid_days) : p.valid_until,
     }));
     setApplied(key);
@@ -168,6 +178,20 @@ export function QuotationForm({
   };
 
   /* ── 報價類型：小三通／散貨／整櫃 ── */
+  const hasFeeAmounts = (p: QuotationFormValue) => p.extra_charges.some((x) => Number(x.amount) > 0);
+  const pickKind = (k: QuoteKind) => {
+    if (k === 'mini') setRateOpen(false);
+    setCurNote(k !== 'mini' && kind === 'mini' && f.currency === 'TWD' && hasFeeAmounts(f)
+      ? '海運費通常報美金，但這張的加收費用是台幣，所以幣別先維持 TWD。要改報美金：按下面「幣別」的 USD，再把加收費用改成美金金額（系統不會自動換算）。'
+      : null);
+    switchKind(k);
+  };
+  const pickCurrency = (x: string) => {
+    if (x === f.currency) return;
+    const amounts = Number(f.unit_price) > 0 || hasFeeAmounts(f) || (kind === 'fcl' && f.freight_detail.containers.some((c) => Number(c.price) > 0));
+    setCurNote(amounts ? `幣別從 ${f.currency} 換成 ${x}：單價、櫃價、加收費用的數字都沒有換算，請一個一個確認金額。` : null);
+    setF({ ...f, currency: x, exchange_rate: rateFor(x) });
+  };
   const switchKind = (k: QuoteKind) => setF((p) => {
     if (p.quote_kind === k) return p;
     const prev = p.quote_kind === 'mini' ? null : kindTemplates[p.quote_kind];
@@ -188,7 +212,7 @@ export function QuotationForm({
       next.pricing_method = 'per_kg'; next.charge_qty = suggest.per_kg ?? p.charge_qty; next.unit_price = '';
     }
     // 海運費習慣報美金；回到小三通換回台幣（之後都可以再改）
-    if (k !== 'mini' && p.quote_kind === 'mini' && p.currency === 'TWD') { next.currency = 'USD'; next.exchange_rate = rateFor('USD'); }
+    if (k !== 'mini' && p.quote_kind === 'mini' && p.currency === 'TWD' && !hasFeeAmounts(p)) { next.currency = 'USD'; next.exchange_rate = rateFor('USD'); }
     if (k === 'mini' && p.quote_kind !== 'mini' && p.currency === 'USD') { next.currency = 'TWD'; next.exchange_rate = '1'; }
     return next;
   });
@@ -284,7 +308,7 @@ export function QuotationForm({
           <div className="space-y-2.5 rounded-lg border border-slate-200 bg-white px-4 py-3">
             <div className="flex flex-wrap items-center gap-2">
               <span className="w-16 shrink-0 text-sm font-medium text-slate-700">報價類型</span>
-              <Segmented name="報價類型" options={QUOTE_KINDS} value={kind} onChange={(x) => { if (x === 'mini') setRateOpen(false); switchKind(x as QuoteKind); }} />
+              <Segmented name="報價類型" options={QUOTE_KINDS} value={kind} onChange={(x) => pickKind(x as QuoteKind)} />
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="w-16 shrink-0 text-sm font-medium text-slate-700">版型</span>
@@ -343,7 +367,7 @@ export function QuotationForm({
                       </button>
                     ))}
                   </div>
-                  <p className="mt-1 text-[11px] text-slate-400">只帶入單價、費用和條款；件數、重量、材積用這次詢價的資料。</p>
+                  <p className="mt-1 text-[11px] text-slate-400">帶入單價、費用、條款（起運地、目的地、ATTN 沒填的話也帶入）；件數、重量、材積用這次的資料。</p>
                 </div>
               )}
               {applied && <p role="status" className="text-xs text-teal-700">已套用，右邊預覽已更新；有需要再改下面的數字。</p>}
@@ -397,7 +421,13 @@ export function QuotationForm({
               </Field>
               </>)}
               <Field label="幣別" required>
-                <Segmented name="幣別" size="sm" options={CURRENCY_OPTIONS} value={f.currency} onChange={(x) => setF({ ...f, currency: x, exchange_rate: rateFor(x) })} />
+                <Segmented name="幣別" size="sm" options={CURRENCY_OPTIONS} value={f.currency} onChange={pickCurrency} />
+                {curNote && (
+                  <p role="status" className="mt-1.5 flex items-start justify-between gap-2 rounded-md bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800">
+                    <span>{curNote}</span>
+                    <button type="button" className="shrink-0 underline" onClick={() => setCurNote(null)}>知道了</button>
+                  </p>
+                )}
               </Field>
               <Field label="匯率（1 = ? TWD）" required><Input inputMode="decimal" value={f.exchange_rate} disabled={f.currency === 'TWD'} onChange={set('exchange_rate')} /></Field>
               {sea && <SeaDetailFields value={fd} onChange={(v) => setFd(v)} />}
@@ -430,6 +460,14 @@ export function QuotationForm({
                   ))}
                 </div>
               )}
+              {(() => {
+                const dup = [...new Set(f.extra_charges.map((x) => x.name.trim()).filter((n) => n && f.rate_lines.some((l) => l.name.trim() === n)))];
+                return dup.length > 0 && (
+                  <p role="status" className="rounded-md bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800">
+                    {dup.join('、')} 同時列在 LOCAL CHARGE 費率表和這裡，客戶會看到兩次；只要留一個就好。
+                  </p>
+                );
+              })()}
               <Button size="sm" variant="secondary" onClick={() => setF({ ...f, extra_charges: [...f.extra_charges, { name: '', amount: '' }] })}><Plus size={14} />其他費用</Button>
             </div>
           </Card>
@@ -475,11 +513,14 @@ export function QuotationForm({
                     <span className="flex items-center gap-2">
                       <input type="radio" name="sel" checked={f.selected_supplier_quote_id === c.id} onChange={() => setF({ ...f, selected_supplier_quote_id: c.id })} />
                       {c.supplier_name}
+                      {c.id === cheapestId && <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] text-amber-800">比較便宜</span>}
                     </span>
                     <span className="text-right tabular-nums">{fmtMoney(c.estimated_total, c.currency)}{c.currency !== 'TWD' && <div className="text-xs text-slate-500">TWD {fmtMoney(c.total_twd)}</div>}</span>
                   </label>
                 )) : <p className="text-slate-500">尚未記錄廠商成本，仍可先報價。</p>}
-                {f.selected_supplier_quote_id && <button type="button" className="text-xs text-slate-500 underline" onClick={() => setF({ ...f, selected_supplier_quote_id: '' })}>不指定採用廠商</button>}
+                {f.selected_supplier_quote_id
+                  ? <button type="button" className="text-xs text-slate-500 underline" onClick={() => setF({ ...f, selected_supplier_quote_id: '' })}>不指定採用廠商</button>
+                  : costs.length > 0 && <p className="text-xs text-slate-500">點一家就會算預估成本與毛利；系統不會幫你選，轉成交時再決定也可以。</p>}
                 {est && (
                   <div className="mt-2 space-y-1 rounded-md bg-slate-50 p-3">
                     <div className="flex justify-between"><span>預估總成本（{f.currency}）</span><span className="tabular-nums">{fmtMoney(est.cost_in_sales, f.currency)}</span></div>

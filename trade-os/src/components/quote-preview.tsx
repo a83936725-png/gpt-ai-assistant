@@ -165,7 +165,7 @@ export function QuickRowPreview({ inquiryId, open, onClose, title }: { inquiryId
             {data.editable && (
               <span className="flex w-full flex-wrap gap-1.5">
                 <ConvertButton size="sm" label="轉成交" quotationId={data.quotationId} versions={data.versions} current={data.current}
-                  suppliers={data.suppliers} defaultSupplierId={data.defSupplier} defaultQuoteId={data.defQuote} today={data.today} />
+                  suppliers={data.suppliers} defaultSupplierId={data.defSupplier} defaultQuoteId={data.defQuote} today={data.today} showCost={data.cost !== false} />
                 <Link className={btnClass('secondary', 'sm')} href={`/quotations/${data.quotationId}/revise`}><Pencil size={14} />修改（另存新版）</Link>
                 <Link className={btnClass('ghost', 'sm')} href={`/quotations/${data.quotationId}`}><ExternalLink size={14} />開啟完整頁面</Link>
               </span>

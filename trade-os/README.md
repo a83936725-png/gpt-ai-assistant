@@ -123,6 +123,12 @@ BASE_URL=http://localhost:3000 DATABASE_URL=postgres://postgres@localhost:5432/t
 BASE_URL=http://localhost:3000 DATABASE_URL=postgres://postgres@localhost:5432/tradeos node tests/e2e/demo-auto.mjs
 ```
 
+流程健檢修正測試（先重設本機資料庫，不要開 `DEMO_AUTOSEED`）：不能看成本的業務在修改紀錄、改報價畫面拿不到運費與內部備註；成交不會自動選廠商；成交案件的「下一步」提示；沒登入點連結、登入後回到原本那頁（只接受站內網址）；搜尋 `%`、編號不打 `-`、用廠商名稱找案件；報表起訖日填反自動對調；中文 404：
+
+```bash
+BASE_URL=http://localhost:3000 DATABASE_URL=postgres://postgres@localhost:5432/tradeos node tests/e2e/audit-fixes.mjs
+```
+
 Email 設定測試（用本機假的寄信伺服器，不會真的寄信）：
 
 ```bash
@@ -135,7 +141,7 @@ BASE_URL=http://localhost:3000 MAIL_LOG=/tmp/mail.jsonl DATABASE_URL=postgres://
 - 密碼以 bcrypt 雜湊保存；登入失敗多次會暫時鎖定；登入 Cookie 為 HttpOnly。
 - 資料庫連線字串、API Key 只在伺服器端使用，不會送到瀏覽器。
 - 在系統裡填的寄信密碼用 AES-256-GCM 加密（金鑰是 `APP_SECRET`），畫面不會再顯示，也不會出現在資料備份檔。
-- 沒有成本權限的帳號看不到廠商成本、毛利與廠商結帳，也不能匯出相關 Excel。
+- 沒有成本權限的帳號看不到廠商成本、毛利與廠商結帳，也不能匯出相關 Excel；修改紀錄裡的實際運費、額外成本、應付與結帳紀錄，改報價畫面的內部備註與採用廠商，轉成交視窗的廠商成本，都不會送到這種帳號的瀏覽器。
 - 所有新增、修改、刪除、匯出都有操作紀錄；報價版本、結帳調整、操作紀錄由資料庫強制不可修改。
 - 刪除採「軟刪除」，可在資源回收筒復原。
 - 系統設定 → 備份與還原：可下載完整 JSON 備份（可含照片），也可從備份還原。Supabase 本身也有每日備份。

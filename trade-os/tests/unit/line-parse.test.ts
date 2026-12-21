@@ -58,4 +58,18 @@ describe('從 LINE 貼上', () => {
     expect(parseLineMessage('大成五金 五金零件', opts).customer_name).toBe('（示範）大成五金');
     expect(r.customer_name).toBeUndefined();
   });
+
+  it('每箱重量乘上件數；總重不乘', () => {
+    const a = parseLineMessage('金門好物 布料 3箱 每箱15kg 海運', opts);
+    expect(a.bulk_weight_kg).toBe('45');
+    expect(a.bulk_pieces).toBe('3');
+    expect(a.found).toContain('貨重 45 kg（每件 15 kg × 3）');
+    expect(parseLineMessage('布料 15kg/箱 共4箱', opts).bulk_weight_kg).toBe('60');
+    expect(parseLineMessage('60*40*50*2箱 單件重 12.5公斤', opts).bulk_weight_kg).toBe('25');
+    expect(parseLineMessage('布料 3箱 總重45kg', opts).bulk_weight_kg).toBe('45');
+    expect(parseLineMessage('布料 3箱 45kg', opts).bulk_weight_kg).toBe('45');
+    const b = parseLineMessage('布料 每箱 20kg', opts);
+    expect(b.bulk_weight_kg).toBe('20');
+    expect(b.found.join()).toContain('沒寫件數');
+  });
 });

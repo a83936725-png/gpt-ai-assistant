@@ -47,10 +47,10 @@ export default async function SettlementPage({ params }: { params: Promise<{ id:
         )}
       />
       {locked
-        ? <Alert tone="blue" className="mb-3">已於 {fmtDateTime(s.locked_at)} 由 {s.locked_by_name} 鎖定，金額不能再修改。{D(s.unpaid).gt(0) ? `尚未付款 ${fmtMoney(s.unpaid, s.currency)}，付款後按「記錄付款」。` : '已全額付清。'}</Alert>
+        ? <Alert tone="blue" className="mb-3">已於 {fmtDateTime(s.locked_at)} 由 {s.locked_by_name} 鎖定，明細不能再修改；有差額請按「金額調整」記錄（只能新增、會留紀錄）。{D(s.unpaid).gt(0) ? `尚未付款 ${fmtMoney(s.unpaid, s.currency)}，付款後按「記錄付款」。` : '已全額付清。'}</Alert>
         : <Alert className="mb-3">草稿：可以先和廠商對帳、調整金額，確認無誤後按「鎖定結帳」，鎖定後才能記錄付款。</Alert>}
       <Card className="mb-4">
-        <CardHeader title="結帳明細" sub="每筆出貨只會出現在一張結帳單，避免重複結帳" actions={!locked && <AdjustmentButton id={id} currency={s.currency} items={lines.map((l) => ({ id: l.id, label: l.snapshot?.order_no ?? '' }))} />} />
+        <CardHeader title="結帳明細" sub="每筆出貨只會出現在一張結帳單，避免重複結帳" actions={<AdjustmentButton id={id} currency={s.currency} items={lines.map((l) => ({ id: l.id, label: l.snapshot?.order_no ?? '' }))} />} />
         <div className="p-2">
           {lines.length ? <SettlementTable d={d} actions={locked ? undefined : (itemId) => <RemoveItemButton id={id} itemId={itemId} />} /> : <Empty>沒有明細</Empty>}
         </div>
@@ -109,7 +109,7 @@ export default async function SettlementPage({ params }: { params: Promise<{ id:
         </Card>
       </div>
       <div className="mb-4"><AttachmentsCard title="廠商對帳單與付款證明" refCol="settlement_id" id={id} category="document" sub="廠商寄來的對帳單、匯款證明等" /></div>
-      <AuditTrail entity="settlement" ids={[id]} />
+      <AuditTrail entity="settlement" ids={[id]} cost />
     </>
   );
 }

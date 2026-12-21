@@ -49,8 +49,8 @@ export async function quotationFormData(inquiryId: string, withCost: boolean, ex
       pricing_method: q.pricing_method as string, unit_price: String(q.unit_price), charge_qty: String(q.charge_qty),
     }))
     : [];
-  const customer = await db.one<{ billing_cycle: string; payment_terms_days: number; phone: string | null }>(
-    'select billing_cycle, payment_terms_days, phone from customers where id = $1', [inq.customer_id],
+  const customer = await db.one<{ billing_cycle: string; payment_terms_days: number; phone: string | null; contact_name: string | null }>(
+    'select billing_cycle, payment_terms_days, phone, contact_name from customers where id = $1', [inq.customer_id],
   );
   // 起運地、目的地：最近用過的（報價單上點一下就填）
   const places = await db.q<{ v: string }>(
@@ -63,7 +63,8 @@ export async function quotationFormData(inquiryId: string, withCost: boolean, ex
   const lastQuotes = await db.q<any>(
     `select q.id, q.quotation_no, v.version_no, v.quote_date::text as quote_date, v.valid_until::text as valid_until, v.product_name,
             v.pricing_method, v.unit_price::text as unit_price, v.currency, v.exchange_rate::text as exchange_rate,
-            v.extra_charges, v.terms, v.customer_notes, v.total_amount::text as total_amount, v.quote_kind, v.freight_detail, v.rate_lines
+            v.extra_charges, v.terms, v.customer_notes, v.total_amount::text as total_amount, v.quote_kind, v.freight_detail, v.rate_lines,
+            v.origin, v.destination, v.customer_contact
        from quotations q join quotation_versions v on v.quotation_id = q.id and v.version_no = q.current_version
       where q.customer_id = $1 and q.deleted_at is null and q.status <> 'cancelled' and q.id is distinct from $2::uuid
       order by v.quote_date desc, q.created_at desc limit 3`,
@@ -147,9 +148,11 @@ export async function quotationView(id: string, versionNo: number | null, user: 
   const convertSuppliers = supplierRows.map((s) => ({
     id: s.id as string,
     name: s.name as string,
-    quotes: (s.quotes as any[]).map((x) => ({ id: x.id as string, label: cost ? `${x.date} v${x.rev}：${fmtMoney(x.total, x.currency, 2)}` : `${x.date} v${x.rev}` })),
+    // 沒有成本權限：不送廠商成本紀錄（只選廠商，系統用那家最新的成本）
+    quotes: cost ? (s.quotes as any[]).map((x) => ({ id: x.id as string, label: `${x.date} v${x.rev}：${fmtMoney(x.total, x.currency, 2)}` })) : [],
   }));
-  const defSupplier: string = v.selected_supplier_id ?? '';
+  // 帶入的是業務自己在報價單「內部」選的廠商（系統不會自己選）；沒有成本權限的人看不到這個選擇
+  const defSupplier: string = cost ? v.selected_supplier_id ?? '' : '';
   const defQuote = convertSuppliers.find((s) => s.id === defSupplier)?.quotes[0]?.id ?? '';
   return {
     q, versions, v, cost, settings, order, editable, convertSuppliers, defSupplier, defQuote,

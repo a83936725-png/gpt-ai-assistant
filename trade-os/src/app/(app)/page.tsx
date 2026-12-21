@@ -22,6 +22,8 @@ export const metadata = { title: '首頁儀表板' };
 
 const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
 const DUE_TYPES = ['ar_bill', 'ar_collect', 'settlement_day', 'ap_reconcile', 'ap_pay'];
+/** 過期還沒完成就要一直提醒的種類 */
+const LATE_TYPES = ['ar_bill', 'ar_collect', 'ap_pay', 'ship'];
 
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 
@@ -80,9 +82,11 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const m = t.slice(0, 7);
   const calStart = startOfWeek(monthStart(m));
   const calEnd = addDays(startOfWeek(monthEnd(m)), 6);
-  const [d, monthEvents, settings, demo, quick, coreSuppliers, deals] = await Promise.all([
+  const [d, monthEvents, pastEvents, settings, demo, quick, coreSuppliers, deals] = await Promise.all([
     dashboardData(t, cost),
     calendarEvents(calStart < t ? calStart : t, addDays(t, 30) > calEnd ? addDays(t, 30) : calEnd, { cost, today: t }),
+    // 過了日期還沒做的（還沒請款、還沒收到款、還沒付廠商、還沒出貨、沒打勾的待辦）：留在今日待辦，不會因為過了那天就消失
+    calendarEvents(addDays(t, -180), addDays(t, -1), { cost, today: t }),
     getSettings(),
     demoSummary(),
     quickSheet({ month: m, showCost: cost }),
@@ -93,7 +97,9 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   // 只記成本、也還沒有成交時，成交／出貨／請款的數字都是 0，先收起來，首頁只放用得到的東西
   const lite = !settings.features.quotations && !deals?.yes;
   const { features } = settings;
-  const todays = monthEvents.filter((e) => e.date === t && !e.done);
+  const late = pastEvents.filter((e) => !e.done && (LATE_TYPES.includes(e.type) || (e.custom && e.custom.recurrence === 'none')))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const todays = [...late, ...monthEvents.filter((e) => e.date === t && !e.done)];
   const upcoming = monthEvents.filter((e) => e.date > t && e.date <= addDays(t, 14) && DUE_TYPES.includes(e.type));
   const overdueBill = d.ar.toBill.byCurrency.length;
   const plain = (e: unknown) => JSON.parse(JSON.stringify(e));
@@ -113,7 +119,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           <>
             {features.inquiries
               ? <LinkButton href="/inquiries/new" size="lg">＋ 新增詢價</LinkButton>
-              : <LinkButton href="/quick?new=1" size="lg">＋ 新增一列（記成本）</LinkButton>}
+              : <LinkButton href="/quick?new=1" size="lg">{cost ? '＋ 新增一列（記成本）' : '＋ 新增一列'}</LinkButton>}
             {features.quotations && <LinkButton href="/quotations/new" size="lg" variant="teal">＋ 新增報價</LinkButton>}
           </>
         )}
@@ -136,6 +142,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </div>
       )}
 
+      {/* 手機上「今日待辦」排第一個（每天打開先看到要做什麼）；電腦版維持原本的排列 */}
+      <div className="flex flex-col">
       <Card className="mb-4">
         <CardHeader
           title={`本月快速報價表（${Number(m.slice(5))} 月）`}
@@ -173,7 +181,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       )}
       <div className={cn('mb-4 grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-6', lite && 'hidden')}>
         <Stat label="今日待辦事項" value={todays.length} tone={todays.length ? 'amber' : 'slate'} href={`/calendar?view=day&date=${t}`} sub="點開看今天的行事曆" />
-        <Stat label="本月詢價數" value={d.counts.month_inquiries} tone="blue" href={`/inquiries?from=${ms}&to=${me}`} sub={`待報價 ${d.counts.need_quote}・等回覆 ${d.counts.awaiting}`} />
+        <Stat label={features.inquiries ? '本月詢價數' : '本月新增貨物'} value={d.counts.month_inquiries} tone="blue" href={features.inquiries ? `/inquiries?from=${ms}&to=${me}` : '/quick'} sub={`待報價 ${d.counts.need_quote}・等回覆 ${d.counts.awaiting}`} />
         <Stat label="本月成交數" value={d.counts.month_deals} tone="teal" href={`/orders?from=${ms}&to=${me}`} />
         <Stat label="待出貨" value={d.counts.to_ship} tone={d.counts.to_ship ? 'amber' : 'slate'} href="/shipments?stage=pending" />
         <Stat label="已出貨（運送中）" value={d.counts.in_transit} tone="blue" href="/shipments?stage=transit" sub={`本月已出貨 ${d.counts.month_shipped} 件`} />
@@ -191,15 +199,20 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         {cost && <Stat label="本月毛利（台幣）" tone={D(d.money.profit_twd).lt(0) ? 'red' : 'green'} value={fmtMoney(d.money.profit_twd, 'TWD')} href={`/reports?r=monthly&from=${ms}&to=${me}`} sub={`毛利率 ${fmtPct(d.money.margin)}・依記錄匯率換算`} />}
       </div>
 
-      <div className="mb-4 grid gap-4 lg:grid-cols-3">
-        <Card>
-          <CardHeader title={`今日待辦（${todays.length}）`} actions={<NewEventButton size="sm" label="＋ 待辦" />} />
+      <div className="mb-4 grid gap-4 max-lg:contents lg:grid-cols-3">
+        <Card className="max-lg:order-first max-lg:mb-4">
+          <CardHeader title={`今日待辦（${todays.length}）`} sub={late.length ? `含 ${late.length} 件過期還沒完成` : undefined} actions={<NewEventButton size="sm" label="＋ 待辦" />} />
           <div className="space-y-1.5 p-3">
-            {todays.map((e) => <EventChip key={e.key} e={plain(e)} />)}
+            {todays.map((e) => e.date < t ? (
+              <div key={e.key} className="flex items-start gap-1.5">
+                <span className="mt-1 shrink-0 rounded bg-red-100 px-1 text-[11px] font-medium text-red-700">逾期 {md(e.date)}</span>
+                <div className="min-w-0 flex-1"><EventChip e={plain(e)} /></div>
+              </div>
+            ) : <EventChip key={e.key} e={plain(e)} />)}
             {!todays.length && <Empty>今天沒有待辦事項</Empty>}
           </div>
         </Card>
-        <Card>
+        <Card className="max-lg:mb-4">
           <CardHeader title="近期結帳日／請款日／付款日" sub="未來 14 天" />
           <div className="space-y-1.5 p-3">
             {upcoming.map((e) => (
@@ -211,7 +224,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             {!upcoming.length && <Empty>未來兩週沒有結帳或請款日期</Empty>}
           </div>
         </Card>
-        <Card>
+        <Card className="max-lg:mb-4">
           <CardHeader title={`${Number(m.slice(5))} 月行事曆`} actions={<Link className="link text-xs" href="/calendar">完整行事曆</Link>} />
           <div className="p-3">
             <div className="grid grid-cols-7 text-center text-[11px] text-slate-400">{WEEK.map((w) => <div key={w}>{w}</div>)}</div>
@@ -231,6 +244,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             </div>
           </div>
         </Card>
+      </div>
       </div>
     </>
   );

@@ -169,7 +169,8 @@ function RateLineRow({ line, index, active, onFocus, onChange, onRemove }: {
   const more = line._more || !!line.price2 || !!line.unit2;
   const note = line._note || !!line.note;
   return (
-    <div role="group" aria-label={`費用 ${index + 1}${line.name ? `：${line.name}` : ''}`} onFocusCapture={onFocus} onClick={onFocus}
+    // 按鈕（At cost、刪除…）要等「點完」才展開這一列：按下去就展開的話，上一列收起來、這一列往上跳，會點不到
+    <div role="group" aria-label={`費用 ${index + 1}${line.name ? `：${line.name}` : ''}`} onFocusCapture={(e) => { if ((e.target as HTMLElement).matches('input, textarea')) onFocus(); }} onClick={onFocus}
       className={cn('rounded-md border p-2', active ? 'border-blue-300 bg-blue-50/40' : 'border-slate-200 bg-white')}>
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="w-5 text-right text-xs text-slate-400">{index + 1}.</span>

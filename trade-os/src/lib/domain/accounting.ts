@@ -174,6 +174,29 @@ async function itemSnapshot(t: Db, p: any) {
       [p.order_id],
     );
   }
+  // 快速報價表的貨沒有逐件明細：用表上填的件數、貨重、材積、長寬高（不然對帳單會顯示 0 公斤，廠商無法核對）
+  let bulk: any = null;
+  if (!items.length && !src.length) {
+    bulk = await t.one<any>(
+      'select bulk_pieces, bulk_weight_kg, bulk_cbm, bulk_dims from inquiries where id = (select inquiry_id from orders where id = $1)',
+      [p.order_id],
+    );
+  }
+  if (bulk && (bulk.bulk_pieces || bulk.bulk_weight_kg || bulk.bulk_cbm || (Array.isArray(bulk.bulk_dims) && bulk.bulk_dims.length))) {
+    const bd: any[] = Array.isArray(bulk.bulk_dims) ? bulk.bulk_dims : [];
+    const dimPieces = bd.reduce((n: number, x: any) => n + (Number(x?.qty) || 0), 0);
+    return {
+      order_no: p.order_no, customer_name: p.customer_name, product_name: p.product_name, direction: p.direction, transport_mode: p.transport_mode,
+      ship_date: p.actual_ship_date, arrival_date: p.actual_arrival_date, basis_date: p.basis_date,
+      dims: bd.map((x: any) => `${D(x?.l || 0)}×${D(x?.w || 0)}×${D(x?.h || 0)}${x?.qty ? ` ×${x.qty}` : ''}`).join('、'),
+      pieces: bulk.bulk_pieces ?? (dimPieces || null),
+      weight_kg: bulk.bulk_weight_kg ?? '0',
+      cbm: bulk.bulk_cbm ?? '0',
+      pricing_method: p.pricing_method,
+      unit_price: p.unit_price,
+      actual_source: 'sheet',
+    };
+  }
   return {
     order_no: p.order_no,
     customer_name: p.customer_name,

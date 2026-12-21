@@ -98,3 +98,8 @@ export const rateLineSchema = z.object({
   note: optText(120),
   at_cost: z.boolean().default(false),
 });
+
+/** 搜尋用的 LIKE 字串：% 和 _ 當成一般字元（不會變成「全部都符合」），前後加 % */
+export function likeAny(q: string): string {
+  return `%${q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+}

@@ -258,7 +258,7 @@ export default async function InquiryPage({ params }: { params: Promise<{ id: st
           {!quotations.length && <Empty>尚未建立報價</Empty>}
         </TableWrap>
       </Card>}
-      <AuditTrail entity={['inquiry', 'supplier_quote']} ids={[id, ...quotes.map((q) => q.id)]} />
+      <AuditTrail cost={cost} entity={['inquiry', 'supplier_quote']} ids={[id, ...quotes.map((q) => q.id)]} />
     </>
   );
 }

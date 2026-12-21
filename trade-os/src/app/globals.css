@@ -29,6 +29,10 @@ html.typing { --tabbar-h: 0px; }
   .tbl td { @apply px-3 py-2 border-b border-slate-100 align-top; }
   .tbl tbody tr:hover { @apply bg-blue-50/40; }
   .tbl tfoot td { @apply bg-slate-50 font-semibold border-t border-slate-200; }
+  /* 列印用的緊湊表格（廠商對帳單：A4 橫向放得下所有金額欄） */
+  .tbl-compact { @apply text-[10.5px]; }
+  .tbl-compact th { @apply px-1.5 py-1 text-[10px] whitespace-normal; }
+  .tbl-compact td { @apply px-1.5 py-1; }
   .num { @apply text-right tabular-nums whitespace-nowrap; }
   .link { @apply text-blue-700 hover:text-blue-900 hover:underline; }
 }

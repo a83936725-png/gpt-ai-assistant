@@ -1,5 +1,5 @@
 import { notFound, redirect } from 'next/navigation';
-import { canViewCost, getUser } from '@/lib/auth';
+import { canViewCost, getUser, redirectToLogin } from '@/lib/auth';
 import { SETTLEMENT_BASIS } from '@/lib/constants';
 import { fmtDateTime } from '@/lib/format';
 import { appName, getSettings } from '@/lib/settings';
@@ -13,7 +13,7 @@ export const metadata = { title: '結帳單列印' };
 
 export default async function PrintSettlement({ params }: { params: Promise<{ id: string }> }) {
   const user = await getUser();
-  if (!user) redirect('/login');
+  if (!user) return redirectToLogin();
   if (!canViewCost(user)) redirect('/?denied=cost');
   const { id } = await params;
   if (!isUuid(id)) notFound();
@@ -23,8 +23,10 @@ export default async function PrintSettlement({ params }: { params: Promise<{ id
   const settings = await getSettings();
   return (
     <div className="min-h-screen bg-slate-100 py-6 print:bg-white print:py-0">
+      {/* 對帳單欄位多：這一頁固定 A4 橫向，所有金額欄都印得出來 */}
+      <style>{'@media print { @page { size: A4 landscape; margin: 8mm; } }'}</style>
       <div className="no-print mx-auto mb-4 flex max-w-[297mm] items-center justify-between px-2">
-        <span className="text-sm text-slate-600">建議以「橫向」列印；按「列印」後可選擇「另存為 PDF」</span>
+        <span className="text-sm text-slate-600">已設定 A4 橫向；按「列印」後可選擇「另存為 PDF」</span>
         <PrintButton />
       </div>
       <div className="mx-auto max-w-[297mm] bg-white p-[10mm] shadow print:max-w-none print:p-0 print:shadow-none">
@@ -40,7 +42,7 @@ export default async function PrintSettlement({ params }: { params: Promise<{ id
             <div>{s.status === 'locked' ? `已鎖定 ${fmtDateTime(s.locked_at)}` : '草稿（尚未鎖定）'}</div>
           </div>
         </div>
-        <SettlementTable d={d} links={false} />
+        <SettlementTable d={d} links={false} compact />
         {d.adjustments.length > 0 && (
           <div className="mt-4 text-xs">
             <div className="font-semibold">金額調整說明</div>

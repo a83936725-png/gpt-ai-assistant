@@ -39,7 +39,7 @@ export default async function ReviseQuotationPage({ params }: { params: Promise<
       {q.status === 'accepted' ? <Alert tone="red">已成交的報價不能修改。</Alert> : (
         <>
           <Alert tone="blue" className="mb-3">修改不會覆蓋舊版本：v1～v{q.current_version} 都會保留，可隨時查詢。</Alert>
-          <InquirySummary inq={data.inq} items={data.items} totals={data.totals} ch={data.ch} />
+          <InquirySummary inq={data.inq} items={data.items} totals={data.totals} ch={data.ch} linkInquiry={data.settings.features.inquiries} />
           <QuotationForm
             quotationId={id}
             quotationNo={q.quotation_no}
@@ -67,7 +67,7 @@ export default async function ReviseQuotationPage({ params }: { params: Promise<
               charge_qty: n(v.charge_qty), unit_price: n(v.unit_price),
               extra_charges: (v.extra_charges ?? []).map((x: any) => ({ name: x.name, amount: n(x.amount) })),
               discount: Number(v.discount) ? n(v.discount) : '', currency: v.currency, exchange_rate: n(v.exchange_rate), terms: s(v.terms),
-              customer_notes: s(v.customer_notes), internal_notes: s(v.internal_notes), selected_supplier_quote_id: selected, change_note: '',
+              customer_notes: s(v.customer_notes), internal_notes: cost ? s(v.internal_notes) : '', selected_supplier_quote_id: cost ? selected : '', change_note: '',
               origin: s(v.origin ?? data.inq.origin), destination: s(v.destination ?? data.inq.destination),
               style: normalizeStyle(v.style, data.settings.quotation.style),
               quote_kind: isKind(v.quote_kind) ? v.quote_kind : 'mini',

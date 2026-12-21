@@ -1,5 +1,5 @@
 import { notFound, redirect } from 'next/navigation';
-import { canViewCost, getUser } from '@/lib/auth';
+import { canViewCost, getUser, redirectToLogin } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { appName, getSettings, quoteBrand } from '@/lib/settings';
 import { normalizeStyle } from '@/lib/quote-style';
@@ -13,7 +13,7 @@ export const metadata = { title: '報價單列印' };
 
 export default async function PrintQuotation({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string>> }) {
   const user = await getUser();
-  if (!user) redirect('/login');
+  if (!user) return redirectToLogin();
   const { id } = await params;
   const sp = await searchParams;
   if (!isUuid(id)) notFound();

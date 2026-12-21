@@ -53,7 +53,7 @@ export async function unsettledBySupplier() {
 export async function unpaidSettledBySupplier() {
   return db.q<any>(
     `select supplier_id, supplier_name, currency, sum(unpaid) as unpaid, count(*)::int as n, min(due_date) as next_due
-       from (${SETTLEMENT_SELECT}) x where pay_status <> 'paid' group by supplier_id, supplier_name, currency`,
+       from (${SETTLEMENT_SELECT}) x where pay_status <> 'paid' and x.status = 'locked' group by supplier_id, supplier_name, currency`,
   );
 }
 

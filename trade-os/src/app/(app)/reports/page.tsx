@@ -30,8 +30,11 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const t = today();
   const available = REPORTS.filter((r) => cost || !r.cost);
   const rep = available.find((r) => r.key === sp.r) ?? available[0];
-  const from = isDate(sp.from) ? sp.from : `${t.slice(0, 4)}-01-01`;
-  const to = isDate(sp.to) ? sp.to : t;
+  let from = isDate(sp.from) ? sp.from : `${t.slice(0, 4)}-01-01`;
+  let to = isDate(sp.to) ? sp.to : t;
+  // 起訖日填反了就對調，不要默默顯示空白
+  const swapped = from > to;
+  if (swapped) [from, to] = [to, from];
   const res = await runReport(rep.key, from, to, t, cost);
   const qs = (p: Record<string, string>) => `?${new URLSearchParams({ r: rep.key, from, to, ...p })}`;
   const m = t.slice(0, 7);
@@ -68,6 +71,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
       </form>
       <Card>
         <CardHeader title={`${rep.label}（${from} ~ ${to}）`} sub={rep.hint} />
+        {swapped && <Alert tone="amber" className="mx-4 mt-3">開始日比結束日晚，已幫你對調成 {from} ～ {to}。</Alert>}
         {res.note && <Alert tone="blue" className="mx-4 mt-3">{res.note}</Alert>}
         <TableWrap className="p-2">
           <table className="tbl">

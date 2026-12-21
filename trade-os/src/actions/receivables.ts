@@ -139,6 +139,13 @@ export async function voidPayment(paymentId: string, reason: string | undefined)
       if (!p) throw new UserError('找不到這筆紀錄');
       if (p.voided_at) throw new UserError('這筆紀錄已經作廢');
       const user = p.direction === 'out' ? await actionUser({ cost: true }) : user0;
+      // 已結案的案件：款項都對清了才結案，作廢會讓「已結案」和帳不一致，要先重新開啟案件
+      const closed = p.direction === 'in'
+        ? await t.one<any>(`select o.order_no from receivables r join orders o on o.id = r.order_id join inquiries i on i.id = o.inquiry_id where r.id = $1 and i.status = 'closed'`, [p.receivable_id])
+        : await t.one<any>(
+          `select o.order_no from settlement_items si join payables ap on ap.id = si.payable_id join orders o on o.id = ap.order_id
+             join inquiries i on i.id = o.inquiry_id where si.settlement_id = $1 and i.status = 'closed' limit 1`, [p.settlement_id]);
+      if (closed) throw new UserError(`${closed.order_no} 已結案，不能作廢這筆${p.direction === 'in' ? '收款' : '付款'}；要更正請先請管理者到成交案件按「重新開啟」`);
       await t.q('update payments set voided_at = now(), voided_by = $2, void_reason = $3 where id = $1', [paymentId, user.id, why]);
       if (p.direction === 'in') {
         await audit(t, user, { action: 'void', entity: 'receivable', id: p.receivable_id, summary: `作廢收款 ${p.currency} ${p.amount}（${p.paid_date}）：${why}`, before: { payment_id: p.id } });

@@ -1,4 +1,5 @@
 import 'server-only';
+import { likeAny } from '../validate';
 import { db, type Db } from '../db';
 import { currentMonth, isMonth, monthEnd, monthStart } from '../dates';
 import { computeChargeable, D, type ChargeRule } from '../calc';
@@ -88,7 +89,7 @@ export async function quickSheet(opts: { month?: string; q?: string; showCost: b
   const where = ['i.deleted_at is null'];
   if (month) where.push(`i.inquiry_date between ${p(monthStart(month))} and ${p(monthEnd(month))}`);
   if (opts.q?.trim()) {
-    const k = p(`%${opts.q.trim()}%`);
+    const k = p(likeAny(opts.q));
     where.push(`(c.name ilike ${k} or i.product_name ilike ${k} or i.inquiry_no ilike ${k})`);
   }
   // 沒有成本權限時，金額一律不查（只回傳哪幾家有報價）

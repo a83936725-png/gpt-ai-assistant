@@ -266,8 +266,8 @@ try {
   await qf.getByLabel('范范 價格').fill('55');
   await qf.getByLabel('賣價', { exact: true }).fill('70');
   let qt = await qf.innerText();
-  ok(qt.includes('計費重量 267 kg') && qt.includes('貨重 266.8 kg') && qt.includes('進位'), '只填貨重 266.8 kg → 計費重量依海運規則 1 公斤進位成 267 kg（畫面寫清楚）');
-  ok(qt.includes('× 計費 267 kg ≈ NT$14,685') && qt.includes('× 計費 267 kg ≈ NT$18,690'), '運費＝每公斤 × 計費重量：范范 55 × 267 = NT$14,685、賣價 70 × 267 = NT$18,690');
+  ok(qt.includes('計費重量 266.8 kg') && qt.includes('＝貨重') && !qt.includes('進位'), '只填貨重 266.8 kg → 海運照實重計費：計費重量就是 266.8 kg（不進位）');
+  ok(qt.includes('× 計費 266.8 kg ≈ NT$14,674') && qt.includes('× 計費 266.8 kg ≈ NT$18,676'), '運費＝每公斤 × 貨重：范范 55 × 266.8 = NT$14,674、賣價 70 × 266.8 = NT$18,676');
   const PDF = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
   await qf.getByLabel('選明細表檔案').setInputFiles({ name: 'cargo-list.pdf', mimeType: 'application/pdf', buffer: PDF });
   ok(await qf.getByText('cargo-list.pdf').isVisible() && await qf.getByText('按「儲存」後會自動上傳這 1 個檔案').isVisible(), '選了明細表 PDF：先列出來，按儲存才上傳');
@@ -283,11 +283,13 @@ try {
   ok(await docLink.isVisible(), '表上這一列有「明細表」連結');
   const res = await page.request.get(new URL(await docLink.getAttribute('href'), BASE).toString());
   ok(res.status() === 200 && (res.headers()['content-type'] || '').includes('application/pdf'), '點「明細表」打得開 PDF');
-  // 給客戶的 LINE 文字：只是進位到 267 kg，不能寫成「依材積計」
+  // 給客戶的 LINE 文字：照實重，不會寫「依材積計」
   await btn(page, '複製給客戶 測試只填重量貿易 雜貨').click();
   const wlt = await page.getByRole('textbox', { name: '給客戶的報價文字' }).inputValue();
-  ok(wlt.includes('貨重 266.8 kg') && wlt.includes('計費重量 267 kg，合計約 NT$18,690') && !wlt.includes('依材積計') && !wlt.includes('尺寸'),
-    '給客戶的文字：貨重 266.8 kg、計費重量 267 kg 合計約 NT$18,690（進位不是材積，不會寫「依材積計」）');
+  ok(wlt.includes('貨重 266.8 kg') && wlt.includes('計費重量 266.8 kg，合計約 NT$18,676') && !wlt.includes('依材積計') && !wlt.includes('尺寸'),
+    '給客戶的文字：貨重 266.8 kg、計費重量 266.8 kg 合計約 NT$18,676（照實重，不會寫「依材積計」）');
+  ok(psql("select string_agg(transport_mode || ':' || weight_round_mode, ',' order by transport_mode) from charge_rules where deleted_at is null and transport_mode in ('海運', '海快')") === '海快:none,海運:none',
+    '海運、海快的計費規則都是「不進位」（照實重）');
   await page.keyboard.press('Escape');
   await page.getByRole('dialog').waitFor({ state: 'detached' });
   // 成交後：成交案件頁的「出貨文件與附件」看得到報價時傳的明細表；實際尺寸是選填

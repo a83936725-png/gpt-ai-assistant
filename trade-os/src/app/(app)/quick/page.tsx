@@ -68,7 +68,7 @@ export default async function QuickPage({ searchParams }: { searchParams: Promis
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <form action="/quick" className="flex gap-2">
           <input type="hidden" name="month" value={monthParam} />
-          <input name="q" autoComplete="off" spellCheck={false} aria-label="搜尋快速報價表" defaultValue={sp.q ?? ''} placeholder="找客戶、品名" className="h-9 w-full max-w-xs rounded-md border border-slate-300 bg-white px-2.5 text-sm" />
+          <input name="q" autoComplete="off" spellCheck={false} aria-label="搜尋快速報價表" defaultValue={sp.q ?? ''} placeholder="找客戶、品名" className="h-9 w-full max-w-xs rounded-md border border-slate-300 bg-white px-2.5 text-base sm:text-sm" />
           <button type="submit" className={btnClass('secondary', 'sm')}>搜尋</button>
         </form>
         <div className="ml-auto flex items-center gap-1 text-sm">

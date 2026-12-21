@@ -11,7 +11,7 @@ export default async function NewCustomerPage() {
   return (
     <>
       <PageHeader title="新增客戶" back={{ href: '/customers', label: '客戶管理' }} />
-      <CustomerForm transportModes={s.transport_modes} />
+      <CustomerForm transportModes={s.transport_modes} initial={{ payment_terms_days: String(s.billing.default_terms_days) }} />
     </>
   );
 }

@@ -126,7 +126,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
           </TableWrap>
         </Card>
         <Card>
-          <CardHeader title="歷史請款" />
+          <CardHeader title="歷史請款" actions={totals.some((t) => Number(t.outstanding) > 0) ? <LinkButton size="sm" variant="secondary" href={`/print/billing?customer=${id}`}>請款單（沒收清的）</LinkButton> : undefined} />
           <TableWrap>
             <table className="tbl">
               <thead><tr><th>請款編號</th><th>訂單</th><th className="num">應收</th><th className="num">未收</th><th>付款期限</th><th>狀態</th></tr></thead>

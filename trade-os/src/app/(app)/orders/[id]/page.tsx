@@ -59,7 +59,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   let next: ReactNode = null;
   if (!o.deleted_at && !locked) {
     if (!sh?.actual_ship_date) next = <>下一步：貨出了以後，在下面「出貨日期與進度」填<b>實際出貨日</b>並儲存，系統才會產生客戶應收{cost ? '和廠商應付' : ''}。</>;
-    else if (ar && ar.status === 'to_bill') next = <>下一步：寄請款單給客戶，然後到 {arLink} 按「標記已請款」。</>;
+    else if (ar && ar.status === 'to_bill') next = <>下一步：<Link className="link font-medium" href={`/print/billing?ids=${ar.id}`}>開請款單</Link>（列印、存 PDF 或複製文字傳 LINE）寄給客戶，寄出後按「標記已請款」。</>;
     else if (ar && ar.status !== 'paid') next = <>下一步：等客戶付款（{ar.status === 'overdue' ? <b className="text-red-700">已逾期</b> : `未收 ${fmtMoney(ar.outstanding, ar.currency)}`}），收到錢後到 {arLink} 按「記錄收款」。</>;
     else if (cost && ap && !ap.st_id) next = <>客戶已收清。下一步：到 <Link className="link font-medium" href={`/settlements?supplier=${o.supplier_id}`}>廠商結帳</Link> 把這筆放進本期結帳單。</>;
     else if (cost && ap && (ap.st_status !== 'locked' || D(ap.st_paid).lt(D(ap.st_total)))) next = <>客戶已收清。下一步：到結帳單 <Link className="link font-medium" href={`/settlements/${ap.st_id}`}>{ap.settlement_no}</Link> {ap.st_status !== 'locked' ? '對完帳按「鎖定」，再' : ''}記錄付款給廠商。</>;

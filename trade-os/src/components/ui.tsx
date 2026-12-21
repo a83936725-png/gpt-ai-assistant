@@ -34,7 +34,7 @@ export function LinkButton({ variant = 'primary', size = 'md', className, ...p }
   return <Link {...p} className={btnClass(variant, size, className)} />;
 }
 
-export const inputClass = 'h-9 w-full rounded-md border border-slate-300 bg-white px-2.5 text-sm shadow-sm placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:bg-slate-100 disabled:text-slate-500';
+export const inputClass = 'h-9 w-full rounded-md border border-slate-300 bg-white px-2.5 text-base shadow-sm sm:text-sm placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:bg-slate-100 disabled:text-slate-500';
 
 export function Input({ className, ...p }: ComponentProps<'input'>) {
   return <input {...p} className={cn(inputClass, className)} />;

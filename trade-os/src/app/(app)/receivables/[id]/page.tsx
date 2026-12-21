@@ -8,7 +8,8 @@ import { fmtDateTime, fmtMoney, fmtNum } from '@/lib/format';
 import { AR_SELECT } from '@/lib/domain/accounting';
 import { isUuid } from '@/lib/validate';
 import { D } from '@/lib/calc';
-import { Alert, Card, CardHeader, DL, Empty, PageHeader, StatusBadge, TableWrap } from '@/components/ui';
+import { Alert, Card, CardHeader, DL, Empty, LinkButton, PageHeader, StatusBadge, TableWrap } from '@/components/ui';
+import { FileText } from 'lucide-react';
 import { AttachmentsCard } from '@/components/attachments';
 import { AuditTrail } from '@/components/audit-trail';
 import { AdjustArButton, ArInfoButton, BillButton, ReceiptButton, UnbillButton, VoidPaymentButton } from '@/components/payment-client';
@@ -36,6 +37,7 @@ export default async function ReceivablePage({ params }: { params: Promise<{ id:
         back={{ href: '/receivables', label: '客戶請款' }}
         actions={(
           <>
+            {r.status !== 'paid' && <LinkButton variant={r.billed_date ? 'secondary' : 'teal'} href={`/print/billing?ids=${id}`}><FileText size={15} />請款單（列印／LINE）</LinkButton>}
             {r.status !== 'paid' && <BillButton id={id} termsDays={Number(cust.payment_terms_days || 0)} billed={!!r.billed_date} billedDate={r.billed_date} dueDate={r.due_date} />}
             {r.billed_date && D(r.received).isZero() && <UnbillButton id={id} />}
             {D(r.outstanding).gt(0) && <ReceiptButton id={id} outstanding={outstanding} currency={r.currency} />}
@@ -44,7 +46,7 @@ export default async function ReceivablePage({ params }: { params: Promise<{ id:
           </>
         )}
       />
-      {!r.billed_date && <Alert className="mb-3">尚未請款。系統不會自動標記已請款：寄出請款單後，請按右上角「標記已請款」。</Alert>}
+      {!r.billed_date && <Alert className="mb-3">尚未請款。先按「請款單」列印、存成 PDF 或複製文字傳 LINE 給客戶；寄出後再按「標記已請款」（系統不會自動標記）。</Alert>}
       {r.status === 'overdue' && <Alert tone="red" className="mb-3">已超過付款期限 {r.due_date}，尚未收 {fmtMoney(r.outstanding, r.currency)}。</Alert>}
       <div className="mb-4 grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">

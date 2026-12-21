@@ -65,8 +65,8 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             <Link key={l} href={qs({ from: f, to: e })} className={cn('h-9 rounded-md border px-3 text-sm leading-9', from === f && to === e ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 bg-white hover:bg-blue-50')}>{l}</Link>
           ))}
         </div>
-        <label className="text-xs text-slate-600">從<input type="date" name="from" defaultValue={from} className="ml-1 h-9 rounded-md border border-slate-300 px-2 text-sm" /></label>
-        <label className="text-xs text-slate-600">到<input type="date" name="to" defaultValue={to} className="ml-1 h-9 rounded-md border border-slate-300 px-2 text-sm" /></label>
+        <label className="text-xs text-slate-600">從<input type="date" name="from" defaultValue={from} className="ml-1 h-9 rounded-md border border-slate-300 px-2 text-base sm:text-sm" /></label>
+        <label className="text-xs text-slate-600">到<input type="date" name="to" defaultValue={to} className="ml-1 h-9 rounded-md border border-slate-300 px-2 text-base sm:text-sm" /></label>
         <button type="submit" className={btnClass('secondary')}>套用</button>
       </form>
       <Card>

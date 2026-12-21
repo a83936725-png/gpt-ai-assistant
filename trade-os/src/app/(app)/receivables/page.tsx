@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Download } from 'lucide-react';
+import { Download, FileText } from 'lucide-react';
 import { requireUser } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { today } from '@/lib/dates';
@@ -18,19 +18,25 @@ export default async function ReceivablesPage({ searchParams }: { searchParams: 
   const page = Math.max(1, Number(sp.page) || 1);
   const t = today();
   const [{ rows, total, totals }, customers] = await Promise.all([
-    listReceivables(sp, t, 100, (page - 1) * 100),
+    // 預設只看「未收清」（已收款的要按「已收款」或「全部」才出現）
+    listReceivables({ ...sp, status: sp.status === 'all' ? undefined : (sp.status || 'unpaid') }, t, 100, (page - 1) * 100),
     db.q<any>('select id, name from customers where deleted_at is null order by name'),
   ]);
-  const qs = new URLSearchParams(Object.entries(sp).filter(([k, v]) => v && k !== 'page') as [string, string][]).toString();
+  const qs = new URLSearchParams(Object.entries({ ...sp, status: sp.status || 'unpaid' }).filter(([k, v]) => v && k !== 'page') as [string, string][]).toString();
   return (
     <>
       <PageHeader
         title="客戶請款"
         sub="案件出貨後自動產生「待請款」。寄出請款單後按「標記已請款」，收到款項後按「記錄收款」（可部分收款）。不同幣別分開加總。"
-        actions={<a className={btnClass('secondary')} href={`/api/export/receivables?${qs}`}><Download size={15} />匯出 Excel</a>}
+        actions={(
+          <>
+            {sp.customer && <Link className={btnClass('teal')} href={`/print/billing?customer=${encodeURIComponent(sp.customer)}`}><FileText size={15} />這位客戶的請款單</Link>}
+            <a className={btnClass('secondary')} href={`/api/export/receivables?${qs}`}><Download size={15} />匯出 Excel</a>
+          </>
+        )}
       />
-      <QuickTabs param="status" value={sp.status} params={sp} label="狀態" options={[
-        ['unpaid', '未收清'], ['to_bill', '待請款'], ['billed_unpaid', '已請款未收'], ['partial', '部分收款'], ['overdue', '逾期未收款'], ['paid', '已收款'],
+      <QuickTabs param="status" value={sp.status === 'unpaid' ? undefined : sp.status} params={sp} label="狀態" allLabel="未收清" options={[
+        ['to_bill', '待請款'], ['billed_unpaid', '已請款未收'], ['partial', '部分收款'], ['overdue', '逾期未收款'], ['paid', '已收款'], ['all', '全部'],
       ]} />
       <QuickTabs param="due" value={sp.due} params={sp} label="提醒" options={[['bill_due', '到了該請款日'], ['soon', '7 天內到期']]} />
       <FilterBar>
@@ -60,7 +66,7 @@ export default async function ReceivablesPage({ searchParams }: { searchParams: 
             <tbody>{rows.map((r) => (
               <tr key={r.id}>
                 <td className="whitespace-nowrap"><Link className="link font-medium" href={`/receivables/${r.id}`}>{r.receivable_no}</Link></td>
-                <td>{r.customer_name}</td>
+                <td><Link className="link" href={`/receivables?customer=${r.customer_id}`} title="只看這位客戶（可以把沒收清的合併成一張請款單）">{r.customer_name}</Link></td>
                 <td><Link className="link" href={`/orders/${r.order_id}`}>{r.order_no}</Link><div className="max-w-48 truncate text-xs text-slate-500">{r.product_name}</div></td>
                 <td className="whitespace-nowrap">{r.actual_ship_date}</td>
                 <td className={!r.billed_date && r.planned_bill_date && r.planned_bill_date <= t ? 'whitespace-nowrap font-medium text-orange-700' : 'whitespace-nowrap'}>{r.planned_bill_date ?? '—'}</td>

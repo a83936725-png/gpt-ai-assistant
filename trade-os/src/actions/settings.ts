@@ -64,6 +64,13 @@ export async function saveDefaultRates(input: unknown) {
   }, { message: '已儲存' });
 }
 
+export async function saveBillingDefaults(input: unknown) {
+  return act(async () => {
+    const d = parse(z.object({ default_terms_days: int('新客戶付款天數', { min: 0, max: 365, required: true }) }), input);
+    await saveKey('billing', { default_terms_days: d.default_terms_days! }, `修改新客戶預設付款天數：${d.default_terms_days} 天`);
+  }, { message: '已儲存' });
+}
+
 export async function saveMarginAlert(input: unknown) {
   return act(async () => {
     const d = parse(z.object({ enabled: z.boolean(), min_per_kg: decimal('每公斤至少多', { min: 0 }), min_percent: decimal('毛利率至少', { min: 0 }) }), input);

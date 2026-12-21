@@ -24,6 +24,8 @@ export interface Settings {
   margin_alert: { enabled: boolean; min_per_kg: string | null; min_percent: string | null };
   /** 散貨、整櫃報價的預設費率表（報價單畫面切換類型時帶入，可以在報價單上直接改） */
   quote_kinds: Record<'lcl' | 'fcl', KindTemplate>;
+  /** 客戶請款：新客戶預設的付款天數（請款後幾天內付款）；每位客戶都可以再改 */
+  billing: { default_terms_days: number };
 }
 
 export const DEFAULTS: Settings = {
@@ -38,6 +40,7 @@ export const DEFAULTS: Settings = {
   features: DEFAULT_FEATURES,
   margin_alert: { enabled: true, min_per_kg: '10', min_percent: '15' },
   quote_kinds: DEFAULT_KIND_TEMPLATES,
+  billing: { default_terms_days: 0 },
 };
 
 export async function getSettings(t: Db = db): Promise<Settings> {

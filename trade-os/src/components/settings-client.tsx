@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from 'react';
 import {
-  resetUserPassword, runRemindersNow, saveCompany, saveDefaultRates, saveMarginAlert, saveNotifyEmails, saveNumbering, saveQuotationDefaults, saveReminderRule,
+  resetUserPassword, runRemindersNow, saveBillingDefaults, saveCompany, saveDefaultRates, saveMarginAlert, saveNotifyEmails, saveNumbering, saveQuotationDefaults, saveReminderRule,
   saveSecurity, saveSettlementConfig, saveTransportModes, saveUser, sendTestEmail, signOutUserEverywhere, unlockUser,
   saveMailAccount, deleteMailAccount, saveDefaultQuoteStyle, saveFeatures,
 } from '@/actions/settings';
@@ -52,6 +52,17 @@ export function TransportModesForm({ modes }: { modes: string[] }) {
   );
 }
 
+export function BillingDefaultsForm({ days }: { days: number }) {
+  const [f, setF] = useState({ default_terms_days: String(days) });
+  return (
+    <MiniForm onSubmit={() => saveBillingDefaults(f)}>
+      <Field label="新客戶預設付款天數" hint="快速報價表、詢價自動新增的客戶，和「新增客戶」畫面一開始帶入的天數；付款期限＝請款日＋天數。已經有的客戶不會改，每位客戶可以各自修改">
+        <NumberQuick ariaLabel="新客戶預設付款天數" value={f.default_terms_days} onChange={(v) => setF({ default_terms_days: v })} quick={[0, 7, 15, 30, 45, 60]} suffix="天" />
+      </Field>
+    </MiniForm>
+  );
+}
+
 export function RatesForm({ CNY, USD }: { CNY: string; USD: string }) {
   const [f, setF] = useState({ CNY, USD });
   return (
@@ -90,7 +101,7 @@ export function QuotationDefaultsForm({ days, terms, companyLine, bankInfo }: { 
       <Field label="報價單抬頭下方的公司資訊" hint="一行一項：英文公司名、地址、電話／傳真、Email、統一編號；會印在報價單公司名稱下面（空白＝不顯示）">
         <Textarea rows={4} maxLength={500} value={f.company_line} onChange={(e) => setF({ ...f, company_line: e.target.value })} placeholder={'Example Logistics Co., Ltd.\n台中市○○區○○路 1 號\nTel: (04)0000-0000  Fax: (04)0000-0001\nE-mail: service@example.com'} />
       </Field>
-      <Field label="匯款資訊" hint="報價單樣式勾選「匯款資訊」時才會印出來">
+      <Field label="匯款資訊" hint="報價單樣式勾選「匯款資訊」時才會印；客戶請款單和請款的 LINE 文字都會帶出來">
         <Textarea rows={3} maxLength={1000} value={f.bank_info} onChange={(e) => setF({ ...f, bank_info: e.target.value })} placeholder={'銀行：○○銀行 ○○分行（代碼 000）\n帳號：0000-0000-0000\n戶名：○○○'} />
       </Field>
     </MiniForm>

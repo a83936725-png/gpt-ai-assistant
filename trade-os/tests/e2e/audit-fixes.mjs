@@ -29,6 +29,7 @@ const psql = (sql) => execFileSync('psql', [DB, '-Atc', sql], { encoding: 'utf8'
 const browser = await chromium.launch();
 const newCtx = () => browser.newContext({ locale: 'zh-TW', timezoneId: 'Asia/Taipei', viewport: { width: 1280, height: 900 } });
 const ctx = await newCtx();
+await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(BASE).origin });
 const page = await ctx.newPage();
 const errors = [];
 const wire = (p) => {
@@ -107,8 +108,8 @@ try {
   await page.getByLabel('實際出貨日期').fill(today());
   await fill(page, '實際運費', FREIGHT);
   await btn(page, '儲存出貨資料').click();
-  await page.getByText('下一步：寄請款單給客戶', { exact: false }).waitFor();
-  ok(true, '出貨後：「下一步」變成寄請款單、到請款單按「標記已請款」（不是先結案）');
+  await page.getByText('下一步：開請款單', { exact: false }).waitFor();
+  ok(true, '出貨後：「下一步」變成開請款單寄給客戶（不是先結案）');
   await shot(page, 'order-next-step');
   ok((await mainText()).includes('實際運費'), '管理者（能看成本）的修改紀錄有實際運費');
 
@@ -127,7 +128,7 @@ try {
   ok(staffMain.includes('更新出貨資料') && !staffMain.includes('實際運費') && !staffMain.includes('16,888') && !staffMain.includes(FREIGHT),
     '業務乙的修改紀錄：看得到「更新出貨資料」，看不到實際運費 16,888');
   ok(!(await p2.content()).includes(FREIGHT), '連網頁原始資料裡都沒有運費數字（不是只藏起來）');
-  ok(staffMain.includes('下一步：寄請款單給客戶'), '業務乙也看得到「下一步」');
+  ok(staffMain.includes('下一步：開請款單'), '業務乙也看得到「下一步」');
   await shot(p2, 'staff-no-cost-audit');
 
   console.log('4. 改報價：內部備註只給能看成本的人');
@@ -168,6 +169,84 @@ try {
   ok((await mainText()).includes('已幫你對調成 2026-01-01 ～ 2026-12-31'), '報表起訖日填反：自動對調並說明');
   const r404 = await page.goto(`${BASE}/no-such-page`);
   ok(r404.status() === 404 && (await page.locator('body').innerText()).includes('找不到這一頁'), '打錯網址：中文 404，有回首頁按鈕');
+
+  console.log('7. 客戶請款單（列印／PDF、傳 LINE、合併、一起標記已請款）');
+  await page.goto(`${BASE}/settings/general`);
+  const bankBox = field(page, '匯款資訊').locator('textarea');
+  await bankBox.fill('銀行：示範銀行（測試）\n帳號：000-111-222');
+  await bankBox.locator('xpath=ancestor::form[1]').getByRole('button', { name: '儲存' }).click();
+  await page.getByText('已儲存', { exact: false }).first().waitFor();
+  // 同一位客戶再成交、出貨一筆（電子零件，只有小小報價）
+  await page.goto(`${BASE}/quick`);
+  await page.getByRole('button', { name: /^客戶答應了 .*電子零件$/ }).first().click();
+  const deal2 = page.getByRole('dialog');
+  await deal2.getByRole('radiogroup', { name: '合作廠商' }).getByRole('radio', { name: '小小' }).click();
+  await btn(deal2, '確認成交').click();
+  await deal2.getByText('✓ 已成交，成交案件').waitFor();
+  await deal2.getByRole('link', { name: '看成交案件（出貨、請款）' }).click();
+  await page.waitForURL(/\/orders\/[0-9a-f-]{36}/);
+  await page.getByLabel('實際出貨日期').fill(today());
+  await btn(page, '儲存出貨資料').click();
+  await page.getByText('下一步：開請款單', { exact: false }).waitFor();
+  // 單筆：從成交案件的「下一步」直接開請款單
+  await page.getByRole('link', { name: '開請款單' }).click();
+  await page.waitForURL(/\/print\/billing\?ids=/);
+  const docEl = page.getByTestId('billing-doc');
+  await docEl.waitFor();
+  let docText = await docEl.innerText();
+  ok(docText.includes('請款單') && docText.includes('（示範）大成五金') && docText.includes('電子零件') && docText.includes('示範銀行（測試）'),
+    '單筆請款單：客戶、品名、匯款資訊');
+  ok(docText.includes('計費 120 KG × 120') && docText.includes('TWD 14,400'), '計費說明：計費 120 KG × 120 = TWD 14,400');
+  ok(!/范范|小小|成本|毛利/.test(await page.locator('body').innerText()), '客戶看的請款單：沒有廠商、成本、毛利');
+  await page.getByRole('link', { name: /合併成一張（共 2 筆）/ }).click();
+  await page.waitForURL(/customer=/);
+  docText = await docEl.innerText();
+  ok(docText.includes('五金零件') && docText.includes('電子零件') && docText.includes('等 2 筆'), '同一位客戶還沒收清的：一鍵合併成一張（2 筆）');
+  const tot = await page.getByTestId('billing-totals').innerText();
+  const arSum = psql("select to_char(sum(amount), 'FM999,999,990') from receivables where deleted_at is null");
+  ok(tot.includes('本次請款') && tot.includes(`TWD ${arSum}`), `合計本次請款 TWD ${arSum}`);
+  await shot(page, 'billing-statement');
+  await btn(page, '複製請款文字（LINE）').click();
+  await page.getByText('已複製').waitFor();
+  const lineText = await page.evaluate(() => navigator.clipboard.readText());
+  ok(lineText.includes('（示範）大成五金 您好') && lineText.includes('共 2 筆') && lineText.includes(`TWD ${arSum}`) && lineText.includes('匯款資訊') && !/范范|小小|成本|毛利/.test(lineText),
+    '複製請款文字（LINE）：明細、金額、匯款資訊，沒有廠商和成本');
+  await page.getByRole('link', { name: /^不要放 / }).first().click();
+  await page.waitForURL(/ids=/);
+  const oneLeft = await page.getByTestId('billing-doc').innerText();
+  ok(new URL(page.url()).searchParams.get('ids').split(',').length === 1 && !oneLeft.includes('等 2 筆') && oneLeft.includes('電子零件') !== oneLeft.includes('五金零件'),
+    '按 ✕ 可以把某一筆拿掉（剩 1 筆）');
+  await page.goBack();
+  await page.waitForURL(/customer=/);
+  ok(psql('select count(*) from receivables where billed_date is not null') === '0', '開請款單、複製文字都不會自動標記已請款');
+  await btn(page, '寄出了：2 筆標記已請款').click();
+  await page.getByText('已標記 2 筆已請款').waitFor();
+  ok(psql(`select count(*) from receivables where billed_date = '${today()}' and due_date is not null`) === '2', '自己按「寄出了」才標記：2 筆請款日今天、付款期限依客戶設定');
+  await page.goto(`${BASE}/receivables`);
+  await page.locator('table').getByRole('link', { name: '（示範）大成五金' }).first().click();
+  await page.waitForURL(/\/receivables\?customer=/);
+  ok(await page.getByRole('link', { name: '這位客戶的請款單' }).isVisible(), '客戶請款列表：點客戶名稱 → 「這位客戶的請款單」');
+  await page.goto(`${BASE}/receivables`);
+  ok(await page.getByRole('link', { name: '未收清', exact: true }).getAttribute('aria-current') === 'true' && await page.locator('a[href="?status=all"]', { hasText: '全部' }).isVisible(),
+    '客戶請款列表預設只看「未收清」，要看全部按「全部」');
+  // 新客戶預設付款天數
+  await page.goto(`${BASE}/settings/general`);
+  const termsBox = page.getByLabel('新客戶預設付款天數', { exact: true });
+  await termsBox.fill('30');
+  await termsBox.locator('xpath=ancestor::form[1]').getByRole('button', { name: '儲存' }).click();
+  await termsBox.locator('xpath=ancestor::form[1]').getByText('已儲存').waitFor();
+  await page.goto(`${BASE}/customers/new`);
+  ok(await page.getByLabel('付款期限', { exact: true }).inputValue() === '30', '系統設定「新客戶預設付款天數」30 天 → 新增客戶一開始就是 30 天');
+  const phone = await browser.newContext({ locale: 'zh-TW', timezoneId: 'Asia/Taipei', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await phone.addCookies(await ctx.cookies());
+  const pp = await phone.newPage();
+  wire(pp);
+  await pp.goto(`${BASE}/print/billing?customer=${psql("select id from customers where name like '%大成五金%' limit 1")}`);
+  await pp.getByTestId('billing-doc').waitFor();
+  ok(await pp.getByRole('button', { name: '複製請款文字（LINE）' }).isVisible()
+    && await pp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), '手機開請款單：按鈕看得到，整頁不用左右滑');
+  await pp.screenshot({ path: path.join(OUT, `${String(++n).padStart(2, '0')}-billing-phone.png`) });
+  await phone.close();
 
   ok(errors.length === 0, `沒有伺服器錯誤${errors.length ? `：${errors.join('；')}` : ''}`);
   console.log('\n全部通過');

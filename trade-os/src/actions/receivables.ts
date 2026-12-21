@@ -8,7 +8,7 @@ import { D } from '@/lib/calc';
 import { addDays } from '@/lib/dates';
 import { UserError } from '@/lib/errors';
 import { recalcSettlement } from '@/lib/domain/accounting';
-import { parse, z, reqText, optText, reqDecimal, optDate, reqDate } from '@/lib/validate';
+import { parse, z, reqText, optText, reqDecimal, optDate, reqDate, isUuid } from '@/lib/validate';
 
 async function loadAr(t: Parameters<Parameters<typeof tx>[0]>[0], id: string) {
   const r = await t.one<any>(
@@ -43,6 +43,32 @@ export async function markBilled(id: string, input: unknown) {
         action: 'bill', entity: 'receivable', id, summary: `${r.receivable_no} ${r.billed_date ? '修改請款資料' : '標記已請款'}：請款日 ${d.billed_date}、付款期限 ${due}`,
         before: { billed_date: r.billed_date, due_date: r.due_date }, after: { billed_date: d.billed_date, due_date: due },
       });
+    });
+  });
+}
+
+/** 請款單上的幾筆一起「標記已請款」（使用者按了才做；已經請款過的不動）。付款期限＝請款日 + 客戶付款天數 */
+export async function markBilledMany(ids: string[], billedDate: string) {
+  return act(async () => {
+    const user = await actionUser();
+    const d = parse(z.object({ billed_date: reqDate('請款日期') }), { billed_date: billedDate });
+    const list = [...new Set((Array.isArray(ids) ? ids : []).filter(isUuid))].slice(0, 100);
+    if (!list.length) throw new UserError('沒有要標記的帳款');
+    return tx(async (t) => {
+      let n = 0;
+      for (const id of list) {
+        const r = await loadAr(t, id);
+        if (r.billed_date) continue;
+        const due = addDays(d.billed_date, Number(r.payment_terms_days || 0));
+        await t.q('update receivables set billed_date = $2, due_date = $3, updated_at = now(), updated_by = $4 where id = $1', [id, d.billed_date, due, user.id]);
+        await audit(t, user, {
+          action: 'bill', entity: 'receivable', id, summary: `${r.receivable_no} 標記已請款（請款單）：請款日 ${d.billed_date}、付款期限 ${due}`,
+          before: { billed_date: null, due_date: r.due_date }, after: { billed_date: d.billed_date, due_date: due },
+        });
+        n += 1;
+      }
+      if (!n) throw new UserError('這幾筆都已經標記過請款了');
+      return { n };
     });
   });
 }

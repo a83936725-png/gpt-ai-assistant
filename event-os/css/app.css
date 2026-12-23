@@ -776,3 +776,33 @@ fieldset.vr-one legend { padding: 0 6px; }
   button.small, .btn.small, .chipbtn, .slot { min-height: 38px; }
   .slot { min-width: 64px; justify-content: center; }
 }
+/* 手機（窄螢幕）：可以編輯的表格一列變一張卡片，不用左右滑；欄位名稱由 UI.cardLabels 從表頭抄到 data-l */
+@media (max-width: 640px) {
+  .table-wrap:has(> .tbl.edit) { overflow: visible; margin: 0; padding: 0; }
+  .tbl.edit, .tbl.edit tbody, .tbl.edit tfoot { display: block; width: 100%; }
+  .tbl.edit thead { display: none; }
+  .tbl.edit tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; padding: 12px; margin: 0 0 10px; border: 1px solid var(--line); border-radius: var(--r); background: var(--card); }
+  .tbl.edit tbody td { display: block; padding: 0; border: 0; width: auto; min-width: 0 !important; text-align: left; }
+  .tbl.edit td[data-l]:not([data-l=""])::before { content: attr(data-l); display: block; margin-bottom: 3px; font-size: 11px; color: var(--muted); letter-spacing: .1em; font-weight: 400; }
+  .tbl.edit tbody td:first-child { grid-column: 1 / -1; }
+  /* 動作鈕（↑ ↓ ✕）放右下角：前一格在左邊就同一行，不另外佔一行 */
+  .tbl.edit tbody td[data-l=""]:last-child { grid-column: 2; justify-self: end; align-self: end; display: flex; gap: 6px; }
+  .tbl.edit tbody td:empty { display: none; }
+  .tbl.edit .field, .tbl.edit input:not([type=checkbox]):not([type=radio]), .tbl.edit select { width: 100%; min-width: 0 !important; }
+  .tbl.edit td.c .check { justify-content: flex-start; }
+  .tbl.edit td.c .field { align-items: flex-start; }
+  .tbl.edit tr.packed { border-left: 3px solid var(--matsu); }
+  .tbl.edit tr.packed td:first-child { box-shadow: none; }
+  .tbl.edit tr.sub { background: var(--tint); }
+  .tbl.edit tr.sub td { background: transparent; }
+  /* 合計列（小計、折扣、營收、總成本）：一行，靠右 */
+  .tbl.edit tfoot tr { display: flex; align-items: center; justify-content: flex-end; gap: 12px; padding: 8px 2px; }
+  .tbl.edit tfoot tr + tr { border-top: 1px solid var(--line); }
+  .tbl.edit tfoot td { display: block; padding: 0; border: 0; }
+  .tbl.edit tfoot td:empty { display: none; }
+  .tbl.edit tfoot td.n { width: 120px; }
+  /* 流程表：時間、負責同一行，內容、備註各一整行 */
+  .tbl.edit.rundown tbody td:nth-child(1) { grid-column: 1; grid-row: 1; }
+  .tbl.edit.rundown tbody td:nth-child(3) { grid-column: 2; grid-row: 1; }
+  .tbl.edit.rundown tbody td:nth-child(2), .tbl.edit.rundown tbody td:nth-child(4) { grid-column: 1 / -1; }
+}

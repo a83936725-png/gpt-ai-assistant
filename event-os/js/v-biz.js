@@ -191,7 +191,7 @@
       <div class="actions"><a class="btn" href="#/perms">權限分配</a></div></div>
       <section class="card"><h3>公司資料</h3><div class="grid2">${UI.ff(s, 'company', '公司名稱', { ro })}${UI.ff(s, 'taxId', '統一編號', { ro })}${UI.ff(s, 'phone', '電話', { ro })}${UI.ff(s, 'address', '地址', { ro })}
         <div class="full">${UI.ff(s, 'reviewUrl', 'Google 評論連結（客人填完滿意度問卷會看到「到 Google 寫評論」）', { ro, ph: 'https://g.page/r/…/review' })}</div></div></section>
-      ${money ? `<section class="card"><h3>每月固定成本 <small class="muted">（月報的淨利、損益兩平用這個算）</small></h3><div class="table-wrap"><table class="tbl edit"><tbody>
+      ${money ? `<section class="card"><h3>每月固定成本 <small class="muted">（月報的淨利、損益兩平用這個算）</small></h3><div class="table-wrap"><table class="tbl edit"><thead><tr><th>項目</th><th>每月金額</th><th></th></tr></thead><tbody>
         ${fixed.map((x, i) => `<tr><td>${UI.field({ f: `fin.fixed.${i}.name`, v: x.name, ro, label: '' })}</td><td class="n">${UI.field({
     f: `fin.fixed.${i}.amount`, v: x.amount, t: 'number', ro, rr: 1, label: '',
   })}</td><td>${ro ? '' : `<button class="icon" data-act="del" data-path="fin.fixed" data-i="${i}">✕</button>`}</td></tr>`).join('')}</tbody>

@@ -8,6 +8,7 @@
   const LS_DB = 'eos:db:v1';
   const LS_TOKEN = 'eos:token';
   const LS_PREVIEW = 'eos:preview';
+  const LS_LAST = 'eos:last';
   const COLS = ['clients', 'events', 'vendors', 'supplies', 'purchases', 'templates', 'staff', 'schedule'];
 
   const S = {
@@ -333,11 +334,14 @@
     if (S.ready) buildLocalView();
   };
   S.loggedIn = () => !!(S.me && S.db);
+  S.lastLogin = () => { try { return localStorage.getItem(LS_LAST) || ''; } catch (e) { return ''; } };
   S.refresh = async () => {
     if (S.mode === 'local') { buildLocalView(); emit(); return; }
     try {
       const r = await api('data');
       S.db = r.data; S.me = r.me; S.perms = EOS.normPerms(r.perms);
+      // 記住這台裝置上次是誰登入：下次登入頁直接選好（還是要輸入 PIN）
+      try { localStorage.setItem(LS_LAST, r.me.id); } catch (e) { /* 無痕模式存不了就算了 */ }
       emit();
     } catch (e) {
       if (e.status === 401) { S.me = null; S.db = null; emit(); }
@@ -387,6 +391,16 @@
   S.backup = async () => {
     if (S.mode === 'local') return JSON.parse(JSON.stringify(local));
     return (await api('backup')).data;
+  };
+  // 自動備份（雲端才有）：清單、現在備份一次、拿某一份的內容
+  S.backups = async () => (await api('backups')).backups;
+  S.backupNow = async () => (await api('backups', { method: 'POST', body: {} })).backup;
+  S.backupGet = async (id) => (await api(`backups/${encodeURIComponent(id)}`)).data;
+  // 加到主畫面的圖示（負責人的瀏覽器畫好傳上去）
+  S.saveIcon = async (key, png) => {
+    const r = await api('icon', { method: 'POST', body: { key, png } });
+    if (S.config) S.config.icon = r.icon;
+    return r.icon;
   };
   S.restore = async (data) => {
     if (!data || !data.settings || !Array.isArray(data.events)) throw new Error('這不是這個系統的備份檔');

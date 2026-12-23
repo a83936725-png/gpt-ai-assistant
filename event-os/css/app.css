@@ -770,3 +770,9 @@ fieldset.vr-one legend { padding: 0 6px; }
   .tbl.edit input[type=text], .tbl.edit input[type=tel], .tbl.edit input[type=email] { min-width: 8em; }
   .tbl.edit td:first-child { min-width: 8em; }
 }
+/* 手機、平板（手指點）：小按鈕放大到好按的大小，電腦版不變 */
+@media (pointer: coarse) {
+  .icon { min-width: 40px; min-height: 40px; }
+  button.small, .btn.small, .chipbtn, .slot { min-height: 38px; }
+  .slot { min-width: 64px; justify-content: center; }
+}

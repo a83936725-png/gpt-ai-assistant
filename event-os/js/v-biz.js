@@ -212,6 +212,7 @@
         <div class="row-actions"><button class="primary" data-act="exportAll">下載全部資料表（ZIP）</button>
         ${S.me.role === 'owner' ? '<button data-act="backup">下載完整備份（JSON）</button><label class="btn ghost">從備份還原<input type="file" id="restoreIn" accept="application/json,.json" hidden></label>' : ''}</div>
         <p class="muted small">單張表：<button class="link" data-act="evCsv">活動</button>${S.can('clients') ? '・<button class="link" data-act="clientCsv">客戶</button>' : ''}${S.can('vendors') ? '・<button class="link" data-act="vendorCsv">廠商</button>' : ''}</p></section>
+      ${backupCard()}
       ${S.me.role === 'owner' || S.mode === 'local' ? `<section class="card"><h3>資料管理</h3>
         ${S.me.role === 'owner' ? `<h4>示範資料</h4><p class="muted">示範的活動、客戶、廠商、員工都有標記，可以一鍵清掉，不會動到你自己輸入的資料。</p><div class="row-actions">
           ${S.hasDemo() ? '<button class="danger ghost" data-act="demoClear">清除示範資料</button>' : '<button class="ghost" data-act="demoLoad">載入示範資料</button>'}</div>` : ''}
@@ -219,6 +220,58 @@
           <div class="row-actions"><button class="danger ghost" data-act="wipeLocal">清除這台裝置上的資料</button></div>` : ''}</section>` : ''}
       <section class="card"><h3>關於</h3><p class="muted small">活動企劃營運系統：活動、客戶、外部資源庫、物資庫存、流程表、跟期、行事曆、月報、照片牆、員工與權限。<a href="guide/" target="_blank" rel="noopener">營運總彙整</a></p></section>`;
   };
+  /* ---------- 自動備份（雲端、負責人）：每天自動存一份，留 30 天；可以下載或還原到那一份 ---------- */
+  const BK_KIND = {
+    auto: '每天自動', manual: '手動', 'before-restore': '還原前自動存', 'before-demo': '清除示範資料前自動存',
+  };
+  let bkCache = null; // 先顯示上次拿到的清單，背景再拿最新的
+  const bkWhen = (t) => {
+    const d = new Date(t + 8 * 3600 * 1000).toISOString();
+    return `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}（${EOS.WEEK[new Date(`${d.slice(0, 10)}T00:00:00Z`).getUTCDay()]}）${d.slice(11, 16)}`;
+  };
+  function bkRows(list) {
+    if (!list) return '<p class="muted small">載入中…</p>';
+    if (!list.length) return '<p class="muted small">還沒有備份。按「現在備份一次」先存一份。</p>';
+    return `<div class="table-wrap"><table class="tbl bk"><thead><tr><th>時間</th><th>怎麼來的</th><th>內容</th><th></th></tr></thead><tbody>${list.map((x) => {
+      const c = x.counts || {};
+      return `<tr><td class="nowrap">${esc(bkWhen(x.at))}</td><td>${esc(BK_KIND[x.kind] || x.kind)}</td>
+        <td class="small muted">活動 ${EOS.num(c.events)}・客戶 ${EOS.num(c.clients)}・廠商 ${EOS.num(c.vendors)}・員工 ${EOS.num(c.staff)}</td>
+        <td class="nowrap acts"><button type="button" class="ghost small" data-act="bkGet" data-id="${esc(x.id)}">下載</button><button type="button" class="ghost small" data-act="bkRestore" data-id="${esc(x.id)}">還原到這一份</button></td></tr>`;
+    }).join('')}</tbody></table></div>`;
+  }
+  async function loadBackups() {
+    try { bkCache = await S.backups(); } catch (e) { bkCache = bkCache || []; return; }
+    const box = document.querySelector('#bkCard .bk-list');
+    if (box) box.innerHTML = bkRows(bkCache);
+  }
+  function backupCard() {
+    if (S.mode !== 'cloud' || S.me.role !== 'owner') return '';
+    UI.after = loadBackups;
+    return `<section class="card" id="bkCard"><h3>自動備份 <small class="muted">（每天第一次有人打開系統時自動存一份，保留 30 天；還原、清除示範資料前也會先存一份）</small></h3>
+      <div class="bk-list">${bkRows(bkCache)}</div>
+      <div class="row-actions"><button type="button" data-act="backupNow">現在備份一次</button></div>
+      <p class="muted small">改錯、刪錯時：可以「下載」那一份留在電腦裡，或直接「還原到這一份」。還原前會先把現在的資料再存一份，還原錯了也救得回來。</p></section>`;
+  }
+  UI.acts.backupNow = async (el) => {
+    el.disabled = true;
+    try { await S.backupNow(); await loadBackups(); UI.toast('已備份'); } finally { el.disabled = false; }
+  };
+  UI.acts.bkGet = async (el) => {
+    const data = await S.backupGet(el.dataset.id);
+    const x = (bkCache || []).find((b) => b.id === el.dataset.id);
+    const company = (S.db.settings && S.db.settings.company) || '活動企劃系統';
+    UI.download(`${company}-備份-${x ? EOS.today(x.at) : el.dataset.id}.json`, JSON.stringify(data, null, 1), 'application/json');
+  };
+  UI.acts.bkRestore = async (el) => {
+    const x = (bkCache || []).find((b) => b.id === el.dataset.id);
+    if (!x) return;
+    if (!(await UI.confirm('還原到這一份備份', `目前的資料會被 <b>${esc(bkWhen(x.at))}</b> 的備份<b>整個取代</b>（活動 ${EOS.num(x.counts.events)} 場、客戶 ${EOS.num(x.counts.clients)} 位）。<br>還原前會先自動把現在的資料存一份，還原錯了也可以再還原回來。確定嗎？`, '還原', true))) return;
+    UI.draft = null;
+    await S.restore(await S.backupGet(x.id));
+    await loadBackups();
+    UI.toast('已還原');
+  };
+
   // 預約排程的營業時間：算「還可以約的時間」、傳空檔給客人用
   function bookingCard(s, ro) {
     const r = EOS.bookRule(s);

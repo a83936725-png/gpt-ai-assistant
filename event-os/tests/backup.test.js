@@ -46,6 +46,13 @@ function flows(label, makeStore) {
         company: '原准苑商行', name: '柏丞', pin: '2468', demo: true,
       })).data.token;
       expect(await list()).toEqual([]);
+      // 登入名單：每次順序一樣，開通的負責人最前面、範例同事最後
+      const cfg = (await get('config')).data.staff;
+      expect((await get('config')).data.staff).toEqual(cfg);
+      expect(cfg[0].id).toBe('st-owner');
+      const firstDemo = cfg.findIndex((x) => x.demo);
+      expect(firstDemo).toBeGreaterThan(0);
+      expect(cfg.slice(firstDemo).every((x) => x.demo)).toBe(true);
       expect((await get('data', tok.owner)).status).toBe(200);
       let l = await list();
       expect(l).toHaveLength(1);

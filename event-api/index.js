@@ -303,7 +303,13 @@ export function createEventRouter({
       });
       return;
     }
-    const staff = (await all('staff')).filter((s) => s.active !== false).map((s) => ({
+    // 登入名單固定順序：真的同事在前（負責人先、開通的那位最前面），範例同事最後
+    const rank = (s) => [s.demo ? 1 : 0, Math.max(0, EOS.ROLES.findIndex((r) => r.k === s.role)), s.id === 'st-owner' ? 0 : 1];
+    const byRank = (x, y) => {
+      const [p, q] = [rank(x), rank(y)];
+      return p[0] - q[0] || p[1] - q[1] || p[2] - q[2] || String(x.name || '').localeCompare(String(y.name || ''), 'zh-Hant');
+    };
+    const staff = (await all('staff')).filter((s) => s.active !== false).sort(byRank).map((s) => ({
       id: s.id, name: s.name, title: s.title || EOS.roleOf(s.role).name, ...(s.demo ? { demo: true } : {}),
     }));
     const icon = await store.getJson('eos:icon:key');

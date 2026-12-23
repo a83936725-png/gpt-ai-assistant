@@ -44,6 +44,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import vm from 'vm';
+import zlib from 'zlib';
 import { storeFromEnv, databaseEnvNames } from '../mom-api/store.js';
 import {
   hashPassword, verifyPassword, makeSigner, ipBucket, safeEqual, DUMMY_HASH, cleanText,
@@ -188,7 +189,7 @@ export function scanPrompt(mode, supplies) {
 }
 
 export function createEventRouter({
-  store = storeFromEnv(), env = process.env, now = () => Date.now(), EOS = loadCore(), putBlob, vision,
+  store = storeFromEnv(), env = process.env, now = () => Date.now(), EOS = loadCore(), putBlob, vision, bkPart = 250000,
 } = {}) {
   const router = express.Router();
   const aiOn = !!(vision || env.OPENAI_COMPLETION_API_KEY || env.OPENAI_API_KEY);
@@ -270,7 +271,7 @@ export function createEventRouter({
     if (req.path === '/photo' || (req.method === 'POST' && req.path.startsWith('/source-file/'))) return photo(req, res, next);
     if (req.path === '/scan' || req.path === '/sources' || req.path === '/extract') return scanBody(req, res, next);
     if (req.path === '/restore') return big(req, res, next);
-    if (req.path.startsWith('/rec/') || req.path === '/stock') return rec(req, res, next);
+    if (req.path.startsWith('/rec/') || req.path === '/stock' || req.path === '/icon') return rec(req, res, next);
     return small(req, res, next);
   });
   router.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
@@ -305,8 +306,9 @@ export function createEventRouter({
     const staff = (await all('staff')).filter((s) => s.active !== false).map((s) => ({
       id: s.id, name: s.name, title: s.title || EOS.roleOf(s.role).name, ...(s.demo ? { demo: true } : {}),
     }));
+    const icon = await store.getJson('eos:icon:key');
     res.json({
-      ok: true, ready: true, company: meta.company, staff, photos: blobToken ? 'blob' : 'db', ai: aiOn,
+      ok: true, ready: true, company: meta.company, staff, photos: blobToken ? 'blob' : 'db', ai: aiOn, icon: icon ? { key: icon.key, v: icon.v } : null,
     });
   }));
 
@@ -729,12 +731,6 @@ export function createEventRouter({
     if (EOS.can(a.perms, a.viewer, 'library')) data.sources = Object.values(await store.hgetAllJson(SOURCES)).sort((x, y) => y.at - x.at);
     return data;
   }
-  router.get('/data', h(async (req, res) => {
-    const a = await who(req);
-    res.json({
-      ok: true, data: await view(a), me: a.viewer, perms: a.perms, company: a.meta.company,
-    });
-  }));
 
   /* ---------- 寫資料 ---------- */
   const okCol = (c) => COLS.includes(c) || c === 'settings';
@@ -878,15 +874,146 @@ export function createEventRouter({
     res.send(Buffer.from(img.b64, 'base64'));
   }));
 
+  /* ---------- 加到手機主畫面：App 名稱用公司名稱、圖示是公司印章 ---------- */
+  // 圖示由負責人的瀏覽器畫好（用網頁字型畫公司名稱第一個字）傳上來；公司名稱改了會再畫一次
+  const ICON = 'eos:icon';
+  const ICON_SIZES = [180, 192, 512];
+  const pngSize = (buf) => (buf.length > 24 ? [buf.readUInt32BE(16), buf.readUInt32BE(20)] : [0, 0]);
+  router.get('/manifest', h(async (req, res) => {
+    await limit(`mf:${bucket(req)}`, 600, 3600);
+    const [meta, st, k] = await Promise.all([store.getJson(META), store.getJson(SETTINGS), store.getJson(`${ICON}:key`)]);
+    const name = cleanText((st && st.company) || (meta && meta.company) || '', 40) || '活動企劃營運系統';
+    const ic = (n, purpose) => ({
+      src: `/event-os/api/icon/${n}.png?v=${k.v}`, sizes: `${n}x${n}`, type: 'image/png', purpose,
+    });
+    const icons = k ? [ic(192, 'any'), ic(512, 'any'), ic(512, 'maskable')] : [];
+    res.set('Content-Type', 'application/manifest+json; charset=utf-8');
+    res.set('Cache-Control', 'public, max-age=300');
+    res.send(JSON.stringify({
+      name, short_name: name.slice(0, 12), start_url: '/event-os/', scope: '/event-os/', display: 'standalone', background_color: '#F5F2EB', theme_color: '#F5F2EB', lang: 'zh-Hant-TW', icons,
+    }));
+  }));
+  router.get('/icon/:file', h(async (req, res) => {
+    const m = /^(180|192|512)\.png$/.exec(String(req.params.file || ''));
+    if (!m) throw new HttpError(404, '找不到');
+    await limit(`ic:${bucket(req)}`, 600, 3600);
+    const b64 = await store.getJson(`${ICON}:${m[1]}`);
+    if (typeof b64 !== 'string') throw new HttpError(404, '還沒有圖示');
+    res.set('Content-Type', 'image/png');
+    res.set('Cache-Control', 'public, max-age=86400');
+    res.send(Buffer.from(b64, 'base64'));
+  }));
+  router.post('/icon', h(async (req, res) => {
+    const a = await who(req);
+    if (a.viewer.role !== 'owner') throw new HttpError(403, '只有負責人可以換圖示');
+    await limit(`icon:${a.viewer.id}`, 20, 3600);
+    const b = req.body || {};
+    const key = cleanText(b.key, 40);
+    if (!key) throw new HttpError(400, '圖示格式不對');
+    const pngs = ICON_SIZES.map((n) => {
+      const m = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(String((b.png || {})[n] || ''));
+      const buf = m ? Buffer.from(m[1], 'base64') : Buffer.alloc(0);
+      const [w, hh] = pngSize(buf);
+      if (imageType(buf) !== 'image/png' || w !== n || hh !== n || buf.length > 300000) throw new HttpError(400, '圖示格式不對');
+      return [n, m[1]];
+    });
+    await Promise.all(pngs.map(([n, b64]) => store.setJson(`${ICON}:${n}`, b64)));
+    const k = { key, v: crypto.randomBytes(4).toString('hex'), at: now() };
+    await store.setJson(`${ICON}:key`, k);
+    res.json({ ok: true, icon: { key: k.key, v: k.v } });
+  }));
+
   /* ---------- 只有負責人：備份、還原、示範資料 ---------- */
   const ownerOnly = (a) => { if (a.viewer.role !== 'owner') throw new HttpError(403, '只有負責人可以做這件事'); };
+  async function backupData(meta) {
+    const data = { version: 1, exportedAt: now(), company: meta.company };
+    await Promise.all(COLS.map(async (c) => { data[c] = await all(c); }));
+    data.settings = await store.getJson(SETTINGS);
+    return data;
+  }
   router.get('/backup', h(async (req, res) => {
     const a = await who(req);
     ownerOnly(a);
-    const data = { version: 1, exportedAt: now(), company: a.meta.company };
-    await Promise.all(COLS.map(async (c) => { data[c] = await all(c); }));
-    data.settings = await store.getJson(SETTINGS);
-    res.json({ ok: true, data });
+    res.json({ ok: true, data: await backupData(a.meta) });
+  }));
+
+  /* ---------- 自動備份：每天第一次有人打開系統時存一份，留 30 天；還原、清除示範資料前也先存一份 ---------- */
+  // 存在同一個資料庫：eos:bk 是清單，內容壓縮後放 eos:bk:<編號>:<第幾段>（太大就分段，Upstash 單次寫入有上限）
+  const BK = 'eos:bk';
+  const BK_DAYS = 30;
+  const BK_MAX = 60;
+  const BK_PART = bkPart; // 測試可以調小，確定分段存也讀得回來
+  const BK_ID = /^\d{4}-\d{2}-\d{2}(?:-[a-z]+(?:-[a-z]+)?-[a-f0-9]{6})?$/;
+  const twDay = (t) => new Date(t + 8 * 3600 * 1000).toISOString().slice(0, 10);
+  const bkList = async () => Object.values((await store.hgetAllJson(BK)) || {}).filter((x) => x && x.id).sort((x, y) => y.at - x.at);
+  const bkParts = (x) => Array.from({ length: Math.max(1, x.parts || 1) }, (_, i) => `${BK}:${x.id}:${i}`);
+  async function saveBackup(meta, kind, by = '') {
+    const t = now();
+    const day = twDay(t);
+    const id = kind === 'auto' ? day : `${day}-${kind}-${crypto.randomBytes(3).toString('hex')}`;
+    const data = await backupData(meta);
+    const json = JSON.stringify(data);
+    const gz = zlib.gzipSync(Buffer.from(json)).toString('base64');
+    const parts = Math.max(1, Math.ceil(gz.length / BK_PART));
+    const ttl = (BK_DAYS + 5) * 86400; // 清單沒清到也會自己過期
+    await Promise.all(Array.from({ length: parts }, (_, i) => store.setJson(`${BK}:${id}:${i}`, gz.slice(i * BK_PART, (i + 1) * BK_PART), ttl)));
+    const info = {
+      id, day, at: t, kind, by, parts, size: json.length, counts: Object.fromEntries(COLS.map((c) => [c, data[c].length])),
+    };
+    await store.hsetJson(BK, id, info);
+    // 超過 30 天、或超過 60 份的舊備份清掉
+    const cut = twDay(t - BK_DAYS * 86400 * 1000);
+    const old = (await bkList()).filter((x, i) => x.day < cut || i >= BK_MAX);
+    await Promise.all(old.map(async (x) => {
+      await Promise.all(bkParts(x).map((k) => store.del(k)));
+      await store.hdel(BK, x.id);
+    }));
+    return info;
+  }
+  // 每天第一次有人打開系統（讀資料）時存一份；同一天、同一台伺服器只檢查一次
+  let bkDay = '';
+  async function dailyBackup(meta) {
+    const day = twDay(now());
+    if (bkDay === day) return;
+    try {
+      if (!(await store.hgetJson(BK, day)) && (await store.claimOnce(`${BK}:claim:${day}`, 120, now()))) await saveBackup(meta, 'auto');
+      bkDay = day;
+    } catch (e) {
+      if (env.NODE_ENV !== 'test') console.error('[event-api] daily backup', e && e.message);
+    }
+  }
+  const bkView = (x) => ({
+    id: x.id, at: x.at, kind: x.kind, by: x.by || '', size: x.size, counts: x.counts || {},
+  });
+  router.get('/backups', h(async (req, res) => {
+    const a = await who(req);
+    ownerOnly(a);
+    res.json({ ok: true, keep: BK_DAYS, backups: (await bkList()).map(bkView) });
+  }));
+  router.post('/backups', h(async (req, res) => {
+    const a = await who(req);
+    ownerOnly(a);
+    await limit(`bk:${a.viewer.id}`, 20, 3600);
+    res.status(201).json({ ok: true, backup: bkView(await saveBackup(a.meta, 'manual', a.viewer.id)) });
+  }));
+  router.get('/backups/:id', h(async (req, res) => {
+    const a = await who(req);
+    ownerOnly(a);
+    const id = String(req.params.id || '');
+    const x = BK_ID.test(id) ? await store.hgetJson(BK, id) : null;
+    if (!x) throw new HttpError(404, '找不到這份備份');
+    const parts = await Promise.all(bkParts(x).map((k) => store.getJson(k)));
+    if (parts.some((p) => typeof p !== 'string')) throw new HttpError(410, '這份備份已經過期了');
+    const data = JSON.parse(zlib.gunzipSync(Buffer.from(parts.join(''), 'base64')).toString('utf8'));
+    res.json({ ok: true, backup: bkView(x), data });
+  }));
+  // 讀全部資料（登入後打開系統）：順便做每天的自動備份
+  router.get('/data', h(async (req, res) => {
+    const a = await who(req);
+    await dailyBackup(a.meta);
+    res.json({
+      ok: true, data: await view(a), me: a.viewer, perms: a.perms, company: a.meta.company,
+    });
   }));
   // 一次寫太多，Upstash 會拒絕（單一請求有大小上限）：每批約 300KB 以內，依序寫
   async function writeBatches(key, entries, max = 300000) {
@@ -905,6 +1032,8 @@ export function createEventRouter({
     ownerOnly(a);
     const d = (req.body && req.body.data) || {};
     if (!d.settings || !Array.isArray(d.events)) throw new HttpError(400, '這不是這個系統的備份檔');
+    // 還原前先把現在的資料存一份：還原錯了也救得回來
+    await saveBackup(a.meta, 'before-restore', a.viewer.id);
     await locked(async () => {
       await Promise.all(COLS.map(async (c) => {
         const list = (Array.isArray(d[c]) ? d[c] : []).slice(0, MAX_RECORDS).filter((r) => r && EOS.ID.test(String(r.id || '')));
@@ -921,6 +1050,8 @@ export function createEventRouter({
     const a = await who(req);
     ownerOnly(a);
     const action = req.body && req.body.action;
+    // 清除示範資料前先存一份（萬一清錯也救得回來）
+    if (action === 'clear') await saveBackup(a.meta, 'before-demo', a.viewer.id);
     await locked(async () => {
       if (action === 'clear') {
         await Promise.all(COLS.map(async (c) => {

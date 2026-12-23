@@ -102,14 +102,17 @@
     </div></div></div>`;
   }
   function loginView() {
-    const list = (S.config && S.config.staff) || [];
+    // 範例同事排最後；這台裝置上次登入的人先選好
+    const all = (S.config && S.config.staff) || [];
+    const list = [...all.filter((s) => !s.demo), ...all.filter((s) => s.demo)];
+    const last = S.lastLogin();
     const company = (S.config && S.config.company) || '活動企劃營運系統';
     return `<div class="auth"><div class="card">
       <div class="intro">${UI.seal(company.slice(0, 1))}<p class="eyebrow">EVENT PLANNING OFFICE</p><h1>${esc(company)}</h1>
       <p class="lead">活動企劃營運系統</p></div>
       <div class="side"><p class="lead">選你的名字，輸入 PIN 登入。</p>
       <form id="loginForm">
-        <label class="field"><span>我是</span><select name="sid">${list.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}　${esc(s.title || '')}${s.demo ? '（範例）' : ''}</option>`).join('')}</select></label>
+        <label class="field"><span>我是</span><select name="sid">${list.map((s) => `<option value="${esc(s.id)}"${s.id === last ? ' selected' : ''}>${esc(s.name)}　${esc(s.title || '')}${s.demo ? '（範例）' : ''}</option>`).join('')}</select></label>
         ${UI.mf('pin', 'PIN', { t: 'password', attrs: ' inputmode="numeric" autocomplete="current-password"', req: true })}
         <p class="err" hidden></p>
         <button class="primary big">登入</button>
@@ -154,11 +157,60 @@
     if (mig && demo) mig.addEventListener('change', () => { demo.hidden = mig.checked; });
   }
 
+  /* ---------- 加到手機主畫面：名稱用公司名稱、圖示是公司印章 ---------- */
+  function appName() {
+    const company = (S.db && S.db.settings && S.db.settings.company) || (S.config && S.config.company) || '';
+    if (!company) return;
+    const t = `${company}｜營運系統`;
+    if (document.title !== t) document.title = t;
+    const m = document.querySelector('meta[name="apple-mobile-web-app-title"]');
+    if (m && m.content !== company) m.content = company;
+    const ic = S.config && S.config.icon;
+    const fav = document.querySelector('link[rel="icon"]');
+    if (ic && fav && !fav.href.includes(ic.v)) fav.href = `api/icon/192.png?v=${ic.v}`;
+  }
+  // 公司印章圖示：朱紅底、白字（公司名稱第一個字），和左上角的印章一樣
+  function drawSeal(ch, n) {
+    const c = document.createElement('canvas');
+    c.width = n; c.height = n;
+    const g = c.getContext('2d');
+    g.fillStyle = '#B9533A';
+    g.fillRect(0, 0, n, n);
+    const m = Math.round(n * 0.22); // 內框在手機圓形裁切的安全範圍內
+    g.strokeStyle = 'rgba(255, 253, 248, .55)';
+    g.lineWidth = Math.max(2, Math.round(n * 0.014));
+    g.strokeRect(m, m, n - 2 * m, n - 2 * m);
+    g.fillStyle = '#FFFDF8';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = `600 ${Math.round(n * 0.36)}px "Noto Serif TC", "Source Han Serif TC", "Songti TC", serif`;
+    g.fillText(ch, n / 2, n * 0.52);
+    return c.toDataURL('image/png');
+  }
+  let iconTried = '';
+  async function syncIcon() {
+    if (S.mode !== 'cloud' || !S.me || S.me.role !== 'owner' || !S.config) return;
+    const company = (S.db.settings && S.db.settings.company) || S.config.company || '';
+    const ch = company.trim().slice(0, 1);
+    const key = `seal1:${ch}`;
+    if (!ch || (S.config.icon && S.config.icon.key === key) || iconTried === key || !document.fonts) return;
+    iconTried = key; // 同一次打開只試一次，失敗了下次打開再試
+    try {
+      await document.fonts.load(`600 100px "Noto Serif TC"`, ch);
+      const png = {};
+      [180, 192, 512].forEach((n) => { png[n] = drawSeal(ch, n); });
+      await S.saveIcon(key, png);
+      appName();
+    } catch (e) { /* 沒關係，下次再畫 */ }
+  }
+
   /* ---------- 換頁 ---------- */
   UI.draw = () => {
     const main = document.getElementById('main');
     const { page, a, b } = UI.parse();
     document.body.dataset.page = page;
+    appName();
+    if (S.loggedIn()) syncIcon();
     if (!S.ready || !S.loggedIn()) {
       drawTop(); drawNav(page, a);
       main.innerHTML = !S.ready ? setupView() : loginView();

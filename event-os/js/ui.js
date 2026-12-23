@@ -286,7 +286,27 @@
     UI.dirty();
     if (e.type === 'change' && (el.dataset.rr || el.tagName === 'SELECT' || el.type === 'checkbox')) UI.render();
   }
+  /* ---------- 手機上表格變卡片 ---------- */
+  // 可以編輯的表格（報價、成本、收款、物資、廠商、流程表、範本……）在手機上一列變一張卡片，
+  // 每一格上面要顯示欄位名稱：從表頭抄到每一格的 data-l，CSS 在窄螢幕用它當小標題
+  UI.cardLabels = (root) => {
+    (root || document).querySelectorAll('table.tbl.edit').forEach((t) => {
+      const heads = [...t.querySelectorAll('thead th')].map((th) => th.textContent.replace(/\s+/g, ' ').trim());
+      t.querySelectorAll('tbody > tr, tfoot > tr').forEach((tr) => {
+        const foot = tr.parentNode.tagName === 'TFOOT';
+        let c = 0;
+        [...tr.children].forEach((td) => {
+          if (!td.hasAttribute('data-l')) td.setAttribute('data-l', foot ? '' : heads[c] || '');
+          c += td.colSpan || 1;
+        });
+      });
+    });
+  };
   UI.listen = () => {
+    // 換頁、加一列、跳出視窗都會改畫面：有新的表格列就補上欄位名稱
+    if (typeof MutationObserver !== 'undefined') {
+      new MutationObserver(() => UI.cardLabels(document)).observe(document.body, { childList: true, subtree: true });
+    }
     document.addEventListener('input', (e) => { if (e.target.closest('#main')) onInput(e); });
     document.addEventListener('change', (e) => { if (e.target.closest('#main') && (e.target.dataset.rr || e.target.tagName === 'SELECT' || e.target.type === 'checkbox')) onInput(e); });
     document.addEventListener('click', (e) => {

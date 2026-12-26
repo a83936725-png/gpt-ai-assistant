@@ -4,8 +4,10 @@
  * - 沒登入點連結 → 登入後回到原本那一頁（只接受站內網址）
  * - 搜尋：% 不會變成「全部」、編號不用打 -；報表起訖日填反會自動對調；中文 404
  * - 客戶請款單；只填貨重就能算運費，貨物明細表（出貨電子檔）直接上傳
+ * - 日常：抓台銀匯率（確認才存）、重複提醒、每列有字的按鈕＋「更多」、手機清單卡片、行事曆清單
  *
  * 用法（請先重設「本機」資料庫並啟動伺服器，不要開 DEMO_AUTOSEED）：
+ *   台銀匯率用本機假資料：伺服器啟動時加 BOT_RATES_URL=http://127.0.0.1:4599/day（這支測試會在 4599 開假網站）
  *   DATABASE_URL=postgres://postgres@localhost:5433/tradeos node scripts/reset-local-db.mjs --yes
  *   BASE_URL=http://localhost:3000 DATABASE_URL=… E2E_OUT=/tmp/fixes node tests/e2e/audit-fixes.mjs
  */
@@ -13,6 +15,7 @@ import { createRequire } from 'module';
 import fs from 'fs';
 import path from 'path';
 import { execFileSync } from 'child_process';
+import http from 'http';
 
 const require = createRequire(import.meta.url);
 let chromium;
@@ -302,6 +305,111 @@ try {
   ok(await page.getByText('報價時傳的貨物明細表').isVisible() && await page.getByText('實際尺寸及重量（選填）').isVisible(),
     '成交案件頁：看得到報價時傳的貨物明細表；實際尺寸重量是選填');
   await shot(page, 'weight-only-order');
+
+  console.log('9. 日常：抓台銀匯率（確認才存）、重複提醒、每列有字的按鈕、手機清單卡片');
+  // 9a. 台銀匯率：用本機假網站（格式跟台銀 CSV 一樣，數字是測試用的）
+  const H = '幣別,匯率,現金,即期,遠期10天,遠期30天,遠期60天,遠期90天,遠期120天,遠期150天,遠期180天,匯率,現金,即期,遠期10天,遠期30天,遠期60天,遠期90天,遠期120天,遠期150天,遠期180天';
+  const CSV = `\uFEFF${H}\r\nUSD,本行買入,31.80000,32.15000,0,0,0,0,0,0,0,本行賣出,32.47000,32.25000,0,0,0,0,0,0,0\r\nCNY,本行買入,4.34000,4.40500,0,0,0,0,0,0,0,本行賣出,4.50600,4.45500,0,0,0,0,0,0,0\r\n`;
+  let mockDown = false; let mockBlock = false; let mockHits = 0;
+  const mock = http.createServer((req, res) => {
+    mockHits++;
+    if (mockDown) { res.writeHead(503); res.end('busy'); return; }
+    // 台銀有時候回「請用瀏覽器驗證」的網頁（擋自動程式）
+    if (mockBlock) { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<!DOCTYPE html><html><head><title>Challenge Validation</title></head><body></body></html>'); return; }
+    res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8' }); res.end(CSV);
+  });
+  await new Promise((r) => mock.listen(4599, '127.0.0.1', r));
+  try {
+    const rateNow = () => psql("select coalesce(value->>'CNY', '-') || '|' || coalesce(value->>'USD', '-') from system_settings where key = 'default_rates'");
+    const before = rateNow();
+    await page.goto(`${BASE}/settings/general`);
+    const rf = page.locator('form').filter({ hasText: '1 人民幣 (CNY) = ? 台幣' });
+    mockDown = true;
+    await btn(rf, '抓台銀今天的匯率').click();
+    await rf.getByText('台灣銀行網站沒有回應（503）', { exact: false }).waitFor();
+    ok(mockHits === 1, '台銀網站沒回應：顯示「台灣銀行網站沒有回應」，可以手動輸入（伺服器要用 BOT_RATES_URL 指到假網站）');
+    mockDown = false; mockBlock = true;
+    await btn(rf, '抓台銀今天的匯率').click();
+    await rf.getByText('不讓系統自動抓', { exact: false }).waitFor();
+    const botLink = rf.getByRole('link', { name: '打開台銀匯率頁面 ↗' });
+    ok(await botLink.isVisible() && (await botLink.getAttribute('href')).startsWith('https://rate.bot.com.tw/xrt') && (await botLink.getAttribute('target')) === '_blank',
+      '台銀回「瀏覽器驗證」網頁：說清楚抓不到，旁邊「打開台銀匯率頁面」直接開台銀網頁看');
+    mockBlock = false;
+    await btn(rf, '抓台銀今天的匯率').click();
+    await rf.getByLabel('台銀匯率').waitFor();
+    ok(await rf.getByRole('button', { name: 'CNY 中價 4.43' }).isVisible() && await rf.getByRole('button', { name: 'CNY 買入 4.405' }).isVisible()
+      && await rf.getByRole('button', { name: 'USD 賣出 32.25' }).isVisible(), '抓到台銀匯率：人民幣、美元各有「買入／中價／賣出」可以點');
+    await rf.getByRole('button', { name: 'CNY 中價 4.43' }).click();
+    await rf.getByRole('button', { name: 'USD 賣出 32.25' }).click();
+    ok(await field(rf, '1 人民幣 (CNY) = ? 台幣').locator('input').inputValue() === '4.43' && await field(rf, '1 美元 (USD) = ? 台幣').locator('input').inputValue() === '32.25',
+      '點「中價 4.43」「賣出 32.25」→ 填進上面的格子');
+    ok(await rf.getByText('還沒儲存', { exact: false }).isVisible() && rateNow() === before, `還沒按儲存：預設匯率沒有變（${before}），不會自動存`);
+    await shot(page, 'bot-rates');
+    await btn(rf, '儲存').click();
+    await rf.getByText('已儲存').waitFor();
+    ok(rateNow() === '4.43|32.25' && psql("select count(*) from audit_logs where summary = '修改預設匯率：CNY 4.43、USD 32.25'") === '1', '按「儲存」才換成新的預設匯率，有操作紀錄');
+  } finally {
+    mock.close();
+  }
+
+  // 9b. 重複提醒：同客戶、同品名、同一天
+  await page.goto(`${BASE}/quick`);
+  await btn(page, '新增一列').first().click();
+  const df = page.locator('form').filter({ has: btn(page, '儲存') }).first();
+  await df.waitFor();
+  await fill(df, '客戶', '測試只填重量貿易');
+  await fill(df, '品名', '雜貨');
+  const dupNote = df.getByRole('note', { name: '可能重複' });
+  await dupNote.waitFor();
+  const firstNo = psql("select inquiry_no from inquiries where product_name = '雜貨'");
+  const dn = await dupNote.innerText();
+  ok(dn.includes('是不是重複了？') && dn.includes(firstNo) && dn.includes('範例管理者建立') && dn.includes('266.8 kg') && dn.includes('已成交') && dn.includes('照樣儲存'),
+    `同客戶、同品名、同一天已經有一筆 → 黃色提醒「是不是重複了？」，列出 ${firstNo}（誰建立、貨重、已成交）`);
+  ok((await df.innerText()).includes('同一天已經有一樣的客戶＋品名'), '儲存鈕旁邊也提醒一次');
+  await shot(page, 'duplicate-note');
+  await btn(df, '昨天').click();
+  await dupNote.waitFor({ state: 'detached' });
+  ok(true, '詢價日改成昨天 → 不同天，提醒消失');
+  await field(df, '詢價時間').getByRole('button', { name: '今天', exact: true }).click();
+  await dupNote.waitFor();
+  await btn(df, '儲存').click();
+  await df.waitFor({ state: 'detached' });
+  ok(psql("select count(*) from inquiries where product_name = '雜貨' and deleted_at is null") === '2', '只是提醒：照樣可以儲存（現在有 2 筆）');
+
+  // 9c. 每列：常用的兩個按鈕有字，其他收在「更多」
+  const zRow = page.locator('table tbody tr', { hasText: '雜貨' }).first();
+  await zRow.waitFor();
+  const zt = await zRow.innerText();
+  ok(zt.includes('複製給客戶') && zt.includes('更多') && (zt.includes('客戶答應了') || zt.includes('成交案件')), '表上每一列：「客戶答應了」「複製給客戶」直接寫字，其他按「更多」');
+  await zRow.getByRole('button', { name: /^更多 / }).click();
+  const menu = zRow.getByRole('group', { name: /^更多 / });
+  await menu.waitFor();
+  const mt = await menu.innerText();
+  ok(['修改', '複製一列', '預覽報價單', '做正式報價單', '詳細頁'].every((x) => mt.includes(x)), '「更多」裡有：修改、複製一列、預覽報價單、做正式報價單、詳細頁');
+  await shot(page, 'row-more-menu');
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'detached' });
+  ok(await page.evaluate(() => { const t = document.querySelector('table'); const b = t?.parentElement; return !!b && b.scrollWidth <= b.clientWidth + 1; }), '筆電寬度（1280）表格放得下，不用左右捲');
+
+  // 9d. 手機：請款、出貨、成交、報表是一張一張卡片；行事曆是一天一天的清單
+  const ph = await browser.newContext({ locale: 'zh-TW', timezoneId: 'Asia/Taipei', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await ph.addCookies(await ctx.cookies());
+  const mp = await ph.newPage();
+  wire(mp);
+  const noSide = () => mp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+  for (const [u, name] of [['/receivables?status=all', '客戶請款'], ['/shipments?stage=all', '出貨'], ['/orders', '成交'], ['/reports?r=customers', '報表（客戶統計）']]) {
+    await mp.goto(`${BASE}${u}`);
+    await mp.getByTestId('mobile-card').first().waitFor();
+    const cards = await mp.getByTestId('mobile-card').count();
+    ok(cards > 0 && !(await mp.locator('main table').first().isVisible()) && await noSide(), `手機「${name}」：${cards} 張卡片，沒有要左右滑的表格`);
+    if (u.startsWith('/receivables')) await mp.screenshot({ path: path.join(OUT, `${String(++n).padStart(2, '0')}-receivables-phone.png`) });
+  }
+  await mp.goto(`${BASE}/calendar`);
+  const agenda = mp.getByTestId('calendar-agenda');
+  await agenda.waitFor();
+  ok((await agenda.innerText()).includes('今天') && await noSide(), '手機行事曆：一天一天往下列（今天一定在），不用在小格子裡找');
+  await mp.screenshot({ path: path.join(OUT, `${String(++n).padStart(2, '0')}-calendar-phone.png`) });
+  await ph.close();
 
   ok(errors.length === 0, `沒有伺服器錯誤${errors.length ? `：${errors.join('；')}` : ''}`);
   console.log('\n全部通過');

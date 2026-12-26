@@ -4,13 +4,14 @@ import { useState, type ReactNode } from 'react';
 import {
   resetUserPassword, runRemindersNow, saveBillingDefaults, saveCompany, saveDefaultRates, saveMarginAlert, saveNotifyEmails, saveNumbering, saveQuotationDefaults, saveReminderRule,
   saveSecurity, saveSettlementConfig, saveTransportModes, saveUser, sendTestEmail, signOutUserEverywhere, unlockUser,
-  saveMailAccount, deleteMailAccount, saveDefaultQuoteStyle, saveFeatures,
+  saveMailAccount, deleteMailAccount, saveDefaultQuoteStyle, saveFeatures, fetchBotRates,
 } from '@/actions/settings';
+import { BOT_PAGE_URL, type BotRate } from '@/lib/bot-rates';
 import { changePassword, saveMyQuoteContact } from '@/actions/auth';
 import { saveChargeRule } from '@/actions/master';
 import { CHARGEABLE_BASIS, ROLES, ROUND_MODES, SETTLEMENT_BASIS, VOLUMETRIC_METHODS } from '@/lib/constants';
 import type { ActionResult } from '@/lib/errors';
-import { Button, Field, Input, Textarea } from './ui';
+import { Button, Field, Input, Textarea, cn } from './ui';
 import { ActionButton, ErrorText, Modal, useAction } from './client';
 import { MultiPick, NumberQuick, Segmented, TagList, Toggle } from './quick';
 import { QuoteStylePicker } from './quote-preview';
@@ -65,6 +66,10 @@ export function BillingDefaultsForm({ days }: { days: number }) {
 
 export function RatesForm({ CNY, USD }: { CNY: string; USD: string }) {
   const [f, setF] = useState({ CNY, USD });
+  const bot = useAction();
+  const [got, setGot] = useState<{ rates: { USD?: BotRate; CNY?: BotRate }; at: string } | null>(null);
+  const fetchBot = () => bot.run(() => fetchBotRates(), { onOk: (d) => setGot(d ?? null), refresh: false });
+  const changed = f.CNY !== CNY || f.USD !== USD;
   return (
     <MiniForm onSubmit={() => saveDefaultRates(f)}>
       <p className="text-xs text-slate-500">新增成本或報價時預先帶入，每一筆仍可修改；已建立的資料保留當時的匯率。</p>
@@ -72,6 +77,36 @@ export function RatesForm({ CNY, USD }: { CNY: string; USD: string }) {
         <Field label="1 人民幣 (CNY) = ? 台幣"><Input inputMode="decimal" value={f.CNY} onChange={(e) => setF({ ...f, CNY: e.target.value })} placeholder="例如 4.45" /></Field>
         <Field label="1 美元 (USD) = ? 台幣"><Input inputMode="decimal" value={f.USD} onChange={(e) => setF({ ...f, USD: e.target.value })} placeholder="例如 32.5" /></Field>
       </div>
+      <div className="rounded-md border border-dashed border-slate-300 bg-slate-50 p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" variant="secondary" size="sm" disabled={bot.pending} onClick={fetchBot}>{bot.pending ? '抓取中…' : got ? '再抓一次' : '抓台銀今天的匯率'}</Button>
+          <a href={BOT_PAGE_URL} target="_blank" rel="noopener noreferrer" className="text-xs font-medium text-blue-700 hover:underline">打開台銀匯率頁面 ↗</a>
+          <span className="text-xs text-slate-500">{got ? `台灣銀行牌告匯率，${got.at} 抓的` : '抓回來只會顯示，點一個數字填到上面，按「儲存」才會換掉'}</span>
+        </div>
+        <ErrorText error={bot.error} />
+        {got && (
+          <div className="mt-2 space-y-2" aria-label="台銀匯率">
+            {(['CNY', 'USD'] as const).map((c) => {
+              const r = got.rates[c];
+              if (!r) return <div key={c} className="text-xs text-slate-500">{c === 'CNY' ? '人民幣' : '美元'}：這次沒有抓到，請手動輸入</div>;
+              return (
+                <div key={c} className="flex flex-wrap items-center gap-1.5 text-sm">
+                  <span className="w-20 text-xs font-medium text-slate-600">{c === 'CNY' ? '人民幣 CNY' : '美元 USD'}</span>
+                  {([['買入', r.buy], ['中價', r.mid], ['賣出', r.sell]] as const).map(([k, v]) => (
+                    <button key={k} type="button" aria-pressed={f[c] === v} aria-label={`${c} ${k} ${v}`} onClick={() => setF((x) => ({ ...x, [c]: v }))}
+                      className={cn('inline-flex h-8 items-center gap-1 rounded-full border px-3 text-xs tabular-nums', f[c] === v ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 bg-white text-slate-700 hover:border-blue-400')}>
+                      <span className={f[c] === v ? 'text-white/80' : 'text-slate-400'}>{k}</span>{v}
+                    </button>
+                  ))}
+                  {r.kind === 'cash' && <span className="text-[11px] text-slate-400">（現金匯率）</span>}
+                </div>
+              );
+            })}
+            <p className="text-[11px] leading-relaxed text-slate-500">付廠商人民幣、美元（跟銀行買外幣）看「賣出」；收到外幣換台幣看「買入」；不確定就用「中價」。</p>
+          </div>
+        )}
+      </div>
+      {changed && <p className="text-xs font-medium text-amber-700">還沒儲存：按「儲存」才會換成新的預設匯率</p>}
     </MiniForm>
   );
 }

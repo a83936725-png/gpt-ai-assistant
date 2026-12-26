@@ -314,3 +314,33 @@ export async function customerLastPrices(customerName: string, productName: stri
     return { ok: false, error: '讀取之前的價格失敗' };
   }
 }
+
+export interface SameDayRow { id: string; inquiry_no: string; created_by_name: string | null; weight_kg: string | null; won: boolean }
+
+/** 重複提醒：同一位客戶、同一個品名、同一天的詢價已經有了嗎？（只提醒，照樣可以儲存） */
+export async function sameDayRows(customerName: string, productName: string, date: string, excludeId: string | null): Promise<ActionResult<SameDayRow[]>> {
+  try {
+    await actionUser();
+    const name = String(customerName ?? '').trim().slice(0, 120);
+    const product = String(productName ?? '').trim().slice(0, 200);
+    const d = String(date ?? '');
+    if (!name || !product || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return { ok: true, data: [] };
+    const rows = await db.q<SameDayRow>(
+      `select i.id, i.inquiry_no, cu.display_name as created_by_name, coalesce((select sum(ci.total_weight_kg) from cargo_items ci where ci.inquiry_id = i.id), i.bulk_weight_kg)::text as weight_kg,
+              exists (select 1 from orders o where o.inquiry_id = i.id and o.deleted_at is null) as won
+         from inquiries i
+         join customers c on c.id = i.customer_id
+         left join users cu on cu.id = i.created_by
+        where i.deleted_at is null and i.status <> 'cancelled' and lower(c.name) = lower($1) and lower(i.product_name) = lower($2)
+          and i.inquiry_date = $3::date and ($4::uuid is null or i.id <> $4::uuid)
+        order by i.created_at
+        limit 5`,
+      [name, product, d, isUuid(excludeId) ? excludeId : null],
+    );
+    return { ok: true, data: rows };
+  } catch (e) {
+    if (e instanceof UserError) return { ok: false, error: e.message };
+    console.error(e);
+    return { ok: false, error: '檢查重複失敗' };
+  }
+}

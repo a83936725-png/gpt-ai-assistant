@@ -7,7 +7,7 @@ import { DIRECTIONS, INQUIRY_STATUS } from '@/lib/constants';
 import { getSettings } from '@/lib/settings';
 import { listOrders } from '@/lib/queries/orders';
 import {
-  Badge, Card, Empty, FilterBar, FilterInput, FilterSelect, PageHeader, Pager, QuickTabs, StatusBadge, TableWrap, btnClass,
+  Badge, Card, Empty, FilterBar, FilterInput, FilterSelect, MobileCard, MobileList, PageHeader, Pager, QuickTabs, StatusBadge, TableWrap, btnClass,
 } from '@/components/ui';
 
 export const metadata = { title: '出貨管理' };
@@ -56,7 +56,23 @@ export default async function ShipmentsPage({ searchParams }: { searchParams: Pr
         <FilterInput name="to" label="出貨日到" type="date" value={sp.to} />
       </FilterBar>
       <Card>
-        <TableWrap>
+        <MobileList>
+          {rows.map((o) => {
+            const late = !o.actual_ship_date && o.expected_ship_date && o.expected_ship_date < t;
+            return (
+              <MobileCard key={o.id} href={`/orders/${o.id}`} title={o.order_no} badge={<StatusBadge map={INQUIRY_STATUS} value={o.status} />}
+                sub={`${o.customer_name}｜${o.product_name}・${DIRECTIONS[o.direction]}・${o.transport_mode}`}
+                fields={[
+                  o.actual_ship_date ? ['實際出貨', o.actual_ship_date] : ['預計出貨', <span key="e" className={late ? 'font-medium text-red-600' : ''}>{o.expected_ship_date ?? '—'}{late && '（已過）'}</span>],
+                  o.actual_arrival_date ? ['實際到貨', o.actual_arrival_date] : ['預計到貨', o.expected_arrival_date ?? '—'],
+                  ['廠商', o.supplier_name ?? '—'],
+                  ['物流單號', o.tracking_no ?? '—'],
+                  ...(o.customs_status ? [['報關', o.customs_status] as [string, string]] : []),
+                ]} />
+            );
+          })}
+        </MobileList>
+        <TableWrap className="hidden sm:block">
           <table className="tbl">
             <thead><tr><th>案件編號</th><th>客戶</th><th>品名</th><th>方向／運輸</th><th>廠商</th><th>預計出貨</th><th>實際出貨</th><th>預計到貨</th><th>實際到貨</th><th>物流單號</th><th>報關</th><th>狀態</th></tr></thead>
             <tbody>{rows.map((o) => {
@@ -79,8 +95,8 @@ export default async function ShipmentsPage({ searchParams }: { searchParams: Pr
               );
             })}</tbody>
           </table>
-          {!rows.length && <Empty>沒有符合的出貨</Empty>}
         </TableWrap>
+        {!rows.length && <Empty>沒有符合的出貨</Empty>}
         <Pager page={page} pages={Math.ceil(total / 50)} params={{ ...sp, stage }} />
       </Card>
     </>

@@ -15,6 +15,8 @@ import { parse, z, reqText, optText, int, decimal, oneOf, rateLineSchema } from 
 import { normalizeStyle } from '@/lib/quote-style';
 import { DEFAULT_KIND_TEMPLATES, KIND_LABELS, normalizeRateLines } from '@/lib/quote-kind';
 import { normalizeFeatures } from '@/lib/features';
+import { BOT_CSV_URL, looksLikeBlockPage, parseBotCsv, type BotRate } from '@/lib/bot-rates';
+import type { ActionResult } from '@/lib/errors';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const emails = (label: string) => z.array(z.string().trim().toLowerCase()).max(10).transform((list, ctx) => {
@@ -62,6 +64,30 @@ export async function saveDefaultRates(input: unknown) {
     const d = parse(z.object({ CNY: decimal('人民幣匯率', { positive: true }), USD: decimal('美元匯率', { positive: true }) }), input);
     await saveKey('default_rates', { CNY: d.CNY, USD: d.USD }, `修改預設匯率：CNY ${d.CNY ?? '—'}、USD ${d.USD ?? '—'}`);
   }, { message: '已儲存' });
+}
+
+/** 抓台灣銀行今天的牌告匯率（只讀回來給畫面選，不會自動存；要按「儲存」才會換掉預設匯率） */
+export async function fetchBotRates(): Promise<ActionResult<{ rates: { USD?: BotRate; CNY?: BotRate }; at: string }>> {
+  try {
+    await actionUser({ admin: true });
+    // BOT_RATES_URL 只給本機測試用（指到假資料）；正式環境不用設
+    const res = await fetch(process.env.BOT_RATES_URL || BOT_CSV_URL, { cache: 'no-store', signal: AbortSignal.timeout(10_000), headers: { 'User-Agent': 'Mozilla/5.0 (compatible; MiniTradeOS)' } });
+    if (!res.ok) return { ok: false, error: `台灣銀行網站沒有回應（${res.status}），請稍後再試或直接手動輸入` };
+    const buf = await res.arrayBuffer();
+    let text = new TextDecoder('utf-8').decode(buf);
+    if (!text.includes('本行') && looksLikeBlockPage(text, res.headers.get('content-type') ?? '')) {
+      return { ok: false, error: '台灣銀行網站這次不讓系統自動抓（要用瀏覽器打開才看得到）。請按旁邊的「打開台銀匯率頁面」看今天的匯率，再填到上面。' };
+    }
+    if (!text.includes('本行')) { try { text = new TextDecoder('big5').decode(buf); } catch { /* 沒有 big5 解碼器就算了 */ } }
+    const rates = parseBotCsv(text, ['USD', 'CNY']) as { USD?: BotRate; CNY?: BotRate };
+    if (!rates.USD && !rates.CNY) return { ok: false, error: '讀不懂台灣銀行的匯率資料（網站可能在維護），請直接手動輸入' };
+    const at = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
+    return { ok: true, data: { rates, at } };
+  } catch (e) {
+    if (e instanceof UserError) return { ok: false, error: e.message };
+    console.error('[bot-rates]', e);
+    return { ok: false, error: '連不上台灣銀行網站，請稍後再試或直接手動輸入' };
+  }
 }
 
 export async function saveBillingDefaults(input: unknown) {

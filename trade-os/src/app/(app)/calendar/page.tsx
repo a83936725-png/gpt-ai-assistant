@@ -82,7 +82,29 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
       </div>
 
       {view === 'month' && (
-        <Card className="overflow-hidden">
+        <>
+        {/* 手機：一天一天往下列（只列這個月有事的日子，今天一定列出來），不用在小格子裡找 */}
+        <Card className="divide-y divide-slate-100 sm:hidden" data-testid="calendar-agenda">
+          {days.filter((d) => d.slice(0, 7) === date.slice(0, 7) && ((byDate.get(d) ?? []).length > 0 || d === t)).map((d) => {
+            const list = byDate.get(d) ?? [];
+            return (
+              <div key={d} className={cn('flex gap-3 px-3 py-2.5', d === t && 'bg-blue-50/60')}>
+                <Link href={link({ view: 'day', date: d })} className="w-12 shrink-0 text-center">
+                  <div className={cn('mx-auto flex h-8 w-8 items-center justify-center rounded-full text-sm font-semibold', d === t ? 'bg-blue-600 text-white' : 'text-slate-700')}>{Number(d.slice(8))}</div>
+                  <div className="text-[11px] text-slate-500">{d === t ? '今天' : `星期${WEEK[new Date(`${d}T00:00:00Z`).getUTCDay()]}`}</div>
+                </Link>
+                <div className="min-w-0 flex-1 space-y-1">
+                  {list.map((e) => <EventChip key={e.key} e={plain(e)} />)}
+                  {!list.length && <div className="py-1.5 text-xs text-slate-400">今天沒有事項</div>}
+                </div>
+              </div>
+            );
+          })}
+          {!days.some((d) => d.slice(0, 7) === date.slice(0, 7) && (byDate.get(d) ?? []).length > 0) && (
+            <div className="py-6 text-center text-sm text-slate-400">這個月沒有事項</div>
+          )}
+        </Card>
+        <Card className="hidden overflow-hidden sm:block">
           <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50 text-center text-xs font-medium text-slate-500">
             {WEEK.map((w) => <div key={w} className="py-1.5">{w}</div>)}
           </div>
@@ -102,6 +124,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
             })}
           </div>
         </Card>
+        </>
       )}
 
       {view === 'week' && (

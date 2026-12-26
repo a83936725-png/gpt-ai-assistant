@@ -35,6 +35,13 @@ const field = (scope, label) => scope.locator(`xpath=.//label[starts-with(normal
 const input = (label) => field(page, label).locator('input:not([type=radio]), textarea').first();
 const pick = (group, option) => page.getByRole('radiogroup', { name: group, exact: true }).getByRole('radio', { name: option, exact: true }).click();
 const btn = (name, scope = page) => scope.getByRole('button', { name, exact: true });
+// 快速報價表每列的「做報價單」「預覽」「詳細頁」收在「更多」裡面
+const moreOf = async (product) => {
+  const r = page.locator('table tbody tr', { hasText: product }).first();
+  await r.getByRole('button', { name: /^更多 / }).click();
+  await r.getByRole('group', { name: /^更多 / }).waitFor();
+  return r;
+};
 let n = 0;
 const shot = (name, opts = {}) => page.screenshot({ path: path.join(OUT, `${String(++n).padStart(2, '0')}-${name}.png`), ...opts });
 const preview = () => page.getByTestId('quote-preview').filter({ visible: true }).first();
@@ -51,7 +58,8 @@ try {
   await page.waitForURL((u) => !u.pathname.startsWith('/login'));
   // 預設只記成本，報價單藏起來；要做報價單先到「系統設定 → 一般設定 → 功能開關」打開
   await page.goto(`${BASE}/quick`);
-  ok(await page.locator('table tbody tr', { hasText: '五金零件' }).first().getByRole('link', { name: '做報價單' }).count() === 0, '報價單藏起來時，快速報價表沒有「做報價單」');
+  ok(await (await moreOf('五金零件')).getByRole('link', { name: '做報價單' }).count() === 0, '報價單藏起來時，快速報價表的「更多」裡沒有「做報價單」');
+  await page.keyboard.press('Escape');
   await page.goto(`${BASE}/settings/general`);
   const qs = page.getByRole('switch', { name: '報價單' });
   await qs.click();
@@ -59,7 +67,7 @@ try {
   await page.locator('aside').getByRole('button', { name: '報價' }).waitFor();
   ok(true, '在功能開關打開「報價單」，選單出現「報價」');
   await page.goto(`${BASE}/quick`);
-  const row = page.locator('table tbody tr', { hasText: '五金零件' }).first();
+  const row = await moreOf('五金零件');
   await row.getByRole('link', { name: '做報價單' }).click();
   await page.waitForURL(/\/quotations\/new\?inquiry=/);
   const sheetMsg = page.getByText('已帶入快速報價表上的賣價');
@@ -178,7 +186,7 @@ try {
 
   console.log('7. 下一張：沿用上次報價、常用組合、記住費用');
   await page.goto(`${BASE}/quick`);
-  await page.locator('table tbody tr', { hasText: '塑膠外殼' }).first().getByRole('link', { name: '做報價單' }).click();
+  await (await moreOf('塑膠外殼')).getByRole('link', { name: '做報價單' }).click();
   await page.waitForURL(/\/quotations\/new\?inquiry=/);
   ok((await input('固定價格').inputValue()) === '900', '這列的賣價 900 帶入');
   const last = page.getByRole('button', { name: /五金零件・TWD 2,900/ });
@@ -279,14 +287,14 @@ try {
 
   console.log('12. 快速報價表：每一列都能預覽');
   await page.goto(`${BASE}/quick`);
-  await page.locator('table tbody tr', { hasText: '五金零件' }).first().getByRole('button', { name: /^預覽 / }).click();
+  await (await moreOf('五金零件')).getByRole('button', { name: /^預覽 / }).click();
   let dlg = page.getByRole('dialog');
   await dlg.getByTestId('quote-preview').waitFor();
   let dt = await dlg.innerText();
   ok(dt.includes(qno) && dt.includes('列印 / PDF') && dt.includes('轉成交') && dt.includes('估價單'), '已有報價單的列：預覽那張報價單，可以列印、轉成交');
   await shot('quick-preview-saved');
   await dlg.getByRole('button', { name: '關閉' }).first().click();
-  await page.locator('table tbody tr', { hasText: '布料' }).first().getByRole('button', { name: /^預覽 / }).click();
+  await (await moreOf('布料')).getByRole('button', { name: /^預覽 / }).click();
   dlg = page.getByRole('dialog');
   await dlg.getByTestId('quote-preview').waitFor();
   dt = await dlg.innerText();
@@ -308,7 +316,7 @@ try {
     const onResp = async (r) => { if (r.request().method() === 'POST') bodies.push(await r.text().catch(() => '')); };
     page.on('response', onResp);
     await page.goto(`${BASE}/quick`);
-    await page.locator('table tbody tr', { hasText: '五金零件' }).first().getByRole('button', { name: /^預覽 / }).click();
+    await (await moreOf('五金零件')).getByRole('button', { name: /^預覽 / }).click();
     await page.getByRole('dialog').getByTestId('quote-preview').waitFor();
     await page.waitForTimeout(300);
     page.off('response', onResp);

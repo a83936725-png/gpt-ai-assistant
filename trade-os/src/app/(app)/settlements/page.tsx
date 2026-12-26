@@ -6,7 +6,7 @@ import { PAY_STATUS, RECONCILE_STATUS, SETTLEMENT_BASIS, SETTLEMENT_STATUS } fro
 import { fmtMoney } from '@/lib/format';
 import { getSettings } from '@/lib/settings';
 import { listSettlements, unsettledBySupplier } from '@/lib/queries/settlements';
-import { Alert, Card, CardHeader, Empty, PageHeader, QuickTabs, StatusBadge, TableWrap } from '@/components/ui';
+import { Alert, Card, CardHeader, Empty, MobileCard, MobileList, PageHeader, QuickTabs, StatusBadge, TableWrap } from '@/components/ui';
 import { GeneratePanel } from '@/components/settlement-client';
 
 export const metadata = { title: '廠商結帳' };
@@ -61,7 +61,21 @@ export default async function SettlementsPage({ searchParams }: { searchParams: 
       <QuickTabs param="pay" value={sp.pay} params={sp} label="付款" options={[['open', '未付清'], ['unpaid', '未付款'], ['partial', '部分付款'], ['paid', '已付款']]} />
       <QuickTabs param="status" value={sp.status} params={sp} label="結帳" options={[['draft', '草稿'], ['locked', '已鎖定']]} />
       <Card>
-        <TableWrap>
+        <MobileList>
+          {rows.map((s) => (
+            <MobileCard key={s.id} href={`/settlements/${s.id}`} title={s.settlement_no}
+              badge={<><StatusBadge map={SETTLEMENT_STATUS} value={s.status} /><StatusBadge map={PAY_STATUS} value={s.pay_status} /></>}
+              sub={`${s.supplier_name}・${s.period}（${s.period_start} ~ ${s.period_end}）`}
+              fields={[
+                ['未付', <b key="u" className="text-orange-700">{fmtMoney(s.unpaid, s.currency)}</b>],
+                ['應付／已付', `${fmtMoney(s.total_amount, s.currency)}／${fmtMoney(s.paid, s.currency)}`],
+                ['付款期限', s.due_date ?? '—'],
+                ['對帳', <StatusBadge key="r" map={RECONCILE_STATUS} value={s.reconcile_status} />],
+                ['筆數', `${s.item_count} 筆`],
+              ]} />
+          ))}
+        </MobileList>
+        <TableWrap className="hidden sm:block">
           <table className="tbl">
             <thead><tr><th>結帳單號</th><th>廠商</th><th>月份</th><th>期間</th><th>幣別</th><th className="num">筆數</th><th className="num">應付總額</th><th className="num">已付</th><th className="num">未付</th><th>付款期限</th><th>對帳</th><th>結帳</th><th>付款</th></tr></thead>
             <tbody>{rows.map((s) => (
@@ -82,8 +96,8 @@ export default async function SettlementsPage({ searchParams }: { searchParams: 
               </tr>
             ))}</tbody>
           </table>
-          {!rows.length && <Empty>沒有符合的結帳單。上方選擇廠商與月份後按「產生／更新結帳單」。</Empty>}
         </TableWrap>
+        {!rows.length && <Empty>沒有符合的結帳單。上方選擇廠商與月份後按「產生／更新結帳單」。</Empty>}
       </Card>
     </>
   );

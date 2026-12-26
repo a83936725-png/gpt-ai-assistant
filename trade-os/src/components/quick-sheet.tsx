@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, CopyPlus, Eye, ExternalLink, FileText, Handshake, ImageDown, MessageCircle, Paperclip, Pencil, Plus, Share2, X } from 'lucide-react';
-import { customerLastPrices, dealFromQuick, markSentToCustomer, saveQuickRow, type LastPrice } from '@/actions/quick';
+import { customerLastPrices, dealFromQuick, markSentToCustomer, sameDayRows, saveQuickRow, type LastPrice, type SameDayRow } from '@/actions/quick';
 import { softDelete } from '@/actions/master';
 import { setInquiryStatus } from '@/actions/inquiries';
 import { quoteImage } from '@/lib/quote-image';
@@ -50,6 +50,54 @@ function cargoText(r: QuickRow) {
   if (r.weight_kg != null && Number(r.weight_kg) > 0) parts.push(`${num(r.weight_kg)} KG`);
   if (r.cbm != null && Number(r.cbm) > 0) parts.push(`${num(r.cbm, 4)} CBM`);
   return parts.join(' / ');
+}
+
+/** 每列的「更多」：點開一個小清單（修改、複製一列、預覽、詳細頁…）。用 fixed 定位，表格捲動區不會把清單切掉 */
+function RowMore({ label, children }: { label: string; children: (close: () => void) => React.ReactNode }) {
+  const [pos, setPos] = useState<{ top?: number; bottom?: number; right: number } | null>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const close = () => setPos(null);
+  useEffect(() => {
+    if (!pos) return;
+    // 不要捲動畫面（捲動會把清單關掉）
+    boxRef.current?.querySelector<HTMLElement>('a,button')?.focus({ preventScroll: true });
+    const onDown = (e: MouseEvent) => { if (!boxRef.current?.contains(e.target as Node) && !btnRef.current?.contains(e.target as Node)) setPos(null); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { setPos(null); btnRef.current?.focus(); } };
+    const onMove = (e: Event) => { if (!boxRef.current?.contains(e.target as Node)) setPos(null); };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', onMove, true);
+    window.addEventListener('resize', close);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('scroll', onMove, true);
+      window.removeEventListener('resize', close);
+    };
+  }, [pos]);
+  const toggle = () => {
+    if (pos) return setPos(null);
+    const b = btnRef.current?.getBoundingClientRect();
+    if (!b) return;
+    const right = Math.max(8, window.innerWidth - b.right);
+    // 下面放不下（最後幾列）就往上開
+    setPos(window.innerHeight - b.bottom < 230 ? { bottom: window.innerHeight - b.top + 4, right } : { top: b.bottom + 4, right });
+  };
+  return (
+    <>
+      <button ref={btnRef} type="button" aria-label={label} aria-expanded={!!pos} onClick={toggle}
+        className={cn('inline-flex h-7 w-full items-center gap-1 whitespace-nowrap rounded px-1.5 text-xs text-slate-600 hover:bg-slate-100', pos && 'bg-slate-100')}>
+        <ChevronDown size={13} aria-hidden className={cn('transition-transform', pos && 'rotate-180')} />更多
+      </button>
+      {pos && (
+        <div ref={boxRef} role="group" aria-label={label} style={{ position: 'fixed', top: pos.top, bottom: pos.bottom, right: pos.right }}
+          className="z-40 min-w-[12rem] overflow-hidden rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
+          {children(close)}
+        </div>
+      )}
+    </>
+  );
 }
 
 /** 進口／出口、海運／海快／快遞 */
@@ -336,7 +384,8 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
     return r.status !== 'pending_cost' && r.status !== 'costed' ? <Badge tone={INQUIRY_STATUS[r.status]?.tone}>{r.status === 'lost' ? '客戶不要了' : INQUIRY_STATUS[r.status]?.label}</Badge> : null;
   };
   const emptyText = base.length === 0 ? (mine && rows.length ? '這個月還沒有你建立的資料' : '這個月還沒有資料，按「新增一列」開始記') : `沒有「${active.label}」的資料`;
-  const iconBtn = 'inline-block rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-blue-700';
+  const rowBtn = 'inline-flex h-7 w-full items-center gap-1 whitespace-nowrap rounded px-1.5 text-xs font-medium';
+  const menuItem = 'flex w-full items-center gap-2 whitespace-nowrap px-3 py-2 text-left text-sm text-slate-700 hover:bg-blue-50 hover:text-blue-800';
   return (
     <div>
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -473,7 +522,8 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
                     <td className="whitespace-nowrap border-r border-slate-100 px-2 py-2 min-[1440px]:px-3">{md(r.inquiry_date)}</td>
                     <td className="whitespace-nowrap border-r border-slate-100 px-2 py-2 min-[1440px]:px-3">{md(r.pickup_date)}</td>
                     <td className="border-r border-slate-100 px-2 py-2 min-[1440px]:px-3">
-                      <div className="whitespace-nowrap">{cargoText(r)}</div>
+                      {/* KG 和 CBM 各自不斷行，但兩段之間可以換行：筆電（1280）上表格放得下 */}
+                      <div>{cargoText(r).split(' / ').map((x, i) => <Fragment key={i}>{i > 0 && ' / '}<span className="whitespace-nowrap">{x}</span></Fragment>)}</div>
                       {r.bulk_dims?.length
                         ? <div className="mt-0.5 max-w-[13rem] text-[11px] text-slate-500">{dimsText(r.bulk_dims)}</div>
                         : r.pieces ? <div className="mt-0.5 text-[11px] text-slate-400">{r.pieces} 件</div> : null}
@@ -487,17 +537,30 @@ export function QuickSheet({ title, rows, suppliers, showCost, transportModes, r
                     ))}
                     <td className="whitespace-nowrap border-r border-slate-100 px-2 py-2 min-[1440px]:px-3">{md(r.eta_date)}</td>
                     <td className={cn('whitespace-nowrap border-r border-slate-100 px-2 py-2 min-[1440px]:px-3 text-right', lowOf(r) && 'bg-amber-50')}><SellCell r={r} best={best} showCost={showCost} rates={rates} low={lowOf(r)} /></td>
-                    {/* 操作欄固定在右邊：表格要橫向捲動（筆電畫面）時按鈕也一直看得到；欄寬固定，圖示不會擠在一起 */}
-                    <td className={cn('sticky right-0 w-[4.5rem] border-l border-slate-200 px-1.5 py-1.5', editing === r.id ? 'bg-blue-50' : 'bg-white')} onClick={(e) => e.stopPropagation()}>
-                      <div className="grid grid-cols-[repeat(2,1.875rem)] justify-items-center">
-                      {isOpen(r) && <button type="button" aria-label={`客戶答應了 ${r.customer_name} ${r.product_name}`} title="客戶答應了 → 成交（自己選廠商）" onClick={() => setDealRow(r)} className={cn(iconBtn, 'text-teal-600 hover:text-teal-700')}><Handshake size={15} /></button>}
-                      {r.order_id && <Link aria-label={`成交案件 ${r.order_no}`} title={`成交案件 ${r.order_no}（出貨、請款）`} href={`/orders/${r.order_id}`} className={cn(iconBtn, 'text-teal-600 hover:text-teal-700')}><Handshake size={15} /></Link>}
-                      <button type="button" aria-label={`複製給客戶 ${r.customer_name} ${r.product_name}`} title="複製報價文字給客戶（LINE）" onClick={() => setLineRow(r)} className={cn(iconBtn, 'hover:text-green-700')}><MessageCircle size={15} /></button>
-                      {canAdd && <button type="button" aria-label={`複製成新的一列 ${r.product_name}`} title="複製成新的一列（同客戶、同尺寸）" onClick={() => duplicate(r)} className={iconBtn}><CopyPlus size={15} /></button>}
-                      {quotations && <button type="button" aria-label={`預覽 ${r.customer_name} ${r.product_name}`} title={r.quotation_id ? `預覽報價單 ${r.quotation_no}` : '預覽報價單（草稿）'} onClick={() => setPreviewing(r)} className={iconBtn}><Eye size={15} /></button>}
-                      <button type="button" aria-label="編輯這一列" title="編輯" onClick={() => setEditing(editing === r.id ? null : r.id)} className={iconBtn}><Pencil size={15} /></button>
-                      {quotations && canQuote(r) && <Link aria-label="做報價單" title="做正式報價單（帶入這列的賣價）" href={`/quotations/new?inquiry=${r.id}`} className={iconBtn}><FileText size={15} /></Link>}
-                      <Link aria-label="開啟詳細頁" title="詳細頁（貨物照片、價格紀錄）" href={`/inquiries/${r.id}`} className={iconBtn}><ExternalLink size={15} /></Link>
+                    {/* 操作欄固定在右邊：表格要橫向捲動（筆電畫面）時按鈕也一直看得到。常用的兩個寫字，其他放「更多」 */}
+                    <td className={cn('sticky right-0 border-l border-slate-200 px-1 py-1.5', editing === r.id ? 'bg-blue-50' : 'bg-white')} onClick={(e) => e.stopPropagation()}>
+                      <div className="flex w-[5.75rem] flex-col gap-0.5">
+                        {isOpen(r) && (
+                          <button type="button" aria-label={`客戶答應了 ${r.customer_name} ${r.product_name}`} title="客戶答應了 → 成交（自己選廠商）" onClick={() => setDealRow(r)}
+                            className={cn(rowBtn, 'text-teal-700 hover:bg-teal-50')}><Handshake size={13} aria-hidden />客戶答應了</button>
+                        )}
+                        {r.order_id && (
+                          <Link aria-label={`成交案件 ${r.order_no}`} title={`成交案件 ${r.order_no}（出貨、請款）`} href={`/orders/${r.order_id}`}
+                            className={cn(rowBtn, 'text-teal-700 hover:bg-teal-50')}><Handshake size={13} aria-hidden />成交案件</Link>
+                        )}
+                        <button type="button" aria-label={`複製給客戶 ${r.customer_name} ${r.product_name}`} title="複製報價文字給客戶（LINE）" onClick={() => setLineRow(r)}
+                          className={cn(rowBtn, 'text-green-700 hover:bg-green-50')}><MessageCircle size={13} aria-hidden />複製給客戶</button>
+                        <RowMore label={`更多 ${r.customer_name} ${r.product_name}`}>
+                          {(close) => (
+                            <>
+                              <button type="button" aria-label="編輯這一列" onClick={() => { close(); setEditing(editing === r.id ? null : r.id); }} className={menuItem}><Pencil size={14} aria-hidden />{editing === r.id ? '收起修改' : '修改'}</button>
+                              {canAdd && <button type="button" aria-label={`複製成新的一列 ${r.product_name}`} onClick={() => { close(); duplicate(r); }} className={menuItem}><CopyPlus size={14} aria-hidden />複製一列（同客戶、同貨）</button>}
+                              {quotations && <button type="button" aria-label={`預覽 ${r.customer_name} ${r.product_name}`} onClick={() => { close(); setPreviewing(r); }} className={menuItem}><Eye size={14} aria-hidden />{r.quotation_id ? `預覽報價單 ${r.quotation_no ?? ''}` : '預覽報價單（草稿）'}</button>}
+                              {quotations && canQuote(r) && <Link aria-label="做報價單" href={`/quotations/new?inquiry=${r.id}`} className={menuItem}><FileText size={14} aria-hidden />做正式報價單</Link>}
+                              <Link aria-label="開啟詳細頁" href={`/inquiries/${r.id}`} className={menuItem}><ExternalLink size={14} aria-hidden />詳細頁（照片、價格紀錄）</Link>
+                            </>
+                          )}
+                        </RowMore>
                       </div>
                     </td>
                   </tr>
@@ -901,6 +964,16 @@ function RowEditor({ row, seed, onNext, suppliers, showCost, transportModes, rat
     }, 350);
     return () => { alive = false; clearTimeout(t); };
   }, [knownCustomer, productKey, row?.id]);
+  // 重複提醒：同一位客戶、同一個品名、同一天已經有一筆（只提醒，照樣可以儲存）
+  const [sameDay, setSameDay] = useState<SameDayRow[]>([]);
+  useEffect(() => {
+    if (!knownCustomer || !productKey || !f.inquiry_date) { setSameDay([]); return; }
+    let alive = true;
+    const t = setTimeout(() => {
+      sameDayRows(knownCustomer, productKey, f.inquiry_date, row?.id ?? null).then((r) => { if (alive && r.ok) setSameDay(r.data ?? []); }).catch(() => {});
+    }, 400);
+    return () => { alive = false; clearTimeout(t); };
+  }, [knownCustomer, productKey, f.inquiry_date, row?.id]);
   const applyLast = (p: LastPrice) => setF((x) => ({
     ...x,
     sell_pricing: p.pricing,
@@ -1008,6 +1081,15 @@ function RowEditor({ row, seed, onNext, suppliers, showCost, transportModes, rat
           <DateQuick ariaLabel="提貨時間" value={f.pickup_date} onChange={(v) => set('pickup_date', v)} quick={[['今天', 0], ['明天', 1], ['後天', 2], ['下週', 7]]} clear />
         </Field>
       </div>
+      {sameDay.length > 0 && (
+        <p role="note" aria-label="可能重複" className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          ⚠ <b>是不是重複了？</b>{knownCustomer} 在 {md(f.inquiry_date)} 已經有{sameDay.length > 1 ? ` ${sameDay.length} 筆` : '一筆'}「{productKey}」：
+          {sameDay.map((x, i) => (
+            <span key={x.id}>{i > 0 && '、'}{x.inquiry_no}（{[x.created_by_name && `${x.created_by_name}建立`, x.weight_kg && Number(x.weight_kg) > 0 && `${num(x.weight_kg)} kg`, x.won && '已成交'].filter(Boolean).join('，') || '已存'}）</span>
+          ))}
+          。如果是另一批貨，照樣儲存就好。
+        </p>
+      )}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Field label="進口 / 出口" required>
@@ -1168,6 +1250,7 @@ function RowEditor({ row, seed, onNext, suppliers, showCost, transportModes, rat
         <Button type="submit" disabled={pending}>{pending ? (upMsg ?? '儲存中…') : '儲存'}</Button>
         {!row && <Button type="button" variant="secondary" disabled={pending} onClick={() => submit(true)}>儲存，再新增一筆</Button>}
         <Button type="button" variant="ghost" onClick={onDone}>取消</Button>
+        {sameDay.length > 0 && <span className="text-xs font-medium text-amber-700">⚠ 同一天已經有一樣的客戶＋品名</span>}
         {row && onLine && <Button type="button" variant="secondary" onClick={onLine}><MessageCircle size={15} />複製給客戶</Button>}
         {row && onDuplicate && <Button type="button" variant="secondary" onClick={onDuplicate}><CopyPlus size={15} />複製成新的一列</Button>}
         {row && onPreview && <Button type="button" variant="secondary" onClick={onPreview}><Eye size={15} />預覽報價單</Button>}

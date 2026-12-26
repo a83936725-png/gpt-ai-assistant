@@ -7,7 +7,7 @@ import { AR_STATUS } from '@/lib/constants';
 import { fmtMoney } from '@/lib/format';
 import { listReceivables } from '@/lib/queries/receivables';
 import {
-  Card, Empty, FilterBar, FilterInput, FilterSelect, PageHeader, Pager, QuickTabs, StatusBadge, TableWrap, btnClass,
+  Card, Empty, FilterBar, FilterInput, FilterSelect, MobileCard, MobileList, PageHeader, Pager, QuickTabs, StatusBadge, TableWrap, btnClass,
 } from '@/components/ui';
 
 export const metadata = { title: '客戶請款' };
@@ -60,7 +60,23 @@ export default async function ReceivablesPage({ searchParams }: { searchParams: 
         </div>
       )}
       <Card>
-        <TableWrap>
+        <MobileList>
+          {rows.map((r) => (
+            <MobileCard key={r.id} href={`/receivables/${r.id}`} title={r.receivable_no} badge={<StatusBadge map={AR_STATUS} value={r.status} />}
+              sub={<><Link className="link" href={`/receivables?customer=${r.customer_id}`}>{r.customer_name}</Link>｜{r.product_name}</>}
+              fields={[
+                ['未收', <b key="o" className="text-orange-700">{fmtMoney(r.outstanding, r.currency)}</b>],
+                ['應收／已收', `${fmtMoney(r.amount, r.currency)}／${fmtMoney(r.received, r.currency)}`],
+                ['出貨日', r.actual_ship_date ?? '—'],
+                r.billed_date
+                  ? ['付款期限', <span key="d" className={r.status === 'overdue' ? 'font-medium text-red-600' : ''}>{r.due_date ?? '—'}</span>]
+                  : ['建議請款日', <span key="d" className={r.planned_bill_date && r.planned_bill_date <= t ? 'font-medium text-orange-700' : ''}>{r.planned_bill_date ?? '—'}</span>],
+                ['案件', <Link key="c" className="link" href={`/orders/${r.order_id}`}>{r.order_no}</Link>],
+                ['請款日', r.billed_date ?? '—'],
+              ]} />
+          ))}
+        </MobileList>
+        <TableWrap className="hidden sm:block">
           <table className="tbl">
             <thead><tr><th>請款編號</th><th>客戶</th><th>案件／品名</th><th>出貨日</th><th>建議請款日</th><th>請款日</th><th>付款期限</th><th className="num">應收</th><th className="num">已收</th><th className="num">未收</th><th>狀態</th></tr></thead>
             <tbody>{rows.map((r) => (
@@ -79,8 +95,8 @@ export default async function ReceivablesPage({ searchParams }: { searchParams: 
               </tr>
             ))}</tbody>
           </table>
-          {!rows.length && <Empty>沒有符合的請款資料（案件出貨後才會出現在這裡）</Empty>}
         </TableWrap>
+        {!rows.length && <Empty>沒有符合的請款資料（案件出貨後才會出現在這裡）</Empty>}
         <Pager page={page} pages={Math.ceil(total / 100)} params={sp} />
       </Card>
     </>

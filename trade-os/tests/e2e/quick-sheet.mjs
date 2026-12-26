@@ -478,7 +478,8 @@ try {
   await page.getByRole('dialog').getByRole('button', { name: '關閉', exact: true }).last().click();
   await lineBox.waitFor({ state: 'detached' });
 
-  console.log('12b. 複製成新的一列');
+  console.log('12b. 複製成新的一列（在「更多」裡面）');
+  await page.getByRole('button', { name: /^更多 .* 布料$/ }).click();
   await page.getByRole('button', { name: '複製成新的一列 布料' }).click();
   await page.getByText('已複製「新光貿易｜布料」').waitFor();
   const df = editor();

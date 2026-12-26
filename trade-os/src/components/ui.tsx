@@ -121,6 +121,38 @@ export function TableWrap({ children, className }: { children: ReactNode; classN
   return <div className={cn('overflow-x-auto', className)}>{children}</div>;
 }
 
+/** 手機版的清單：一筆一張卡片，不用左右滑（電腦版仍用表格，表格外層加 hidden sm:block） */
+export function MobileList({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cn('divide-y divide-slate-100 sm:hidden', className)}>{children}</div>;
+}
+
+/** 手機卡片：標題（可點）＋右上角狀態，下面兩欄「標籤／內容」 */
+export function MobileCard({ href, title, badge, sub, fields, children }: {
+  href?: string; title: ReactNode; badge?: ReactNode; sub?: ReactNode;
+  fields?: [ReactNode, ReactNode, string?][]; children?: ReactNode;
+}) {
+  return (
+    <div className="px-3 py-2.5 text-sm" data-testid="mobile-card">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0 font-medium">{href ? <Link className="link" href={href}>{title}</Link> : title}</div>
+        {badge && <div className="flex shrink-0 flex-wrap justify-end gap-1">{badge}</div>}
+      </div>
+      {sub && <div className="mt-0.5 text-xs text-slate-500">{sub}</div>}
+      {fields && fields.length > 0 && (
+        <dl className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
+          {fields.map(([k, v, cls], i) => (
+            <div key={i} className={cn('min-w-0', cls)}>
+              <dt className="text-slate-400">{k}</dt>
+              <dd className="break-words text-slate-700">{v}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {children}
+    </div>
+  );
+}
+
 export function Empty({ children = '目前沒有資料' }: { children?: ReactNode }) {
   return <div className="px-4 py-10 text-center text-sm text-slate-400">{children}</div>;
 }

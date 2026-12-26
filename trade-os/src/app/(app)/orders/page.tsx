@@ -7,7 +7,7 @@ import { AR_STATUS, DEAL_STATUSES, DIRECTIONS, INQUIRY_STATUS } from '@/lib/cons
 import { fmtMoney, fmtPct } from '@/lib/format';
 import { listOrders } from '@/lib/queries/orders';
 import {
-  Card, Empty, FilterBar, FilterInput, FilterSelect, PageHeader, Pager, QuickTabs, StatusBadge, TableWrap, btnClass,
+  Card, Empty, FilterBar, FilterInput, FilterSelect, MobileCard, MobileList, PageHeader, Pager, QuickTabs, StatusBadge, TableWrap, btnClass,
 } from '@/components/ui';
 
 export const metadata = { title: '成交案件' };
@@ -40,7 +40,21 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         {sp.status && <input type="hidden" name="status" value={sp.status} />}
       </FilterBar>
       <Card>
-        <TableWrap>
+        <MobileList>
+          {rows.map((o) => (
+            <MobileCard key={o.id} href={`/orders/${o.id}`} title={o.order_no} badge={<StatusBadge map={INQUIRY_STATUS} value={o.status} />}
+              sub={`${o.customer_name}｜${o.product_name}・${DIRECTIONS[o.direction]}・${o.transport_mode}`}
+              fields={[
+                ['報價金額', <b key="m">{fmtMoney(o.actual_sales_amount ?? o.sales_amount, o.sales_currency)}</b>],
+                ...(cost ? [['預估毛利', o.est_profit ? `${fmtMoney(o.est_profit, o.sales_currency)}（${fmtPct(o.est_margin)}）` : '—'] as [string, string]] : []),
+                ['出貨', o.actual_ship_date ? `已出貨 ${o.actual_ship_date}` : o.expected_ship_date ? `預計 ${o.expected_ship_date}` : '未排定'],
+                ['請款', o.ar_id ? <Link key="a" href={`/receivables/${o.ar_id}`}><StatusBadge map={AR_STATUS} value={o.ar_status} /></Link> : '出貨後產生'],
+                ['成交日', o.confirmed_date],
+                ['合作廠商', o.supplier_name ?? '—'],
+              ]} />
+          ))}
+        </MobileList>
+        <TableWrap className="hidden sm:block">
           <table className="tbl">
             <thead><tr>
               <th>案件編號</th><th>成交日</th><th>客戶</th><th>品名</th><th>方向／運輸</th><th>合作廠商</th><th className="num">報價金額</th>
@@ -65,8 +79,8 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
               </tr>
             ))}</tbody>
           </table>
-          {!rows.length && <Empty>沒有符合的成交案件。到「報價管理」打開報價單，按「一鍵轉為成交案件」即可建立。</Empty>}
         </TableWrap>
+        {!rows.length && <Empty>沒有符合的成交案件。到「報價管理」打開報價單，按「一鍵轉為成交案件」即可建立。</Empty>}
         <Pager page={page} pages={Math.ceil(total / 50)} params={sp} />
       </Card>
     </>

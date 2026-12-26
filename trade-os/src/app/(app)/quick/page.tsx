@@ -119,7 +119,7 @@ export default async function QuickPage({ searchParams }: { searchParams: Promis
       />
       <p className="mt-3 text-xs text-slate-500">
         {showCost ? `${names}欄是一公斤多少錢（NT$55/kg），下面小字是乘上計費重量的約合總金額；綠色打勾的是換算台幣後比較便宜的那家。` : `${names}欄的 ✓ 表示那家已經報價。`}
-        每列右邊的對話框圖示可以「複製給客戶」（LINE 文字，不含廠商和成本）；要看價格修改紀錄，按最右邊的箭頭開啟詳細頁。
+        每列右邊的「複製給客戶」是給客戶的 LINE 文字（不含廠商和成本）；修改、複製一列、預覽報價單、詳細頁（價格修改紀錄）在「更多」裡。
       </p>
     </>
   );

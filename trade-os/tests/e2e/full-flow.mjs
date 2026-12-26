@@ -397,7 +397,8 @@ async function main() {
   ok(true, '詢價標記「未成交」並記錄原因');
   await go('/receivables?status=all');
   t = await bodyText();
-  const arRows = await page.locator('a[href^="/receivables/"]').count();
+  // 只數電腦版表格（手機卡片在同一頁、只是藏起來）
+  const arRows = await page.locator('table a[href^="/receivables/"]').count();
   ok(arRows === 1, `應收帳款只有成交出貨的 1 筆（目前 ${arRows} 筆），未成交不進帳務`);
 
   /* 13. 報表、Excel、行事曆、搜尋 */

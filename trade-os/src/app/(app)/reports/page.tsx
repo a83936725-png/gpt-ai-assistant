@@ -6,7 +6,7 @@ import { fmtCbm, fmtKg, fmtMoney, fmtNum, fmtPct } from '@/lib/format';
 import { D } from '@/lib/calc';
 import { REPORTS, runReport } from '@/lib/queries/reports';
 import type { Col } from '@/lib/excel';
-import { Alert, Card, CardHeader, Empty, PageHeader, TableWrap, btnClass, cn } from '@/components/ui';
+import { Alert, Card, CardHeader, Empty, MobileCard, MobileList, PageHeader, TableWrap, btnClass, cn } from '@/components/ui';
 
 export const metadata = { title: '報表中心' };
 
@@ -73,7 +73,20 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
         <CardHeader title={`${rep.label}（${from} ~ ${to}）`} sub={rep.hint} />
         {swapped && <Alert tone="amber" className="mx-4 mt-3">開始日比結束日晚，已幫你對調成 {from} ～ {to}。</Alert>}
         {res.note && <Alert tone="blue" className="mx-4 mt-3">{res.note}</Alert>}
-        <TableWrap className="p-2">
+        {/* 手機：一列一張卡片（第一欄當標題），合計放最後 */}
+        <MobileList className="mt-2">
+          {[...res.rows.map((r) => ({ r, total: false })), ...(res.rows.length ? (res.totals ?? []).map((r) => ({ r, total: true })) : [])].map(({ r, total }, i) => {
+            const [first, ...rest] = res.columns;
+            if (!first) return null;
+            return (
+              <div key={i} className={total ? 'bg-slate-50' : ''}>
+                <MobileCard title={<>{total && <span className="mr-1 text-xs text-slate-500">合計</span>}{r[first.key] === undefined ? '' : show(r[first.key], first)}</>}
+                  fields={rest.filter((c) => r[c.key] !== undefined && r[c.key] !== null && r[c.key] !== '').map((c) => [c.header, show(r[c.key], c)] as [string, string])} />
+              </div>
+            );
+          })}
+        </MobileList>
+        <TableWrap className="hidden p-2 sm:block">
           <table className="tbl">
             <thead><tr>{res.columns.map((c) => <th key={c.key} className={c.type && c.type !== 'text' && c.type !== 'date' ? 'num' : ''}>{c.header}</th>)}</tr></thead>
             <tbody>
@@ -89,8 +102,8 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
               </tfoot>
             )}
           </table>
-          {!res.rows.length && <Empty>這段期間沒有資料</Empty>}
         </TableWrap>
+        {!res.rows.length && <Empty>這段期間沒有資料</Empty>}
       </Card>
     </>
   );

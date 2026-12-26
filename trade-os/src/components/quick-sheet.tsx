@@ -1431,7 +1431,7 @@ type DocRead = { name: string; state: 'reading' }
 /** 明細表讀到的總重：填進去了／跟貨重不一樣（給「改成」按鈕）／讀不到 */
 function DocWeightNote({ d, current, onUse, onClose }: { d: DocRead; current: string; onUse: (kg: string) => void; onClose: () => void }) {
   const box = 'mt-2 flex items-start gap-2 rounded-md border px-2.5 py-2 text-xs';
-  const x = <button type="button" aria-label="關掉明細表提示" onClick={onClose} className="ml-auto shrink-0 rounded p-0.5 text-slate-400 hover:text-slate-700"><X size={13} /></button>;
+  const x = <button type="button" aria-label="關掉明細表提示" onClick={onClose} className="-m-1 ml-auto shrink-0 rounded p-2 text-slate-400 hover:text-slate-700 sm:m-0 sm:p-0.5"><X size={14} /></button>;
   if (d.state === 'reading') return <div role="status" className={cn(box, 'border-slate-200 bg-slate-50 text-slate-600')}>正在讀「{d.name}」的總重…{x}</div>;
   if (!d.best) {
     return <div role="note" aria-label="明細表總重" className={cn(box, 'border-slate-200 bg-slate-50 text-slate-600')}><span>「{d.name}」讀不到總重：{d.error ?? '找不到「合計」列或重量欄'}{d.error ? '' : '，請看檔案手動填貨重'}。</span>{x}</div>;
@@ -1450,7 +1450,7 @@ function DocWeightNote({ d, current, onUse, onClose }: { d: DocRead; current: st
           <div className="flex flex-wrap items-center gap-1.5">
             {opts.map((o) => (
               <button key={o.kg} type="button" onClick={() => onUse(o.kg)} title={o.how}
-                className="inline-flex h-7 items-center rounded-full border border-current/30 bg-white px-2.5 font-medium hover:bg-white/70">
+                className="inline-flex h-9 items-center rounded-full border border-current/30 bg-white px-3 font-medium hover:bg-white/70 sm:h-7 sm:px-2.5">
                 {o === d.best ? `改成 ${num(o.kg)} kg` : `改用 ${num(o.kg)} kg（${o.how}）`}
               </button>
             ))}

@@ -112,3 +112,61 @@ describe('從明細表找總重', () => {
     expect(findTotalWeight(rows, { tol: 10 }).best?.kg).toBe('88.5');
   });
 });
+
+describe('比較刁鑽的明細表', () => {
+  it('TTL、G.WT／N.WT 這種簡寫', () => {
+    const r = findTotalWeight(grid([
+      ['NO.', 'DESC.', 'CTNS', 'N.WT(KG)', 'G.WT(KG)'],
+      [1, 'TEST', 5, 48, 50.5],
+      ['TTL', null, 5, 48, 50.5],
+    ]));
+    expect(r.best).toMatchObject({ kg: '50.5', how: '合計列「G.WT(KG)」' });
+    expect(r.others.map((o) => o.kg)).toEqual(['48']);
+  });
+  it('第一欄是序號、沒有合計：不會把表頭最後一欄跟下一列的序號湊成「毛重 1」', () => {
+    // 連起來的文字是「序號 品名 毛重(KG)⏎1 測試A 10.5」：「毛重(KG)」後面緊接著下一列的序號 1
+    const r = findTotalWeight(grid([['序號', '品名', '毛重(KG)'], [1, '測試A', 10.5], [2, '測試B', 20]]));
+    expect(r.best).toMatchObject({ kg: '30.5', how: '「毛重(KG)」欄 2 列加總' });
+  });
+  it('每一列都寫「毛重 10KG」：那是每件的重量，用「總毛重」', () => {
+    const rows = textToRows('品名：測試A 毛重 10.5KG\n品名：測試B 毛重 20KG\n總毛重：30.5KG');
+    expect(findTotalWeight(rows).best).toMatchObject({ kg: '30.5' });
+    expect(findTotalWeight(textToRows('品名：測試A 毛重 10.5KG\n品名：測試B 毛重 20KG')).best?.rank).toBeLessThan(5);
+  });
+  it('合計列下面還有「TOTAL 20 CARTONS」：還是用合計列的重量', () => {
+    const r = findTotalWeight(grid([
+      ['品名', '箱數', '毛重(KG)'],
+      ['A', 10, 100], ['B', 10, 120],
+      ['合計', 20, 220],
+      ['TOTAL: TWENTY CARTONS ONLY'],
+    ]));
+    expect(r.best).toMatchObject({ kg: '220', how: '合計列「毛重(KG)」' });
+  });
+  it('有小計和總計：用總計，不會多給「小計加總」這種錯的選項', () => {
+    const r = findTotalWeight(grid([
+      ['品名', '毛重(KG)'], ['A', 10], ['B', 20], ['小計', 30], ['C', 5], ['小計', 5], ['總計', 35],
+    ]));
+    expect(r.best?.kg).toBe('35');
+    expect(r.others).toEqual([]);
+  });
+  it('「每箱毛重」乘箱數，不是乘數量（PCS）', () => {
+    const r = findTotalWeight(grid([
+      ['品名', '數量(PCS)', '箱數', '每箱毛重(KG)'], ['A', 200, 10, 12.5], ['B', 100, 4, 20],
+    ]));
+    expect(r.best).toMatchObject({ kg: '205', how: '「每箱毛重(KG)」×「箱數」2 列加總' });
+  });
+  it('「單重」又有好幾欄數量、看不出要乘哪一欄：不猜', () => {
+    expect(findTotalWeight(grid([['品名', '數量', '箱數', '單重'], ['A', 200, 10, 1.5]])).best).toBeNull();
+  });
+  it('兩行表頭，中間夾一列（PDF 裡跨兩行的「品名」）', () => {
+    const r = findTotalWeight([
+      [{ text: '重量(KG)', x0: 94, x1: 144 }],
+      [{ text: '品名', x0: 15, x1: 39 }, { text: '數量', x0: 53, x1: 77 }],
+      [{ text: '毛重', x0: 90, x1: 114 }, { text: '淨重', x0: 127, x1: 151 }],
+      [{ text: '測試', x0: 11, x1: 43 }, { text: '5', x0: 70, x1: 77 }, { text: '50', x0: 103, x1: 117 }, { text: '45', x0: 137, x1: 151 }],
+      [{ text: '總計', x0: 11, x1: 35 }, { text: '5', x0: 70, x1: 77 }, { text: '50', x0: 103, x1: 117 }, { text: '45', x0: 137, x1: 151 }],
+    ], { tol: 8 });
+    expect(r.best).toMatchObject({ kg: '50', how: '合計列「重量(KG) 毛重」' });
+    expect(r.others.map((o) => o.kg)).toEqual(['45']);
+  });
+});

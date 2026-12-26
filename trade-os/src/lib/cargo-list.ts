@@ -27,11 +27,11 @@ export function cellNumber(text: string): { n: string; kg: boolean; ton: boolean
   return { n: m[1], kg: /kg|公斤|千克/.test(unit), ton: /^t$|ton|噸|吨/.test(unit) };
 }
 
-const WEIGHT = /重|weight|\bg\.?\s*w\b|\bn\.?\s*w\b|\bkgs?\b|公斤|千克/i;
+const WEIGHT = /重|weight|\bwt\b|\bg\.?\s*wt?\b|\bn\.?\s*wt?\b|\bkgs?\b|公斤|千克/i;
 const NOT_WEIGHT = /單價|单价|價格|价格|price|金額|金额|amount|體積|体积|材積|材积|\bcbm\b|\bm3\b|m³|立方|尺寸|規格|规格|\bsize\b|dimension|長|长|寬|宽|高|貨號|货号|編號|编号|日期|date/i;
 const UNIT_WEIGHT = /單|单|每|\bunit\b|\bper\b|@|\/\s*(?:pc|pcs|件|箱|個|个)/i;
 const QTY = /數量|数量|件數|件数|箱數|箱数|包數|包数|板數|板数|托數|托数|\bqty\b|quantity|\bctns?\b|cartons?|\bpcs\b|\bpkgs?\b|packages/i;
-const TOTAL = /合\s*計|合\s*计|總\s*計|总\s*计|共\s*計|共\s*计|小\s*計|小\s*计|總\s*和|总\s*和|\btotal\b|\bsum\b/i;
+const TOTAL = /合\s*計|合\s*计|總\s*計|总\s*计|共\s*計|共\s*计|小\s*計|小\s*计|總\s*和|总\s*和|\btotal\b|\bttl\b|\bsum\b/i;
 const SUBTOTAL = /小\s*計|小\s*计|sub\s*-?\s*total/i;
 
 interface Head { cell: Cell; row: number; score: number; unit: boolean; ton: boolean; label: string }
@@ -40,9 +40,9 @@ function headerOf(c: Cell, row: number): Head | null {
   const t = normText(c.text);
   if (!t || t.length > 40 || cellNumber(t) || !WEIGHT.test(t) || NOT_WEIGHT.test(t) || TOTAL.test(t) && !/重|weight/i.test(t)) return null;
   let score = 1;
-  if (/毛重|gross|\bg\.?\s*w\b/i.test(t)) score += 3;
-  if (/總|总|total/i.test(t)) score += 2;
-  if (/淨重|净重|\bnet\b|\bn\.?\s*w\b/i.test(t)) score -= 2;
+  if (/毛重|gross|\bg\.?\s*wt?\b/i.test(t)) score += 3;
+  if (/總|总|total|\bttl\b/i.test(t)) score += 2;
+  if (/淨重|净重|\bnet\b|\bn\.?\s*wt?\b/i.test(t)) score -= 2;
   return { cell: c, row, score, unit: UNIT_WEIGHT.test(t), ton: /\(t\)|\bt\b|噸|吨|\btons?\b|\bmt\b/i.test(t) && !/kg|公斤|千克/i.test(t), label: t };
 }
 
@@ -66,44 +66,73 @@ const toKg = (n: string, ton: boolean) => {
   return v.gt(0) && v.lte(MAX_KG) ? v.toDecimalPlaces(3).toString() : null;
 };
 
-const TOTAL_KG_RE = /(合\s*計|合\s*计|總\s*計|总\s*计|共\s*計|共\s*计|\btotal\b)[^\d\n]{0,12}?(\d[\d,]*(?:\.\d+)?)\s*(kgs?|公斤|千克)/gi;
-const LABEL_RE = /(總毛重|总毛重|毛重合計|毛重合计|總重量|总重量|總重|总重|毛重|gross\s*weight|total\s*g\.?\s*w\.?|total\s*weight|\bg\.?\s*w\.?)\s*(?:\((?:kgs?|公斤)\))?\s*[:：=]?\s*(?:約|约)?\s*(\d[\d,]*(?:\.\d+)?)\s*(kgs?|公斤|千克)?/gi;
+// 這兩個只在同一行裡找（[ \t] 不跨行），免得把表頭最後一欄跟下一列的序號湊在一起
+const TOTAL_KG_RE = /(合[ \t]*計|合[ \t]*计|總[ \t]*計|总[ \t]*计|共[ \t]*計|共[ \t]*计|\btotal\b|\bttl\b)[^\d\n]{0,12}?(\d[\d,]*(?:\.\d+)?)[ \t]*(kgs?|公斤|千克)/gi;
+const LABEL_RE = /(總毛重|总毛重|毛重合計|毛重合计|總重量|总重量|總重|总重|毛重|gross[ \t]*(?:weight|wt\.?)|total[ \t]*g\.?[ \t]*wt?\.?|total[ \t]*weight|\bg\.?[ \t]*wt?\.?)[ \t]*(?:\((?:kgs?|公斤)\))?[ \t]*[:：=]?[ \t]*(?:約|约)?[ \t]*(\d[\d,]*(?:\.\d+)?)[ \t]*(kgs?|公斤|千克)?/gi;
 
 export function findTotalWeight(rows: Cell[][], opts: { tol?: number } = {}): WeightResult {
   const tol = opts.tol ?? 0;
   const found: WeightFind[] = [];
   const add = (kg: string | null, how: string, rank: number) => { if (kg) found.push({ kg, how, rank }); };
 
-  // 表頭：最上面那一列有「重量」字樣的（兩行表頭：下一列也一起看）
+  // 表頭：最上面那一列有「重量」字樣的。兩行表頭（上面「重量(KG)」、下面「毛重｜淨重」）：用下面比較細的那格
   let heads: Head[] = [];
   for (let r = 0; r < rows.length && !heads.length; r++) {
     const hs = rows[r].map((c) => headerOf(c, r)).filter((h): h is Head => !!h);
     if (!hs.length) continue;
-    const extra = (rows[r + 1] ?? []).map((c) => headerOf(c, r + 1)).filter((h): h is Head => !!h)
-      .filter((h) => !hs.some((x) => x.cell.x1 > h.cell.x0 && x.cell.x0 < h.cell.x1));
-    heads = [...hs, ...extra];
+    // 往下看兩列（PDF 裡跨兩行的「品名」「數量」會排在中間那一列），遇到有數字的列就停
+    const subs: Head[] = [];
+    for (let k = r + 1; k <= r + 2 && k < rows.length && !rows[k].some((c) => cellNumber(c.text)); k++) {
+      subs.push(...rows[k].map((c) => headerOf(c, k)).filter((h): h is Head => !!h));
+    }
+    const overlaps = (a: Cell, b: Cell) => a.x1 > b.x0 && a.x0 < b.x1;
+    heads = [
+      ...hs.flatMap((top) => {
+        const mine = subs.filter((sub) => overlaps(sub.cell, top.cell));
+        if (!mine.length) return [top];
+        return mine.map((sub) => ({ ...sub, score: sub.score + (/總|总|total/i.test(top.label) ? 2 : 0), ton: sub.ton || top.ton, unit: sub.unit || top.unit, label: `${top.label} ${sub.label}` }));
+      }),
+      ...subs.filter((sub) => !hs.some((top) => overlaps(sub.cell, top.cell))),
+    ];
   }
   const headRow = heads.length ? Math.max(...heads.map((h) => h.row)) : -1;
-  const qtyHead = headRow >= 0 ? rows.slice(Math.max(0, headRow - 1), headRow + 1).flat().find((c) => QTY.test(normText(c.text)) && !cellNumber(c.text)) : undefined;
+  const qtyHeads = headRow >= 0 ? rows.slice(Math.max(0, headRow - 1), headRow + 1).flat().filter((c) => QTY.test(normText(c.text)) && !cellNumber(c.text) && !WEIGHT.test(normText(c.text))) : [];
+  /** 單重要乘哪一欄：「每箱」乘箱數、「每件」乘件數；看不出來又有好幾欄數量就不猜 */
+  const qtyFor = (h: Head): Cell | undefined => {
+    const box = /箱|ctn|carton|包|pkg|package|板|托|pallet/i;
+    const piece = /件|個|个|pc|pcs|piece|只|支/i;
+    const want = box.test(h.label) ? box : piece.test(h.label) ? piece : null;
+    if (want) {
+      const m = qtyHeads.filter((c) => want.test(normText(c.text)));
+      if (m.length === 1) return m[0];
+    }
+    return qtyHeads.length === 1 ? qtyHeads[0] : undefined;
+  };
 
-  // 合計列（最後一個；有「總計」就不用「小計」）
+  // 合計列：從最後一個「總計」往上找（表格下面常常還有「TOTAL 20 CARTONS」這種沒有重量的行）；有總計就不用小計
   const totalRows = rows.map((row, i) => ({ row, i })).filter(({ row, i }) => i > headRow && row.some((c) => !cellNumber(c.text) && TOTAL.test(normText(c.text))));
-  const grand = totalRows.filter(({ row }) => !row.some((c) => SUBTOTAL.test(normText(c.text))));
-  const totalRow = (grand.length ? grand : totalRows).at(-1);
+  const isSub = (row: Cell[]) => row.some((c) => SUBTOTAL.test(normText(c.text)));
+  const grand = totalRows.filter(({ row }) => !isSub(row));
+  const totalOrder = [...grand].reverse().concat([...totalRows.filter(({ row }) => isSub(row))].reverse());
+  const totalRow = totalOrder[0];
 
   const ranked = [...heads].sort((a, b) => b.score - a.score);
   for (const h of ranked) {
-    if (h.unit || !totalRow) continue;
-    const v = under(h.cell, totalRow.row, tol);
-    if (v) add(toKg(v.n, h.ton || v.ton), `合計列「${h.label}」`, 10 + h.score);
+    if (h.unit) continue;
+    for (const t of totalOrder) {
+      const v = under(h.cell, t.row, tol);
+      if (v) { add(toKg(v.n, h.ton || v.ton), `合計列「${h.label}」`, 10 + h.score - (isSub(t.row) ? 1 : 0)); break; }
+    }
   }
 
   // 文字寫著「總重量：266.8KG」
   const text = rows.map((r) => r.map((c) => normText(c.text)).join(' ')).join('\n');
-  for (const m of text.matchAll(LABEL_RE)) {
-    const label = m[1];
-    const strong = /總|总|total|gross|毛/i.test(label);
-    add(toKg(m[2].replace(/,/g, ''), false), `文字「${normText(m[0])}」`, strong ? 9.5 : 4);
+  const labels = [...text.matchAll(LABEL_RE)].map((m) => ({ m, kg: toKg(m[2].replace(/,/g, ''), false), total: /總|总|total/i.test(m[1]) }));
+  const perItem = new Set(labels.filter((l) => !l.total).map((l) => l.kg)).size > 1;
+  for (const { m, kg, total } of labels) {
+    const strong = total || /gross|毛/i.test(m[1]);
+    // 每一列都寫「毛重 10KG」→ 那是每件的重量，不是總重
+    add(kg, `文字「${normText(m[0])}」`, total ? 9.5 : strong && !perItem ? 9 : 2);
   }
   for (const m of text.matchAll(TOTAL_KG_RE)) add(toKg(m[2].replace(/,/g, ''), false), `文字「${normText(m[0])}」`, 6);
 
@@ -116,16 +145,18 @@ export function findTotalWeight(rows: Cell[][], opts: { tol?: number } = {}): We
   }
 
   // 每一列加總
-  const end = totalRows.length ? totalRows[0].i : rows.length;
-  const dataRows = rows.slice(headRow + 1, end);
+  const end = grand.length ? grand[0].i : rows.length;
+  const totalIdx = new Set(totalRows.map((t) => t.i));
+  const dataRows = rows.slice(headRow + 1, end).filter((_, k) => !totalIdx.has(headRow + 1 + k));
   for (const h of ranked) {
     if (h.unit) continue;
     const vals = dataRows.map((row) => under(h.cell, row, tol)).filter((v): v is NonNullable<typeof v> => !!v);
     if (vals.length) add(toKg(vals.reduce((s, v) => s.plus(D(v.n)), D(0)).toString(), h.ton), `「${h.label}」欄 ${vals.length} 列加總`, 3 + Math.max(0, h.score) / 10);
   }
-  if (qtyHead) {
-    for (const h of ranked) {
-      if (!h.unit) continue;
+  for (const h of ranked) {
+    const qtyHead = h.unit ? qtyFor(h) : undefined;
+    if (!qtyHead) continue;
+    {
       let sum = D(0); let k = 0;
       for (const row of dataRows) {
         const w = under(h.cell, row, tol);
@@ -141,6 +172,7 @@ export function findTotalWeight(rows: Cell[][], opts: { tol?: number } = {}): We
   const others: WeightFind[] = [];
   for (const f of found.slice(1)) {
     if (best && D(f.kg).eq(D(best.kg))) continue;
+    if (best && best.rank >= 9 && f.rank < 5) continue;
     if (others.some((o) => D(o.kg).eq(D(f.kg)))) continue;
     others.push(f);
     if (others.length >= 2) break;

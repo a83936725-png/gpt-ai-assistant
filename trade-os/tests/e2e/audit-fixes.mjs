@@ -484,6 +484,29 @@ try {
   ok((await sNote.innerText()).includes('讀不到總重') && (await sNote.innerText()).includes('掃描') && await sf.getByLabel('貨重 KG').inputValue() === '',
     '掃描的 PDF（沒有文字）：說「讀不到總重」，貨重留空讓你自己填');
   await btn(sf, '取消').click();
+  // 手機：選明細表 → 提示和「改成」按鈕排得下、按得到
+  const ph2 = await browser.newContext({ locale: 'zh-TW', timezoneId: 'Asia/Taipei', viewport: { width: 375, height: 740 }, isMobile: true, hasTouch: true });
+  await ph2.addCookies(await ctx.cookies());
+  const mq = await ph2.newPage();
+  wire(mq);
+  await mq.goto(`${BASE}/quick`);
+  await btn(mq, '新增一列').first().click();
+  const mf = mq.locator('form').filter({ has: btn(mq, '儲存') }).first();
+  await mf.waitFor();
+  await mf.getByLabel('貨重 KG').fill('300');
+  await mf.getByLabel('選明細表檔案').setInputFiles({ name: 'test-list.pdf', mimeType: 'application/pdf', buffer: LIST_PDF });
+  const mNote = mf.getByRole('note', { name: '明細表總重' });
+  await mNote.waitFor({ timeout: 30_000 });
+  await mNote.scrollIntoViewIfNeeded();
+  const nb = await mNote.boundingBox();
+  const fix = btn(mNote, '改成 312.5 kg');
+  const fb = await fix.boundingBox();
+  ok(!!nb && nb.x >= 0 && nb.x + nb.width <= 375 + 1 && !!fb && fb.height >= 34 && await mq.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+    `手機（375 寬）：明細表提示整個放得下、不用左右滑，「改成」按鈕夠大（高 ${fb ? Math.round(fb.height) : '?'}px）`);
+  await shot(mq, 'doc-weight-phone');
+  await fix.tap();
+  ok(await mf.getByLabel('貨重 KG').inputValue() === '312.5', '手機上點「改成 312.5 kg」就換');
+  await ph2.close();
 
   ok(errors.length === 0, `沒有伺服器錯誤${errors.length ? `：${errors.join('；')}` : ''}`);
   console.log('\n全部通過');

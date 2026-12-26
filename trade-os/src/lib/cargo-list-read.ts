@@ -82,12 +82,16 @@ async function readXlsx(data: Buffer): Promise<ReadOutcome> {
   let best: WeightResult = { best: null, others: [] };
   for (const ws of wb.worksheets.slice(0, MAX_SHEETS)) {
     const rows: Cell[][] = [];
+    // 合併儲存格：只算左上那格，寬度涵蓋整個合併範圍（兩行表頭「重量(KG)」跨在「毛重｜淨重」上面）
+    const merges = (ws as unknown as { _merges?: Record<string, { model?: { right?: number } }> })._merges ?? {};
     ws.eachRow({ includeEmpty: false }, (row) => {
       if (rows.length >= MAX_ROWS) return;
       const cells: Cell[] = [];
       row.eachCell({ includeEmpty: false }, (cell, col) => {
+        if (cell.isMerged && cell.master.address !== cell.address) return;
         const t = cellText(cell.value).trim();
-        if (t) cells.push({ text: t, x0: col, x1: col + 1 });
+        const right = merges[cell.address]?.model?.right;
+        if (t) cells.push({ text: t, x0: col, x1: (right && right > col ? right : col) + 1 });
       });
       if (cells.length) rows.push(cells);
     });

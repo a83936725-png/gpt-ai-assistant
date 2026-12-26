@@ -180,6 +180,9 @@ describe('跟期', () => {
     const ev = { date: '2027-03-01', status: 'prep', tasks: EOS.makeTasks('2027-03-01', 60) };
     ev.tasks.filter((x) => x.phase <= 3).forEach((x) => { x.done = true; });
     expect(EOS.phaseNow(ev).name).toBe('籌備規劃');
+    // 沒有階段的工作（匯入或手動加的）不能讓首頁壞掉：照日期判斷
+    const odd = { date: '2027-03-01', status: 'prep', tasks: [{ id: 'x', title: '自己加的', due: '2027-02-20', done: false }] };
+    expect(EOS.phaseNow(odd, '2027-02-25').name).toBeTruthy();
   });
 });
 

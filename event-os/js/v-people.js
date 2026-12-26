@@ -116,6 +116,7 @@ ${url}
       ${self && c.pct < 100 ? '<div class="note warn">請把下面有 <em>*</em> 的欄位填完，活動排班、緊急聯絡、薪資轉帳都會用到。填完按畫面下方的「儲存」。</div>' : ''}
       <section class="card"><h3>基本資料 <small class="muted">（同事都看得到，排班、聯絡用）</small></h3><div class="grid3">${EOS.STAFF_FIELDS.base.map((fd) => f(fd, true)).join('')}</div></section>
       ${showPriv ? `<section class="card priv"><h3>私密資料 <small class="muted">（只有本人、負責人、行政會計看得到）</small></h3><div class="grid3">${EOS.STAFF_FIELDS.priv.map((fd) => f(fd, false)).join('')}</div></section>` : '<p class="note">這位同事的私密資料（身分證、生日、地址、緊急聯絡人、薪資、帳戶）你看不到。</p>'}
+      ${self && UI.calCard ? UI.calCard() : ''}
       <section class="card"><h3>帳號與權限</h3><div class="grid3">
         ${UI.ff(s, 'role', '角色（決定看得到什麼）', { t: 'select', opts: EOS.ROLES.filter((r) => r.k !== 'owner' || S.me.role === 'owner' || s0.role === 'owner').map((r) => ({ v: r.k, l: `${r.name}：${r.desc}` })), ro: roleLocked })}
         ${UI.ff(s, 'active', '在職（取消勾選就不能登入）', { t: 'check', ro: roleLocked })}

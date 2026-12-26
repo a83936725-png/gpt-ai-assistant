@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>第 1 輪上線手冊</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a deploy checklist someone runs with a terminal open
+   IDEA an aviation pre-flight checklist card: phases, each row an action and the expected response
+   PICTURE the checklist itself, under a route strip of six phases that fills in as rows are ticked
+   COLOUR ice ground, ink, one hot pink for what is still open and for warnings
+   TYPE Space Grotesk for titles and figures, Inter for text, system mono for commands
+   LAYOUT laptop: title + domain fields, route strip, checklist beside a sticky rollback card; phone: one column */
+:root{color-scheme:light dark;--bg:light-dark(#dff1f7,#06222e);--card:light-dark(#ffffff,#0b2f3d);--ink:light-dark(#06222e,#e6f4f8);--soft:light-dark(#4a6470,#9fbac4);--line:light-dark(#b9d6e0,#1d4a5a);--pink:#ff2e7e;--code:light-dark(#06222e,#021720);--codeink:#dff1f7}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:20px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,"PingFang TC","Noto Sans TC",sans-serif;overflow-x:clip}
+h1,h2,.num{font-family:"Space Grotesk",Inter,system-ui,sans-serif;letter-spacing:-.02em}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.top{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:24px;align-items:end}
+h1{font-size:clamp(32px,4.4vw,48px);line-height:1.05;margin:0 0 8px;text-wrap:balance}
+.lead{margin:0;color:var(--soft);max-width:62ch}
+.fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+label{display:block;font-size:13px;color:var(--soft);margin-bottom:4px}
+input[type=text]{width:100%;font:16px Inter,system-ui,sans-serif;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
+input[type=text]:focus-visible,button:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
+.note{font-size:13px;color:var(--soft);margin:6px 0 0}
+.route{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0;margin-top:22px;position:relative}
+.stop{border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:0 8px 0 0;min-height:44px}
+.bar{height:10px;background:var(--line);position:relative;overflow:hidden}
+.stop:first-child .bar{border-radius:6px 0 0 6px}
+.stop:last-child .bar{border-radius:0 6px 6px 0}
+.fill{position:absolute;inset:0 auto 0 0;background:var(--ink);transition:width .35s}
+.stop.done .fill{background:var(--ink)}
+.stop .nm{display:block;font-weight:600;font-size:14px;margin-top:8px;line-height:1.25}
+.stop .ct{display:block;font-size:13px;color:var(--soft)}
+.stop.open .ct{color:var(--pink)}
+.total{display:flex;align-items:baseline;gap:10px;margin-top:14px;flex-wrap:wrap}
+.num{font-size:clamp(28px,4vw,40px);font-weight:700;white-space:nowrap}
+.total span{color:var(--soft)}
+.main{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:24px;align-items:start}
+.phase{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px clamp(14px,2vw,24px);margin-bottom:18px}
+.phase h2{font-size:24px;line-height:1.1;margin:0 0 4px}
+.phase .where{margin:0 0 10px;color:var(--soft);font-size:15px}
+.row{display:grid;grid-template-columns:44px minmax(0,1fr);gap:6px 10px;padding:14px 0;border-top:1px solid var(--line)}
+.row:first-of-type{border-top:0}
+.tick{width:44px;height:44px;display:grid;place-items:center;cursor:pointer}
+.tick input{appearance:none;width:26px;height:26px;border:2px solid var(--ink);border-radius:7px;margin:0;cursor:pointer;display:grid;place-items:center;background:var(--card)}
+.tick input:checked{background:var(--ink)}
+.tick input:checked::after{content:"";width:12px;height:7px;border:3px solid var(--card);border-top:0;border-right:0;transform:translateY(-2px) rotate(-45deg)}
+.row h3{font-size:17px;margin:9px 0 2px;line-height:1.35}
+.row.on h3{text-decoration:line-through;text-decoration-color:var(--soft);color:var(--soft)}
+.why{margin:0;color:var(--soft);font-size:15px}
+.cmd{display:flex;gap:8px;align-items:stretch;margin-top:8px}
+pre{flex:1;margin:0;background:var(--code);color:var(--codeink);border-radius:10px;padding:10px 12px;font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-x:auto;white-space:pre}
+.copy,.btn{font:600 14px Inter,system-ui,sans-serif;border:1.5px solid var(--ink);background:var(--card);color:var(--ink);border-radius:10px;padding:0 14px;min-height:44px;cursor:pointer;white-space:nowrap}
+.copy:hover,.btn:hover{background:var(--ink);color:var(--card)}
+.btn.pink{border-color:var(--pink);color:var(--pink)}
+.btn.pink:hover{background:var(--pink);color:#fff}
+.exp{margin:8px 0 0;font-size:15px}
+.exp b{font-weight:600}
+.exp code,.why code,.side code{background:color-mix(in srgb,var(--line) 55%,transparent);padding:1px 5px;border-radius:5px;font:14px ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.warn{margin:8px 0 0;padding:8px 12px;border-left:4px solid var(--pink);background:color-mix(in srgb,var(--pink) 9%,transparent);border-radius:0 8px 8px 0;font-size:15px}
+.side{position:sticky;top:16px;display:grid;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 18px}
+.card h2{font-size:20px;margin:0 0 8px;line-height:1.15}
+.card.red{border:2px solid var(--pink)}
+.card ol,.card ul{margin:0;padding-left:20px}
+.card li{margin:6px 0;font-size:15px}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--card);padding:10px 16px;border-radius:10px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.show{opacity:1}
+@media(max-width:900px){.main{grid-template-columns:minmax(0,1fr)}.side{position:static}}
+@media(max-width:720px){.top{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.fields{grid-template-columns:minmax(0,1fr)}.route{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:12px}.cmd{flex-direction:column}.copy{align-self:flex-start}}
+@media(prefers-reduced-motion:reduce){.fill{transition:none}}
+</style>
+</head>
+<body>
+<header class="band">
+  <div class="wrap">
+    <div class="top">
+      <div>
+        <h1>第 1 輪上線手冊</h1>
+        <p class="lead">把分支 <code>claude/festive-clarke-lubhjk</code> 的資安與韌性修正安全上線：先設定、再部署、逐項驗收，出事就回滾。勾選會記在這台裝置。</p>
+      </div>
+      <div>
+        <div class="fields">
+          <div><label for="dom">主網站網域（LINE bot、IKIGAI、mom-app）</label><input type="text" id="dom" spellcheck="false" autocomplete="off"></div>
+          <div><label for="rdom">餐廳所在的網域</label><input type="text" id="rdom" spellcheck="false" autocomplete="off"></div>
+        </div>
+        <p class="note">預設值取自 repo 文件（mom-app/docs/TEARDOWN.md），請改成你實際的網域，下面的指令會跟著更新。</p>
+      </div>
+    </div>
+    <nav class="route" id="route" aria-label="階段"></nav>
+    <div class="total"><span class="num" id="num"></span><span id="numtxt"></span></div>
+  </div>
+</header>
+<main class="band" style="padding-top:0">
+  <div class="wrap main">
+    <div id="list"></div>
+    <aside class="side">
+      <div class="card red">
+        <h2>出事時：回滾</h2>
+        <ol>
+          <li><b>最快（幾秒）</b>：Vercel → 該專案 → Deployments → 上一筆 Production → ⋯ → <b>Instant Rollback</b>。不用重新建置。</li>
+          <li><b>程式</b>：在 GitHub 對合併的 PR 按 Revert，再合併 revert PR。</li>
+          <li><b>資料不受影響</b>：新增的欄位（IKIGAI 的 <code>keyHash</code>、<code>ikigai/mail-quota/</code>、餐廳的 <code>ros:bak:*</code>）舊版會直接忽略，回滾不會弄壞資料。</li>
+          <li>回滾後，IKIGAI 被拿來亂寄信的漏洞會重新打開，修好後盡快再上線。</li>
+        </ol>
+      </div>
+      <div class="card">
+        <h2>帶走這份手冊</h2>
+        <p class="why" style="margin-bottom:10px">複製成 Markdown（含目前網域與勾選狀態），貼到 Notion 或 Google 文件。</p>
+        <div class="acts">
+          <button class="btn" type="button" id="md">複製 Markdown</button>
+          <button class="btn pink" type="button" id="reset">清除勾選</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>這輪改了什麼</h2>
+        <ul>
+          <li>IKIGAI：寫入金鑰、寄信每日上限、回應裡的信箱遮住、CSV 公式當文字</li>
+          <li>整站：mom-app API 載入失敗只停用自己、錯誤不外洩、%編碼的隱藏檔拿不到</li>
+          <li>餐廳：臨時 PIN 由伺服器把關、正式主機開通要開通碼、斷線不改單機、還原前自動備份、勞基法估算</li>
+        </ul>
+        <p class="note">完整說明：<code>docs/OPS-REVIEW-2026-12.zh-TW.md</code></p>
+      </div>
+    </aside>
+  </div>
+</main>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+{
+const PH = [
+  { id: 'p0', name: '部署前設定', where: 'Vercel → 專案 → Settings → Environment Variables，環境勾 Production。先設好再合併，合併時的那次部署就會帶上。', items: [
+    { id: 'gen', t: '產生隨機值', why: '每個密鑰各產生一次，存進密碼管理器，不要貼在聊天或文件裡。', cmd: 'openssl rand -hex 32', exp: '一行 64 個英數字。' },
+    { id: 'cron', t: '設定 CRON_SECRET（主網站專案）', why: '目前沒設定時只看瀏覽器標頭，任何人 <code>curl -A vercel-cron</code> 就能觸發每日檢查、耗用 LINE 推播額度。', exp: '部署後，不帶密鑰呼叫排程會回 <b>401</b>（第 4 段驗收）。' },
+    { id: 'ikpw', t: '設定 IKIGAI_ADMIN_PASSWORD（16 字元以上）', why: 'IKIGAI 後台有全部客戶的姓名、Email、電話，目前沒有猜錯次數限制。' },
+    { id: 'igpw', t: '設定 INSTAGRAM_ADMIN_PASSWORD（16 字元以上，和 IKIGAI 的不同）', why: '沒設定時會沿用 IKIGAI 密碼：一組密碼同時打開客戶資料、寄信帳號和 IG 權杖。' },
+    { id: 'rkey', t: '設定 RESTAURANT_SETUP_KEY（餐廳所在專案）', why: '新版正式主機沒設就不能開通門市；舊版則是誰先打開網址誰就成了老闆。', exp: '開通表單的「開通碼」填同一組。' },
+    { id: 'rsec', t: '設定 RESTAURANT_AUTH_SECRET（32 字元以上，和 MOM_AUTH_SECRET 不同）', why: '目前會沿用 mom-app 的密鑰。', warn: '換密鑰之後，餐廳每個人都要重新登入一次，請挑非營業時間。' },
+    { id: 'allow', t: '確認 APP_ALLOWED_USER_IDS', why: '只有沒開客服模式（<code>SERVICE_MODE_ENABLED</code> 不是 true）時必填：名單空白代表任何好友都能用 <code>/restart</code> 觸發重新部署。客服模式下，客人碰不到這個指令。' },
+    { id: 'mail', t: '（選填）寄信上限 IKIGAI_MAIL_DAILY_LIMIT、IKIGAI_MAIL_PER_ADDRESS', why: '不設就用全站每天 200 封、同一個信箱每天 3 封。Gmail 一天上限約 500 封。' },
+    { id: 'oai', t: 'OpenAI 設月預算硬上限', why: 'platform.openai.com → Settings → Limits。IKIGAI 和 LINE 客服共用同一把金鑰，額度已經用完過一次。' },
+    { id: 'redis', t: '確認：餐廳和 mom-app 是不是同一個 Vercel 專案', why: '如果是，為了餐廳接上 Upstash Redis，會<b>自動打開 mom-app 的公開社群</b>（祝福牆、好孕圈）。', warn: '同一個專案時先不要接 Redis，或把餐廳部署到另一個專案。社群改成獨立開關是下一輪的任務。' },
+  ] },
+  { id: 'p1', name: 'Preview 試跑', where: '選做、建議做。Vercel 有連 GitHub 的話，推上去的分支已經自動有 Preview 部署。', items: [
+    { id: 'pv', t: '找到分支的 Preview 部署', why: 'Vercel → Deployments → 篩選 Branch：<code>claude/festive-clarke-lubhjk</code>。', exp: '狀態是 <b>Ready</b>。如果是 Error，打開 Build Logs 看原因，先不要合併。' },
+    { id: 'pvenv', t: 'Preview 環境也要有變數', why: '第 1 段的變數只勾 Production 的話，Preview 上的餐廳開通、排程密鑰都測不到。要測的話也勾 Preview。' },
+    { id: 'pvprot', t: '注意 Deployment Protection', why: 'Preview 預設要先登入 Vercel 才能打開，所以 curl 會拿到 401 或轉址。用已登入的瀏覽器測，或在 Settings → Deployment Protection 產生 Bypass。' },
+    { id: 'pvrun', t: '在 Preview 網址跑第 4 段的驗收', why: '把上面的網域暫時改成 Preview 網址，指令就會跟著換；跑完再改回正式網域。' },
+  ] },
+  { id: 'p2', name: '合併與部署', where: 'GitHub → Vercel 自動部署 Production。', items: [
+    { id: 'pr', t: '開 PR，等 CI 綠燈', why: 'GitHub Actions 的 Test（ESLint＋485 個測試）。也可以請我代開。', exp: 'Checks 全部通過。' },
+    { id: 'merge', t: '合併到 main', exp: 'Vercel Deployments 最上面多一筆 <b>Production</b>，幾分鐘內變成 Ready。' },
+    { id: 'redeploy', t: '環境變數是合併之後才設的？重新部署', why: '環境變數只在部署時讀取。該專案 Deployments → 最新的 Production → ⋯ → Redeploy。' },
+  ] },
+  { id: 'p3', name: '上線驗收', where: '每一行都可以直接貼到終端機。排程那一行要先 export CRON_SECRET=剛才的值。', items: [
+    { id: 'home', t: '網站活著', cmd: "curl -s -H 'Accept: application/json' https://{D}/", exp: '有 <code>"status":"OK"</code>。如果有設 <code>APP_URL</code> 會轉址，也算正常。' },
+    { id: 'err', t: '錯誤不外洩細節', cmd: "curl -s -X POST https://{D}/ikigai/records -H 'Content-Type: application/json' -d '{bad'", exp: '只有 <code>{"error":"bad_request"}</code>，沒有 SyntaxError 或程式路徑。' },
+    { id: 'hide', t: '%編碼也拿不到隱藏檔', cmd: "curl -s -o /dev/null -w '%{http_code}\\n' https://{D}/mom-app/%64ocs/GROWTH.md", exp: '<b>404</b>' },
+    { id: 'mailid', t: '只靠編號問不到別人的信箱', cmd: "curl -s -X POST https://{D}/ikigai/report-email -H 'Content-Type: application/json' -d '{\"id\":\"zzzzzzzzzzzzzzzzzzzz\"}'", exp: '<code>not_found</code>（寄信沒開時是 <code>mail_disabled</code>），回應裡沒有任何 Email。' },
+    { id: 'ikreal', t: 'IKIGAI 用手機真人走一次', why: '手機開 https://{D}/ 做完測驗，留自己的 Email，按「寄完整報告到信箱」。', exp: '收到信；畫面提示是遮住的信箱 <code>xx***@…</code>。換一支手機用同一個邀請連結，不會改到你的資料。' },
+    { id: 'cron401', t: '排程沒帶密鑰被擋', cmd: "curl -s -o /dev/null -w '%{http_code}\\n' https://{D}/instagram/cron", exp: '<b>401</b>。如果是 200，代表 CRON_SECRET 沒生效（沒重新部署，或環境沒勾 Production）。' },
+    { id: 'cron200', t: '排程帶密鑰可以跑', cmd: "curl -s -o /dev/null -w '%{http_code}\\n' -H \"Authorization: Bearer $CRON_SECRET\" https://{D}/instagram/cron", exp: '<b>200</b>。這會真的跑一次 IG 帳號檢查，有問題時會發 LINE 通知。' },
+    { id: 'rconf', t: '餐廳設定不洩漏', cmd: 'curl -s https://{R}/restaurant-os/api/config', exp: '沒有 <code>sample</code>，名單裡沒有 <code>role</code>。還沒開通時有 <code>"needKey":true</code>，而且<b>沒有</b> <code>"noKey"</code>（出現 noKey 代表開通碼沒設好）。' },
+    { id: 'mom', t: 'mom-app 照常', cmd: 'curl -s https://{D}/mom-app/api/config', exp: '回傳 JSON，有 <code>"storage"</code>；不是 <code>unavailable</code>。再用手機打開 https://{D}/mom-app/ 確認首頁正常。' },
+    { id: 'line', t: 'LINE 官方帳號照常', why: '用名單內的帳號傳一句話給官方帳號。', exp: '正常回覆。客服模式下，名單外的人本來就不會收到自動回覆。' },
+  ] },
+  { id: 'p4', name: '餐廳收尾', where: '只在餐廳已經開通過時需要。', items: [
+    { id: 'pin', t: '還在用 1234 的帳號：重設 PIN', why: '新版伺服器會擋住臨時 PIN 的所有操作，但知道 1234 的人仍然可以登入並改成自己的 PIN。老闆或店長到「人員」幫每個人重設；你設的是臨時 PIN，本人登入後要改成自己的。' },
+    { id: 'wipe', t: '還沒有真實資料？清除後重新開通', why: '設定 → 清除全部資料 → 用開通碼重新開通。這樣最乾淨，而且清除前會自動備份一份。', warn: '勾「先放範例員工」的話，範例員工的臨時 PIN 只在開通當下顯示一次，請當場抄下來。' },
+  ] },
+  { id: 'p5', name: '上線後 24 小時', where: '觀察有沒有新的錯誤。', items: [
+    { id: 'logs', t: 'Vercel Logs 搜尋三個關鍵字', cmd: 'unhandledRejection   disabled   daily limit', exp: '三個都沒有結果。看到 <code>[mom-api] disabled</code> 代表 mom-app API 載入失敗：其他服務照常，但要盡快看原因。' },
+    { id: 'cronrun', t: '隔天台灣時間 21:00 的 IG 排程', why: 'vercel.json 排在 13:00 UTC。', exp: 'Logs 有一筆 <code>/instagram/cron</code> 200；有開每日報告時會收到 LINE。' },
+    { id: 'admin', t: 'IKIGAI 後台資料正常', why: '打開 https://{D}/ikigai/admin。', exp: '新的客戶紀錄正常出現，CSV 匯出可以用 Excel 打開，以 = 開頭的內容顯示成文字。' },
+  ] },
+];
+
+const KEY = 'golive-round1';
+const DEF = { d: 'ikigai-tw.vercel.app', r: 'ikigai-tw.vercel.app', done: {} };
+let st = DEF;
+try { st = { ...DEF, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch (e) { st = { ...DEF, done: {} }; }
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { /* storage unavailable */ } };
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const host = (v) => String(v || '').trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '') || 'example.com';
+const fillCmd = (c) => c.replaceAll('{D}', host(st.d)).replaceAll('{R}', host(st.r));
+const fillText = (h) => h.replaceAll('{D}', esc(host(st.d))).replaceAll('{R}', esc(host(st.r)));
+const all = PH.flatMap((p) => p.items);
+const $ = (id) => document.getElementById(id);
+
+const toastEl = $('toast');
+let toastTimer;
+const toast = (msg) => { toastEl.textContent = msg; toastEl.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1800); };
+const copy = (text, msg) => {
+  const done = () => toast(msg);
+  try {
+    navigator.clipboard.writeText(text).then(done, () => toast('無法複製，請手動選取'));
+  } catch (e) { toast('無法複製，請手動選取'); }
+};
+
+const rowHtml = (it) => `
+  <div class="row${st.done[it.id] ? ' on' : ''}" id="r-${it.id}">
+    <label class="tick" for="c-${it.id}"><input type="checkbox" id="c-${it.id}" data-id="${it.id}"${st.done[it.id] ? ' checked' : ''} aria-label="${esc(it.t)}"></label>
+    <div>
+      <h3>${esc(it.t)}</h3>
+      ${it.why ? `<p class="why">${fillText(it.why)}</p>` : ''}
+      ${it.cmd ? `<div class="cmd"><pre>${esc(fillCmd(it.cmd))}</pre><button class="copy" type="button" data-cmd="${it.id}">複製</button></div>` : ''}
+      ${it.exp ? `<p class="exp"><b>預期：</b>${fillText(it.exp)}</p>` : ''}
+      ${it.warn ? `<p class="warn">${fillText(it.warn)}</p>` : ''}
+    </div>
+  </div>`;
+
+const renderList = () => {
+  $('list').innerHTML = PH.map((p, i) => `
+    <section class="phase" id="${p.id}">
+      <h2>${i + 1}. ${esc(p.name)}</h2>
+      <p class="where">${fillText(p.where)}</p>
+      ${p.items.map(rowHtml).join('')}
+    </section>`).join('');
+};
+
+const renderProgress = () => {
+  $('route').innerHTML = PH.map((p, i) => {
+    const n = p.items.filter((it) => st.done[it.id]).length;
+    const cls = n === p.items.length ? 'done' : 'open';
+    return `<button class="stop ${cls}" type="button" data-go="${p.id}">
+      <div class="bar"><div class="fill" style="width:${(n / p.items.length) * 100}%"></div></div>
+      <span class="nm">${i + 1}. ${esc(p.name)}</span><span class="ct">${n} / ${p.items.length}</span></button>`;
+  }).join('');
+  const n = all.filter((it) => st.done[it.id]).length;
+  $('num').textContent = `${n} / ${all.length}`;
+  const next = all.find((it) => !st.done[it.id]);
+  $('numtxt').textContent = next ? `項完成　下一步：${next.t}` : '項完成，全部驗收通過';
+};
+
+const markdown = () => {
+  const lines = ['# 第 1 輪上線手冊', '', `主網站：${host(st.d)}　餐廳：${host(st.r)}`, ''];
+  PH.forEach((p, i) => {
+    lines.push(`## ${i + 1}. ${p.name}`, '', p.where.replace(/<[^>]+>/g, ''), '');
+    p.items.forEach((it) => {
+      lines.push(`- [${st.done[it.id] ? 'x' : ' '}] **${it.t}**`);
+      if (it.why) lines.push(`  ${fillCmd(it.why).replace(/<[^>]+>/g, '')}`);
+      if (it.cmd) lines.push('  ```bash', `  ${fillCmd(it.cmd)}`, '  ```');
+      if (it.exp) lines.push(`  預期：${fillCmd(it.exp).replace(/<[^>]+>/g, '')}`);
+      if (it.warn) lines.push(`  ⚠ ${fillCmd(it.warn).replace(/<[^>]+>/g, '')}`);
+    });
+    lines.push('');
+  });
+  lines.push('## 回滾', '', '1. Vercel → Deployments → 上一筆 Production → ⋯ → Instant Rollback', '2. GitHub 對合併的 PR 按 Revert', '3. 新增的欄位舊版會忽略，回滾不會弄壞資料');
+  return lines.join('\n');
+};
+
+$('dom').value = st.d;
+$('rdom').value = st.r;
+renderList();
+renderProgress();
+
+const onDomain = () => { st.d = $('dom').value; st.r = $('rdom').value; save(); renderList(); };
+$('dom').addEventListener('input', onDomain);
+$('rdom').addEventListener('input', onDomain);
+$('list').addEventListener('change', (e) => {
+  const id = e.target.dataset && e.target.dataset.id;
+  if (!id) return;
+  if (e.target.checked) st.done[id] = true; else delete st.done[id];
+  save();
+  $(`r-${id}`).classList.toggle('on', e.target.checked);
+  renderProgress();
+});
+$('list').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-cmd]');
+  if (!b) return;
+  const it = all.find((x) => x.id === b.dataset.cmd);
+  copy(fillCmd(it.cmd), '已複製指令');
+});
+$('route').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-go]');
+  if (b) $(b.dataset.go).scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+});
+$('md').addEventListener('click', () => copy(markdown(), '已複製 Markdown'));
+let armed = false;
+$('reset').addEventListener('click', (e) => {
+  if (!armed) { armed = true; e.target.textContent = '再按一次確認'; setTimeout(() => { armed = false; e.target.textContent = '清除勾選'; }, 3000); return; }
+  armed = false; e.target.textContent = '清除勾選';
+  st.done = {}; save(); renderList(); renderProgress(); toast('已清除勾選');
+});
+}
+</script>
+</body>
+</html>

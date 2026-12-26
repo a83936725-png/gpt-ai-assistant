@@ -17,6 +17,7 @@
   const LKEY = 'restaurant-os-live-v1';
   const MEKEY = 'restaurant-os-live-me';
   const TOKKEY = 'restaurant-os-live-token';
+  const REVKEY = 'restaurant-os-live-revoke'; // 沒網路時登出的 token：下次連上伺服器時再送 /logout 讓它失效
   const ATKEY = 'restaurant-os-live-at'; // 加盟連鎖：上次在哪裡登入（總部或哪一家店）
   const SEENKEY = 'restaurant-os-live-seen';
   const SRVKEY = 'restaurant-os-live-srv'; // 這台裝置用過伺服器：連不上時顯示「連不上」，不要變成單機模式
@@ -31,7 +32,7 @@
   const CAT = 'restaurant-os-demo-chain-at';
   const CHQ = 'restaurant-os-demo-chain-hq'; // 在總部時是哪一位（總監、督導、中央廚房）
   const ckey = (id) => `${CKEY}-${id}`;
-  const PINOK = /^\d{4,8}$/;
+  const PINOK = /^\d{6,8}$/; // 新設的 PIN；登入時舊的 4–5 位也收（伺服器會要他先改）
   let api = null;
   let cfg = { ready: false, staff: [] };
   let st = null;
@@ -78,10 +79,13 @@
     data.forEach((b) => { h ^= b; h = Math.imul(h, 16777619) >>> 0; });
     return `fnv$${salt}$${h.toString(16)}`;
   }
+  // 臨時 PIN（單機模式開通、還原時用）：隨機 6 位數，只在畫面上給老闆看一次
+  const tempPin = () => String(crypto.getRandomValues(new Uint32Array(1))[0] % 1e6).padStart(6, '0');
   async function prepPin(arg) {
     const a = { ...arg };
+    delete a.pinHash; // 雜湊一律在這裡算，不收外面給的
     if (a.pin != null && a.pin !== '') {
-      if (!PINOK.test(a.pin)) throw new Error('PIN 要 4–8 位數字');
+      if (!PINOK.test(a.pin)) throw new Error('PIN 要 6–8 位數字');
       a.pinHash = await hashPin(a.pin);
     }
     delete a.pin;
@@ -94,13 +98,15 @@
     where: () => '這台裝置',
     load() { try { return JSON.parse(localStorage.getItem(LKEY)); } catch (e) { return null; } },
     save(x) { localStorage.setItem(LKEY, JSON.stringify(x)); },
-    async config() { const x = this.load(); return { ready: !!x, store: x ? x.store.name : '', staff: x ? L.loginList(x) : [], persistent: true, sample: !!x && x.staff.some((s) => s.pinTemp && s.role !== 'owner') }; },
+    async config() { const x = this.load(); return { ready: !!x, store: x ? x.store.name : '', staff: x ? L.loginList(x) : [], persistent: true }; },
     async setup(o) {
       if (this.load()) throw new Error('這台裝置已經開通過了');
-      const x = L.create({ store: o.store, ownerName: o.name, ownerPin: await hashPin(o.pin), sample: o.sample, samplePin: await hashPin('1234') });
+      const pins = o.sample ? Array.from({ length: L.SAMPLE_N }, tempPin) : [];
+      const x = L.create({ store: o.store, ownerName: o.name, ownerPin: await hashPin(o.pin), sample: o.sample, samplePins: await Promise.all(pins.map((p) => hashPin(p))) });
       this.save(x);
       localStorage.setItem(MEKEY, 'u1');
-      return this.session();
+      const tempPins = x.staff.slice(1).map((s, i) => ({ id: s.id, name: s.name, title: s.title, pin: pins[i] })).filter((t) => t.pin);
+      return { ...(await this.session()), tempPins };
     },
     async login(sid, pin) {
       const x = this.load();
@@ -122,24 +128,30 @@
       const x = this.load();
       const sid = localStorage.getItem(MEKEY);
       if (!x || !sid) { const e = new Error('請重新登入'); e.status = 401; throw e; }
+      const s = x.staff.find((y) => y.id === sid && y.active);
+      if (s && s.pinTemp && type !== 'setPin') { const e = new Error('請先把臨時 PIN 改成你自己的 PIN'); e.status = 403; e.code = 'pin_temp'; throw e; }
       const msg = L.act(x, type, await prepPin(arg), sid);
       if (L.mailMark) L.mailMark(x, 'local');
       this.save(x);
       return { msg, ...(await this.session()) };
     },
     async restore(obj) {
-      if (!L.validate(obj)) throw new Error('這不是這個系統的備份檔');
+      const bad = L.checkBackup(obj);
+      if (bad) throw new Error(`這不是這個系統的備份檔，或檔案不完整（${bad}），沒有還原`);
+      delete obj.demo;
       const cur = this.load();
-      const tmp = await hashPin('1234');
-      obj.staff.forEach((s) => {
+      const tempPins = [];
+      await Promise.all(obj.staff.map(async (s) => {
         const old = cur && cur.staff.find((y) => y.id === s.id);
-        Object.assign(s, { pin: (old && old.pin) || tmp, tv: (old && old.tv) || 1 });
-        if (!old) s.pinTemp = true;
         delete s.hasPin;
-      });
+        if (old) { Object.assign(s, { pin: old.pin, tv: old.tv || 1, pinTemp: !!old.pinTemp }); return; }
+        const pin = tempPin();
+        Object.assign(s, { pin: await hashPin(pin), tv: 1, pinTemp: true });
+        if (s.active) tempPins.push({ id: s.id, name: s.name, title: s.title, pin });
+      }));
       obj.rev = (cur ? cur.rev : 0) + 1;
       this.save(obj);
-      return this.session();
+      return { ...(await this.session()), tempPins };
     },
     async wipe() { localStorage.removeItem(LKEY); localStorage.removeItem(MEKEY); },
     logout() { localStorage.removeItem(MEKEY); },
@@ -281,7 +293,7 @@
       const r = await fetch(`api/${path}`, { method: body ? 'POST' : 'GET', headers, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
       const j = await r.json().catch(() => ({}));
       if (r.status === 401) { localStorage.removeItem(TOKKEY); localStorage.removeItem(MEKEY); }
-      if (!r.ok) { const e = new Error(j.error || `伺服器沒有回應（${r.status}）`); e.status = r.status; throw e; }
+      if (!r.ok) { const e = new Error(j.error || `伺服器沒有回應（${r.status}）`); e.status = r.status; e.code = j.code || ''; throw e; }
       return j;
     },
     keep(j) { if (j.token) localStorage.setItem(TOKKEY, j.token); if (j.me) localStorage.setItem(MEKEY, j.me); return j; },
@@ -293,8 +305,34 @@
     async act(type, arg) { return this.keep(await this.req('action', { type, arg })); },
     lineCode() { return this.req('line/code', {}); }, // LINE 綁定碼（10 分鐘內有效）
     restore(obj) { return this.req('restore', { state: obj }); },
+    backups() { return this.req('backups'); }, // 伺服器上的自動備份（老闆）
+    restoreBak(key, pin) { return this.req('backups/restore', { key, pin }); },
     wipe(pin) { return this.req('wipe', { pin }); },
-    logout() { this.req('logout', {}).catch(() => {}); localStorage.removeItem(TOKKEY); localStorage.removeItem(MEKEY); },
+    // 登出：先清掉這台裝置的登入，再請伺服器讓這個 token 失效；沒網路送不出去就記下來，下次連上時補送
+    logout() {
+      const t = this.tok();
+      localStorage.removeItem(TOKKEY); localStorage.removeItem(MEKEY);
+      if (t) this.revoke(t).catch(() => this.revokeLater(t));
+    },
+    async logoutAll() { await this.req('logout', { all: true }); localStorage.removeItem(TOKKEY); localStorage.removeItem(MEKEY); },
+    async revoke(t) {
+      const r = await fetch('api/logout', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t}` }, body: '{}', cache: 'no-store' });
+      if (r.status >= 500) throw new Error('伺服器忙線');
+    },
+    revokeLater(t) {
+      let q = [];
+      try { q = JSON.parse(localStorage.getItem(REVKEY)) || []; } catch (e) { q = []; }
+      if (!q.includes(t)) q.push(t);
+      try { localStorage.setItem(REVKEY, JSON.stringify(q.slice(-5))); } catch (e) { /* 存不下就算了：token 30 天後也會過期 */ }
+    },
+    async flushRevoke() {
+      let q = [];
+      try { q = JSON.parse(localStorage.getItem(REVKEY)) || []; } catch (e) { q = []; }
+      if (!q.length) return;
+      const left = [];
+      await Promise.all(q.map((t) => this.revoke(t).catch(() => left.push(t))));
+      if (left.length) localStorage.setItem(REVKEY, JSON.stringify(left)); else localStorage.removeItem(REVKEY);
+    },
   };
 
   async function detect() {
@@ -313,7 +351,7 @@
       const r = await fetch('api/config', { cache: 'no-store', signal: ctl.signal });
       clearTimeout(t);
       const j = await r.json().catch(() => null);
-      if (r.ok && j && j.ok) { cfg = j; localStorage.setItem(SRVKEY, '1'); return server; }
+      if (r.ok && j && j.ok) { cfg = j; localStorage.setItem(SRVKEY, '1'); server.flushRevoke().catch(() => {}); return server; }
       if (j && j.error === 'no_database') { noDb = true; dbWhere = j; }
     } catch (e) {
       // 連不上（沒網路、太慢）：這台裝置用過伺服器的，顯示「連不上」並可以先記下打卡；不能悄悄改成單機模式（資料會只存在這支手機）
@@ -505,15 +543,24 @@
     st = null; D = null; me = null; hq = null;
     nav.hidden = true;
     renderTop();
+    if (!cfg.ready && cfg.noKey) {
+      // 正式主機沒設開通碼：不給開通表單（誰先打開網址誰就變老闆），寫出要去哪裡設定
+      const w = cfg;
+      main.innerHTML = `<section class="login"><h1>還不能開通</h1>
+        <p class="banner bad">伺服器還沒設定開通碼，為了不讓別人搶先開通成老闆，暫時不能開通。<br><small>請到 Vercel 上網域是 <b>${esc(w.project || '這個網站')}</b> 的專案 → Settings → Environment Variables，新增 <b>RESTAURANT_SETUP_KEY</b>（自己想一組不容易猜的字），環境勾 <b>${esc(w.env === 'preview' ? 'Preview' : 'Production')}</b>，再重新部署${w.deployment ? `（現在的部署 …${esc(w.deployment)}）` : ''}。開通時輸入這組開通碼。</small></p>
+        <div class="mt"><button class="btn p" data-act="reload">設定好了，重新整理</button></div>
+        <div class="try mt"><b>先看看？</b><p class="note"><a href="?demo=1">進入試用模式</a>（範例店，不會動到正式資料），或看<a href="manual.html" target="_blank" rel="noopener">操作手冊</a>。</p></div></section>`;
+      return;
+    }
     if (!cfg.ready) {
       main.innerHTML = `<section class="login"><h1>開通你的門市</h1><p class="note">第一次使用：建立門市和老闆帳號。之後員工、店長、老闆都用「名字＋PIN」登入。</p>
         ${storageNote()}
         <form data-form="setup" autocomplete="off">
           <label class="field">門市名稱<input id="su-store" maxlength="24" required placeholder="例如：日日麵飯館 信義店"></label>
           <label class="field">你的名字（老闆）<input id="su-name" maxlength="12" required placeholder="例如：林老闆"></label>
-          <div class="two"><label class="field">PIN（4–8 位數字）<input id="su-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password" required></label><label class="field">再輸入一次<input id="su-pin2" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password" required></label></div>
+          <div class="two"><label class="field">PIN（6–8 位數字）<input id="su-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password" required></label><label class="field">再輸入一次<input id="su-pin2" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password" required></label></div>
           ${cfg.needKey ? '<label class="field">開通碼（部署時設定的 RESTAURANT_SETUP_KEY）<input id="su-key" autocomplete="off"></label>' : ''}
-          <label class="field row"><input type="checkbox" id="su-sample" checked> 先放範例員工、食材與 SOP（之後可以修改或停用；範例員工的 PIN 都是 1234）</label>
+          <label class="field row"><input type="checkbox" id="su-sample" checked> 先放範例員工、食材與 SOP（之後可以修改或停用；每位範例員工一組臨時 PIN，開通後只顯示這一次）</label>
           <div class="mt"><button class="btn p big" type="submit">開通</button></div>
         </form>
         <div class="try mt"><b>還沒準備好？先試用範例店，或看<a href="manual.html" target="_blank" rel="noopener">操作手冊</a></b><p class="note">4 週的範例資料，可以直接切換老闆／店長／外場／廚房，和一天裡不同的時間，不會動到正式資料。要開加盟店的，可以試用「總部＋3 家範例店」。</p><div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn big" href="?demo=1">試用單店</a><a class="btn big" href="?demo=1&amp;chain=1">試用加盟連鎖</a></div></div></section>`;
@@ -545,13 +592,28 @@
       ${storageNote()}
       ${p ? `<form data-form="login" class="mt"><input id="pin" class="pin" type="password" inputmode="numeric" maxlength="8" autocomplete="current-password" aria-label="PIN" placeholder="PIN"><div class="mt" style="display:flex;gap:8px"><button class="btn p big" type="submit">登入</button><button class="btn big" type="button" data-act="unpick">換人</button></div></form>`
     : groups.map((g) => `<h2 class="mt" style="font-size:15px">${g.label}</h2><div class="people">${g.list.map((s) => `<button class="person" data-act="pick" data-id="${esc(s.id)}"><b>${esc(s.name)}</b><span>${esc(s.title)}</span></button>`).join('')}</div>`).join('')}
-      ${cfg.sample && !p ? '<p class="note mt">範例員工的 PIN 都是 1234，第一次登入會請他改成自己的。</p>' : ''}
       ${p ? '' : '<p class="note mt">想先看看每個角色的畫面？<a href="?demo=1">進入試用模式</a>（範例店，不會動到正式資料）；要開加盟店？<a href="?demo=1&amp;chain=1">試用加盟連鎖</a>（總部＋3 家範例店）。第一次用？看<a href="manual.html" target="_blank" rel="noopener">操作手冊</a>：每個角色每天做什麼、遇到狀況怎麼辦。</p>'}</section>`;
     const pin = $('#pin');
     if (pin) pin.focus();
   }
 
+  // 開通、還原後：範例員工／新出現的人的臨時 PIN 只在這時候看得到，請老闆抄下來交給本人
+  function tempPinsModal(list) {
+    openModal(`<h2>臨時 PIN（只顯示這一次）</h2><p class="note">每個人一組，請抄下來私下交給本人；他第一次登入要改成自己的 PIN。關掉這個視窗後就看不到了，忘記的話到「人員」幫他重設。</p>
+      <div class="scroll"><table><thead><tr><th>姓名</th><th>職稱</th><th class="n">臨時 PIN</th></tr></thead><tbody>${list.map((t) => `<tr><td>${esc(t.name)}</td><td>${esc(t.title || '')}</td><td class="n"><b>${esc(t.pin)}</b></td></tr>`).join('')}</tbody></table></div>
+      <div class="acts"><button class="btn p" data-act="close">我抄好了</button></div>`);
+  }
+  // 自動備份清單：時間、為什麼留的、大小；按「還原到這一份」要再輸入 PIN
+  const BAKWHY = { daily: '每天', restore: '還原備份檔之前', undo: '從自動備份還原之前', wipe: '清除之前' };
+  function bakModal(list) {
+    const when = (ts) => { const c = L.clock(ts); return `${L.md(c.date)} ${OS.hm(c.min)}`; };
+    const size = (n) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+    openModal(`<h2>自動備份</h2><p class="note">伺服器每天第一次有人操作時自動留一份（留 7 天）；還原、清除之前也會各留一份（留 30 天）。還原到某一份之前，現在的資料也會先留一份，所以還原錯了還能再換回來。</p>
+      ${list.length ? `<div class="scroll"><table><thead><tr><th>時間</th><th>為什麼留的</th><th class="n">大小</th><th></th></tr></thead><tbody>${list.map((b) => `<tr><td>${when(b.at)}</td><td>${esc(BAKWHY[b.why] || b.why)}</td><td class="n">${size(b.size || 0)}</td><td><button class="btn sm" data-act="bakRestore" data-key="${esc(b.key)}" data-when="${when(b.at)}">還原到這一份</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">還沒有自動備份：明天第一次有人操作後就會有。</p>'}
+      <div class="acts"><button class="btn" data-act="close">關閉</button></div>`);
+  }
   function take(res) {
+    if (res.tempPins && res.tempPins.length) setTimeout(() => tempPinsModal(res.tempPins), 60);
     chainInfo = res.chain || null;
     if (OS.lapp) OS.lapp.chain = chainInfo;
     if (res.hq) {
@@ -648,6 +710,8 @@
       if (!e.status && api.mode === 'server' && OFFQ[type]) { busy = false; queuePunch(type); return false; }
       toast(e.message || '沒有成功，請再試一次');
       if (e.status === 401) { await refreshCfg(); loginScreen(); }
+      // 還在用臨時 PIN：伺服器只准改 PIN，直接打開改 PIN 的視窗
+      if (e.code === 'pin_temp') setTimeout(() => openModal(hq ? V.pinModal(null, null, true, 'hqPinSave') : V.pinModal(st, D, true)), 50);
     } finally { busy = false; }
     return false;
   }
@@ -859,7 +923,7 @@
       case 'upgradeSend': {
         const brand = val('#ug-brand');
         if (!brand) { toast('請填品牌名稱'); $('#ug-brand').focus(); return; }
-        if (!PINOK.test(val('#ug-pin'))) { toast('請輸入你的 PIN'); $('#ug-pin').focus(); return; }
+        if (!/^\d{4,8}$/.test(val('#ug-pin'))) { toast('請輸入你的 PIN'); $('#ug-pin').focus(); return; }
         if (busy) return;
         busy = true;
         api.upgrade({ brand, short: val('#ug-short'), pin: val('#ug-pin') }).then((res) => { take(res); closeModal(); go(res.hq.pages[0]); toast(res.msg); }).catch((err) => toast(err.message)).finally(() => { busy = false; });
@@ -873,8 +937,13 @@
         break;
       }
       case 'logout': logout(); break;
+      case 'reload': location.reload(); break;
+      case 'logoutAll':
+        if (!sure('所有裝置（包括這一台）都要重新登入，確定嗎？')) break;
+        api.logoutAll().then(async () => { picked = null; pinAsked = false; closeModal(); await refreshCfg(); loginScreen(); toast('所有裝置都登出了'); }).catch((err) => toast(err.message));
+        break;
       case 'account': m(hq ? (api.mode === 'demo' ? `<h2>${esc(hq.me.name)}</h2><p class="note">總部・${L.chain.HROLE[hq.role]}・${esc(hq.me.title)}・加盟連鎖試用</p><p class="note">試用模式不用登入：用上方的試用列切換總部的角色、門市和時間。</p><div class="acts"><button class="btn" data-act="demoExit">離開試用</button><button class="btn p" data-act="close">關閉</button></div>`
-        : `<h2>${esc(hq.me.name)}</h2><p class="note">總部・${L.chain.HROLE[hq.role]}・${esc(hq.me.title)}・資料在${esc(api.where())}</p><div class="acts" style="justify-content:flex-start"><button class="btn" data-act="hqPin">改我的 PIN</button><button class="btn p" data-act="logout">登出／換人</button><button class="btn" data-act="close">關閉</button></div>`) : api.mode === 'demo' ? `<h2>${esc(D.me.name)}</h2><p class="note">${L.ROLE[D.me.role]}・${esc(D.me.title)}・試用模式</p><p class="note">試用模式不用登入：用上方的試用列直接切換角色和時間。</p><div class="acts"><button class="btn" data-act="demoExit">離開試用</button><button class="btn p" data-act="close">關閉</button></div>` : `<h2>${esc(D.me.name)}</h2><p class="note">${L.ROLE[D.me.role]}・${esc(D.me.title)}・資料在${esc(api.where())}</p><div class="acts" style="justify-content:flex-start"><button class="btn" data-act="pin">改我的 PIN</button><button class="btn p" data-act="logout">登出／換人</button><button class="btn" data-act="close">關閉</button></div>`); break;
+        : `<h2>${esc(hq.me.name)}</h2><p class="note">總部・${L.chain.HROLE[hq.role]}・${esc(hq.me.title)}・資料在${esc(api.where())}</p><div class="acts" style="justify-content:flex-start"><button class="btn" data-act="hqPin">改我的 PIN</button>${api.mode === 'server' ? '<button class="btn" data-act="logoutAll">登出所有裝置</button>' : ''}<button class="btn p" data-act="logout">登出／換人</button><button class="btn" data-act="close">關閉</button></div>`) : api.mode === 'demo' ? `<h2>${esc(D.me.name)}</h2><p class="note">${L.ROLE[D.me.role]}・${esc(D.me.title)}・試用模式</p><p class="note">試用模式不用登入：用上方的試用列直接切換角色和時間。</p><div class="acts"><button class="btn" data-act="demoExit">離開試用</button><button class="btn p" data-act="close">關閉</button></div>` : `<h2>${esc(D.me.name)}</h2><p class="note">${L.ROLE[D.me.role]}・${esc(D.me.title)}・資料在${esc(api.where())}</p><div class="acts" style="justify-content:flex-start"><button class="btn" data-act="pin">改我的 PIN</button>${api.mode === 'server' ? '<button class="btn" data-act="logoutAll">登出所有裝置</button>' : ''}<button class="btn p" data-act="logout">登出／換人</button><button class="btn" data-act="close">關閉</button></div>`); break;
       case 'inbox': {
         const s = seen();
         s[me] = D.msgs.length ? D.msgs[0].id : 0;
@@ -978,14 +1047,14 @@
       case 'hqPin': m(V.pinModal(null, null, false, 'hqPinSave')); break;
       case 'pinSave': case 'hqPinSave': {
         const a = val('#pn-1');
-        if (!PINOK.test(a)) { toast('PIN 要 4–8 位數字'); return; }
+        if (!PINOK.test(a)) { toast('PIN 要 6–8 位數字'); return; }
         if (a !== val('#pn-2')) { toast('兩次輸入的 PIN 不一樣'); return; }
         run(d.act === 'hqPinSave' ? 'hqMyPin' : 'setPin', { pin: a });
         break;
       }
       case 'fixAtt': run('fixAtt', { id: d.id, out: +val(`#fx-${d.id}`) }); break;
       case 'doc': m(V.docModal(st, D, d.id, false)); break;
-      case 'docNew': m(V.docModal(st, D, null, true)); break;
+      case 'docNew': m(V.docModal(st, D, null, true, d.q)); break;
       case 'docEdit': m(V.docModal(st, D, d.id, true)); break;
       case 'docSave': run('docSave', { id: d.id || null, title: val('#dc-title'), cat: val('#dc-cat'), steps: $('#dc-steps').value, kw: val('#dc-kw') }); break;
       case 'qa': ask(d.q); break;
@@ -1076,8 +1145,16 @@
         toast('備份已下載（不含 PIN）');
         break;
       }
+      case 'baks': api.backups().then((j) => bakModal(j.list || [])).catch((err) => toast(err.message)); break;
+      case 'bakRestore': {
+        if (!sure(`會把這家店換回 ${d.when} 的資料（之後的打卡、日結、班表都會不見；換之前現在的資料會先留一份）。確定嗎？`)) return;
+        const pin = window.prompt('請輸入你的 PIN 確認');
+        if (!pin) return;
+        api.restoreBak(d.key, pin).then((res) => { closeModal(); take(res); render(); toast(`已換回 ${d.when} 的資料`); }).catch((err) => toast(err.message));
+        break;
+      }
       case 'wipe': {
-        if (!sure('會刪除這家店的全部資料（員工、班表、打卡、日結），而且不能復原。確定嗎？')) return;
+        if (!sure(api.mode === 'server' ? '會刪除這家店的全部資料（員工、班表、打卡、日結）。清除前伺服器會留一份備份 30 天，但要找負責系統的人才救得回來。確定嗎？' : '會刪除這家店的全部資料（員工、班表、打卡、日結），而且不能復原。確定嗎？')) return;
         const pin = api.mode === 'server' ? window.prompt('請輸入你的 PIN 確認') : '';
         if (api.mode === 'server' && !pin) return;
         api.wipe(pin).then(async () => { await logout(); toast('資料已清除'); }).catch((err) => toast(err.message));
@@ -1141,7 +1218,7 @@
         res = await api.login(picked, pin, cfg.chain ? pickedAt : null);
       } else if (f.dataset.form === 'setup') {
         const pin = val('#su-pin');
-        if (!PINOK.test(pin)) { toast('PIN 要 4–8 位數字'); return; }
+        if (!PINOK.test(pin)) { toast('PIN 要 6–8 位數字'); return; }
         if (pin !== val('#su-pin2')) { toast('兩次輸入的 PIN 不一樣'); return; }
         res = await api.setup({ store: val('#su-store'), name: val('#su-name'), pin, sample: $('#su-sample').checked, key: val('#su-key') });
         toast('開通完成！先到「人員」把大家的名字和 PIN 設好');

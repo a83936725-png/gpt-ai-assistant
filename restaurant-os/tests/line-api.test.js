@@ -9,6 +9,7 @@ import express from 'express';
 import axios from 'axios';
 import { createRestaurantRouter, loadEngine } from '../../restaurant-api/index.js';
 import { MemoryStore } from '../../mom-api/store.js';
+import { claimSample, OWNER_PIN, STAFF_PIN } from './pins.js';
 
 const api = axios.create({ validateStatus: () => true, maxRedirects: 0 });
 const OS = loadEngine();
@@ -54,14 +55,16 @@ async function open(env, G, clock) {
   };
   const tok = {};
   const ids = {};
-  tok.owner = (await post('setup', {
-    store: '日日麵飯館 信義店', name: '林老闆', pin: '5678', sample: true,
-  })).data.token;
+  const su = await post('setup', {
+    store: '日日麵飯館 信義店', name: '林老闆', pin: OWNER_PIN, sample: true,
+  });
+  tok.owner = su.data.token;
+  await claimSample(post, su, { only: ['陳怡君', '王小美', '林志豪', '張家豪'] });
   (await get('config')).data.staff.forEach((s) => { ids[s.name] = s.id; });
-  tok.mgr = (await post('login', { sid: ids['陳怡君'], pin: '1234' })).data.token;
-  tok.mei = (await post('login', { sid: ids['王小美'], pin: '1234' })).data.token;
-  tok.hao = (await post('login', { sid: ids['林志豪'], pin: '1234' })).data.token;
-  tok.kai = (await post('login', { sid: ids['張家豪'], pin: '1234' })).data.token;
+  tok.mgr = (await post('login', { sid: ids['陳怡君'], pin: STAFF_PIN })).data.token;
+  tok.mei = (await post('login', { sid: ids['王小美'], pin: STAFF_PIN })).data.token;
+  tok.hao = (await post('login', { sid: ids['林志豪'], pin: STAFF_PIN })).data.token;
+  tok.kai = (await post('login', { sid: ids['張家豪'], pin: STAFF_PIN })).data.token;
   const act = (who, type, arg = {}) => post('action', { type, arg }, tok[who]);
   const state = async (who = 'mgr') => (await get('state', tok[who])).data.state;
   return {

@@ -604,10 +604,13 @@
 
   const blankPlan = () => ({ dirs: [], main: null, goals: { d30: '', d90: '', y1: '' }, actions: [] });
   const newRid = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(36).padStart(2, '0')).join('').slice(0, 20);
+  // Write key: stays on this device and proves to the server that saves and report emails come from whoever made the
+  // record (the record id is public, it is in every invite link).
+  const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(16).padStart(2, '0')).join('');
   const blankProfile = () => ({ name: '', contact: '', email: '', consent: false, consentAt: null });
   const blank = () => ({
     items: [], note: '', step: 'intro', ai: '', name: '', plan: blankPlan(),
-    rid: newRid(), startedAt: Date.now(), profile: blankProfile(), events: [], isSample: false,
+    rid: newRid(), key: newKey(), startedAt: Date.now(), profile: blankProfile(), events: [], isSample: false,
     referredBy: '', source: '',
   });
   let shareMode = false;
@@ -629,8 +632,11 @@
     try {
       const raw = localStorage.getItem(STORE_KEY);
       if (raw) {
-        const s = sanitize(JSON.parse(raw));
+        const data = JSON.parse(raw);
+        const s = sanitize(data);
         if (!s.items.length && s.step !== 'intro') s.step = 'intro';
+        // Saved before write keys existed: keep the new key right away, so every later visit sends the same one.
+        if (data?.key !== s.key) localStorage.setItem(STORE_KEY, JSON.stringify(s));
         return s;
       }
     } catch (e) { /* storage unavailable */ }
@@ -685,6 +691,7 @@
     s.name = str(data?.name, 20);
     s.plan = sanitizePlan(data?.plan);
     if (typeof data?.rid === 'string' && /^[a-z0-9]{12,40}$/.test(data.rid)) s.rid = data.rid;
+    if (typeof data?.key === 'string' && /^[A-Za-z0-9_-]{16,64}$/.test(data.key)) s.key = data.key;
     if (Number.isFinite(data?.startedAt)) s.startedAt = data.startedAt;
     if (data?.profile && typeof data.profile === 'object') {
       s.profile = {
@@ -806,6 +813,7 @@
     const main = mainDir();
     return {
       id: state.rid,
+      key: state.key,
       startedAt: state.startedAt,
       step: state.step,
       profile: state.profile,
@@ -850,6 +858,13 @@
     clearTimeout(syncTimer);
     syncTimer = setTimeout(syncNow, delay);
   }
+  // The server says this record id belongs to another device's key (e.g. the key was lost): keep the answers and
+  // carry on under a new record of our own.
+  function startOwnRecord() {
+    state.rid = newRid();
+    state.key = newKey();
+    save(true);
+  }
   async function syncNow() {
     if (!canSync()) return;
     if (syncing) { scheduleSync(); return; }
@@ -857,7 +872,8 @@
     clearTimeout(syncTimer);
     try {
       const res = await fetch('/ikigai/records', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(recordPayload()), keepalive: true });
-      if (!res.ok && res.status >= 500) scheduleSync(30000);
+      if (res.status === 403) startOwnRecord();
+      else if (!res.ok && res.status >= 500) scheduleSync(30000);
     } catch (err) {
       scheduleSync(30000);
     } finally {
@@ -885,8 +901,13 @@
     try {
       clearTimeout(syncTimer);
       // Save first so the email is built from the latest answers.
-      await fetch('/ikigai/records', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(recordPayload()) });
-      const res = await fetch('/ikigai/report-email', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: state.rid }) });
+      const first = await fetch('/ikigai/records', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(recordPayload()) });
+      if (first.status === 403) {
+        startOwnRecord();
+        clearTimeout(syncTimer);
+        await fetch('/ikigai/records', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(recordPayload()) });
+      }
+      const res = await fetch('/ikigai/report-email', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: state.rid, key: state.key }) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || '報告寄送失敗，請稍後再試');
       logEvent('寄送完整報告', data.to);

@@ -18,7 +18,8 @@
   };
   V.whyAttr = whyAttr;
   const sopBtn = (st, id) => (id && st.docs.some((d) => d.id === id) ? `<button class="code" data-act="doc" data-id="${esc(id)}">${esc(id)}</button>` : '');
-  const times = (from, to, sel) => { let h = ''; for (let m = from; m <= to; m += 30) h += `<option value="${m}" ${m === sel ? 'selected' : ''}>${hm(m)}</option>`; return h; };
+  // 時間選項（營業日的分鐘）：過了午夜的寫「隔天 01:00」
+  const times = (from, to, sel) => { let h = ''; for (let m = from; m <= to; m += 30) h += `<option value="${m}" ${m === sel ? 'selected' : ''}>${OS.hmd(m)}</option>`; return h; };
   const phaseOf = (min) => S.phases.find((p) => min >= p.s && min < p.e) || (min < S.phases[0].s ? { name: '還沒開店' } : { name: '打烊後' });
   const dot = { high: 'high', mid: 'mid', info: 'info' };
 
@@ -209,7 +210,7 @@
     const weekAtt = st.att.filter((a) => a.date >= D.mon0).slice().sort((a, b) => (b.date + String(b.in).padStart(4, '0')).localeCompare(a.date + String(a.in).padStart(4, '0')));
     const editable = (s) => s.id !== D.me.id && (owner || L.RANK[s.role] < D.rank);
     return `${head(st, D, '人員', '帳號、本月工時與薪資、可上班時段、打卡', '<button class="btn sm p" data-act="staffNew">新增員工</button>')}
-    ${D.forgot.length ? `<section class="pn"><h2>忘記打卡下班<span class="r">補登後薪資才會算對</span></h2><div class="list">${D.forgot.map((a) => `<div class="li"><span class="tm" ${whyAttr('attRec', a.id)}>${L.md(a.date)}</span><button class="m" ${whyAttr('attRec', a.id)}><b>${nm(st, a.sid)}</b><p>${hm(a.in)} 上班，沒有下班紀錄</p></button><select id="fx-${a.id}" aria-label="下班時間">${times(Math.ceil((a.in + 30) / 30) * 30, 23 * 60 + 30, Math.min(23 * 60 + 30, Math.ceil((a.in + 8 * 60) / 30) * 30))}</select><button class="btn sm p" data-act="fixAtt" data-id="${a.id}">補登</button></div>`).join('')}</div></section>` : ''}
+    ${D.forgot.length ? `<section class="pn"><h2>忘記打卡下班<span class="r">補登後薪資才會算對</span></h2><div class="list">${D.forgot.map((a) => `<div class="li"><span class="tm" ${whyAttr('attRec', a.id)}>${L.md(a.date)}</span><button class="m" ${whyAttr('attRec', a.id)}><b>${nm(st, a.sid)}</b><p>${hm(a.in)} 上班，沒有下班紀錄</p></button><select id="fx-${a.id}" aria-label="下班時間">${times(Math.ceil((a.in + 30) / 30) * 30, 1440 + L.CUT, Math.min(1440 + L.CUT, Math.ceil((a.in + 8 * 60) / 30) * 30))}</select><button class="btn sm p" data-act="fixAtt" data-id="${a.id}">補登</button></div>`).join('')}</div></section>` : ''}
     <section class="pn ${D.forgot.length ? 'mt' : ''}" id="people"><h2>人員與本月工時<span class="r"><button class="lnk" ${whyAttr('lateM', '')}>${people.length} 位・遲到 ${M.lateN} 次</button></span></h2>
       <div class="scroll"><table><thead><tr><th>姓名</th><th>角色・組別</th><th>類型</th><th class="n">時薪</th><th class="n">本月工時</th><th class="n">薪資（估）</th><th><span class="vh">編輯</span></th></tr></thead><tbody>${people.map((s) => `<tr class="${s.id === D.me.id ? 'cur' : ''}" ${whyAttr('staffM', s.id)}><td><button class="lnk" ${whyAttr('staffM', s.id)}><b>${esc(s.name)}</b></button><br><span class="note">${esc(s.title)}${s.pinTemp ? '・還沒改 PIN' : ''}</span></td><td>${L.ROLE[s.role]}・${L.AREA[s.area]}</td><td>${s.area === 'owner' ? '—' : s.ft ? '全職' : `兼職 ≤${s.cap}h`}</td><td class="n">${s.wage ? money(s.wage) : '—'}</td><td class="n">${(M.hours[s.id] || 0).toFixed(1)}</td><td class="n">${s.wage ? money((M.hours[s.id] || 0) * s.wage) : '—'}</td><td>${editable(s) ? `<button class="btn sm" data-act="staffEdit" data-id="${s.id}">編輯</button>` : s.id === D.me.id ? '<button class="btn sm" data-act="pin">改我的 PIN</button>' : ''}</td></tr>`).join('')}</tbody><tfoot><tr><td colspan="5"><b>本月人力成本（打卡）</b></td><td class="n"><button class="lnk" ${whyAttr('mLabor', '')}><b>${money(M.labor)}</b></button></td><td></td></tr></tfoot></table></div>
       <p class="note mt" data-nowhy>有薪工時：超過 4 小時扣 30 分鐘休息、超過 8.5 小時扣 1 小時；加班費、勞健保另計。${owner ? '' : '店長與老闆的帳號由老闆設定。'}</p>
@@ -226,6 +227,9 @@
   /* ================= 知識中心 ================= */
   V.sop = function sop(st, D) {
     const a = ui.ans;
+    // 店長：大家問了、知識庫查不到的問題（同一題問幾次、誰問的），寫成 SOP 後會自動從清單拿掉
+    const sq = D.mgr ? L.sopq(st) : null;
+    const pend = sq && sq.qs && sq.qs.length ? `<section class="pn mt" data-nowhy><h2>還沒有答案的問題<span class="r">${sq.qs.length} 題</span></h2><div class="list">${sq.qs.map((x) => `<div class="li"><div class="m"><b>${esc(x.q)}</b><p>${x.who.length ? x.who.map((id) => nm(st, id)).join('、') : '之前問的'}・問了 ${x.n} 次・${L.md(x.date)}</p></div><button class="btn sm" data-act="docNew" data-q="${esc(x.q)}">寫成 SOP</button></div>`).join('')}</div><p class="note mt">寫好的 SOP 查得到這題，就會從清單拿掉；全部補齊後「補充 SOP」任務也會消失。</p></section>` : '';
     return `${head(st, D, '知識中心', 'SOP 問答與文件', D.mgr ? '<button class="btn sm" data-act="docNew">新增 SOP</button>' : '')}
     <section class="pn"><h2>今天想找什麼答案？</h2>
       <form class="ask" data-form="ask"><input id="q" name="q" type="search" placeholder="例如：客人說湯太鹹怎麼辦？" autocomplete="off" value="${a ? esc(a.q) : ''}"><button class="btn p" type="submit">問</button></form>
@@ -235,6 +239,7 @@
     <section class="pn mt"><h2>文件<span class="r" data-nowhy>${st.docs.length} 份</span></h2>
       <div class="docs">${st.docs.map((d) => `<button class="doc" data-act="doc" data-id="${esc(d.id)}"><div class="meta"><span class="code">${esc(d.id)}</span><span>${esc(S.docCats[d.cat] || d.cat)}</span>${d.hq ? '<span class="chip">總部</span>' : ''}${d.upd && !d.upd.ack.includes(D.me.id) ? '<span class="chip amber">新版・請閱讀</span>' : ''}</div><h3>${esc(d.title)}</h3><div class="meta">${esc(d.ver)}・${d.steps.length} 個步驟</div></button>`).join('')}</div>
       ${st.docs.some((d) => d.hq) ? '<p class="note mt">標「總部」的是總部統一的 SOP，門市不能改；店長自己寫的 SOP 可以照常新增和修改。</p>' : ''}</section>
+    ${pend}
     ${OS.hqStore ? OS.hqStore.menu(st, D) : ''}
     ${st.qa.length ? `<section class="pn mt" data-nowhy><h2>${D.mgr ? '大家最近問了什麼' : '我最近問過'}</h2><div class="list">${st.qa.slice(0, 10).map((q) => `<div class="li"><span class="tm">${L.md(q.date)}</span><div class="m"><b>${esc(q.q)}</b><p>${nm(st, q.who)}・${q.doc ? `找到 ${esc(q.doc)}` : '<span class="dn">查不到 → 補充 SOP</span>'}</p></div></div>`).join('')}</div></section>` : ''}`;
   };
@@ -255,7 +260,7 @@
       <section class="pn"><h2>資料<span class="r">${esc(OS.lapp ? OS.lapp.where() : '')}</span></h2>
         ${st.demo ? '<p class="note">試用模式：範例資料只存在這台裝置，不會影響正式資料。要從頭再來，按上方試用列的「重設」。</p><div class="mt" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="export">下載範例資料</button><button class="btn" data-act="demoExit">離開試用</button></div>'
     : `<p class="note">${OS.lapp && OS.lapp.mode === 'server' ? '資料存在伺服器，全店的手機看到的是同一份。' : '單機模式：資料只存在這台裝置的瀏覽器。要讓全店手機共用，請部署到伺服器（見說明文件）。'}</p>
-        <div class="mt" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="export">下載備份</button>${owner ? '<label class="btn">還原備份<input type="file" id="restore" accept="application/json" hidden></label>' : ''}<a class="btn" href="?demo=1">開啟試用模式（範例店）</a></div>
+        <div class="mt" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="export">下載備份</button>${owner ? '<label class="btn">還原備份<input type="file" id="restore" accept="application/json" hidden></label>' : ''}${owner && OS.lapp && OS.lapp.mode === 'server' && !OS.lapp.chain ? '<button class="btn" data-act="baks">自動備份</button>' : ''}<a class="btn" href="?demo=1">開啟試用模式（範例店）</a></div>
         ${owner ? '<p class="mt"><button class="btn" data-act="wipe">清除全部資料、重新開始</button></p>' : ''}`}</section>
     </div>
     ${OS.hq ? OS.hq.modeCard(st, D, OS.lapp && OS.lapp.chain, !!st.demo || !!(OS.lapp && OS.lapp.mode === 'demo')) : ''}
@@ -294,7 +299,7 @@
     const live = sh && L.backups && (sh.date > D.now.date || (sh.date === D.now.date && sh.s > D.now.min));
     return `<h2>${sh ? '調整班別' : '加班'}：${esc(s.name)}</h2><p class="note">${L.dayLabel(date)}・時薪 ${money(s.wage)}・可上班：${OS.availLabel(av)}${sh && sh.draft ? '・草稿' : ''}</p>
       ${iss.map((i) => `<p class="warnbox ${i.lvl}">${esc(i.rule)}：${esc(i.text)}</p>`).join('')}${lv ? `<p class="warnbox">這天有待核准的請假${lv.why ? `（${esc(lv.why)}）` : ''}</p>` : ''}
-      <div class="two"><label class="field">上班<select id="sh-s">${times(7 * 60, 22 * 60, s0)}</select></label><label class="field">下班<select id="sh-e">${times(8 * 60, 23 * 60 + 30, e0)}</select></label></div>
+      <div class="two"><label class="field">上班<select id="sh-s">${times(7 * 60, 23 * 60 + 30, s0)}</select></label><label class="field">下班<select id="sh-e">${times(8 * 60, 1440 + L.CUT, e0)}</select></label></div>
       <div class="filters mt">${S.templates.map((t) => `<button data-act="tpl" data-s="${t.s}" data-e="${t.e}" aria-pressed="false">${t.k} ${hm(t.s)}–${hm(t.e)}</button>`).join('')}</div>
       <p class="note">存檔時會做勞基法檢查；${sh && !sh.draft ? '已發布的班修改後會通知當事人。' : '草稿發布前員工看不到。'}</p>
       ${live && !sh.draft && L.openCall ? `<p class="mt"><button class="btn sm p" data-act="callShift" data-id="${sh.id}">${esc(s.name)}臨時不能來：問備用名單</button><span class="note">　同時問能接的人，先回的人接手</span></p>` : ''}
@@ -328,7 +333,7 @@
       <div class="two"><label class="field">角色<select id="sf-role">${roles.map((r) => `<option value="${r}" ${s.role === r ? 'selected' : ''}>${L.ROLE[r]}</option>`).join('')}</select></label><label class="field">組別<select id="sf-area">${['floor', 'kitchen', 'manager'].map((k) => `<option value="${k}" ${s.area === k ? 'selected' : ''}>${L.AREA[k]}</option>`).join('')}</select></label></div>
       <div class="two"><label class="field">時薪（元）<input id="sf-wage" type="number" min="0" value="${s.wage}" aria-describedby="sf-mw"><span class="note" id="sf-mw" data-nowhy>最低工資時薪 ${mw.h} 元${mwN ? `；${L.md(mwN.date)} 起 ${mwN.h} 元` : ''}</span></label><label class="field">類型<select id="sf-ft"><option value="1" ${s.ft ? 'selected' : ''}>全職（每週 40 小時）</option><option value="0" ${s.ft ? '' : 'selected'}>兼職</option></select></label></div>
       <label class="field">兼職每週最多幾小時<input id="sf-cap" type="number" min="0" max="60" value="${s.cap || 24}"></label>
-      <label class="field">${id ? '重設 PIN（不改就留空）' : '登入 PIN（4–8 位數字）'}<input id="sf-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password" placeholder="${id ? '留空＝不改' : '例如 2580'}"></label>
+      <label class="field">${id ? '重設 PIN（不改就留空）' : '登入 PIN（6–8 位數字）'}<input id="sf-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password" placeholder="${id ? '留空＝不改' : '例如 2580'}"></label>
       <label class="field">信箱（選填：發布班表時寄給本人）<input id="sf-email" type="email" maxlength="120" autocomplete="off" value="${esc(s.email || '')}" placeholder="例如 name@example.com"></label>
       ${s.role !== 'owner' ? `<label class="field">到職日（算年資、特休）<input id="sf-hire" type="date" max="${L.addDays(D.now.date, 60)}" value="${esc(s.hire || (id ? '' : D.now.date))}"></label>
       <details class="mt sflaw"${id && L.staffLaw && (L.staffLaw(st, D.now, id) || { items: [] }).items.length ? ' open' : ''}><summary>法定資料（勞工名卡、健康檢查、加保、薪資扣繳）</summary>
@@ -372,12 +377,13 @@
     const t = id ? st.tasks.find((x) => x.id === id) : { title: '', due: 15 * 60, area: 'all', sop: '' };
     return `<h2>${id ? '編輯' : '新增'}任務</h2>
       <label class="field">要做什麼<input id="tk-title" maxlength="40" value="${esc(t.title)}" placeholder="例如：冷藏溫度記錄"></label>
-      <div class="three"><label class="field">幾點前<select id="tk-due">${times(8 * 60, 23 * 60 + 30, Math.round(t.due / 30) * 30)}</select></label><label class="field">誰做<select id="tk-area">${['all', 'kitchen', 'floor', 'manager'].map((k) => `<option value="${k}" ${t.area === k ? 'selected' : ''}>${S.areas[k]}</option>`).join('')}</select></label><label class="field">對應 SOP<select id="tk-sop"><option value="">—</option>${st.docs.map((d) => `<option value="${esc(d.id)}" ${t.sop === d.id ? 'selected' : ''}>${esc(d.id)} ${esc(d.title)}</option>`).join('')}</select></label></div>
+      <div class="three"><label class="field">幾點前<select id="tk-due">${times(8 * 60, 1440 + L.CUT - 30, Math.round(L.dayMin(t.due) / 30) * 30)}</select></label><label class="field">誰做<select id="tk-area">${['all', 'kitchen', 'floor', 'manager'].map((k) => `<option value="${k}" ${t.area === k ? 'selected' : ''}>${S.areas[k]}</option>`).join('')}</select></label><label class="field">對應 SOP<select id="tk-sop"><option value="">—</option>${st.docs.map((d) => `<option value="${esc(d.id)}" ${t.sop === d.id ? 'selected' : ''}>${esc(d.id)} ${esc(d.title)}</option>`).join('')}</select></label></div>
       ${id ? '' : '<label class="field" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="tk-today"> 只有今天（不勾＝每天）</label>'}
       <div class="acts">${id ? `<button class="btn" data-act="taskDel" data-id="${id}">刪除</button>` : ''}<button class="btn" data-act="close">取消</button><button class="btn p" data-act="taskSave" data-id="${id || ''}">存檔</button></div>`;
   };
-  V.docModal = function docModal(st, D, id, edit) {
-    const d = id ? st.docs.find((x) => x.id === id) : { cat: 'SOP', title: '', steps: [], kw: [] };
+  V.docModal = function docModal(st, D, id, edit, seed) {
+    // seed：從「還沒有答案的問題」按進來，標題先填好那一題
+    const d = id ? st.docs.find((x) => x.id === id) : { cat: 'SOP', title: seed ? String(seed).slice(0, 30) : '', steps: [], kw: [] };
     if (!d) return '<h2>找不到文件</h2><div class="acts"><button class="btn" data-act="close">關閉</button></div>';
     if (!edit) {
       const ts = D.tasks.filter((t) => t.sop === id);
@@ -391,9 +397,9 @@
       <div class="acts"><button class="btn" data-act="close">取消</button><button class="btn p" data-act="docSave" data-id="${id ? esc(id) : ''}">存檔並通知</button></div>`;
   };
   V.noteModal = () => `<h2>發布公告</h2><label class="field">標題<input id="nt-title" maxlength="30" placeholder="例如：週末加推酸辣湯餃"></label><label class="field">內容<textarea id="nt-body" rows="4" maxlength="300"></textarea></label><p class="note">發布後通知全店，並看得到誰已讀。</p><div class="acts"><button class="btn" data-act="close">取消</button><button class="btn p" data-act="noteSend">發布</button></div>`;
-  V.pinModal = (st, D, forced, act = 'pinSave') => `<h2>${forced ? '請設定你自己的 PIN' : '更改我的 PIN'}</h2><p class="note">${forced ? `現在用的是${act === 'hqPinSave' ? '總部給的臨時' : '別人給的預設'} PIN，改成只有你知道的 4–8 位數字。` : '改了之後，其他裝置需要重新登入。'}</p>
+  V.pinModal = (st, D, forced, act = 'pinSave') => `<h2>${forced ? '請設定你自己的 PIN' : '更改我的 PIN'}</h2><p class="note">${forced ? `現在用的是${act === 'hqPinSave' ? '總部給的臨時' : '別人給的臨時'} PIN（或以前的 4–5 位數 PIN），改成只有你知道的 6–8 位數字才能開始用。` : '改了之後，其他裝置需要重新登入。'}</p>
     <div class="two"><label class="field">新 PIN<input id="pn-1" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password"></label><label class="field">再輸入一次<input id="pn-2" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password"></label></div>
-    <div class="acts"><button class="btn" data-act="close">${forced ? '下次再說' : '取消'}</button><button class="btn p" data-act="${act}">儲存</button></div>`;
+    <div class="acts"><button class="btn" data-act="${forced ? 'logout' : 'close'}">${forced ? '登出' : '取消'}</button><button class="btn p" data-act="${act}">儲存</button></div>`;
   V.inbox = (st, D) => `<h2>通知<span class="r">${D.mgr ? '<button class="btn sm" data-act="noteNew">發布公告</button>' : ''}</span></h2>
     ${st.notes.length ? `<h3 class="mt" style="font-size:15px">公告</h3><div class="list">${st.notes.slice(0, 5).map((n) => { const read = n.read.includes(D.me.id); return `<div class="li"><span class="chip ${read ? '' : 'red'}">${read ? '已讀' : '新'}</span><div class="m"><b>${esc(n.title)}</b><p>${esc(n.body)}</p><p>${L.md(n.date)}・${nm(st, n.by)}${D.mgr ? `・${n.read.length}/${L.active(st).length} 人已讀` : ''}</p></div>${read ? '' : `<button class="btn sm" data-act="readNote" data-id="${n.id}">已讀</button>`}</div>`; }).join('')}</div><h3 class="mt" style="font-size:15px">訊息</h3>` : ''}<div class="list">${D.msgs.filter((m) => !(st.notes.length && /^【(總部)?公告】/.test(m.text))).slice(0, 60).map((m) => `<div class="msg"><div class="h"><span class="to">給 ${esc(({ all: '全體', manager: '店長', owner: '老闆', kitchen: '廚房組', floor: '外場組' })[m.to] || (m.to === D.me.id ? '你' : (L.staffOf(st, m.to) || { name: '' }).name))}</span><span class="tm">${L.md(m.date)} ${hm(m.t)}</span></div><p>${esc(m.text)}</p></div>`).join('') || '<p class="empty">目前沒有通知。</p>'}</div>
     ${D.mgr && st.log.length ? `<h3 class="mt" style="font-size:15px">操作紀錄</h3><div>${st.log.slice(0, 40).map((l) => `<div class="lg"><div class="h"><span class="tm">${L.md(l.date)} ${hm(l.t)}</span><b>${esc(l.text)}</b></div>${l.chain.length ? `<ol>${l.chain.map((c) => `<li>${esc(c)}</li>`).join('')}</ol>` : ''}</div>`).join('')}</div>` : ''}
@@ -449,7 +455,7 @@
     if (!list.length) return '<h2>照建議叫貨</h2><p class="note">每項都已經在標準量（含在途），現在不用叫貨。</p><div class="acts"><button class="btn p" data-act="close">關閉</button></div>';
     const pick = ids ? String(ids).split(',') : null;
     const on = (i) => !pick || pick.includes(i.id);
-    const eta = (i) => { const e = D.now.min + (i.lead || 0); return e < 24 * 60 ? `${hm(e)} 到` : '明天到'; };
+    const eta = (i) => { const e = D.now.min + (i.lead || 0); return e < 1440 + L.CUT ? `${OS.hmd(e)} 到` : '明天到'; };
     return `<h2>照建議叫貨<span class="r note">每項補到標準量（已扣在途）</span></h2>
       <div class="scroll"><table><thead><tr><th><span class="vh">要叫</span></th><th>食材</th><th class="n">現有</th><th class="n">叫</th><th class="n">金額</th><th>供應商</th></tr></thead><tbody>${list.map((i) => `<tr><td><input type="checkbox" data-oa="${i.id}" data-cost="${i.sug * i.cost}" ${on(i) ? 'checked' : ''} aria-label="叫 ${esc(i.name)}"></td><td>${esc(i.name)}${i.status === 'low' || i.status === 'out' ? ' <span class="chip red">低</span>' : ''}</td><td class="n">${qty(Math.max(0, i.stock), i.unit)}${i.inQty ? `<br><span class="note">在途 ${qty(i.inQty, i.unit)}</span>` : ''}</td><td class="n">${qty(i.sug, i.unit)}</td><td class="n">${money(i.sug * i.cost)}</td><td>${esc(i.sup)}<br><span class="note">${eta(i)}</span></td></tr>`).join('')}</tbody></table></div>
       <p class="note mt">勾選的一次送出（每項一張叫貨單），並通知廚房驗收。合計 <b id="oa-sum">${money(list.filter(on).reduce((n, i) => n + i.sug * i.cost, 0))}</b></p>

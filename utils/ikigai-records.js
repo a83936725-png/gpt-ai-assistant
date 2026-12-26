@@ -1,6 +1,7 @@
 import {
   del, get, list, put,
 } from '@vercel/blob';
+import crypto from 'crypto';
 import config from '../config/index.js';
 import { IKIGAI_CIRCLES, IkigaiInputError } from './analyze-ikigai.js';
 
@@ -18,6 +19,18 @@ const useBlob = () => Boolean(config.IKIGAI_BLOB_TOKEN);
 const str = (v, max) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : null);
+const sha256 = (v) => crypto.createHash('sha256').update(String(v)).digest('hex');
+
+// The page keeps a random write key next to its record id. The id also travels in invite links, so only the key
+// proves a save or a report email comes from the visitor who made the record. Only its hash is stored.
+export const hashWriteKey = (key) => (typeof key === 'string' && /^[A-Za-z0-9_-]{16,64}$/.test(key) ? sha256(key) : null);
+
+// "ming@example.com" -> "mi***@example.com"
+export const maskEmail = (email) => {
+  const [user, domain] = String(email || '').split('@');
+  if (!domain) return '';
+  return `${user.slice(0, Math.min(2, Math.max(1, user.length - 1)))}***@${domain}`;
+};
 const score = (v) => Math.min(5, Math.max(1, Math.round(Number(v)) || 3));
 const isId = (id) => typeof id === 'string' && /^[a-z0-9]{12,40}$/.test(id);
 const readText = async (stream) => {
@@ -253,6 +266,39 @@ export const setMailStatus = async (id, status) => {
   });
 };
 
+// Daily sending caps, kept in storage so every server copy counts the same emails: a total for the whole site
+// (stays under Gmail's daily limit) and a few per address (a stranger cannot flood someone's inbox).
+const memoryQuota = new Map();
+const QUOTA = 'ikigai/mail-quota/';
+const taipeiDay = (now) => new Date(now + 8 * 3600 * 1000).toISOString().slice(0, 10);
+
+/** @returns {Promise<null|'daily'|'address'>} null when the email may be sent (and is counted) */
+export const takeMailQuota = async (email, { daily, perAddress }, now = Date.now()) => {
+  const day = taipeiDay(now);
+  const who = sha256(String(email).trim().toLowerCase()).slice(0, 16);
+  let quota = null;
+  if (!useBlob()) {
+    quota = memoryQuota.get(day) || null;
+  } else {
+    const result = await get(`${QUOTA}${day}.json`, { access: 'private', useCache: false, token: config.IKIGAI_BLOB_TOKEN });
+    quota = result ? JSON.parse(await readText(result.stream)) : null;
+  }
+  if (!quota || typeof quota !== 'object' || typeof quota.by !== 'object') quota = { total: 0, by: {} };
+  if (quota.total >= daily) return 'daily';
+  if ((quota.by[who] || 0) >= perAddress) return 'address';
+  quota.total += 1;
+  quota.by[who] = (quota.by[who] || 0) + 1;
+  if (!useBlob()) {
+    memoryQuota.clear();
+    memoryQuota.set(day, quota);
+  } else {
+    await put(`${QUOTA}${day}.json`, JSON.stringify(quota), {
+      access: 'private', allowOverwrite: true, addRandomSuffix: false, contentType: 'application/json', token: config.IKIGAI_BLOB_TOKEN,
+    });
+  }
+  return null;
+};
+
 // Sending account entered on the admin page (an alternative to environment variables).
 const SETTINGS = 'ikigai/settings/mail.json';
 let memorySettings = null;
@@ -288,6 +334,7 @@ export const clearMemoryRecords = () => {
   memory.clear();
   memoryRefs.clear();
   memoryMail.clear();
+  memoryQuota.clear();
   memorySettings = null;
 };
 
@@ -328,7 +375,12 @@ export const summarize = (r) => {
 };
 
 const BOM = String.fromCharCode(0xfeff);
-const csvCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+// A cell that starts with = + - @ (or a tab / carriage return) runs as a formula in Excel and Google Sheets; a leading
+// apostrophe keeps it as text, so a visitor cannot plant a formula that leaks other clients' data.
+const csvCell = (v) => {
+  const s = String(v ?? '');
+  return `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`;
+};
 const fmt = (ms) => (ms ? new Date(ms).toISOString().replace('T', ' ').slice(0, 16) : '');
 
 export const toCsv = (records, { referrals = new Map(), names = new Map() } = {}) => {

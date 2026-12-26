@@ -134,7 +134,7 @@
       <label class="radio"><input type="radio" name="ho-type" value="fr" checked><span><b>加盟</b><small>加盟主出資經營；收權利金 ${h.meta.policy.roy}%＋行銷基金 ${h.meta.policy.mkt}%</small></span></label>
       <label class="radio"><input type="radio" name="ho-type" value="direct"><span><b>直營</b><small>總部自己的店；不收權利金，數字全部看得到</small></span></label></div></fieldset>
     <label class="field">加盟主／負責人名字<input id="ho-owner" maxlength="12" placeholder="例如：陳先生" autocomplete="off"></label>
-    ${demo ? '' : '<label class="field">臨時 PIN（4–8 位數字，告訴加盟主；第一次登入要改）<input id="ho-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password"></label>'}
+    ${demo ? '' : '<label class="field">臨時 PIN（6–8 位數字，告訴加盟主；第一次登入要改）<input id="ho-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password"></label>'}
     <fieldset class="field"><legend>加盟資訊揭露（加盟店）</legend><div class="two"><label class="field">書面提供加盟資訊的日期<input id="ho-disc" type="date"></label><label class="field">簽約日<input id="ho-sign" type="date"></label></div>
       <label class="field" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="ho-rev5"> 合約給加盟主審閱至少 5 天</label>
       <p class="note" data-nowhy>締約 10 天前要以書面提供開業前後的費用、商標、訓練與協助、經營限制、契約終止等資訊；合約審閱期至少 5 天，簽約後 30 天內交付合約書（公平會「對於加盟業主經營行為之規範說明」第 3、4 點）。</p></fieldset>

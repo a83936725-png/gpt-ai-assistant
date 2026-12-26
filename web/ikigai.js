@@ -8,7 +8,8 @@ import analyzeIkigai, {
 } from '../utils/analyze-ikigai.js';
 import moderateContent from '../utils/moderate-content.js';
 import {
-  countReferrals, deleteRecord, getMailSettings, getMailStatus, getRecord, listMailed, listRecords, sanitizeRecord, saveRecord,
+  countReferrals, deleteRecord, getMailSettings, getMailStatus, getRecord, hashWriteKey, listMailed, listRecords, maskEmail,
+  sanitizeRecord, saveRecord, takeMailQuota,
   setMailSettings, setMailStatus, summarize, toCsv,
 } from '../utils/ikigai-records.js';
 import {
@@ -60,6 +61,11 @@ const isSaveLimited = (ip, now = Date.now()) => {
 const resetRateLimit = () => {
   hits.clear();
   saves.clear();
+};
+
+// Header values arrive percent-encoded; a malformed one must not throw inside a route.
+const safeDecode = (v) => {
+  try { return decodeURIComponent(v); } catch (err) { return ''; }
 };
 
 const getClientIp = (req) => (req.get('x-forwarded-for') || req.ip || '').split(',')[0].trim();
@@ -163,7 +169,7 @@ router.post('/records', async (req, res) => {
   try {
     record = sanitizeRecord(req.body, {
       country: req.get('x-vercel-ip-country') || '',
-      city: decodeURIComponent(req.get('x-vercel-ip-city') || ''),
+      city: safeDecode(req.get('x-vercel-ip-city') || ''),
       userAgent: req.get('user-agent') || '',
     });
   } catch (err) {
@@ -172,6 +178,15 @@ router.post('/records', async (req, res) => {
     return;
   }
   try {
+    // The first save with a write key claims the record; after that, only the same key may change it.
+    // (Records saved before write keys existed are claimed by the next save that carries one.)
+    const keyHash = hashWriteKey(req.body?.key);
+    const existing = await getRecord(record.id);
+    if (existing?.keyHash && existing.keyHash !== keyHash) {
+      res.status(403).json({ code: 'not_owner' });
+      return;
+    }
+    if (keyHash) record.keyHash = keyHash;
     await saveRecord(record);
     res.json({ ok: true });
   } catch (err) {
@@ -233,9 +248,21 @@ router.post('/report-email', async (req, res) => {
       res.status(404).json({ code: 'not_found', error: '找不到你的資料，請先留下 Email' });
       return;
     }
+    if (record.keyHash && record.keyHash !== hashWriteKey(req.body?.key)) {
+      res.status(403).json({ code: 'not_owner', error: '這份報告只能從填寫的那台裝置寄出' });
+      return;
+    }
     const status = await getMailStatus(record.id);
     if (status && Date.now() - status.lastSentAt < MAIL_GAP_MS) {
       res.status(429).json({ code: 'recently_sent', error: '報告剛寄出，10 分鐘後才能再寄一次' });
+      return;
+    }
+    const over = await takeMailQuota(record.profile.email, {
+      daily: config.IKIGAI_MAIL_DAILY_LIMIT, perAddress: config.IKIGAI_MAIL_PER_ADDRESS,
+    });
+    if (over) {
+      if (over === 'daily') console.error('[ikigai] report email: daily limit reached (IKIGAI_MAIL_DAILY_LIMIT)');
+      res.status(429).json({ code: 'mail_quota', error: over === 'daily' ? '今天的報告寄送量已滿，請明天再試' : '這個信箱今天已經收過報告了，請明天再試' });
       return;
     }
     const { subject, html, text } = buildReport(record, { siteUrl: siteUrlOf(req) });
@@ -243,7 +270,8 @@ router.post('/report-email', async (req, res) => {
       to: record.profile.email, subject, html, text,
     });
     await setMailStatus(record.id, { to: record.profile.email, lastSentAt: Date.now(), count: (status?.count || 0) + 1 });
-    res.json({ ok: true, to: record.profile.email });
+    // Only a masked address goes back: the visitor knows their own, and the id alone must not reveal it.
+    res.json({ ok: true, to: maskEmail(record.profile.email) });
   } catch (err) {
     console.error(`[ikigai] report email: ${err.response?.status || err.code || ''} ${err.message}`);
     res.status(502).json({ code: 'mail_error', error: '報告寄送失敗，請稍後再試' });

@@ -447,7 +447,7 @@ try {
   let wn = await wNote.innerText();
   ok(wn.includes('讀到總重 312.5 kg') && wn.includes('已經填進貨重') && wn.includes('合計列「毛重(KG)」') && await wf.getByLabel('貨重 KG').inputValue() === '312.5',
     `選了明細表 PDF → 自動讀出總重 312.5 kg（合計列的毛重），貨重空白所以直接填進去（${wn.replace(/\n/g, ' ')}）`);
-  ok(wn.includes('也讀到材積 1.5 CBM（合計列「體積(CBM)」），已經填進') && await wf.getByLabel('材積 CBM').inputValue() === '1.5' && !wn.includes('件數'),
+  ok(wn.includes('也讀到材積 1.5 CBM（合計列「體積(CBM)」），已經填進') && await wf.getByLabel('材積 CBM').inputValue() === '1.5' && !/件數 \d/.test(wn) && await wf.getByPlaceholder('總件數').inputValue() === '',
     '也讀到材積 1.5 CBM，一起填好；表上只有「數量」沒有箱數 → 件數不亂填');
   const wt = await wf.innerText();
   ok(wt.includes('計費重量 312.5 kg') && wt.includes('只照實重，不算材積') && wt.includes('只照實重算，材積只是記錄'),

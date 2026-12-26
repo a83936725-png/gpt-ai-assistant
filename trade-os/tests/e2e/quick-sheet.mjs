@@ -754,14 +754,14 @@ try {
   await pickSup.waitFor();
   ok(await pickSup.getByRole('radio', { checked: true }).count() === 0 && await btn(deal, '確認成交').isDisabled(), '系統不會幫你選廠商：要自己點一家，才能按「確認成交」');
   const dealText = await deal.innerText();
-  ok(dealText.includes('NT$10/kg × 計費 300 kg ≈ NT$3,000') && dealText.includes('NT$6/kg') && dealText.includes('還沒報價'), '看得到賣價（每公斤 × 計費重量）、各家價格（范范還沒報價）');
+  ok(dealText.includes('NT$10/kg × 計費 150 kg ≈ NT$1,500') && dealText.includes('NT$6/kg') && dealText.includes('還沒報價'), '看得到賣價（每公斤 × 計費重量）、各家價格（范范還沒報價）');
   await pickSup.getByRole('radio', { name: '小小' }).click();
   ok((await deal.innerText()).includes('⚠ 價差偏低'), '選了小小，再提醒一次價差偏低（不擋）');
   await shot('deal-dialog');
   await btn(deal, '確認成交').click();
   await deal.getByText('✓ 已成交，成交案件').waitFor();
   const ord = psql(`select o.order_no || '|' || s.name || '|' || o.sales_amount || '|' || o.est_cost || '|' || q.status || '|' || i.status from orders o join suppliers s on s.id = o.supplier_id join quotations q on q.id = o.quotation_id join inquiries i on i.id = o.inquiry_id where o.inquiry_id = '${elecId}'`);
-  ok(/^ORD-.+\|小小\|3000\.00\|1800\.00\|accepted\|won$/.test(ord), `建立成交案件：合作廠商小小、賣 NT$3,000、成本 NT$1,800，自動附一張報價單（${ord}）`);
+  ok(/^ORD-.+\|小小\|1500\.00\|900\.00\|accepted\|won$/.test(ord), `建立成交案件：合作廠商小小、賣 NT$1,500、成本 NT$900，自動附一張報價單（${ord}）`);
   ok(psql(`select internal_notes from quotation_versions v join quotations q on q.id = v.quotation_id where q.inquiry_id = '${elecId}'`).includes('快速報價表'), '自動附的報價單註明是從快速報價表成交的');
   ok(psql("select count(*) from shipments where actual_ship_date is not null") === '0' && psql("select count(*) from receivables") === '0', '成交不會自動標出貨、不會自動請款');
   await deal.getByRole('link', { name: '看成交案件（出貨、請款）' }).click();
@@ -791,8 +791,8 @@ try {
   await deal2.getByRole('radio', { name: '范范' }).click();
   await btn(deal2, '確認成交').click();
   await deal2.getByText('✓ 已成交，成交案件').waitFor();
-  ok(psql("select s.name || '|' || o.sales_amount || '|' || o.est_cost from orders o join suppliers s on s.id = o.supplier_id join inquiries i on i.id = o.inquiry_id where i.product_name = '玻璃杯'") === '范范|27000.00|18000.00',
-    '從編輯畫面也可以成交：選范范，賣 NT$45 × 600 kg = NT$27,000、成本 NT$30 × 600 kg = NT$18,000');
+  ok(psql("select s.name || '|' || o.sales_amount || '|' || o.est_cost from orders o join suppliers s on s.id = o.supplier_id join inquiries i on i.id = o.inquiry_id where i.product_name = '玻璃杯'") === '范范|9000.00|6000.00',
+    '從編輯畫面也可以成交：選范范，賣 NT$45 × 200 kg = NT$9,000、成本 NT$30 × 200 kg = NT$6,000（海快只照實重，0.6 CBM 不算）');
   await deal2.getByRole('button', { name: '關閉', exact: true }).last().click();
 
   console.log('20. 記住每個客戶上次的價格，一按帶入');

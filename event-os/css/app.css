@@ -806,3 +806,35 @@ fieldset.vr-one legend { padding: 0 6px; }
   .tbl.edit.rundown tbody td:nth-child(3) { grid-column: 2; grid-row: 1; }
   .tbl.edit.rundown tbody td:nth-child(2), .tbl.edit.rundown tbody td:nth-child(4) { grid-column: 1 / -1; }
 }
+
+/* ---------- 開始使用清單（首頁）＋ 手機行事曆訂閱（我的資料） ---------- */
+.start .bar { height: 6px; border-radius: 3px; }
+.start .onb { list-style: none; margin: 10px 0 4px; padding: 0; }
+.start .onb li { display: grid; grid-template-columns: 26px 1fr auto; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.start .onb li:first-child { border-top: 0; }
+.start .ck { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--line2); display: grid; place-items: center; font-size: 13px; line-height: 1; color: #fff; }
+.start li.done .ck { background: var(--matsu); border-color: var(--matsu); }
+.start li.done .txt b { color: var(--muted); font-weight: 500; }
+.start .txt b { display: block; }
+.start .txt small { display: block; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.start .ok, .cal-box .ok { color: var(--matsu); font-weight: 600; }
+.start-fold { display: flex; align-items: center; gap: 12px; }
+.start-fold .bar { flex: 1; margin: 0; }
+.start.folded { padding-top: 12px; padding-bottom: 12px; }
+.cal-opts { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 10px 0; }
+.cal-opts input[type=radio], .cal-opts input[type=checkbox] { width: 17px; height: 17px; flex: none; margin: 0; padding: 0; accent-color: var(--ai); }
+@media (pointer: coarse) { .cal-opts .check { min-height: 40px; } }
+.cal-add .btn { white-space: nowrap; }
+.cal-help li { margin: 4px 0; }
+.howto { padding-left: 1.3em; }
+.howto li { margin: 8px 0; }
+.start .onb li.next { background: var(--tint); margin: 0 -12px; padding: 12px; border-radius: var(--r); border-top-color: transparent; }
+.start .onb li.next + li { border-top-color: transparent; }
+.start .onb li.next .ck { border-color: var(--shu); box-shadow: 0 0 0 3px var(--shu-soft); }
+.start .onb li > .btn, .start .onb li > button { white-space: nowrap; }
+@media (max-width: 640px) {
+  .start .onb li { gap: 10px; }
+  .start .onb li.next { grid-template-columns: 26px 1fr; }
+  .start .onb li.next > .btn, .start .onb li.next > button { grid-column: 2; justify-self: start; }
+  .cal-add { flex-wrap: wrap; }
+}

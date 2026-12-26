@@ -1084,8 +1084,8 @@
 
   /* ---------- 傳給前端：員工看不到別人的問卷備註、匯入紀錄、行銷花費 ---------- */
   const baseVis = L.visible;
-  L.visible = function visible(st, me) {
-    const out = baseVis(st, me);
+  L.visible = function visible(st, me, ts) {
+    const out = baseVis(st, me, ts);
     if (L.rankOf(st, me) < 2) {
       if (out.survey) Object.keys(out.survey).forEach((mon) => { const sv = out.survey[mon]; Object.keys(sv.ans || {}).forEach((sid) => { if (sid !== me) sv.ans[sid] = { d: sv.ans[sid].d, max: sv.ans[sid].max }; }); delete sv.run; });
       out.imports = [];

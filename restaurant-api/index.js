@@ -193,7 +193,7 @@ export function createRestaurantRouter({
   const session = (st, sid, meta, at) => {
     const s = st.staff.find((x) => x.id === sid);
     return {
-      me: sid, state: L.visible(st, sid), pinTemp: !!(s && s.pinTemp), ...(s && s.pinShort ? { short: true } : {}), ...(meta ? { chain: storeInfo(meta, at) } : {}),
+      me: sid, state: L.visible(st, sid, now()), pinTemp: !!(s && s.pinTemp), ...(s && s.pinShort ? { short: true } : {}), ...(meta ? { chain: storeInfo(meta, at) } : {}),
     };
   };
   const hqSession = (meta, states, m) => ({

@@ -3,7 +3,8 @@
  *   POST /setup    → 第一次開通（建立門市與老闆）；之後一律 409。正式主機一定要開通碼（RESTAURANT_SETUP_KEY）
  *   POST /login    → {sid, pin} → token（30 天）。猜 PIN 的防護見下面 RULES
  *   POST /logout   → 這個 token 立刻失效；{all: true} → 這個人所有裝置的登入都失效
- *   GET  /state    → 我看得到的資料（員工看不到別人的時薪、營收、PIN）
+ *   GET  /state    → 我看得到的資料（員工看不到別人的時薪、營收、成本、打卡細節、PIN）；?rev= 手上的版本沒變只回 { same }，
+ *                    只讀 ros:fast:<店>（存檔和完整檢查時寫入，2 分鐘過期），不讀整家店
  *   POST /action   → {type, arg}：打卡、任務、排班、請假換班、叫貨、盤點、日結……權限在 live.js 判斷
  *   POST /restore  → 老闆用備份檔還原（PIN 沿用；新出現的人給隨機臨時 PIN，只在回應裡出現一次）
  *   POST /wipe     → 老闆輸入 PIN 後清除全部資料
@@ -53,8 +54,11 @@ const PUBLIC_PINS = ['1234'];
 // 登入成功就歸零——所以在別的網路故意打錯，鎖不到本人。同一個人一天（不分網路）錯到 100 次：接下來 24 小時
 // 只能從他登入成功過的網路登入，擋住換很多 IP 的猜法。停 16 分鐘以上、或到了一天的上限，通知那家店的店長和老闆。
 // 店長、老闆（或總部）幫他重設 PIN 時，這些停用全部解除。
+// 一家店的資料是資料庫裡的一筆：超過 stateSoft 先自動精簡不重要的舊紀錄（L.compact）並通知老闆，
+// 還是超過 stateMax 就不存（413）——Vercel 一次回應最多 4.5 MB，再大老闆連資料都打不開
+// fastSec：自動同步時，這家店多久內檢查過「時間到了要做的事」就只比版本、不讀整份資料
 export const RULES = {
-  lockAt: 5, lockMaxMin: 60, noteMin: 16, dayMax: 100,
+  lockAt: 5, lockMaxMin: 60, noteMin: 16, dayMax: 100, stateSoft: 3 * 1024 * 1024, stateMax: 4 * 1024 * 1024, fastSec: 120,
 };
 const ENGINE = ['data.js', 'engine.js', 'schedule.js', 'live.js', 'live-staffing.js', 'live-leave.js', 'live-law.js', 'live-reviews.js', 'live-plus.js', 'live-chain.js', 'live-chain-ops.js', 'live-cal.js'];
 
@@ -118,11 +122,33 @@ export function createRestaurantRouter({
     const list = await Promise.all(meta.stores.map((s) => loadSt(s.id)));
     return Object.fromEntries(meta.stores.map((s, i) => [s.id, list[i]]));
   }
+  // 存一家店（單店就是 s1）：先看大小，再存，再記下版本（RKEY：自動同步、總部同步先比這個）
+  // 這家店現在的版本，而且 fastSec 秒內檢查過「時間到了要做的事」（自動發布、提醒、問卷……）：
+  // 自動同步時手上的版本跟它一樣，就只回「沒變」
+  const fastKey = (id) => `ros:fast:${id}`;
+  const kb = (n) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`);
   async function saveSt(id, st) {
+    let size = Buffer.byteLength(JSON.stringify(st));
+    if (size > R.stateSoft) {
+      const before = size;
+      const t = L.clock(now());
+      const cut = L.compact(st, t);
+      size = Buffer.byteLength(JSON.stringify(st));
+      warn(`門市 ${id} 的資料 ${kb(before)} 超過 ${kb(R.stateSoft)}，自動精簡後 ${kb(size)}`, cut);
+      // 一天通知一次老闆和店長
+      if (size > R.stateSoft && (await store.claimOnce(`ros:big:${id}:${t.date}`, 2 * 86400, now()))) {
+        L.systemNote(st, `【系統】這家店的資料已經 ${kb(size)}，舊的操作紀錄、通知已經自動精簡；到 ${kb(R.stateMax)} 就存不進去。請老闆先到「設定」下載備份，再聯絡負責系統的人。`, now());
+      }
+    }
+    if (size > R.stateMax) {
+      warn(`門市 ${id} 的資料 ${kb(size)} 超過上限 ${kb(R.stateMax)}，這次沒有存`);
+      throw new HttpError(413, `這家店的資料太大了（${kb(size)}，上限 ${kb(R.stateMax)}），剛才的變更沒有存。請老闆先在「設定」下載備份，再聯絡負責系統的人處理。`, 'state_too_big');
+    }
     await store.setJson(stKey(id), st);
     await store.hsetJson(RKEY, id, st.rev || 0);
+    await store.setJson(fastKey(id), st.rev || 0, R.fastSec, now());
   }
-  const persist = (meta, at, st) => (meta ? saveSt(at || 's1', st) : store.setJson(KEY, st));
+  const persist = (meta, at, st) => saveSt(at || 's1', st);
   // 一家店的資料（排程、LINE 用，不經過登入）：{ meta, at, st, epoch }；找不到回 null
   async function loadStore(at) {
     const meta = await loadMeta();
@@ -514,7 +540,7 @@ export function createRestaurantRouter({
         store: b.store, ownerName: b.name, ownerPin: await hashPassword(pin), sample: !!b.sample, samplePins: sample.map((x) => x.hash),
       }, now());
       st.epoch = crypto.randomBytes(9).toString('base64url');
-      await store.setJson(KEY, st);
+      await saveSt('s1', st);
       return st;
     });
     // 範例員工的臨時 PIN：只在這次回應給老闆看一次，伺服器只存雜湊
@@ -629,6 +655,16 @@ export function createRestaurantRouter({
   }));
 
   router.get('/state', h(async (req, res) => {
+    // 每 20 秒自動同步、手上的版本沒變：只讀一個很小的版本號（資料庫一個指令），不用每台裝置每次都把整家店讀出來。
+    // 這裡只回「沒變」，不給任何資料；被停用、改 PIN 都會讓版本變，下一次就走完整檢查（回 401）
+    if (req.query.rev != null) {
+      const t = await bearer(req);
+      const id = t && t.at !== 'hq' ? t.at || 's1' : '';
+      if (id) {
+        const rev = await store.getJson(fastKey(id), now());
+        if (rev != null && String(rev) === String(req.query.rev)) { res.json({ same: true, rev }); return; }
+      }
+    }
     const a = await auth(req, true); // 臨時 PIN 也看得到資料（畫面會先要他改 PIN）
     // 每 20 秒自動同步：手上的版本（rev）沒變就只回一行，不用每次下載整份資料
     if (a.m) {
@@ -647,6 +683,7 @@ export function createRestaurantRouter({
       res.json(session(out.st, a.s.id, out.meta, out.at));
       return;
     }
+    await store.setJson(fastKey(a.at || 's1'), a.st.rev || 0, R.fastSec, now());
     if (req.query.rev != null && String(a.st.rev) === String(req.query.rev)) { res.json({ same: true, rev: a.st.rev }); return; }
     res.json(session(a.st, a.s.id, a.meta, a.at));
   }));
@@ -701,7 +738,7 @@ export function createRestaurantRouter({
       L.tick(st, now()); // 時間到了的事先做（自動發布、提醒、徵人結束），再做這次的操作
       const msg = L.act(st, type, arg, s.id, now());
       await sendOut(st, at); // 發布班表、徵人、提醒……產生的信和 LINE
-      if (meta) await saveSt(at, st); else await store.setJson(KEY, st);
+      await persist(meta, at, st);
       return {
         st, msg, me: st.staff.find((x) => x.id === s.id), tv, meta, at,
       };
@@ -737,7 +774,7 @@ export function createRestaurantRouter({
         },
         src: 'google',
       }, s.id, now());
-      if (meta) await saveSt(at, st); else await store.setJson(KEY, st);
+      await persist(meta, at, st);
       return {
         st, msg, meta, at,
       };
@@ -935,7 +972,7 @@ export function createRestaurantRouter({
       obj.epoch = cur ? cur.epoch : crypto.randomBytes(9).toString('base64url');
       obj.rev = (cur ? cur.rev : 0) + 1;
       try { L.derive(obj, s.id, now()); } catch (e) { throw new HttpError(400, '備份檔內容有問題，沒有還原'); }
-      await store.setJson(KEY, obj);
+      await saveSt('s1', obj);
       return obj;
     });
     res.json({ ...session(out, s.id), tempPins: given });
@@ -953,7 +990,7 @@ export function createRestaurantRouter({
       await locked(async () => {
         const cur = await loadMeta();
         if (!cur || cur.epoch !== a.meta.epoch) return;
-        await Promise.all(cur.stores.map((s) => store.del(stKey(s.id))));
+        await Promise.all(cur.stores.map((s) => Promise.all([store.del(stKey(s.id)), store.del(fastKey(s.id))])));
         await store.del(RKEY);
         await store.del(CKEY);
       });
@@ -966,7 +1003,7 @@ export function createRestaurantRouter({
     if (!(await verifyPassword(pin, s.pin))) throw new HttpError(403, 'PIN 不對');
     await locked(async () => {
       const cur = await load();
-      if (cur && cur.epoch === st.epoch) await store.del(KEY);
+      if (cur && cur.epoch === st.epoch) await Promise.all([store.del(KEY), store.del(RKEY), store.del(fastKey('s1'))]);
     });
     res.json({ ok: true });
   }));

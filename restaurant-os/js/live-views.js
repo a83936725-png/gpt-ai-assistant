@@ -226,6 +226,9 @@
   /* ================= 知識中心 ================= */
   V.sop = function sop(st, D) {
     const a = ui.ans;
+    // 店長：大家問了、知識庫查不到的問題（同一題問幾次、誰問的），寫成 SOP 後會自動從清單拿掉
+    const sq = D.mgr ? L.sopq(st) : null;
+    const pend = sq && sq.qs && sq.qs.length ? `<section class="pn mt" data-nowhy><h2>還沒有答案的問題<span class="r">${sq.qs.length} 題</span></h2><div class="list">${sq.qs.map((x) => `<div class="li"><div class="m"><b>${esc(x.q)}</b><p>${x.who.length ? x.who.map((id) => nm(st, id)).join('、') : '之前問的'}・問了 ${x.n} 次・${L.md(x.date)}</p></div><button class="btn sm" data-act="docNew" data-q="${esc(x.q)}">寫成 SOP</button></div>`).join('')}</div><p class="note mt">寫好的 SOP 查得到這題，就會從清單拿掉；全部補齊後「補充 SOP」任務也會消失。</p></section>` : '';
     return `${head(st, D, '知識中心', 'SOP 問答與文件', D.mgr ? '<button class="btn sm" data-act="docNew">新增 SOP</button>' : '')}
     <section class="pn"><h2>今天想找什麼答案？</h2>
       <form class="ask" data-form="ask"><input id="q" name="q" type="search" placeholder="例如：客人說湯太鹹怎麼辦？" autocomplete="off" value="${a ? esc(a.q) : ''}"><button class="btn p" type="submit">問</button></form>
@@ -235,6 +238,7 @@
     <section class="pn mt"><h2>文件<span class="r" data-nowhy>${st.docs.length} 份</span></h2>
       <div class="docs">${st.docs.map((d) => `<button class="doc" data-act="doc" data-id="${esc(d.id)}"><div class="meta"><span class="code">${esc(d.id)}</span><span>${esc(S.docCats[d.cat] || d.cat)}</span>${d.hq ? '<span class="chip">總部</span>' : ''}${d.upd && !d.upd.ack.includes(D.me.id) ? '<span class="chip amber">新版・請閱讀</span>' : ''}</div><h3>${esc(d.title)}</h3><div class="meta">${esc(d.ver)}・${d.steps.length} 個步驟</div></button>`).join('')}</div>
       ${st.docs.some((d) => d.hq) ? '<p class="note mt">標「總部」的是總部統一的 SOP，門市不能改；店長自己寫的 SOP 可以照常新增和修改。</p>' : ''}</section>
+    ${pend}
     ${OS.hqStore ? OS.hqStore.menu(st, D) : ''}
     ${st.qa.length ? `<section class="pn mt" data-nowhy><h2>${D.mgr ? '大家最近問了什麼' : '我最近問過'}</h2><div class="list">${st.qa.slice(0, 10).map((q) => `<div class="li"><span class="tm">${L.md(q.date)}</span><div class="m"><b>${esc(q.q)}</b><p>${nm(st, q.who)}・${q.doc ? `找到 ${esc(q.doc)}` : '<span class="dn">查不到 → 補充 SOP</span>'}</p></div></div>`).join('')}</div></section>` : ''}`;
   };
@@ -376,8 +380,9 @@
       ${id ? '' : '<label class="field" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="tk-today"> 只有今天（不勾＝每天）</label>'}
       <div class="acts">${id ? `<button class="btn" data-act="taskDel" data-id="${id}">刪除</button>` : ''}<button class="btn" data-act="close">取消</button><button class="btn p" data-act="taskSave" data-id="${id || ''}">存檔</button></div>`;
   };
-  V.docModal = function docModal(st, D, id, edit) {
-    const d = id ? st.docs.find((x) => x.id === id) : { cat: 'SOP', title: '', steps: [], kw: [] };
+  V.docModal = function docModal(st, D, id, edit, seed) {
+    // seed：從「還沒有答案的問題」按進來，標題先填好那一題
+    const d = id ? st.docs.find((x) => x.id === id) : { cat: 'SOP', title: seed ? String(seed).slice(0, 30) : '', steps: [], kw: [] };
     if (!d) return '<h2>找不到文件</h2><div class="acts"><button class="btn" data-act="close">關閉</button></div>';
     if (!edit) {
       const ts = D.tasks.filter((t) => t.sop === id);

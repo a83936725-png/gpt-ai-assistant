@@ -59,16 +59,20 @@ async function login(page, url, place, name, pin, newPin, hqPin) {
   const fr = await (await browser.newContext({ ...devices['iPhone 13'] })).newPage();
   const sup = await (await browser.newContext({ ...devices['iPad Mini'] })).newPage();
   const mei = await (await browser.newContext({ ...devices['iPhone 13'] })).newPage();
-  [[owner, '老闆／總部'], [fr, '加盟主'], [sup, '督導'], [mei, '員工']].forEach(([p, w]) => { watch(p, w); p.on('dialog', (d) => (d.type() === 'prompt' ? d.accept('5678') : d.accept())); });
+  [[owner, '老闆／總部'], [fr, '加盟主'], [sup, '督導'], [mei, '員工']].forEach(([p, w]) => { watch(p, w); p.on('dialog', (d) => (d.type() === 'prompt' ? d.accept('567800') : d.accept())); });
 
   // 1. 老闆開通單店（含範例員工）
   await owner.goto(url);
   await owner.fill('#su-store', '日日麵飯館 信義店');
   await owner.fill('#su-name', '林老闆');
-  await owner.fill('#su-pin', '5678');
-  await owner.fill('#su-pin2', '5678');
+  await owner.fill('#su-pin', '567800');
+  await owner.fill('#su-pin2', '567800');
   await owner.locator('[data-form=setup] button[type=submit]').click();
   await owner.waitForSelector('#nav a');
+  // 範例員工的臨時 PIN（只顯示這一次）：記下王小美的，關掉清單
+  await owner.waitForSelector('#modal table');
+  const meiTmp = (await owner.locator('#modal tbody tr', { hasText: '王小美' }).locator('td').nth(2).innerText()).trim();
+  await owner.locator('#modal [data-act=close]').click();
 
   // 2. 設定 → 改成加盟連鎖（要 PIN）→ 直接到總部
   await go(owner, 'settings');
@@ -78,7 +82,7 @@ async function login(page, url, place, name, pin, newPin, hqPin) {
   await owner.fill('#ug-pin', '0000');
   ok(await act(owner, '[data-act=upgradeSend]', /\/api\/upgrade$/) === 403, '升級 PIN 錯要擋');
   ok(/PIN 不對/.test(await toast(owner)), `升級 PIN 錯的提示：${await toast(owner)}`);
-  await owner.fill('#ug-pin', '5678');
+  await owner.fill('#ug-pin', '567800');
   ok(await act(owner, '[data-act=upgradeSend]', /\/api\/upgrade$/) === 200, '升級成功');
   await owner.waitForSelector('main h1:has-text("總部總覽")');
   ok((await owner.locator('#who').innerText()).includes('林老闆・總部管理'), '升級後是總部管理');
@@ -92,14 +96,14 @@ async function login(page, url, place, name, pin, newPin, hqPin) {
   await owner.fill('#ho-name', '板橋店');
   await owner.fill('#ho-owner', '黃志明');
   ok(await act(owner, '[data-act=hqOpenSend]') === 400, '沒給 PIN 不能開店');
-  await owner.fill('#ho-pin', '2580');
+  await owner.fill('#ho-pin', '258000');
   ok(await act(owner, '[data-act=hqOpenSend]') === 200, '開加盟店');
   ok((await owner.locator('main').innerText()).includes('板橋店'), '門市列表有板橋店');
   await go(owner, 'hqTeam');
   await owner.locator('main [data-act=hqTeamEdit]:not([data-id])').click();
   await owner.fill('#ht-name', '吳督導');
   await owner.locator('#modal input[name=ht-role][value=sup]').check();
-  await owner.fill('#ht-pin', '1111');
+  await owner.fill('#ht-pin', '111100');
   ok(await act(owner, '[data-act=hqTeamSend]') === 200, '新增督導');
   ok((await owner.locator('main').innerText()).includes('臨時（第一次登入要改）'), '督導的 PIN 是臨時的');
   ok(await owner.locator('main [data-act=hqWipe]').count() === 1, '總部管理有清除全部資料');
@@ -117,7 +121,7 @@ async function login(page, url, place, name, pin, newPin, hqPin) {
   const places = await fr.locator('[data-act=pickAt]').allInnerTexts();
   ok(places.length === 3 && /總部/.test(places[0]) && /信義店/.test(places[1]) && /板橋店/.test(places[2]), `登入地點：${places.join(' | ')}`);
   await shot(fr, 'c3-places');
-  await login(fr, url, '板橋店', '黃志明', '2580', '1357');
+  await login(fr, url, '板橋店', '黃志明', '258000', '135700');
   ok((await fr.locator('#store').innerText()).includes('日日麵飯館 板橋店'), '加盟主在板橋店');
   await go(fr, 'sop');
   ok((await fr.locator('main').innerText()).includes('新版・請閱讀'), '加盟主看到總部更新的 SOP');
@@ -125,7 +129,7 @@ async function login(page, url, place, name, pin, newPin, hqPin) {
   await shot(fr, 'c4-fr-finance');
 
   // 5. 督導用平板登入總部、第一次改 PIN；只有督導的頁面；巡店板橋店（1 項不合格）
-  await login(sup, url, '總部', '吳督導', '1111', '9999', true);
+  await login(sup, url, '總部', '吳督導', '111100', '999900', true);
   const nav = await sup.locator('#nav a').allInnerTexts();
   ok(nav.some((x) => /巡店/.test(x)) && !nav.some((x) => /對帳|總部人員/.test(x)), `督導的頁面：${nav.join(',')}`);
   await go(sup, 'hqAudit');
@@ -149,8 +153,8 @@ async function login(page, url, place, name, pin, newPin, hqPin) {
   await go(sup, 'hqAudit');
   ok(await act(sup, 'main [data-act=hqFixOk]') === 200, '督導確認改善');
 
-  // 7. 原本的員工照常登入第一家店（範例 PIN 1234）
-  await login(mei, url, '信義店', '王小美', '1234', '2468');
+  // 7. 原本的員工照常登入第一家店（開通時拿到的臨時 PIN）
+  await login(mei, url, '信義店', '王小美', meiTmp, '246800');
   ok((await mei.locator('#store').innerText()).includes('日日麵飯館 信義店'), '員工在信義店');
   await go(mei, 'sop');
   ok((await mei.locator('main').innerText()).includes('總部'), '員工看到總部 SOP 標記');

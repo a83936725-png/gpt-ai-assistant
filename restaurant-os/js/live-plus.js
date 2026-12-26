@@ -1110,7 +1110,7 @@
     const me = D.me;
     const nextMon = L.addDays(D.mon0, 7);
     if (!D.mgr) {
-      add('me', 'pin', '改成自己的 PIN', '右上角你的名字 › 改我的 PIN', '別人給的預設 PIN 大家都知道，改掉才不會被代打卡', !me.pinTemp, me.pinTemp ? '還在用預設的 PIN' : '已經是你自己的 PIN', { act: 'pin' });
+      add('me', 'pin', '改成自己的 PIN', '右上角你的名字 › 改我的 PIN', '店長給的臨時 PIN 店長也知道，改成只有自己知道的 6–8 位數，才不會被代打卡', !me.pinTemp, me.pinTemp ? '還在用預設的 PIN' : '已經是你自己的 PIN', { act: 'pin' });
       add('me', 'notify', '填信箱或綁 LINE', '排班 › 班表寄到信箱、LINE', '班表發布、臨時缺人、上班前提醒都會通知你', me.email || me.line, me.line ? '已綁 LINE' : me.email ? '已填信箱' : '還沒填', { v: 'schedule', id: 'notify' }, true);
       const sv = L.svMon ? L.svOf(st, L.svMon(D.now)) : null;
       const svDone = sv && sv.ans && sv.ans[me.id];

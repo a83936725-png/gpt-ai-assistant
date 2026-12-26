@@ -59,7 +59,8 @@
   L.dueText = (p, now) => { const m = L.due(p, now); return m <= now.min ? '預計已到' : m < 1440 ? `預計 ${OS.hm(m)} 到` : m < 2880 ? '預計明天到' : `預計 ${L.md(L.addDays(now.date, Math.floor(m / 1440)))} 到`; };
 
   /* ---------- 建立門市 ---------- */
-  // o: { store, ownerName, ownerPin（已雜湊）, sample, samplePin（已雜湊） }
+  // o: { store, ownerName, ownerPin（已雜湊）, sample, samplePins（每位範例員工一組，已雜湊；舊的寫法 samplePin 是大家同一組） }
+  L.SAMPLE_N = S.staff.length; // 範例員工幾位（伺服器照這個數產生臨時 PIN）
   L.create = function create(o, ts) {
     const now = L.clock(ts);
     const st = {
@@ -73,17 +74,18 @@
       seq: { u: 1, shift: 0, swap: 0, leave: 0, att: 0, po: 0, count: 0, note: 0, msg: 0, log: 0, task: 100, doc: 0, ing: 0, qa: 0, exp: 0, cmp: 0 },
     };
     if (o.sample) {
-      S.staff.forEach((s) => {
+      S.staff.forEach((s, i) => {
         st.seq.u += 1;
         const id = `u${st.seq.u}`;
-        st.staff.push({ id, name: s.name, title: s.title, area: s.area, role: s.area === 'manager' ? 'manager' : 'staff', wage: s.wage, ft: !!s.ft, cap: s.cap || 0, pin: o.samplePin, pinTemp: true, tv: 1, active: true });
+        const pin = (o.samplePins && o.samplePins[i]) || o.samplePin;
+        st.staff.push({ id, name: s.name, title: s.title, area: s.area, role: s.area === 'manager' ? 'manager' : 'staff', wage: s.wage, ft: !!s.ft, cap: s.cap || 0, pin, pinTemp: true, tv: 1, active: true });
         if (S.avail[s.id]) st.avail[id] = S.avail[s.id].slice();
       });
       st.ing = S.ing.map((i) => ({ ...i }));
       if (S.menu) st.menu = S.menu.map((m) => ({ ...m, rec: { ...m.rec } }));
       st.seq.ing = st.ing.length;
     }
-    log(st, now, null, `建立門市「${st.store.name}」`, [o.sample ? '已載入範例員工、食材與 SOP（範例 PIN 都一樣，請每個人登入後改掉）' : '從空白開始：先到「員工」新增人員']);
+    log(st, now, null, `建立門市「${st.store.name}」`, [o.sample ? `已載入範例員工、食材與 SOP（${o.samplePins ? '每位範例員工一組臨時 PIN' : '範例 PIN 都一樣'}，請每個人登入後改掉）` : '從空白開始：先到「員工」新增人員']);
     notify(st, now, 'all', `【歡迎】${st.store.name} 營運中樞開通了：打卡、班表、任務、請假換班都在這裡`);
     return st;
   };
@@ -563,6 +565,8 @@
   // 加盟連鎖（live-chain-ops.js）加門市端的動作用：對帳單確認、巡店改善回報、總部 SOP 已讀
   L.def = def;
   L.notify = notify;
+  // 系統寫給店長和老闆的通知（例如猜 PIN 的安全提醒），時間照現在
+  L.systemNote = (st, text, ts) => { notify(st, L.clock(ts), 'manager', text); st.rev = (st.rev || 0) + 1; };
   L.logIt = log;
 
   /* 離線補傳的打卡（live-app.js：沒網路時先記下按的時間，連上網路再送）：a.at 是按下去的時間（毫秒）。
@@ -1077,7 +1081,7 @@
     }
     const area = L.AREA[a.area] ? a.area : 'floor';
     Object.assign(s, { name, title: txt(a.title, 10) || L.ROLE[role], area: role === 'owner' ? 'owner' : area === 'owner' ? 'manager' : area, role, wage: Math.max(0, Math.round(num(a.wage))), ft: !!a.ft, cap: a.ft ? 0 : Math.max(0, Math.round(num(a.cap, 24))) });
-    if (a.pinHash) { s.pin = a.pinHash; s.pinTemp = true; s.tv = (s.tv || 1) + 1; }
+    if (a.pinHash) { s.pin = a.pinHash; s.pinTemp = true; delete s.pinShort; s.tv = (s.tv || 1) + 1; }
     if (a.email !== undefined) s.email = L.emailOk ? L.emailOk(a.email) : '';
     // 到職日：算年資、特休（live-leave.js）；空白就不填
     if (a.hire !== undefined) {
@@ -1127,6 +1131,7 @@
     const s = staffOf(st, c.me);
     s.pin = a.pinHash;
     s.pinTemp = false;
+    delete s.pinShort;
     s.tv = (s.tv || 1) + 1;
     log(st, c.now, s.name, `${s.name} 更改了自己的 PIN`, ['其他裝置需要重新登入']);
     return 'PIN 已更新';

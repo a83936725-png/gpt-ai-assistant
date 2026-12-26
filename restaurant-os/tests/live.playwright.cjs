@@ -48,6 +48,13 @@ async function login(page, url, name, pin, newPin) {
     ok(await page.locator('#modal').isHidden(), `${name} 改完 PIN 對話框關閉`);
   }
 }
+// 開通後的臨時 PIN 清單（只顯示這一次）：讀下來、按「我抄好了」關掉。回傳 { 名字: PIN }
+async function readTempPins(page) {
+  await page.waitForSelector('#modal table');
+  const rows = await page.locator('#modal tbody tr').evaluateAll((trs) => trs.map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent.trim())));
+  await page.locator('#modal [data-act=close]').click();
+  return Object.fromEntries(rows.map((r) => [r[0], r[2]]));
+}
 const shot = async (page, name) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true }); };
 
 (async () => {
@@ -69,15 +76,17 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   await shot(owner, '01-setup');
   await owner.fill('#su-store', '日日麵飯館 信義店');
   await owner.fill('#su-name', '林老闆');
-  await owner.fill('#su-pin', '5678');
-  await owner.fill('#su-pin2', '5678');
+  await owner.fill('#su-pin', '567800');
+  await owner.fill('#su-pin2', '567800');
   await owner.locator('[data-form=setup] button[type=submit]').click();
   await owner.waitForSelector('#nav a');
+  const tmp = await readTempPins(owner);
+  ok(Object.keys(tmp).length >= 6 && Object.values(tmp).every((x) => /^\d{6}$/.test(x)) && new Set(Object.values(tmp)).size > 1, `開通後列出每位範例員工各自的臨時 PIN（${Object.keys(tmp).length} 位）`);
   ok((await owner.locator('#nav a').count()) === 15, '老闆有 15 個功能（數字地圖在報表裡；行事曆、財務、建議、行銷、客訴、評論、法規、教學各自一頁）');
   ok(/林老闆・老闆/.test(await owner.locator('#who').innerText()), '右上角是老闆');
 
   // 員工（手機）：第一次登入要改 PIN → 打卡 → 勾任務 → 請假
-  await login(mei, url, '王小美', '1234', '2468');
+  await login(mei, url, '王小美', tmp['王小美'], '246800');
   await shot(mei, '02-login-staff-phone');
   ok((await mei.locator('#nav a').count()) === 8, '員工有 8 個功能（多了行事曆、客訴、法規和教學；不是客服同事，沒有評論）');
   ok(await act(mei, '[data-act=clockIn]') === 200, '員工打卡上班');
@@ -99,7 +108,7 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   ok(await act(mei, '[data-act=leaveSend]') === 200, '員工送出請假');
 
   // 店長（平板）：核准請假、AI 排下週並發布、叫貨、驗收、盤點、日結
-  await login(mgr, url, '陳怡君', '1234', '1357');
+  await login(mgr, url, '陳怡君', tmp['陳怡君'], '135700');
   ok((await mgr.locator('#nav a').count()) === 15, '店長有 15 個功能（多了行事曆、評論、行銷、法規、教學）');
   ok(/請假/.test(await mgr.locator('main').innerText()), '店長首頁看到請假待處理');
   // 公告併在通知裡：店長從通知發布
@@ -180,7 +189,7 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   await mgr.fill('#sf-name', '新同事');
   await mgr.fill('#sf-title', '外場兼職');
   await mgr.selectOption('#sf-ft', '0');
-  await mgr.fill('#sf-pin', '1470');
+  await mgr.fill('#sf-pin', '147000');
   ok(await act(mgr, '[data-act=staffSave]') === 200, '店長新增員工');
 
   // 員工：重新整理後看到請假核准通知、下週班表
@@ -403,7 +412,7 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   const offCtx = await browser.newContext({ ...devices['iPhone 13'] });
   const off = await offCtx.newPage();
   watch(off, '離線員工');
-  await login(off, url, '張家豪', '1234', '1357');
+  await login(off, url, '張家豪', tmp['張家豪'], '135700');
   ok(await off.evaluate(() => navigator.serviceWorker.ready.then((r) => !!r.active)), '離線快取裝好了');
   await offCtx.setOffline(true);
   await off.locator('#flow [data-act=clockIn]').click();
@@ -459,8 +468,8 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   // 單機模式的資料就在這台裝置：沒網路照常用，不會顯示「連不上伺服器」
   await nd.fill('#su-store', '單機測試店');
   await nd.fill('#su-name', '單機老闆');
-  await nd.fill('#su-pin', '5678');
-  await nd.fill('#su-pin2', '5678');
+  await nd.fill('#su-pin', '567800');
+  await nd.fill('#su-pin2', '567800');
   await nd.locator('[data-form=setup] button[type=submit]').click();
   await nd.waitForSelector('#nav a');
   await nd.evaluate(() => navigator.serviceWorker.ready);

@@ -1,6 +1,6 @@
-/* 離線快取：scripts/ros-build.cjs 產生，不要手改。版本 edbdb56dae-30fe9eeeb2 */
-const CACHE = 'ros-edbdb56dae-30fe9eeeb2';
-const SHELL = ["index.html","js/app.edbdb56dae.js","css/app.css?v=30fe9eeeb2","fonts/barlow-sc-500.woff2","fonts/barlow-sc-600.woff2","fonts/barlow-sc-700.woff2","manual.html","js/features.js"];
+/* 離線快取：scripts/ros-build.cjs 產生，不要手改。版本 f3787d1cf1-30fe9eeeb2 */
+const CACHE = 'ros-f3787d1cf1-30fe9eeeb2';
+const SHELL = ["index.html","js/app.f3787d1cf1.js","css/app.css?v=30fe9eeeb2","fonts/barlow-sc-500.woff2","fonts/barlow-sc-600.woff2","fonts/barlow-sc-700.woff2","manual.html","js/features.js"];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('ros-') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));

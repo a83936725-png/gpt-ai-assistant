@@ -12,8 +12,8 @@
 - AI-made images under `/images` are served with `nosniff` and a sandboxing Content-Security-Policy
 - Dependencies: cross-spawn 7.1.2 (`npm audit --omit=dev`: 0 vulnerabilities); `.dockerignore` keeps `.env` and `.git` out of Docker images
 
-- 餐廳營運中樞: the server refuses everything but a PIN change while a temporary PIN is in use; sample staff and people new in a restore get random one-time 6-digit PINs instead of 1234; `/config` no longer tells strangers it is a sample store or who has which role; a client-sent `pinHash` is ignored; production setup requires `RESTAURANT_SETUP_KEY`
-- 餐廳營運中樞: a copy of the whole store (`ros:bak:*`, last 10) is saved before every restore or wipe, and malformed backups are refused
+- 餐廳營運中樞: the server refuses everything but a PIN change while a temporary PIN is in use; sample staff and people new in a restore get random one-time 6-digit PINs (shown once, in the setup or restore answer) instead of 1234; `/config` no longer says it is a sample store; a client-sent `pinHash` is ignored; production setup requires `RESTAURANT_SETUP_KEY` and the page says which Vercel project to set it in
+- 餐廳營運中樞：伺服器每天第一次存檔時自動備份整家店（留 7 份），還原、清除、從自動備份還原之前也各留一份（留 10 份、30 天），存不了就不還原、不清除；老闆在「設定 → 資料 → 自動備份」輸入 PIN 就能換回前幾天的資料（換之前現在的也留一份）；備份檔還原前嚴格檢查形狀，說出哪裡不對
 - 餐廳營運中樞：PIN 改成 6–8 位數字（開通、改 PIN、店長幫忙設都一樣，網頁和伺服器都會檢查）。**升級注意**：以前設的 4–5 位數 PIN 還能登入，但每個人下次登入時都要先改成 6 位數以上才能繼續用，已經登入著的裝置也一樣
 - 餐廳營運中樞：猜 PIN 改成分網路逐步停用：同一個人在同一個網路錯 5 次停 1 分鐘，之後每錯一次加倍，最多 60 分鐘，登入成功就歸零；同一個人一天錯到 100 次，24 小時內只能從登入成功過的網路登入。停用較久或到了上限會通知店長和老闆，被擋時畫面會寫還要等多久
 - 餐廳營運中樞：「登出」會讓這支手機的登入在伺服器端立刻失效；新增「登出所有裝置」
@@ -24,9 +24,9 @@
 
 - 餐廳營運中樞: a phone that cannot reach the server shows 「連不上伺服器」 with a retry button instead of quietly switching to device-only mode; the footer shows the last successful sync and an offline marker
 - 餐廳營運中樞: labor-law estimates count consecutive work days across weeks (at most 6), pay overtime at ×1.34 for the first 2 hours and ×1.67 for hours 3–4, and warn about wages under NT$196/h
-- 餐廳營運中樞：知識中心查不到的問題不再一題開一個任務，全部併進一個「補充 SOP」任務（同一題只算一次、記問了幾次和誰問的），店長在知識中心可以直接把問題寫成 SOP，寫好後自動從清單拿掉；每人每小時最多問 20 題
-- 餐廳營運中樞：營業日到凌晨 4:00 才換日（店長可以在設定改 0–6 點）：週五晚上做到週六 01:30 是同一筆週五的打卡、週六 00:20 日結記在週五；班可以跨過午夜（例如 22:00–隔天 02:00，算前一天的工時和間隔）。沒設定過的舊門市自動用 4:00，更新前已經記下的資料不搬動
-- 餐廳營運中樞：存檔前檢查資料大小，超過 600 KB 自動精簡舊紀錄，超過 800 KB 不存並清楚說明（避免碰到資料庫單筆上限把整家店存壞）；請假、打卡也加上合理的上限
+- 餐廳營運中樞：知識中心查不到的問題不再一題開一個任務，全部併進一個「補充 SOP」任務（同一題只算一次、記問了幾次和誰問的；沒做完的每天都在），店長在知識中心可以直接把問題寫成 SOP，寫好後自動從清單拿掉；店長 30 分鐘最多收到一則通知；同一個人 10 分鐘內重問不再記，每人每小時最多記 20 題
+- 餐廳營運中樞：營業日到凌晨 4:00 才換日：週五晚上做到週六 01:30 是同一筆週五的打卡（以前過了午夜就不能打下班卡）、週六 00:20 日結記在週五；班、補登下班、任務時間可以選到隔天 04:00（例如 22:00–隔天 02:00，算前一天的工時和間隔）。更新前已經記下的資料不搬動
+- 餐廳營運中樞：存檔前檢查資料大小，超過 3 MB 自動精簡舊的操作紀錄和通知並每天提醒老闆一次，超過 4 MB 不存並清楚說明（Vercel 一次回應最多 4.5 MB）；每 20 秒的自動同步沒變時只讀一個版本號，不再每台裝置每次讀整家店（Upstash 的流量和指令數省很多）；請假、打卡也加上合理的上限
 - The mom-app API, like the restaurant API, only disables itself when it fails to load, instead of taking the LINE bot down with it
 - Errors no route handled get a short JSON answer without error details
 - `.env.example` lists every variable the code reads, including mom-app (`MOM_*`, `LINE_LOGIN_*`, `TWILIO_*`) and restaurant-os (`RESTAURANT_*`)

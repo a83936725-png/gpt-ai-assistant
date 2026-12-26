@@ -127,6 +127,27 @@ export function createRestaurantRouter({
     const list = await Promise.all(meta.stores.map((s) => loadSt(s.id)));
     return Object.fromEntries(meta.stores.map((s, i) => [s.id, list[i]]));
   }
+  // 備份一家店（id：門市代號，總部是 hq）。why：daily、restore、wipe、undo
+  const baksKey = (id) => `ros:baks:${id}`;
+  async function backup(id, st, why) {
+    if (!st) return null;
+    const at = now();
+    const rule = why === 'daily' ? BAK.daily : BAK.other;
+    const key = `ros:bak:${id}:${at}-${st.rev || 0}`;
+    const size = Buffer.byteLength(JSON.stringify(st));
+    await store.setJson(key, st, rule.days * 86400, now());
+    const all = ((await store.getJson(baksKey(id), now())) || []).filter((b) => b && b.key !== key && b.at > at - (b.why === 'daily' ? BAK.daily : BAK.other).days * 86400e3);
+    all.unshift({
+      key, at, why, rev: st.rev || 0, size, name: st.store ? st.store.name : st.brand || '',
+    });
+    const keep = [];
+    const drop = [];
+    const n = { daily: 0, other: 0 };
+    all.forEach((b) => { const k = b.why === 'daily' ? 'daily' : 'other'; n[k] += 1; (n[k] <= BAK[k].keep ? keep : drop).push(b); });
+    await store.setJson(baksKey(id), keep, BAK.other.days * 86400, now());
+    await Promise.all(drop.map((b) => store.del(b.key)));
+    return key;
+  }
   // 存一家店（單店就是 s1）：先看大小，再存，再記下版本（RKEY：自動同步、總部同步先比這個）
   // 這家店現在的版本，而且 fastSec 秒內檢查過「時間到了要做的事」（自動發布、提醒、問卷……）：
   // 自動同步時手上的版本跟它一樣，就只回「沒變」
@@ -156,27 +177,6 @@ export function createRestaurantRouter({
     try {
       if (await store.claimOnce(`ros:bakday:${id}:${L.clock(now()).date}`, 2 * 86400, now())) await backup(id, st, 'daily');
     } catch (e) { warn(`門市 ${id} 每日備份失敗`, e && e.message); }
-  }
-  // 備份一家店（id：門市代號，總部是 hq）。why：daily、restore、wipe、undo
-  const baksKey = (id) => `ros:baks:${id}`;
-  async function backup(id, st, why) {
-    if (!st) return null;
-    const at = now();
-    const rule = why === 'daily' ? BAK.daily : BAK.other;
-    const key = `ros:bak:${id}:${at}-${st.rev || 0}`;
-    const size = Buffer.byteLength(JSON.stringify(st));
-    await store.setJson(key, st, rule.days * 86400, now());
-    const all = ((await store.getJson(baksKey(id), now())) || []).filter((b) => b && b.key !== key && b.at > at - (b.why === 'daily' ? BAK.daily : BAK.other).days * 86400e3);
-    all.unshift({
-      key, at, why, rev: st.rev || 0, size, name: st.store ? st.store.name : st.brand || '',
-    });
-    const keep = [];
-    const drop = [];
-    const n = { daily: 0, other: 0 };
-    all.forEach((b) => { const k = b.why === 'daily' ? 'daily' : 'other'; n[k] += 1; (n[k] <= BAK[k].keep ? keep : drop).push(b); });
-    await store.setJson(baksKey(id), keep, BAK.other.days * 86400, now());
-    await Promise.all(drop.map((b) => store.del(b.key)));
-    return key;
   }
   const persist = (meta, at, st) => saveSt(at || 's1', st);
   // 一家店的資料（排程、LINE 用，不經過登入）：{ meta, at, st, epoch }；找不到回 null
@@ -971,18 +971,6 @@ export function createRestaurantRouter({
     res.json({ msg: `已改成加盟連鎖：${out.meta.brand}`, token: await issue(null, m, out.meta, 'hq'), ...hqSession(out.meta, { s1: out.st }, m) });
   }));
 
-  router.post('/restore', h(async (req, res) => {
-    const { s, meta } = await auth(req);
-    if (meta) throw new HttpError(409, '加盟連鎖不能用單店的備份檔還原（會蓋掉總部的對帳、巡店和 SOP 紀錄）');
-    if (s.role !== 'owner') throw new HttpError(403, '只有老闆可以還原備份');
-    const obj = req.body && req.body.state;
-    const bad = L.checkBackup(obj);
-    if (bad) throw new HttpError(400, `這不是這個系統的備份檔，或檔案不完整（${bad}），沒有還原`);
-    delete obj.demo; // 試用模式下載的範例資料：還原成正式資料
-    const { out, given } = await replaceWith(obj, s, 'restore');
-    res.json({ ...session(out, s.id), tempPins: given });
-  }));
-
   // 把單店換成 obj（備份檔或自動備份）：換之前先備份現在的；PIN 沿用現在的帳號，新出現的人給隨機臨時 PIN
   async function replaceWith(obj, s, why) {
     // 備份裡新出現的人：每人一組隨機臨時 PIN（明碼只在這次回應裡給老闆看一次）
@@ -1003,7 +991,11 @@ export function createRestaurantRouter({
         const t = pool.shift() || { pin: '', hash: DUMMY_HASH };
         Object.assign(x, { pin: t.hash, tv: 1, pinTemp: true });
         delete x.pinShort;
-        if (x.active && t.pin) given.push({ id: x.id, name: x.name, title: x.title, pin: t.pin });
+        if (x.active && t.pin) {
+          given.push({
+            id: x.id, name: x.name, title: x.title, pin: t.pin,
+          });
+        }
       });
       const me = obj.staff.find((x) => x.id === s.id && x.active && x.role === 'owner');
       if (!me) throw new HttpError(400, '備份裡沒有你的老闆帳號，不能用這個帳號還原');
@@ -1018,13 +1010,29 @@ export function createRestaurantRouter({
     return { out, given };
   }
 
+  router.post('/restore', h(async (req, res) => {
+    const { s, meta } = await auth(req);
+    if (meta) throw new HttpError(409, '加盟連鎖不能用單店的備份檔還原（會蓋掉總部的對帳、巡店和 SOP 紀錄）');
+    if (s.role !== 'owner') throw new HttpError(403, '只有老闆可以還原備份');
+    const obj = req.body && req.body.state;
+    const bad = L.checkBackup(obj);
+    if (bad) throw new HttpError(400, `這不是這個系統的備份檔，或檔案不完整（${bad}），沒有還原`);
+    delete obj.demo; // 試用模式下載的範例資料：還原成正式資料
+    const { out, given } = await replaceWith(obj, s, 'restore');
+    res.json({ ...session(out, s.id), tempPins: given });
+  }));
+
   // 自動備份清單（老闆）
   router.get('/backups', h(async (req, res) => {
     const { s, meta } = await auth(req);
     if (meta) throw new HttpError(409, '加盟連鎖的自動備份請聯絡負責系統的人還原');
     if (s.role !== 'owner') throw new HttpError(403, '只有老闆可以看自動備份');
     const list = (await store.getJson(baksKey('s1'), now())) || [];
-    res.json({ list: list.map((b) => ({ key: b.key, at: b.at, why: b.why, rev: b.rev, size: b.size })) });
+    res.json({
+      list: list.map((b) => ({
+        key: b.key, at: b.at, why: b.why, rev: b.rev, size: b.size,
+      })),
+    });
   }));
   // 從自動備份還原：老闆再輸入一次 PIN
   router.post('/backups/restore', h(async (req, res) => {

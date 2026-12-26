@@ -398,7 +398,7 @@
         // 店長、老闆自己的班：從那天的班裡找出自己的
         st.shifts.filter((s) => x.list.includes(s.id) && s.sid === D.me.id && !s.draft).forEach((s) => add({ uid: `shift-${s.id}`, when: [`DTSTART:${utc(s.date, s.s)}`, `DTEND:${utc(s.date, s.e)}`], sum: `${store} 上班`, desc: `有薪 ${OS.workH(s)} 小時` }));
       } else {
-        add({ uid: x.id.replace(/\|/g, '-'), when: x.t != null ? [`DTSTART:${utc(x.date, x.t)}`, `DTEND:${utc(x.date, Math.min(x.t + 30, 24 * 60 - 1))}`] : allDay(x.date), sum: `${L.CAL_KIND[x.kind][0]}：${x.title}`, desc: x.sub });
+        add({ uid: x.id.replace(/\|/g, '-'), when: x.t != null ? [`DTSTART:${utc(x.date, x.t)}`, `DTEND:${utc(x.date, x.t + 30)}`] : allDay(x.date), sum: `${L.CAL_KIND[x.kind][0]}：${x.title}`, desc: x.sub });
       }
     });
     const rts = L.calRtFor(st, D.me.role);

@@ -18,7 +18,8 @@
   };
   V.whyAttr = whyAttr;
   const sopBtn = (st, id) => (id && st.docs.some((d) => d.id === id) ? `<button class="code" data-act="doc" data-id="${esc(id)}">${esc(id)}</button>` : '');
-  const times = (from, to, sel) => { let h = ''; for (let m = from; m <= to; m += 30) h += `<option value="${m}" ${m === sel ? 'selected' : ''}>${hm(m)}</option>`; return h; };
+  // 時間選項（營業日的分鐘）：過了午夜的寫「隔天 01:00」
+  const times = (from, to, sel) => { let h = ''; for (let m = from; m <= to; m += 30) h += `<option value="${m}" ${m === sel ? 'selected' : ''}>${OS.hmd(m)}</option>`; return h; };
   const phaseOf = (min) => S.phases.find((p) => min >= p.s && min < p.e) || (min < S.phases[0].s ? { name: '還沒開店' } : { name: '打烊後' });
   const dot = { high: 'high', mid: 'mid', info: 'info' };
 
@@ -209,7 +210,7 @@
     const weekAtt = st.att.filter((a) => a.date >= D.mon0).slice().sort((a, b) => (b.date + String(b.in).padStart(4, '0')).localeCompare(a.date + String(a.in).padStart(4, '0')));
     const editable = (s) => s.id !== D.me.id && (owner || L.RANK[s.role] < D.rank);
     return `${head(st, D, '人員', '帳號、本月工時與薪資、可上班時段、打卡', '<button class="btn sm p" data-act="staffNew">新增員工</button>')}
-    ${D.forgot.length ? `<section class="pn"><h2>忘記打卡下班<span class="r">補登後薪資才會算對</span></h2><div class="list">${D.forgot.map((a) => `<div class="li"><span class="tm" ${whyAttr('attRec', a.id)}>${L.md(a.date)}</span><button class="m" ${whyAttr('attRec', a.id)}><b>${nm(st, a.sid)}</b><p>${hm(a.in)} 上班，沒有下班紀錄</p></button><select id="fx-${a.id}" aria-label="下班時間">${times(Math.ceil((a.in + 30) / 30) * 30, 23 * 60 + 30, Math.min(23 * 60 + 30, Math.ceil((a.in + 8 * 60) / 30) * 30))}</select><button class="btn sm p" data-act="fixAtt" data-id="${a.id}">補登</button></div>`).join('')}</div></section>` : ''}
+    ${D.forgot.length ? `<section class="pn"><h2>忘記打卡下班<span class="r">補登後薪資才會算對</span></h2><div class="list">${D.forgot.map((a) => `<div class="li"><span class="tm" ${whyAttr('attRec', a.id)}>${L.md(a.date)}</span><button class="m" ${whyAttr('attRec', a.id)}><b>${nm(st, a.sid)}</b><p>${hm(a.in)} 上班，沒有下班紀錄</p></button><select id="fx-${a.id}" aria-label="下班時間">${times(Math.ceil((a.in + 30) / 30) * 30, 1440 + L.CUT, Math.min(1440 + L.CUT, Math.ceil((a.in + 8 * 60) / 30) * 30))}</select><button class="btn sm p" data-act="fixAtt" data-id="${a.id}">補登</button></div>`).join('')}</div></section>` : ''}
     <section class="pn ${D.forgot.length ? 'mt' : ''}" id="people"><h2>人員與本月工時<span class="r"><button class="lnk" ${whyAttr('lateM', '')}>${people.length} 位・遲到 ${M.lateN} 次</button></span></h2>
       <div class="scroll"><table><thead><tr><th>姓名</th><th>角色・組別</th><th>類型</th><th class="n">時薪</th><th class="n">本月工時</th><th class="n">薪資（估）</th><th><span class="vh">編輯</span></th></tr></thead><tbody>${people.map((s) => `<tr class="${s.id === D.me.id ? 'cur' : ''}" ${whyAttr('staffM', s.id)}><td><button class="lnk" ${whyAttr('staffM', s.id)}><b>${esc(s.name)}</b></button><br><span class="note">${esc(s.title)}${s.pinTemp ? '・還沒改 PIN' : ''}</span></td><td>${L.ROLE[s.role]}・${L.AREA[s.area]}</td><td>${s.area === 'owner' ? '—' : s.ft ? '全職' : `兼職 ≤${s.cap}h`}</td><td class="n">${s.wage ? money(s.wage) : '—'}</td><td class="n">${(M.hours[s.id] || 0).toFixed(1)}</td><td class="n">${s.wage ? money((M.hours[s.id] || 0) * s.wage) : '—'}</td><td>${editable(s) ? `<button class="btn sm" data-act="staffEdit" data-id="${s.id}">編輯</button>` : s.id === D.me.id ? '<button class="btn sm" data-act="pin">改我的 PIN</button>' : ''}</td></tr>`).join('')}</tbody><tfoot><tr><td colspan="5"><b>本月人力成本（打卡）</b></td><td class="n"><button class="lnk" ${whyAttr('mLabor', '')}><b>${money(M.labor)}</b></button></td><td></td></tr></tfoot></table></div>
       <p class="note mt" data-nowhy>有薪工時：超過 4 小時扣 30 分鐘休息、超過 8.5 小時扣 1 小時；加班費、勞健保另計。${owner ? '' : '店長與老闆的帳號由老闆設定。'}</p>
@@ -298,7 +299,7 @@
     const live = sh && L.backups && (sh.date > D.now.date || (sh.date === D.now.date && sh.s > D.now.min));
     return `<h2>${sh ? '調整班別' : '加班'}：${esc(s.name)}</h2><p class="note">${L.dayLabel(date)}・時薪 ${money(s.wage)}・可上班：${OS.availLabel(av)}${sh && sh.draft ? '・草稿' : ''}</p>
       ${iss.map((i) => `<p class="warnbox ${i.lvl}">${esc(i.rule)}：${esc(i.text)}</p>`).join('')}${lv ? `<p class="warnbox">這天有待核准的請假${lv.why ? `（${esc(lv.why)}）` : ''}</p>` : ''}
-      <div class="two"><label class="field">上班<select id="sh-s">${times(7 * 60, 22 * 60, s0)}</select></label><label class="field">下班<select id="sh-e">${times(8 * 60, 23 * 60 + 30, e0)}</select></label></div>
+      <div class="two"><label class="field">上班<select id="sh-s">${times(7 * 60, 23 * 60 + 30, s0)}</select></label><label class="field">下班<select id="sh-e">${times(8 * 60, 1440 + L.CUT, e0)}</select></label></div>
       <div class="filters mt">${S.templates.map((t) => `<button data-act="tpl" data-s="${t.s}" data-e="${t.e}" aria-pressed="false">${t.k} ${hm(t.s)}–${hm(t.e)}</button>`).join('')}</div>
       <p class="note">存檔時會做勞基法檢查；${sh && !sh.draft ? '已發布的班修改後會通知當事人。' : '草稿發布前員工看不到。'}</p>
       ${live && !sh.draft && L.openCall ? `<p class="mt"><button class="btn sm p" data-act="callShift" data-id="${sh.id}">${esc(s.name)}臨時不能來：問備用名單</button><span class="note">　同時問能接的人，先回的人接手</span></p>` : ''}
@@ -376,7 +377,7 @@
     const t = id ? st.tasks.find((x) => x.id === id) : { title: '', due: 15 * 60, area: 'all', sop: '' };
     return `<h2>${id ? '編輯' : '新增'}任務</h2>
       <label class="field">要做什麼<input id="tk-title" maxlength="40" value="${esc(t.title)}" placeholder="例如：冷藏溫度記錄"></label>
-      <div class="three"><label class="field">幾點前<select id="tk-due">${times(8 * 60, 23 * 60 + 30, Math.round(t.due / 30) * 30)}</select></label><label class="field">誰做<select id="tk-area">${['all', 'kitchen', 'floor', 'manager'].map((k) => `<option value="${k}" ${t.area === k ? 'selected' : ''}>${S.areas[k]}</option>`).join('')}</select></label><label class="field">對應 SOP<select id="tk-sop"><option value="">—</option>${st.docs.map((d) => `<option value="${esc(d.id)}" ${t.sop === d.id ? 'selected' : ''}>${esc(d.id)} ${esc(d.title)}</option>`).join('')}</select></label></div>
+      <div class="three"><label class="field">幾點前<select id="tk-due">${times(8 * 60, 1440 + L.CUT - 30, Math.round(L.dayMin(t.due) / 30) * 30)}</select></label><label class="field">誰做<select id="tk-area">${['all', 'kitchen', 'floor', 'manager'].map((k) => `<option value="${k}" ${t.area === k ? 'selected' : ''}>${S.areas[k]}</option>`).join('')}</select></label><label class="field">對應 SOP<select id="tk-sop"><option value="">—</option>${st.docs.map((d) => `<option value="${esc(d.id)}" ${t.sop === d.id ? 'selected' : ''}>${esc(d.id)} ${esc(d.title)}</option>`).join('')}</select></label></div>
       ${id ? '' : '<label class="field" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="tk-today"> 只有今天（不勾＝每天）</label>'}
       <div class="acts">${id ? `<button class="btn" data-act="taskDel" data-id="${id}">刪除</button>` : ''}<button class="btn" data-act="close">取消</button><button class="btn p" data-act="taskSave" data-id="${id || ''}">存檔</button></div>`;
   };
@@ -454,7 +455,7 @@
     if (!list.length) return '<h2>照建議叫貨</h2><p class="note">每項都已經在標準量（含在途），現在不用叫貨。</p><div class="acts"><button class="btn p" data-act="close">關閉</button></div>';
     const pick = ids ? String(ids).split(',') : null;
     const on = (i) => !pick || pick.includes(i.id);
-    const eta = (i) => { const e = D.now.min + (i.lead || 0); return e < 24 * 60 ? `${hm(e)} 到` : '明天到'; };
+    const eta = (i) => { const e = D.now.min + (i.lead || 0); return e < 1440 + L.CUT ? `${OS.hmd(e)} 到` : '明天到'; };
     return `<h2>照建議叫貨<span class="r note">每項補到標準量（已扣在途）</span></h2>
       <div class="scroll"><table><thead><tr><th><span class="vh">要叫</span></th><th>食材</th><th class="n">現有</th><th class="n">叫</th><th class="n">金額</th><th>供應商</th></tr></thead><tbody>${list.map((i) => `<tr><td><input type="checkbox" data-oa="${i.id}" data-cost="${i.sug * i.cost}" ${on(i) ? 'checked' : ''} aria-label="叫 ${esc(i.name)}"></td><td>${esc(i.name)}${i.status === 'low' || i.status === 'out' ? ' <span class="chip red">低</span>' : ''}</td><td class="n">${qty(Math.max(0, i.stock), i.unit)}${i.inQty ? `<br><span class="note">在途 ${qty(i.inQty, i.unit)}</span>` : ''}</td><td class="n">${qty(i.sug, i.unit)}</td><td class="n">${money(i.sug * i.cost)}</td><td>${esc(i.sup)}<br><span class="note">${eta(i)}</span></td></tr>`).join('')}</tbody></table></div>
       <p class="note mt">勾選的一次送出（每項一張叫貨單），並通知廚房驗收。合計 <b id="oa-sum">${money(list.filter(on).reduce((n, i) => n + i.sug * i.cost, 0))}</b></p>

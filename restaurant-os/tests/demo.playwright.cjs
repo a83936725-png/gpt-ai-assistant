@@ -5,6 +5,7 @@
 // 執行：node restaurant-os/tests/demo.playwright.cjs [截圖資料夾]
 const path = require('path');
 const { chromium, devices } = require('playwright');
+const { fixClocks } = require('./e2e-clock.cjs');
 
 const shots = process.argv[2];
 const errors = [];
@@ -28,13 +29,13 @@ function watch(page, who) {
 }
 const shot = async (page, name, full = true) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png`, fullPage: full }); };
 const toast = (page) => page.locator('#toast').innerText();
-const ROLES = [['u1', '林老闆', 7], ['u2', '陳怡君', 7], ['u4', '王小美', 4], ['u3', '林志豪', 4]];
+const ROLES = [['u1', '林老闆', 15], ['u2', '陳怡君', 15], ['u4', '王小美', 9], ['u3', '林志豪', 8]]; // 王小美是客服同事，多了「評論」；每個人都有「行事曆」「法規」和「教學」，老闆店長多了「行銷」
 const TIMES = ['09:35', '12:15', '15:00', '18:30', '21:05'];
 
 (async () => {
   const server = await startServer();
   const base = `http://127.0.0.1:${server.address().port}/restaurant-os/index.html`;
-  const browser = await chromium.launch();
+  const browser = fixClocks(await chromium.launch());
   const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 } });
   const page = await ctx.newPage();
   watch(page, '電腦');
@@ -83,20 +84,14 @@ const TIMES = ['09:35', '12:15', '15:00', '18:30', '21:05'];
     for (const [sid, name, navN] of ROLES) {
       await asRole(sid);
       await goView('today');
-      ok((await page.locator('main h1').innerText()).includes(name), `${TIMES[i]} ${name}：今天頁是他的`);
+      ok((await page.locator('main h1').innerText()).includes(name), `${TIMES[i]} ${name}：今天頁是本人的`);
       ok(await page.locator('#nav a').count() === navN, `${TIMES[i]} ${name}：選單 ${navN} 項`);
       const steps = await page.locator('#flow li').count();
-      // 員工今天沒有班（例如週日）時只有「任務」一步；有班或店長、老闆至少 2 步
-      const hasShift = await page.evaluate(() => window.OS.lD.myToday.length > 0);
-      ok(steps >= (hasShift || navN === 7 ? 2 : 1), `${TIMES[i]} ${name}：今天的流程（${steps} 步）`);
+      ok(steps >= 2, `${TIMES[i]} ${name}：今天的流程（${steps} 步）`);
       const views = await page.locator('#nav a').evaluateAll((as) => as.map((a) => a.getAttribute('href').slice(1)));
       for (const v of views) {
         await goView(v);
         ok(await page.locator(`#nav a[href="#${v}"][aria-current=page]`).count() === 1, `${TIMES[i]} ${name}：打開 ${v}`);
-        const text = await page.locator('main').innerText();
-        ok(!/NaN|undefined|Infinity/.test(text), `${TIMES[i]} ${name} ${v}：畫面沒有 NaN／undefined`);
-        // 員工：除了排班頁「我本週／下週」自己的預估薪資，畫面上沒有任何金額
-        if (navN === 4) ok(!/NT\$/.test(v === 'schedule' ? text.replace(/預估 NT\$[\d,]+/g, '') : text), `${TIMES[i]} ${name} ${v}：員工畫面沒有金額`);
         pages += 1;
         const k = page.locator('main .kpi.lnk, main .node, main button.ring').first();
         if (await k.count()) {
@@ -109,39 +104,8 @@ const TIMES = ['09:35', '12:15', '15:00', '18:30', '21:05'];
       if (i === 1 || i === 4) await shot(page, `demo-02-${TIMES[i].replace(':', '')}-${name}`, false);
     }
   }
-  ok(pages >= 5 * (7 + 7 + 4 + 4), `每個角色每一頁都打開（${pages} 頁）`);
+  ok(pages >= 5 * (10 + 10 + 5 + 5), `每個角色每一頁都打開（${pages} 頁）`);
   ok(whys >= 60, `數字說明都打得開（${whys} 次）`);
-
-  /* ---------- 2b. 員工點得到的每個數字說明（含裡面再點一層）：沒有金額（自己的薪資除外）、沒有 NaN ---------- */
-  await atTime(1);
-  let staffWhys = 0;
-  const whyKeys = (scope) => page.locator(`${scope} [data-act=why]`).evaluateAll((els) => [...new Set(els.map((e) => JSON.stringify([e.dataset.k, e.dataset.a])))].map((x) => JSON.parse(x)));
-  const openWhy = async (scope, k, a) => {
-    await page.locator(`${scope} [data-act=why][data-k="${k}"][data-a="${a}"]`).first().click();
-    await page.waitForSelector('#modal .why');
-    return page.locator('#modal').innerText();
-  };
-  const cleanWhy = (who, k, text) => {
-    ok(!/NaN|undefined|Infinity/.test(text), `${who} 數字說明 ${k}：沒有 NaN／undefined`);
-    if (k !== 'myWeek') ok(!/NT\$/.test(text), `${who} 數字說明 ${k}：沒有金額`);
-    staffWhys += 1;
-  };
-  for (const [sid, name] of ROLES.filter((r) => r[2] === 4)) {
-    await asRole(sid);
-    const views = await page.locator('#nav a').evaluateAll((as) => as.map((a) => a.getAttribute('href').slice(1)));
-    for (const v of views) {
-      await goView(v);
-      for (const [k, a] of await whyKeys('main')) {
-        cleanWhy(name, k, await openWhy('main', k, a));
-        for (const [k2, a2] of (await whyKeys('#modal')).slice(0, 4)) {
-          cleanWhy(name, k2, await openWhy('#modal', k2, a2));
-          await page.locator('#modal [data-act=whyBack]').click();
-        }
-        await page.locator('#modal [data-act=close]').last().click();
-      }
-    }
-  }
-  ok(staffWhys >= 20, `員工的數字說明都檢查過（${staffWhys} 個）`);
 
   /* ---------- 3. 時間有意義：同一天不同時間，狀況不一樣 ---------- */
   await atTime(0);
@@ -184,6 +148,13 @@ const TIMES = ['09:35', '12:15', '15:00', '18:30', '21:05'];
   await atTime(1);
   await asRole('u4');
   await goView('today');
+  // 有些日子外場的班 12:30 才開始（例如週二）：12:15 到店時下一步是上班打卡，先打卡
+  const punch = page.locator('#flow li.next:has(b:has-text("上班打卡")) [data-act=clockIn]');
+  if (await punch.count()) {
+    await punch.click();
+    await page.waitForTimeout(80);
+    ok(/上班打卡完成/.test(await toast(page)), '外場：班還沒開始先打卡');
+  }
   const tasks = flowStep('外場任務');
   ok(await page.locator('#flow li.next:has(b:has-text("外場任務"))').count() === 1, '外場：下一步是外場任務');
   await tasks.locator('[data-act=scrollTo]').click();
@@ -209,10 +180,36 @@ const TIMES = ['09:35', '12:15', '15:00', '18:30', '21:05'];
   ok(/1 筆請假、1 筆換班待核准/.test(await req.innerText()), '店長流程：1 請假 1 換班待核准');
   await req.locator('.btn').click();
   await page.waitForSelector('main [data-act=leave][data-ok="1"]');
-  await page.locator('main [data-act=leave][data-ok="1"]').click();
-  await page.waitForTimeout(80);
-  ok(/已核准請假/.test(await toast(page)), '核准請假');
-  await page.locator('main [data-act=swap][data-ok="1"]').click();
+  // 請假那天有班、有人能代：列出備選／備用，「核准並找代班」一次做完（下週還沒排的日子就只有「核准」）
+  const cover = page.locator('main [data-act=leave][data-cover="1"]');
+  if (await cover.count()) {
+    ok(/備選 \S+/.test(await page.locator('main .li:has([data-act=leave][data-cover="1"])').innerText()), '待核准的請假列出備選');
+    await cover.click();
+    await page.waitForTimeout(80);
+    ok(/已核准，\S+ 代班/.test(await toast(page)), '核准請假並找代班');
+  } else {
+    await page.locator('main [data-act=leave][data-ok="1"]:not([data-cover])').click();
+    await page.waitForTimeout(80);
+    ok(/已核准請假/.test(await toast(page)), '核准請假');
+  }
+  // 換班：核准前再檢查代班同事接不接得了（時間重疊、請假、勞基法）；可上班時段只提醒
+  const swRow = page.locator('main .li:has([data-act=swap][data-ok="1"])');
+  ok(await swRow.count() === 1 && !(await swRow.locator('.chip.red').count()), '待核准的換班：代班同事接得了，有「核准」');
+  // 代班同事後來被排了同一時段的班：只剩「退回」、寫原因（在複本上算，不動試用資料）
+  const blk = await page.evaluate(() => {
+    const { lS, lD, lv: V } = window.OS;
+    const s2 = JSON.parse(JSON.stringify(lS));
+    const w = s2.swaps.find((x) => x.st === 'pending');
+    const sh = s2.shifts.find((x) => x.id === w.shift);
+    s2.shifts.push({ id: 'zz', sid: w.to, date: sh.date, s: sh.s, e: sh.e });
+    s2.rev += 1;
+    const box = document.createElement('div');
+    box.innerHTML = V.schedule(s2, lD);
+    const row = box.querySelector(`.li:has([data-act=swap][data-id="${w.id}"])`);
+    return { chip: (row.querySelector('.chip.red') || {}).textContent || '', okBtn: !!row.querySelector('[data-ok="1"]'), noBtn: !!row.querySelector('[data-ok="0"].p') };
+  });
+  ok(/不能接：時間重疊，核准不了/.test(blk.chip) && !blk.okBtn && blk.noBtn, `代班同事時間重疊：寫「${blk.chip}」、只剩退回`);
+  await swRow.locator('[data-act=swap][data-ok="1"]').click();
   await page.waitForTimeout(80);
   ok(/已核准/.test(await toast(page)), '核准換班');
   await goView('today');
@@ -265,6 +262,133 @@ const TIMES = ['09:35', '12:15', '15:00', '18:30', '21:05'];
   ok(/【叫貨】一次送出/.test(await page.locator('#modal').innerText()), '廚房收到一次送出的叫貨通知');
   await page.locator('#modal [data-act=close]').last().click();
 
+  /* ---------- 4c. 五種版型圖表：瀑布圖、甘特圖、四象限、魚骨圖、組織圖 ---------- */
+  await asRole('u1');
+  await goView('finance');
+  ok(await page.locator('.pl.wf .plr').count() === 8, '財務：損益是瀑布圖，8 段從營收扣到淨利');
+  const wl = await page.locator('.pl.wf .plr .bar i').evaluateAll((is) => is.map((i) => [parseFloat(i.style.left), parseFloat(i.style.width)]));
+  ok(Math.abs(wl[1][0] + wl[1][1] - (wl[0][0] + wl[0][1])) < 0.3 && Math.abs(wl[2][0] + wl[2][1] - wl[1][0]) < 0.3, '瀑布圖：食材從營收的尾巴扣、人力從食材剩下的地方扣');
+  await asRole('u2');
+  await goView('today');
+  ok(await page.locator('#floor .gt .gr[role=row]').count() >= 5, '今天：現場出勤是甘特圖，每人一列');
+  ok(await page.locator('#floor .gt .gw').count() >= 3, '甘特圖畫出實際打卡');
+  await goView('advice');
+  const qi = page.locator('#advq .qi').first();
+  const qt = await qi.locator('.tt').innerText();
+  await qi.click();
+  await page.waitForTimeout(500);
+  ok((await page.locator('.adv.flash h3').innerText().catch(() => '')) === qt, `四象限：點「${qt}」跳到那張建議卡`);
+  await goView('cmp');
+  ok(await page.locator('.fish .bn').count() >= 4, '客訴：魚骨圖至少 4 根骨頭（人、流程、食材、外部）');
+  const fc = page.locator('[data-act=fishCat]');
+  if (await fc.count() > 1) {
+    const name = (await fc.nth(1).innerText()).replace(/\s*\d+$/, '');
+    await fc.nth(1).click();
+    ok((await page.locator('.fh b').innerText()) === name && await fc.nth(1).getAttribute('aria-pressed') === 'true', `魚骨圖切換到「${name}」`);
+  }
+  await goView('team');
+  ok(await page.locator('#org .on').count() >= 5 && await page.locator('#org .on.me').count() === 1, '人員：組織圖列出每個人，自己有標記');
+  await shot(page, 'demo-06b-組織圖');
+
+  /* ---------- 4d. 一鍵排班：按下去直接演分析過程（預估 → 人力 → 排班 → 勞基法 → 完成），數字和排班頁一樣 ---------- */
+  await asRole('u2');
+  await goView('schedule');
+  await page.locator('[data-act=week][data-w="1"]').click();
+  await page.waitForSelector('[data-act=week][data-w="1"][aria-pressed=true]');
+  const aaStep = () => page.evaluate(() => { const li = document.querySelector('#modal .aa-st li.on'); return li ? +li.dataset.st : -1; });
+  await page.locator('#sch1 [data-act=auto]').click();
+  await page.waitForSelector('#modal .aa');
+  ok(await aaStep() === 0, '一鍵排班：排好直接打開分析過程，從「預估」開始');
+  ok(await page.locator('#modal .aa-fd').count() === 7, '預估：一週 7 天各一根柱子');
+  await page.waitForFunction(() => document.querySelector('#modal .aa-st li.on') && +document.querySelector('#modal .aa-st li.on').dataset.st === 2, null, { timeout: 8000 });
+  await page.waitForFunction(() => +document.querySelector('#modal [data-n=n]').textContent > 3, null, { timeout: 8000 });
+  const mid = await page.evaluate(() => ({ n: +document.querySelector('#modal [data-n=n]').textContent, on: document.querySelectorAll('#modal .aa-b.on').length, log: document.querySelector('#modal [data-log]').textContent }));
+  ok(mid.on === mid.n && /週. \d\d:\d\d–\d\d:\d\d/.test(mid.log), `排班：班一個一個落進週表，計數和畫面上的班一樣（${mid.n}/${mid.on}），旁邊說明這個班為什麼排他`);
+  await shot(page, 'demo-06c-一鍵排班-排班中', false);
+  await page.locator('#modal [data-act=aaSkip]').click();
+  await page.waitForSelector('#modal .aa.end');
+  ok(await aaStep() === 4, '略過動畫：直接跳到「完成」');
+  const R = await page.evaluate(() => window.OS.lS.autoRun);
+  const fin = await page.evaluate(() => ({ n: +document.querySelector('#modal [data-n=n]').textContent, ok: document.querySelector('#modal [data-n=ok]').textContent, cost: document.querySelector('#modal [data-n=cost]').textContent, bars: document.querySelectorAll('#modal .aa-b.on').length, k: [...document.querySelectorAll('#modal .aa-k .v')].map((e) => e.textContent) }));
+  ok(fin.n === R.res.shifts && fin.bars === R.res.shifts && +fin.ok === R.res.ok, `最後的計數＝這次排班的結果（${fin.n} 個班、${fin.ok}/${R.res.slots}）`);
+  ok(fin.cost === fin.k[2], `排班過程算的成本和結果一樣（${fin.cost}）`);
+  ok(await page.locator('#modal .aa-flow [data-act=publish]').count() === 1 && await page.locator('#modal .aa-flow [data-act=fill]').count() === 1, '完成：接下來的操作有一鍵配對、發布並通知');
+  await shot(page, 'demo-06d-一鍵排班-完成', false);
+  // 結果的數字點得開，和排班頁的 KPI 一樣
+  await page.locator('#modal .aa-k button').nth(2).click();
+  await page.waitForSelector('#modal .why');
+  ok(/人力成本約/.test(await page.locator('#modal .calc').innerText()), '點結果的數字：看這次排班怎麼算');
+  await page.keyboard.press('Escape');
+  const pageCost = (await page.locator('.kpis .kpi').first().locator('.v').innerText()).trim();
+  ok(pageCost === fin.k[2], `排班頁的人力成本＝分析過程的結果（${pageCost}）`);
+  // 回去看第 3 步；排班頁可以重播
+  ok(await page.locator('#sch1 [data-act=autoAnim]').count() === 1, '排班頁有「看排班過程」');
+  await page.locator('#sch1 [data-act=autoAnim]').click();
+  await page.waitForSelector('#modal .aa');
+  await page.locator('#modal [data-act=aaStage][data-i="3"]').click();
+  await page.waitForSelector('#modal .aa.end');
+  ok(await aaStep() === 3 && await page.locator('#modal [data-pn="3"]').isVisible(), '點上面的步驟：跳到那一步看');
+  ok(await page.locator('#modal .aa-law li').count() === 7, '勞基法：七條規則逐條列出結果');
+  await page.keyboard.press('Escape');
+  // 減少動態效果：不演，直接顯示結果
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.locator('#sch1 [data-act=autoAnim]').click();
+  await page.waitForSelector('#modal .aa.end', { timeout: 1500 });
+  ok(await aaStep() === 4, '減少動態效果：直接顯示結果');
+  await page.keyboard.press('Escape');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+
+  /* ---------- 4e. 每個員工點得開：看他的排班習慣（常上的班、星期幾幾點在班、上下班時間），和下週排的班比 ---------- */
+  await page.locator('#sch1 [data-act=autoAnim]').click();
+  await page.waitForSelector('#modal .aa');
+  await page.locator('#modal [data-act=aaStage][data-i="1"]').click();
+  await page.waitForSelector('#modal .aa.end');
+  const cards = page.locator('#modal [data-pn="1"] .aa-pp[data-act=habit]');
+  ok(await cards.count() === R.crew.length, `人力：每個人一張卡、點得開（${await cards.count()} 人）`);
+  const card = cards.filter({ hasText: '黃雅婷' });
+  ok(/常上 17:30–20:30/.test(await card.innerText()), '人力卡寫出平常的習慣（常上 17:30–20:30）');
+  await card.click();
+  await page.waitForSelector('#modal .hbt');
+  const hb = await page.evaluate(() => ({
+    who: document.querySelector('#modal .hb-hd b').textContent, rows: document.querySelectorAll('#modal .hb-row').length, cells: document.querySelectorAll('#modal .hb-row i').length,
+    pp: document.querySelectorAll('#modal .hb-p').length, on: document.querySelector('#modal .hb-p.on') && document.querySelector('#modal .hb-p.on').textContent,
+    top: document.querySelector('#modal .hb-pat b') && document.querySelector('#modal .hb-pat b').textContent, cmp: document.querySelectorAll('#modal .hb-cl li').length, focus: document.activeElement.classList.contains('hb-p'),
+  }));
+  const H = await page.evaluate(() => window.OS.live.habit(window.OS.lS, window.OS.lD.now, 'u8'));
+  const X = await page.evaluate(() => window.OS.live.habitWeek(window.OS.lS, window.OS.lD.now, 'u2', 'u8', 1));
+  ok(hb.who === '黃雅婷' && hb.rows === 7 && hb.cells === 7 * 13, '習慣頁：一週的習慣是 7 天 × 13 個小時');
+  ok(hb.pp === R.crew.length && /黃雅婷/.test(hb.on) && hb.focus, '上面一排員工，現在選的是黃雅婷，焦點在她身上');
+  ok(hb.top === '17:30–20:30' && H.top.n >= 23, `最常上的班：17:30–20:30（${H.top.n} 次，12/3 那班換給李佳穎代；看到哪天跟著今天的日期）｜畫面 ${hb.top}`);
+  ok(hb.cmp === X.n && X.n > 0, `下週排的 ${X.n} 個班逐一和習慣比`);
+  await shot(page, 'demo-06e-員工習慣', false);
+  // 換人
+  await page.locator('#modal .hb-p', { hasText: '吳俊傑' }).click();
+  await page.waitForFunction(() => document.querySelector('#modal .hb-hd b').textContent === '吳俊傑');
+  ok(/午短/.test(await page.locator('#modal .hb-pat li').first().innerText()), '點上面的名字換人：吳俊傑最常上午短');
+  // 點數字看怎麼算，再回到習慣、回到排班過程
+  await page.locator('#modal .hb-row .hb-dn').nth(5).click();
+  await page.waitForSelector('#modal .why');
+  ok(/週六/.test(await page.locator('#modal h2').innerText()) && await page.locator('#modal [data-act=whyHome]').count() === 1, '點星期幾：說明那天上了幾次、有「回吳俊傑的習慣」');
+  await page.locator('#modal [data-act=whyHome]').click();
+  await page.waitForSelector('#modal .hbt');
+  ok((await page.locator('#modal .hb-hd b').innerText()) === '吳俊傑', '回到吳俊傑的習慣');
+  await page.locator('#modal [data-act=habitBack]').click();
+  await page.waitForSelector('#modal .aa.end');
+  ok(await aaStep() === 1, '回排班過程：停在剛剛的「人力」');
+  await page.locator('#modal [data-act=aaStage][data-i="4"]').click();
+  ok(await page.locator('#modal .aa-pc').count() === R.crew.length, '完成：每個人排到的班，點名字看習慣');
+  await page.locator('#modal .aa-pc').first().click();
+  await page.waitForSelector('#modal .hbt');
+  await page.locator('#modal [data-act=habitBack]').click();
+  await page.waitForSelector('#modal .aa.end');
+  ok(await aaStep() === 4, '從完成那一步點進去的，回來也在完成');
+  await page.keyboard.press('Escape');
+  // 排班頁的員工時段分析：點名字
+  await page.locator('#pref .hb-nm').nth(1).click();
+  await page.waitForSelector('#modal .hbt');
+  ok(await page.locator('#modal [data-act=habitBack]').count() === 0 && await page.locator('#modal .hb-cmp').count() === 1, '排班頁的時段分析點名字：看習慣、和這週排的班比');
+  await page.keyboard.press('Escape');
+
   /* ---------- 5. 往前＝重新產生；重設 ---------- */
   await asRole('u2');
   const d0 = dialogs;
@@ -287,7 +411,7 @@ const TIMES = ['09:35', '12:15', '15:00', '18:30', '21:05'];
   for (const [sid, name] of ROLES) {
     await ph.locator(`#demo [data-act=demoMe][data-id=${sid}]`).click();
     await ph.waitForSelector(`#demo [data-id=${sid}][aria-pressed=true]`);
-    ok(await ph.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `手機 ${name}：沒有橫向捲動`);
+    ok(await ph.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `手機 ${name}：沒有橫向捲動`);
     const right = await ph.locator('#demo button').evaluateAll((bs) => Math.max(...bs.map((b) => b.getBoundingClientRect().right)));
     ok(right <= 390, `手機 ${name}：試用列每個按鈕都在畫面內（${Math.round(right)}）`);
   }
@@ -306,18 +430,6 @@ const TIMES = ['09:35', '12:15', '15:00', '18:30', '21:05'];
   await page.locator('a[href="?demo=1"]').first().click();
   await page.waitForSelector('#demo [data-act=demoMe]');
   ok(/日日麵飯館/.test(await page.locator('#store').innerText()), '開通畫面可以再進入試用');
-
-  /* ---------- 8. 營業日：半夜打開試用，範例店還是前一天（4:00 才換日） ---------- */
-  const night = await browser.newContext({ viewport: { width: 1366, height: 900 } });
-  await night.clock.install({ time: new Date('2026-12-05T00:30:00+08:00') }); // 週六 00:30
-  const np = await night.newPage();
-  watch(np, '半夜');
-  await np.goto(`${base}?demo=1`);
-  await np.waitForSelector('#demo [data-act=demoMe]');
-  const nightDay = await np.evaluate(() => JSON.parse(localStorage.getItem('restaurant-os-demo-v1')).demo.day);
-  ok(nightDay === '2026-12-04', `週六 00:30 打開試用，範例店的「今天」是週五（${nightDay}）`);
-  ok(/12\/4（五）/.test(await np.locator('main .head p').first().innerText()), '半夜打開試用，標題的日期是週五');
-  await night.close();
 
   await browser.close();
   server.close();

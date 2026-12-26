@@ -8,3 +8,12 @@ restaurant-os/tests
 restaurant-os/docs
 restaurant-os/README.md
 restaurant-os/.eslintrc.cjs
+# 動畫範本（Manim）是在自己電腦上產生影片的工具，不上線
+restaurant-os/anim
+# 活動企劃營運系統：測試與內部文件不上線
+event-os/tests
+event-os/docs
+# 語音剪輯：測試不上線
+voice-cut/tests
+# 上線時才產生的公開檔案（scripts/vercel-static.js），不從本機上傳
+out-static

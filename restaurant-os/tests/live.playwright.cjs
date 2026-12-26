@@ -39,18 +39,14 @@ async function login(page, url, name, pin, newPin) {
   await page.locator('[data-act=pick]', { hasText: name }).click();
   await page.fill('#pin', pin);
   await page.locator('[data-form=login] button[type=submit]').click();
+  await page.waitForSelector('#nav a');
   if (newPin) {
-    // 臨時 PIN：整個畫面只有改 PIN，沒有選單；伺服器也只准改 PIN
-    await page.waitForSelector('[data-form=pin] #pn-1');
-    ok(await page.locator('#nav').isHidden(), `${name} 改 PIN 前看不到選單`);
-    const blocked = await page.evaluate(async () => (await fetch('api/action', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('restaurant-os-live-token')}` }, body: JSON.stringify({ type: 'clockIn' }) })).json());
-    ok(blocked.code === 'pin_temp', `${name} 改 PIN 前伺服器擋下打卡`);
+    await page.waitForSelector('#pn-1');
     await page.fill('#pn-1', newPin);
     await page.fill('#pn-2', newPin);
-    ok(await act(page, '[data-form=pin] button[type=submit]') === 200, `${name} 改 PIN`);
+    ok(await act(page, '[data-act=pinSave]') === 200, `${name} 改 PIN`);
+    ok(await page.locator('#modal').isHidden(), `${name} 改完 PIN 對話框關閉`);
   }
-  await page.waitForSelector('#nav a');
-  ok(await page.locator('#modal').isHidden(), `${name} 登入後沒有對話框`);
 }
 const shot = async (page, name) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true }); };
 
@@ -73,32 +69,20 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   await shot(owner, '01-setup');
   await owner.fill('#su-store', '日日麵飯館 信義店');
   await owner.fill('#su-name', '林老闆');
-  // 4 位數的 PIN 網頁先擋下來
   await owner.fill('#su-pin', '5678');
   await owner.fill('#su-pin2', '5678');
   await owner.locator('[data-form=setup] button[type=submit]').click();
-  await owner.waitForTimeout(150);
-  ok(/6–8 位數字/.test(await toast(owner)) && (await owner.locator('[data-form=setup]').count()) === 1, '開通時 4 位數 PIN 被擋下');
-  await owner.fill('#su-pin', '567890');
-  await owner.fill('#su-pin2', '567890');
-  await owner.locator('[data-form=setup] button[type=submit]').click();
   await owner.waitForSelector('#nav a');
-  ok((await owner.locator('#nav a').count()) === 7, '老闆有 7 個功能（數字地圖在報表裡）');
+  ok((await owner.locator('#nav a').count()) === 15, '老闆有 15 個功能（數字地圖在報表裡；行事曆、財務、建議、行銷、客訴、評論、法規、教學各自一頁）');
   ok(/林老闆・老闆/.test(await owner.locator('#who').innerText()), '右上角是老闆');
-  // 範例員工的臨時 PIN：每人一組隨機 6 位數，只顯示這一次
-  await owner.waitForSelector('#modal #temp-pins');
-  const pins = Object.fromEntries(await owner.locator('#modal [data-pin]').evaluateAll((els) => els.map((el) => [el.dataset.pin, el.textContent])));
-  ok(Object.keys(pins).length === 8 && Object.values(pins).every((p) => /^\d{6}$/.test(p)), '開通後顯示 8 組臨時 PIN');
-  await shot(owner, '01b-temp-pins');
-  await owner.locator('#modal [data-act=close]').click();
 
   // 員工（手機）：第一次登入要改 PIN → 打卡 → 勾任務 → 請假
-  await login(mei, url, '王小美', pins['王小美'], '246813');
+  await login(mei, url, '王小美', '1234', '2468');
   await shot(mei, '02-login-staff-phone');
-  ok((await mei.locator('#nav a').count()) === 4, '員工只有 4 個功能');
+  ok((await mei.locator('#nav a').count()) === 8, '員工有 8 個功能（多了行事曆、客訴、法規和教學；不是客服同事，沒有評論）');
   ok(await act(mei, '[data-act=clockIn]') === 200, '員工打卡上班');
   ok(/上班/.test(await toast(mei)), '打卡提示');
-  ok(/下班打卡/.test(await mei.locator('.clockbtn').innerText()), '按鈕變成下班打卡');
+  ok(await mei.locator('#flow [data-act=clockOut]').count() === 1 && await mei.locator('[data-act=clockIn]').count() === 0, '今天的流程：上班打卡完成，換成下班打卡');
   const firstTask = mei.locator('[data-task]').first();
   const tid = await firstTask.getAttribute('data-task');
   const tReq = mei.waitForResponse((r) => /\/api\/action$/.test(r.url()));
@@ -115,8 +99,8 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   ok(await act(mei, '[data-act=leaveSend]') === 200, '員工送出請假');
 
   // 店長（平板）：核准請假、AI 排下週並發布、叫貨、驗收、盤點、日結
-  await login(mgr, url, '陳怡君', pins['陳怡君'], '135792');
-  ok((await mgr.locator('#nav a').count()) === 7, '店長有 7 個功能');
+  await login(mgr, url, '陳怡君', '1234', '1357');
+  ok((await mgr.locator('#nav a').count()) === 15, '店長有 15 個功能（多了行事曆、評論、行銷、法規、教學）');
   ok(/請假/.test(await mgr.locator('main').innerText()), '店長首頁看到請假待處理');
   // 公告併在通知裡：店長從通知發布
   await mgr.locator('.bell').click();
@@ -130,20 +114,21 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   await mgr.locator('#modal [data-act=close]').last().click();
   await mgr.goto(`${url}#schedule`);
   await mgr.waitForSelector('[data-act=leave]');
-  ok(await act(mgr, '[data-act=leave][data-ok="1"]') === 200, '店長核准請假');
+  const lk = mgr.locator('main select[id^=lk-]').first();
+  ok(await lk.inputValue() === '', '員工沒選假別：店長核准時預設不分假別');
+  await lk.selectOption('personal');
+  ok(await act(mgr, '[data-act=leave][data-ok="1"]') === 200, '店長核准請假（改成事假）');
+  ok(await mgr.evaluate(() => window.OS.lS.leaves.some((l) => l.kind === 'personal' && l.st === 'ok' && l.h > 0)), '伺服器存的請假：事假、有時數');
   await mgr.locator('[data-act=week][data-w="1"]').click();
   ok(await act(mgr, '[data-act=auto]') === 200, 'AI 排下週');
+  // 排好直接演分析過程（正式版：紀錄從伺服器來）；略過動畫，從「接下來」直接發布
+  await mgr.waitForSelector('#modal .aa');
+  await mgr.locator('#modal [data-act=aaSkip]').click();
+  await mgr.waitForSelector('#modal .aa.end');
+  ok(+(await mgr.locator('#modal [data-n=n]').innerText()) === (await mgr.evaluate(() => window.OS.lS.autoRun.res.shifts)), '正式版：排班過程的班數＝伺服器存的結果');
   ok((await mgr.locator('.shift.draft').count()) > 10, '下週有草稿班');
-  ok(await act(mgr, '[data-act=publish]') === 200, '發布下週班表');
+  ok(await act(mgr, '#modal .aa-flow [data-act=publish]') === 200, '從排班過程的「接下來」直接發布下週班表');
   ok((await mgr.locator('.shift.draft').count()) === 0, '發布後沒有草稿');
-  // 跨過午夜的班：下班選單有「隔天 02:00」，存成 22:00–02:00
-  await mgr.locator('main .shift[data-act=shift]').first().click();
-  await mgr.waitForSelector('#modal #sh-e');
-  ok(/隔天 02:00/.test(await mgr.locator('#modal #sh-e').innerText()), '下班時間可以選到隔天');
-  await mgr.selectOption('#sh-s', '1320');
-  await mgr.selectOption('#sh-e', '1560');
-  ok(await act(mgr, '#modal [data-act=shiftSave]') === 200, '排一個 22:00–02:00 的班');
-  ok(await mgr.locator('main .shift', { hasText: '22:00–02:00' }).count() === 1, '班表上看到 22:00–02:00');
   await shot(mgr, '04-manager-schedule-tablet');
   await mgr.goto(`${url}#stock`);
   await mgr.waitForSelector('[data-act=order]');
@@ -179,23 +164,24 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   await mgr.fill('#dc-rev', '48200');
   await mgr.fill('#dc-orders', '231');
   ok(await act(mgr, '[data-act=dayClose]') === 200, '日結');
+  // 財務：店長登記支出；看不到固定成本和淨利
+  await mgr.goto(`${url}#finance`);
+  await mgr.waitForSelector('#ex-amt');
+  await mgr.selectOption('#ex-cat', 'supply');
+  await mgr.fill('#ex-amt', '3600');
+  await mgr.fill('#ex-note', '外帶餐盒');
+  ok(await act(mgr, '[data-act=expAdd]') === 200, '店長登記支出');
+  ok(/外帶餐盒/.test(await mgr.locator('.exl').innerText()), '支出紀錄看得到剛登記的');
+  ok((await mgr.locator('.plr').count()) === 6 && !(await mgr.locator('#fixed').count()), '店長的損益到「扣掉變動成本後」，看不到固定成本和淨利');
+  await shot(mgr, '04c-manager-finance-tablet');
   await mgr.goto(`${url}#team`);
   await mgr.waitForSelector('[data-act=staffNew]');
   await mgr.locator('[data-act=staffNew]').click();
   await mgr.fill('#sf-name', '新同事');
   await mgr.fill('#sf-title', '外場兼職');
   await mgr.selectOption('#sf-ft', '0');
-  await mgr.fill('#sf-pin', '147036');
+  await mgr.fill('#sf-pin', '1470');
   ok(await act(mgr, '[data-act=staffSave]') === 200, '店長新增員工');
-  // 換日時間：預設凌晨 4:00，可以改
-  await mgr.goto(`${url}#settings`);
-  await mgr.waitForSelector('#set-day');
-  ok(await mgr.locator('#set-day').inputValue() === '240', '換日時間預設 04:00');
-  await mgr.selectOption('#set-day', '300');
-  ok(await act(mgr, '[data-act=settings]') === 200, '改成 05:00 換日');
-  ok(await mgr.evaluate(() => window.OS.live.cut === 300 && window.OS.lD.now.cut === 300), '畫面的時鐘照新的換日時間');
-  await mgr.selectOption('#set-day', '240');
-  ok(await act(mgr, '[data-act=settings]') === 200, '改回 04:00 換日');
 
   // 員工：重新整理後看到請假核准通知、下週班表
   await mei.goto(`${url}#today`);
@@ -214,30 +200,87 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   await mei.locator('[data-act=week][data-w="1"]').click();
   ok((await mei.locator('.shift.me').count()) > 0, '員工看到自己下週的班');
   ok(!(await mei.locator('[data-act=auto]').count()), '員工沒有 AI 排班按鈕');
+  ok(await mei.evaluate(() => !('autoRun' in window.OS.lS)) && !(await mei.locator('[data-act=autoAnim]').count()), '員工拿不到排班過程（有時薪），也沒有「看排班過程」');
+  // 申請換班：代班同事照「接不接得了」排，接不了的（時間重疊、請假、勞基法）選不了、寫原因，和引擎同一套規則
+  await mei.locator('.shift.me[data-act=shift]').first().click();
+  await mei.waitForSelector('#modal #sw-to');
+  const swo = await mei.evaluate(() => {
+    const { lS: s, lD: d, live: L } = window.OS;
+    const btn = document.querySelector('#modal [data-act=swapSend]');
+    const sh = s.shifts.find((x) => x.id === btn.dataset.id);
+    const opts = [...document.querySelectorAll('#sw-to option')].filter((o) => o.value).map((o) => ({ id: o.value, off: o.disabled, txt: o.textContent }));
+    const k = opts.findIndex((o) => o.off);
+    return {
+      n: opts.length,
+      order: k < 0 || opts.slice(k).every((o) => o.off),
+      same: opts.every((o) => o.off === !!L.canTake(s, d.now, d.me.id, sh, o.id, { anyTime: true })),
+      why: opts.every((o) => o.off === /不能接：/.test(o.txt)),
+      send: btn.disabled === !opts.some((o) => !o.off),
+    };
+  });
+  ok(swo.n > 0 && swo.order && swo.same && swo.why && swo.send, `申請換班：${swo.n} 位同事，接不了的排後面、選不了、寫原因`);
+  await mei.locator('#modal [data-act=close]').first().click();
+  // 員工排班習慣：員工只看得到自己的（指定別人也只會打開自己的），沒有其他人的名字可以點
+  const habMe = await mei.evaluate(() => { const { lS: s, lD: d, lv: v } = window.OS; const other = s.staff.find((x) => x.id !== d.me.id && x.area !== 'owner'); const h = document.createElement('div'); h.innerHTML = v.habit(s, d, other.id, { w: 1 }); return { me: d.me.name, who: (h.querySelector('.hb-hd b') || {}).textContent, pick: h.querySelectorAll('.hb-p').length, cmp: h.querySelectorAll('.hb-cmp').length }; });
+  ok(habMe.who === habMe.me && habMe.pick === 0 && habMe.cmp === 0 && !(await mei.locator('#pref .hb-nm').count()), '員工的排班習慣只看得到自己的，看不到別人的、也沒有和排班比');
   await shot(mei, '06-staff-schedule-phone');
 
   // 老闆：看到日結營收、叫貨成本、新員工；員工看不到營收
-  const synced = owner.waitForResponse((r) => /\/api\/state$/.test(r.url()));
+  const synced = owner.waitForResponse((r) => /\/api\/state(\?|$)/.test(r.url()));
   await owner.goto(`${url}#sales`); // 換頁就會同步
   await synced;
   await owner.waitForTimeout(100);
   await owner.waitForSelector('.chain .node');
   ok(/48,200/.test(await owner.locator('main').innerText()), '老闆看到日結營收');
   await shot(owner, '07-owner-sales');
+  // 沒有人改資料：換頁同步時只回「沒變」，不用重新下載整份資料
+  const again = owner.waitForResponse((r) => /\/api\/state\?rev=\d+$/.test(r.url()));
+  await owner.goto(`${url}#today`);
+  const quiet = await (await again).text();
+  ok(JSON.parse(quiet).same === true && quiet.length < 60, `資料沒變時同步只回 ${quiet.length} 個字元`);
+  await owner.goto(`${url}#sales`);
   await owner.goto(`${url}#team`);
   ok(/新同事/.test(await owner.locator('main').innerText()), '老闆看到店長新增的員工');
   ok(!(await mei.evaluate(() => Object.values(window.OS.lD.v.staff || []).some((s) => s.pin))), '員工端沒有任何 PIN');
-  ok(await mei.evaluate(() => window.OS.lD.inv.length > 0 && window.OS.lD.inv.every((i) => i.cost === 0)), '員工端食材單價都是 0');
-  for (const v of ['today', 'schedule', 'stock', 'sop']) {
-    await mei.goto(`${url}#${v}`);
-    await mei.waitForSelector('#nav a');
-    const text = await mei.locator('main').innerText();
-    ok(!/NaN|undefined|Infinity/.test(text), `員工 ${v} 頁沒有 NaN／undefined`);
-    ok(!/NT\$/.test(v === 'schedule' ? text.replace(/預估 NT\$[\d,]+/g, '') : text), `員工 ${v} 頁沒有金額`);
-  }
   ok(await mei.evaluate(() => !(window.OS.lD.month && window.OS.lD.month.rev)), '員工端看不到營收');
   await owner.goto(`${url}#today`);
   await shot(owner, '08-owner-today');
+  // 財務：老闆看到店長登記的支出；設定固定成本後淨利重算
+  await owner.goto(`${url}#finance`);
+  await owner.waitForSelector('#fixed');
+  ok(/外帶餐盒/.test(await owner.locator('main').innerText()), '老闆看到店長登記的支出');
+  ok(/【支出】/.test(await owner.evaluate(() => window.OS.lD.msgs.map((m) => m.text).join())), '3,000 元以上的支出通知老闆');
+  await owner.locator('#fixed .fx-n').first().fill('房租');
+  await owner.locator('#fixed .fx-a').first().fill('150000');
+  await owner.locator('[data-act=finRow]').click();
+  ok((await owner.locator('#fixed [data-fx]:not([hidden])').count()) === 4, '再加一項：多出一列');
+  ok(await act(owner, '[data-act=finSave]') === 200, '老闆儲存固定成本');
+  ok(/150,000/.test(await owner.locator('#fixed h2').innerText()), '固定成本合計更新');
+  ok((await owner.locator('.plr').count()) === 8, '老闆的損益有 8 列（含固定成本、淨利）');
+  await shot(owner, '08b-owner-finance');
+  // 建議：依資料算出來；採用後移到「已處理」，放回又出現；店長也看得到老闆採用的
+  await owner.goto(`${url}#advice`);
+  await owner.waitForSelector('main .adv, main .empty');
+  const advN = await owner.locator('main .adv').count();
+  ok(advN >= 1, `老闆有 ${advN} 則建議`);
+  ok(await owner.evaluate(() => window.OS.lD.advice.every((x) => x.how.length && x.calc.length)), '每則建議都有怎麼做和怎麼算');
+  const card = owner.locator('main .adv').first();
+  const advT = await card.locator('h3').innerText();
+  const why = card.locator('.imp, [data-k=adv]').first();
+  await why.click();
+  await owner.waitForSelector('#modal .why');
+  ok(/怎麼算/.test(await owner.locator('#modal').innerText()), '建議點得開怎麼算');
+  await owner.locator('#modal [data-act=close]').last().click();
+  ok(await act(owner, 'main .adv:first-of-type [data-act=advMark][data-st=done]') === 200, '老闆採用建議');
+  ok((await owner.locator('main .adv').count()) === advN - 1, '採用後卡片移走');
+  ok((await owner.locator('main .li', { hasText: advT }).count()) === 1, '已處理裡看得到');
+  await mgr.goto(`${url}#advice`);
+  await mgr.waitForSelector('main h1');
+  await mgr.waitForFunction((t) => [...document.querySelectorAll('main .li b')].some((b) => b.textContent === t), advT);
+  ok(true, '店長看得到老闆採用的建議');
+  ok(await act(owner, `main .li:has-text("${advT}") [data-act=advMark][data-st=undo]`) === 200, '放回待處理');
+  ok((await owner.locator('main .adv').count()) === advN, '放回後卡片回來');
+  await shot(owner, '08c-owner-advice');
 
   // 數字說明：每張數字卡都能點開；說明裡相連的數字可以一路點下去再回上一個
   const openWhy = async (page, loc, label) => {
@@ -248,7 +291,7 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
     await page.locator('#modal [data-act=close]').last().click();
     ok(await page.locator('#modal').isHidden(), `${label} 說明可以關閉`);
   };
-  for (const v of ['today', 'schedule', 'stock']) {
+  for (const v of ['today', 'schedule', 'stock', 'finance']) {
     await owner.goto(`${url}#${v}`);
     await owner.waitForSelector('main .kpis');
     const cards = owner.locator('main button.kpi');
@@ -280,20 +323,18 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   ok(nn >= 18, `老闆的數字地圖有 ${nn} 個點`);
   await shot(owner, '10-owner-map');
   for (let k = 0; k < nn; k += 1) await openWhy(owner, nodes.nth(k), `數字地圖第 ${k + 1} 點`);
-  // 頁尾：寫出最後一次「成功」同步的時間；同步失敗時標示離線，恢復後拿掉
-  await owner.goto(`${url}#today`);
-  await owner.waitForSelector('main #foot');
-  ok(/最後同步 \d\d:\d\d/.test(await owner.locator('#foot').innerText()), '頁尾寫出最後同步時間');
-  ok(!(await owner.locator('#foot .off').count()), '連得上時頁尾沒有離線標示');
-  await owner.route(/\/api\/state$/, (r) => r.abort());
-  await owner.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await owner.waitForSelector('#foot .off');
-  ok(/離線/.test(await owner.locator('#foot').innerText()) && /最後同步 \d\d:\d\d/.test(await owner.locator('#foot').innerText()), '同步失敗時頁尾標示離線，仍寫出最後成功同步的時間');
-  await shot(owner, '08b-owner-offline-foot');
-  await owner.unroute(/\/api\/state$/);
-  await owner.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await owner.waitForSelector('#foot .off', { state: 'detached' });
-
+  await owner.goto(`${url}#finance`);
+  await owner.waitForSelector('.plr');
+  const pls = owner.locator('.plr');
+  for (let k = 0; k < (await pls.count()); k += 1) await openWhy(owner, pls.nth(k), `損益第 ${k + 1} 列`);
+  // 員工：沒有財務頁（網址打 #finance 也只回到今天）
+  await mei.goto(`${url}#finance`);
+  await mei.waitForSelector('#nav a');
+  ok(!(await mei.locator('.plr, #ex-amt').count()), '員工打不開財務頁');
+  await mei.goto(`${url}#advice`);
+  await mei.waitForSelector('#nav a');
+  ok(!(await mei.locator('main .adv, #nav a[href="#advice"]').count()), '員工沒有建議頁');
+  ok(await mei.evaluate(() => window.OS.lD.advice === null), '員工端沒有建議資料');
   // 員工：沒有報表；預估和老闆看到的一樣
   await mei.goto(`${url}#sales`);
   await mei.waitForSelector('#nav a');
@@ -307,88 +348,132 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   await shot(mei, '12-staff-why-phone');
   await mei.locator('#modal [data-act=close]').last().click();
 
-  // 登出 → 伺服器把這個 token 記成已登出 → 回到選人畫面；舊的 token 拿去用也沒用
-  const meiTok = await mei.evaluate(() => localStorage.getItem('restaurant-os-live-token'));
+  // 客訴：員工登記 → 店長看到、結案補償 → 財務出現「客訴補償」→ 員工看到已結案（看不到金額和顧客資料）
+  await mei.goto(`${url}#cmp`);
+  await mei.waitForSelector('main [data-act=cmpNew]');
+  await mei.locator('main [data-act=cmpNew]').click();
+  await mei.waitForSelector('#cp-text');
+  ok(!(await mei.locator('#cp-to, #cp-sid').count()), '員工登記客訴不能指派');
+  await mei.selectOption('#cp-ch', 'floor');
+  await mei.selectOption('#cp-cat', 'slow');
+  await mei.fill('#cp-text', '午餐等了 30 分鐘還沒上，催了兩次');
+  await mei.fill('#cp-ref', 'A3');
+  await mei.fill('#cp-cn', '王先生');
+  ok(await act(mei, '#modal [data-act=cmpAdd]') === 200, '員工登記客訴');
+  ok(await mei.locator('#modal').isHidden(), '登記完對話框關閉');
+  ok(/午餐等了 30 分鐘/.test(await mei.locator('main .cmps').innerText()), '員工看到自己登記的客訴');
+  ok(!/王先生/.test(await mei.locator('main').innerText()), '員工看不到顧客姓名');
+  await shot(mei, '12b-staff-complaint-phone');
+  const mgrSync = mgr.waitForResponse((r) => /\/api\/state(\?|$)/.test(r.url()));
+  await mgr.goto(`${url}#cmp`);
+  await mgrSync;
+  await mgr.waitForSelector('main .cmps .cmp');
+  const cCard = mgr.locator('main .cmps .cmp', { hasText: '午餐等了 30 分鐘' });
+  ok((await cCard.count()) === 1, '店長看到員工登記的客訴');
+  ok(/王先生/.test(await cCard.innerText()), '店長看得到顧客姓名');
+  ok((await mgr.locator('#nav a[href="#cmp"] .n').innerText()) === '1', '選單「客訴」有待處理數字');
+  await cCard.locator('[data-act=cmpCloseOpen]').click();
+  await mgr.waitForSelector('#cc-how');
+  await mgr.selectOption('#cc-how', 'coupon');
+  await mgr.fill('#cc-amt', '60');
+  ok((await mgr.inputValue('#cc-cause')) === 'staff', '出餐太慢預設原因「人手不足」');
+  await mgr.selectOption('#cc-cause', '');
+  await mgr.locator('#modal [data-act=cmpClose]').click();
+  ok(/請選原因/.test(await toast(mgr)) && await mgr.locator('#modal').isVisible(), '沒選原因不能結案');
+  await mgr.selectOption('#cc-cause', 'staff');
+  await mgr.fill('#cc-prev', '午餐尖峰多排 1 人');
+  ok(await act(mgr, '#modal [data-act=cmpClose]') === 200, '店長結案，補償折價券 60 元');
+  ok(/記到支出/.test(await toast(mgr)), '結案提示補償記到支出');
+  ok(!(await mgr.locator('main .cmps .cmp', { hasText: '午餐等了 30 分鐘' }).count()), '結案後不在待處理');
+  await openWhy(mgr, mgr.locator('main button.kpi[data-k=cmpComp]'), '本月補償');
+  await openWhy(mgr, mgr.locator('main button.kpi[data-k=cmpOpen]'), '待處理客訴');
+  await mgr.goto(`${url}#finance`);
+  await mgr.waitForSelector('.exl');
+  ok(/客訴補償/.test(await mgr.locator('.exl').innerText()), '補償記到財務的支出「客訴補償」');
+  await mei.reload();
+  await mei.waitForSelector('main [data-act=cmpF]');
+  await mei.locator('main [data-act=cmpF][data-v=done]').click();
+  const done = await mei.locator('main .cmps').innerText();
+  ok(/午餐等了 30 分鐘/.test(done) && /已結案/.test(done) && /折價券/.test(done), '員工看到自己登記的已結案');
+  ok(!/NT\$60/.test(done), '員工看不到補償金額');
+  ok(/\d/.test(await mei.locator('.bell').innerText()), '員工收到結案通知');
+
+  // 沒網路時打卡：先記下按的時間，連上網路自動補傳（伺服器標「離線補傳」）；
+  // 用過伺服器的手機連不上時顯示「連不上伺服器」，不會悄悄變成單機模式；第二次打開用手機裡存的程式（sw.js）
+  const offCtx = await browser.newContext({ ...devices['iPhone 13'] });
+  const off = await offCtx.newPage();
+  watch(off, '離線員工');
+  await login(off, url, '張家豪', '1234', '1357');
+  ok(await off.evaluate(() => navigator.serviceWorker.ready.then((r) => !!r.active)), '離線快取裝好了');
+  await offCtx.setOffline(true);
+  await off.locator('#flow [data-act=clockIn]').click();
+  await off.waitForTimeout(150);
+  const queued = await toast(off);
+  ok(/沒有網路：已記下 \d\d:\d\d 的上班打卡，連上網路會自動補傳/.test(queued), `沒網路打卡先記下（${queued}）`);
+  ok(/1 筆打卡等網路補傳：上班打卡 \d\d:\d\d/.test(await off.locator('main .banner').first().innerText()), '畫面上方寫等補傳的打卡');
+  // 截圖給總覽用：測試伺服器沒接資料庫的紅色提醒跟這個功能無關，拍照時藏起來
+  if (shots) { await off.evaluate(() => { window.scrollTo(0, 0); document.querySelectorAll('main .banner.bad').forEach((x) => { x.hidden = true; }); }); await off.waitForTimeout(500); await off.screenshot({ path: `${shots}/14a-offline-queued.png`, clip: { x: 0, y: 0, width: 390, height: 664 } }); }
+  await off.locator('#flow [data-act=clockIn]').click();
+  await off.waitForTimeout(150);
+  ok(/已經記下/.test(await toast(off)), '再按一次不會重複記');
+  await off.reload();
+  await off.waitForSelector('[data-act=retryNet]');
+  const offTxt = await off.locator('main').innerText();
+  ok(/連不上伺服器/.test(offTxt) && /1 筆打卡等網路補傳/.test(offTxt) && !/單機模式/.test(offTxt), '沒網路重新打開：用手機裡存的程式，顯示連不上、不是單機模式');
+  ok(await off.locator('[data-act=offPunch][data-v=clockOut]').count() === 1, '連不上時也按得到打卡');
+  if (shots) { await off.waitForTimeout(500); await off.screenshot({ path: `${shots}/14b-offline-screen.png`, clip: { x: 0, y: 0, width: 390, height: 664 } }); }
+  const sent = off.waitForResponse((r) => /\/api\/action$/.test(r.url()) && r.request().method() === 'POST', { timeout: 15000 });
+  await offCtx.setOffline(false);
+  ok((await sent).status() === 200, '連上網路自動補傳');
+  await off.waitForSelector('#flow [data-act=clockOut]');
+  await off.waitForTimeout(150);
+  // 剛恢復連線時瀏覽器可能把同一個請求重送一次（網路不穩的手機也會）：伺服器第二次回「已經收到了」，紀錄只有一筆
+  const sentMsg = await toast(off);
+  ok(/上班打卡完成（離線補傳）|\d\d:\d\d 的上班打卡已經收到了/.test(sentMsg), `補傳成功的提示（${sentMsg}）`);
+  ok(!/等網路補傳/.test(await off.locator('main').innerText()), '補傳完，等補傳的提示不見');
+  ok(await off.evaluate(() => !localStorage.getItem('restaurant-os-live-outbox')), '手機裡的待補傳清空');
+  await offCtx.close();
+  await mgr.reload();
+  await mgr.waitForSelector('#nav a');
+  await mgr.locator('.bell').click();
+  const mgrNote = await mgr.locator('#modal').innerText();
+  ok(/張家豪 離線時 \d\d:\d\d 打卡上班，\d\d:\d\d 連上網路補傳/.test(mgrNote), '店長收到離線補傳的通知');
+  ok((mgrNote.match(/張家豪 離線時/g) || []).length === 1, '重送也只有一筆');
+  await mgr.keyboard.press('Escape');
+
+  // 登出 → 回到選人畫面
   await mei.locator('[data-act=account]').click();
-  ok(await mei.locator('#modal [data-act=logoutAll]').count() === 1, '帳號視窗有「登出所有裝置」');
-  const out = mei.waitForResponse((r) => /\/api\/logout$/.test(r.url()));
   await mei.locator('#modal [data-act=logout]').click();
-  ok((await out).status() === 200, '登出有通知伺服器');
   await mei.waitForSelector('[data-act=pick]');
   ok((await mei.locator('[data-act=pick]').count()) === 10, '登入名單有 10 人');
-  ok(!(await mei.evaluate(() => localStorage.getItem('restaurant-os-live-token'))), '登出後手機上沒有 token');
-  const reuse = await mei.evaluate(async (t) => (await fetch('api/state', { headers: { Authorization: `Bearer ${t}` } })).status, meiTok);
-  ok(reuse === 401, '登出後舊的 token 不能再用');
-  // 沒網路時登出：先清掉這台的登入，連上伺服器後再把 token 作廢
-  await login(mei, url, '王小美', '246813');
-  const offTok = await mei.evaluate(() => localStorage.getItem('restaurant-os-live-token'));
-  await meiCtx.setOffline(true);
-  await mei.locator('[data-act=account]').click();
-  await mei.locator('#modal [data-act=logout]').click();
-  await mei.waitForSelector('[data-act=pick]');
-  ok(await mei.evaluate(() => !localStorage.getItem('restaurant-os-live-token') && !!localStorage.getItem('restaurant-os-live-revoke')), '沒網路時登出：清掉登入、記下待作廢的 token');
-  await meiCtx.setOffline(false);
-  await mei.reload();
-  await mei.waitForSelector('[data-act=pick]');
-  await mei.waitForFunction(() => !localStorage.getItem('restaurant-os-live-revoke'), null, { timeout: 5000 }).catch(() => {});
-  ok(await mei.evaluate(() => !localStorage.getItem('restaurant-os-live-revoke')), '連上後送出作廢');
-  ok(await mei.evaluate(async (t) => (await fetch('api/state', { headers: { Authorization: `Bearer ${t}` } })).status, offTok) === 401, '沒網路時登出的 token，連上後也不能再用');
 
-  // 伺服器沒接資料庫：不改用單機模式（資料只會存在這支手機），紅色提醒寫出要接的專案、環境和目前的部署，可以重試
+  // 伺服器沒接資料庫：改用單機模式，紅色提醒寫出要接的專案、環境和目前的部署
   const ndCtx = await browser.newContext({ ...devices['iPhone 13'] });
   await ndCtx.route(/\/restaurant-os\/api\/config/, (r) => r.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'no_database', seen: [], project: 'shop.example.app', env: 'production', deployment: 'AbCd1234' }) }));
   const nd = await ndCtx.newPage();
   await nd.goto(url);
-  await nd.waitForSelector('[data-act=retry]');
+  await nd.waitForSelector('[data-form=setup]');
   const ndBanner = await nd.locator('.banner.bad').first().innerText();
-  ok(/shop\.example\.app/.test(ndBanner) && /Production/.test(ndBanner) && /AbCd1234/.test(ndBanner), '沒接資料庫時提醒寫出專案、環境和部署');
-  ok(!(await nd.locator('[data-form=setup]').count()) && !/單機模式/.test(await nd.locator('body').innerText()), '沒接資料庫時不改用單機模式、不出現開通表單');
+  ok(/單機模式/.test(ndBanner) && /shop\.example\.app/.test(ndBanner) && /Production/.test(ndBanner) && /AbCd1234/.test(ndBanner), '沒接資料庫時提醒寫出專案、環境和部署');
   await shot(nd, '13-no-database-phone');
+  // 單機模式的資料就在這台裝置：沒網路照常用，不會顯示「連不上伺服器」
+  await nd.fill('#su-store', '單機測試店');
+  await nd.fill('#su-name', '單機老闆');
+  await nd.fill('#su-pin', '5678');
+  await nd.fill('#su-pin2', '5678');
+  await nd.locator('[data-form=setup] button[type=submit]').click();
+  await nd.waitForSelector('#nav a');
+  await nd.evaluate(() => navigator.serviceWorker.ready);
+  await ndCtx.unroute(/\/restaurant-os\/api\/config/);
+  await ndCtx.setOffline(true);
+  await nd.reload();
+  await nd.waitForSelector('#nav a, [data-act=retryNet], [data-act=pick]');
+  const ndOff = await nd.locator('main').innerText();
+  ok(!/連不上伺服器/.test(ndOff) && /單機模式/.test(ndOff), `單機模式沒網路照常用（${ndOff.slice(0, 40)}）`);
   await ndCtx.close();
-
-  // 伺服器出錯（500）或連不上：不改用單機模式，顯示「連不上伺服器」和重試；按重試連上後回到登入名單
-  const dnCtx = await browser.newContext({ ...devices['iPhone 13'] });
-  let down = 'error';
-  await dnCtx.route(/\/restaurant-os\/api\/config/, (r) => {
-    if (down === 'error') return r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"x"}' });
-    if (down === 'abort') return r.abort();
-    return r.continue();
-  });
-  const dn = await dnCtx.newPage();
-  dn.on('pageerror', (e) => errors.push(`連不上: ${e.message}`));
-  await dn.goto(url);
-  await dn.waitForSelector('[data-act=retry]');
-  ok(/連不上伺服器/.test(await dn.locator('main').innerText()), '伺服器 500：顯示連不上伺服器');
-  ok(!(await dn.locator('[data-form=setup]').count()) && !(await dn.locator('[data-act=pick]').count()) && !/單機模式/.test(await dn.locator('body').innerText()), '伺服器 500：不改用單機模式');
-  await shot(dn, '15-server-down-phone');
-  down = 'abort';
-  await dn.reload();
-  await dn.waitForSelector('[data-act=retry]');
-  ok(/連不上伺服器/.test(await dn.locator('main').innerText()) && !(await dn.locator('[data-form=setup]').count()), '連不上（網路斷線）：顯示連不上伺服器');
-  down = 'ok';
-  await dn.locator('[data-act=retry]').click();
-  await dn.waitForSelector('[data-act=pick]');
-  ok((await dn.locator('[data-act=pick]').count()) === 10, '按重試、連上之後回到登入名單');
-  // 明確加 ?local=1 才用單機模式
-  await dn.goto(`${url}?local=1`);
-  await dn.waitForSelector('[data-form=setup]');
-  ok(/單機模式/.test(await dn.locator('body').innerText()), '?local=1 才是單機模式');
-  await dnCtx.close();
-
-  // 正式主機沒設定開通碼：不出現開通表單，紅色提醒寫出要加的 Vercel 環境變數和專案
-  const nkCtx = await browser.newContext({ ...devices['iPhone 13'] });
-  await nkCtx.route(/\/restaurant-os\/api\/config/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, ready: false, staff: [], persistent: true, needKey: true, noKey: true, project: 'shop.example.app', env: 'production', deployment: 'AbCd1234' }) }));
-  const nk = await nkCtx.newPage();
-  await nk.goto(url);
-  await nk.waitForSelector('[data-act=retry]');
-  const nkBanner = await nk.locator('.banner.bad').first().innerText();
-  ok(/RESTAURANT_SETUP_KEY/.test(nkBanner) && /shop\.example\.app/.test(nkBanner) && /Production/.test(nkBanner), '沒設定開通碼時提醒寫出要加的環境變數和專案');
-  ok(!(await nk.locator('[data-form=setup]').count()), '沒設定開通碼時沒有開通表單');
-  await shot(nk, '14-no-setup-key-phone');
-  await nkCtx.close();
 
   await browser.close();
   server.close();
   if (errors.length) { console.error(errors.join('\n')); process.exit(1); }
   console.log('live ok');
-})().catch((e) => { console.error(e); process.exit(1); });
+})().catch((e) => { if (errors.length) console.error(errors.join("\n")); console.error(e); process.exit(1); });

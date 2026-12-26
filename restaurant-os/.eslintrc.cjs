@@ -6,7 +6,7 @@ module.exports = {
   globals: { OS: 'writable' },
   rules: {},
   overrides: [
-    { files: ['tests/**/*.cjs'], env: { node: true, browser: false } },
+    { files: ['tests/**/*.cjs', 'anim/**/*.cjs'], env: { node: true, browser: false } },
     // 伺服器的 API 測試（jest）是 Node 跑的 ES module
     { files: ['tests/**/*.test.js'], parserOptions: { sourceType: 'module' }, env: { node: true, jest: true, browser: false } },
   ],

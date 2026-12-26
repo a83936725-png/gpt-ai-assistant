@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#F5F2EB">
+<title>活動方案與價格</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='8' fill='%23B9533A'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500&family=Noto+Serif+TC:wght@500;600&display=swap">
+<link rel="stylesheet" href="../css/menu.css">
+<style>
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: #F5F2EB; color: #2B2926; font-family: "Noto Sans TC", "PingFang TC", "Hiragino Sans", "Microsoft JhengHei", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+main { max-width: 1040px; margin: 0 auto; padding: 40px 20px 64px; }
+.loading, .err-page { text-align: center; color: #857E74; padding: 80px 20px; }
+.err-page h1 { font: 600 20px/1.5 "Noto Serif TC", serif; color: #2B2926; margin: 0 0 8px; }
+@media (max-width: 560px) { main { padding: 28px 14px 48px; } }
+</style>
+</head>
+<body>
+<main id="box" class="mn-doc"><p class="loading">載入中…</p></main>
+<noscript><p class="err-page">這個頁面需要開啟 JavaScript。</p></noscript>
+<script src="../js/core.js"></script>
+<script src="../js/share.js"></script>
+<script>
+(async function menuPage() {
+  const box = document.getElementById('box');
+  try {
+    const r = await fetch('../api/menu', { cache: 'no-store' });
+    const x = r.ok ? await r.json() : null;
+    if (!x || !x.ok) throw new Error('down');
+    box.innerHTML = EOS.menuHtml(x, { ask: x.line ? (it) => EOS.menuAsk(x, it) : null });
+    document.title = `${x.title}${x.co ? `｜${x.co}` : ''}`;
+    if (location.hash.length > 1) { const el = document.getElementById(decodeURIComponent(location.hash.slice(1))); if (el) el.scrollIntoView(); }
+    // 「看作品集」：打開作品集頁（照片、愛心挑選、用 LINE 告訴我們）
+    EOS.menuFolioLinks(box, x, '../folio/').catch(() => {
+      box.querySelectorAll('.mn-works').forEach((el) => { el.hidden = true; });
+    });
+  } catch (e) {
+    box.innerHTML = '<div class="err-page"><h1>價目表暫時打不開</h1><p>請稍後再試，或直接跟我們聯絡。</p></div>';
+  }
+}());
+</script>
+</body>
+</html>

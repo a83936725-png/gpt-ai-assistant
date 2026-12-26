@@ -3,3 +3,6 @@ node_modules
 .env
 .env.*
 .claude/worktrees/
+
+# 上線時產生的公開檔案（scripts/vercel-static.js）
+/out-static

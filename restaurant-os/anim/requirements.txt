@@ -1,0 +1,1 @@
+manim>=0.18  # MIT 授權；另外需要 ffmpeg、pango（Linux：libpango1.0-dev）和 Noto Sans CJK TC 字型

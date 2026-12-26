@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>活動企劃公司｜營運總彙整</title>
+<meta name="description" content="活動企劃公司的完整規劃：定位、業務線、組織、外部資源庫、活動跟期、物資成本、員工權限、流程表與行事曆、財務、營運系統。">
+<style>
+:root{--cream:#F5F2EB;--paper:#FFFEFB;--coral:#B9533A;--teal:#2E4C6D;--teal-soft:#E7ECF1;--gold:#A57F2C;--gold-soft:#F4ECDA;--ink:#2B2926;--muted:#7A736A;--line:#E4DED2;--line2:#D3CBBC;--soft:#FAF7F1;--accent:#2E4C6D;--grey:#CFC7B8;--serif:"Noto Serif TC","Source Han Serif TC","Songti TC","Hiragino Mincho ProN","PMingLiU",serif}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:64px}
+body{margin:0;font-family:"Noto Sans TC","PingFang TC","Hiragino Sans","Microsoft JhengHei",sans-serif;background:var(--cream);color:var(--ink);line-height:1.8;font-size:16px;letter-spacing:.02em;-webkit-font-smoothing:antialiased}
+a{color:var(--teal);text-underline-offset:3px}
+:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.hero{padding:72px 24px 48px;border-bottom:1px solid var(--line2)}
+.hero .in{max-width:960px;margin:0 auto;display:grid;grid-template-columns:auto 1fr;column-gap:28px;align-items:start}
+.hero .seal{grid-row:span 4;width:64px;height:64px;border-radius:4px;background:var(--coral);color:#FFFDF8;display:grid;place-items:center;font:700 32px/1 var(--serif);margin-top:6px;box-shadow:inset 0 0 0 3px var(--coral),inset 0 0 0 4px rgba(255,255,255,.4)}
+.hero small{display:block;color:var(--muted);letter-spacing:.3em;font-size:12px}
+.hero h1{font:600 clamp(34px,6vw,52px)/1.3 var(--serif);margin:10px 0 14px;letter-spacing:.16em}
+.hero p{margin:0;font-size:clamp(15px,2.4vw,17px);color:#4A4640;max-width:640px;line-height:1.95}
+.btns{display:flex;flex-wrap:wrap;gap:10px;margin-top:26px}
+.btn{display:inline-flex;align-items:center;gap:6px;padding:10px 22px;border-radius:3px;text-decoration:none;background:var(--teal);color:#fff;letter-spacing:.1em;font-size:15px;border:1px solid var(--teal)}
+.btn:hover{background:#243D59}
+.btn.ghost{background:transparent;color:var(--ink);border-color:var(--line2)}
+.btn.ghost:hover{border-color:var(--ink)}
+.toc{position:sticky;top:0;z-index:10;background:rgba(245,242,235,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--line2)}
+.toc .in{max-width:1120px;margin:0 auto;display:flex;gap:2px;overflow-x:auto;padding:0 16px;scrollbar-width:none}
+.toc .in::-webkit-scrollbar{display:none}
+.toc a{flex:none;text-decoration:none;color:var(--muted);font-size:14px;padding:13px 12px 11px;border-bottom:2px solid transparent;letter-spacing:.08em}
+.toc a:hover{color:var(--ink)}
+.toc a.on{color:var(--ink);border-bottom-color:var(--teal);font-weight:600}
+main{max-width:960px;margin:0 auto;padding:12px 16px 40px}
+.sec{background:var(--paper);border:1px solid var(--line);border-radius:4px;padding:36px 40px;margin:24px 0}
+.sec h2{display:flex;align-items:baseline;gap:16px;font:600 26px/1.35 var(--serif);margin:0 0 12px;letter-spacing:.08em;padding-bottom:14px;border-bottom:1px solid var(--ink)}
+.sec h2 .no{flex:none;font:600 15px/1 var(--serif);color:var(--coral);letter-spacing:.1em}
+.sec h3{font:600 18px/1.5 var(--serif);margin:30px 0 8px;letter-spacing:.06em}
+.lead{font-size:16.5px;margin:12px 0 14px;line-height:1.95}
+.muted{color:var(--muted)}
+.small{font-size:13.5px}
+.tw{overflow-x:auto;margin:12px 0;border-top:1px solid var(--ink2,#4A4640)}
+table{border-collapse:collapse;width:100%;font-size:14.5px}
+th,td{padding:9px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-weight:500;white-space:nowrap;font-size:12.5px;color:var(--muted);letter-spacing:.12em;border-bottom:1px solid var(--line2)}
+td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+td.c,th.c{text-align:center;white-space:nowrap}
+td.nw{white-space:nowrap}
+td b{font-weight:600}
+tfoot td{font-weight:600;border-top:1px solid var(--ink);background:transparent}
+.chip{display:inline-block;padding:0 8px;border-radius:2px;font-size:12.5px;white-space:nowrap;line-height:21px;letter-spacing:.04em}
+.chip.e{background:var(--teal);color:#fff}
+.chip.v{border:1px solid #D9C79E;color:#7D5F1E;background:#FBF6EA}
+.chip.x{color:#B2AA9C}
+.chip.req{border:1px solid #E2BFB4;color:#9E4330}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin:20px 0 8px;border-top:1px solid var(--ink);border-bottom:1px solid var(--line2)}
+.kpis{overflow:hidden}
+.kpi{padding:14px 18px;box-shadow:-1px 0 var(--line),0 -1px var(--line)}
+.kpi b{display:block;font:600 24px/1.4 var(--serif);color:var(--ink)}
+.kpi span{font-size:13px;color:var(--muted);letter-spacing:.06em}
+.note{background:var(--soft);border:1px solid var(--line);border-left:3px solid var(--gold);border-radius:2px;padding:12px 18px;font-size:14.5px;margin:16px 0}
+.chart{border-top:1px solid var(--line2);padding:20px 0 8px;margin:20px 0}
+.chart h4{font:600 17px/1.5 var(--serif);margin:0;letter-spacing:.04em}
+.chart .sub{color:var(--muted);font-size:13px;margin:4px 0 14px}
+.crow{display:grid;grid-template-columns:var(--lw,170px) minmax(0,1fr) var(--vw,150px);align-items:center;column-gap:12px;min-height:32px;font-size:14px}
+.crow .lab{line-height:1.4}
+.crow .val{font-size:13px;font-variant-numeric:tabular-nums;color:var(--muted);line-height:1.4}
+.crow .val b{color:var(--ink)}
+.crow.hot .lab{font-weight:600}
+.track{position:relative;height:32px}
+.track .g{position:absolute;top:0;bottom:0;width:1px;background:#EEE9DF}
+.track .base{position:absolute;top:0;bottom:0;left:0;width:1px;background:#A9A194}
+.bar{position:absolute;top:9px;height:14px;border-radius:0 2px 2px 0;background:var(--grey)}
+.bar.hot{background:var(--accent)}
+.span{position:absolute;top:10px;height:12px;border-radius:6px;background:#F1EDE5;border:1px solid #A9A194}
+.seg{position:absolute;top:15px;height:2px;border-radius:1px;background:var(--grey)}
+.seg.hot{background:var(--accent)}
+.dot{position:absolute;top:10px;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:var(--grey);border:2px solid var(--paper)}
+.dot.hot{background:var(--accent)}
+.dia{position:absolute;top:10px;width:11px;height:11px;margin-left:-5.5px;transform:rotate(45deg);background:var(--coral)}
+.mark{position:absolute;top:-1px;bottom:-1px;border-left:1.5px dashed var(--coral)}
+.axis{min-height:24px}
+.axis .tk{position:absolute;top:2px;transform:translateX(-50%);font-size:11.5px;color:var(--muted);white-space:nowrap}
+.axis .tk.on{color:var(--coral);font-weight:600}
+details.data{margin-top:8px}
+details.data summary{cursor:pointer;color:var(--teal);font-size:13.5px}
+.list{margin:8px 0;padding-left:22px}
+.list li{margin:4px 0}
+.todo{list-style:none;padding:0;margin:10px 0}
+.todo li{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line)}
+.todo li:last-child{border-bottom:0}
+.todo input{width:18px;height:18px;margin-top:4px;accent-color:var(--teal);flex:none}
+.todo li.done span{color:#A9A194;text-decoration:line-through}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:0;margin-top:14px;border-top:1px solid var(--line);border-left:1px solid var(--line)}
+a.card{display:flex;gap:16px;align-items:center;border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:18px;text-decoration:none;color:inherit}
+a.card:hover{background:var(--soft)}
+a.card .ico{flex:none;width:40px;height:40px;border-radius:3px;display:grid;place-items:center;font:700 20px/1 var(--serif);color:#FFFDF8}
+a.card b{display:block;font:600 16px/1.5 var(--serif);letter-spacing:.06em}
+a.card span{font-size:13px;color:var(--muted);line-height:1.6;display:block}
+code{background:var(--soft);border:1px solid var(--line);border-radius:2px;padding:0 5px;font-size:13.5px}
+.calc{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px 18px;margin:12px 0 4px}
+.calc label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted);letter-spacing:.04em}
+.calc label span{color:var(--ink);font-size:14.5px}
+.calc input{width:96px;font:inherit;font-size:16px;padding:6px 8px;border:1px solid var(--line2);border-radius:2px;background:#FFFEFB;color:var(--ink);text-align:right;font-variant-numeric:tabular-nums}
+.calc input:focus{outline:2px solid var(--teal);outline-offset:1px}
+.calc-h{font:600 16px/1.5 var(--serif);margin:26px 0 0;letter-spacing:.04em}
+@media (max-width:560px){.calc{grid-template-columns:repeat(2,minmax(0,1fr))}.calc input{width:76px}}
+.formula{text-align:center;font:600 17px/1.6 var(--serif);border-top:1px solid var(--ink);border-bottom:1px solid var(--ink);padding:16px;margin:16px 0;letter-spacing:.06em}
+@media (max-width:560px){.formula{font-size:15px;letter-spacing:.02em;padding:14px 6px}}
+.dbt{border-top:1px solid var(--line2);padding:14px 0 6px}
+.dbt summary{cursor:pointer;display:grid;grid-template-columns:150px 1fr auto;gap:12px;align-items:baseline;list-style:none}
+.dbt summary::-webkit-details-marker{display:none}
+.dbt summary code{border:0;background:none;padding:0;font-size:13px;color:var(--muted)}
+.dbt summary b{font:600 16px/1.5 var(--serif);letter-spacing:.04em}
+.dbt summary span{grid-column:2/-1;font-size:13.5px;color:var(--muted);line-height:1.6}
+.dbt summary i{font-style:normal;font-size:12px;color:var(--muted);white-space:nowrap}
+.dbt[open] summary i::after{content:"　收合"}
+.dbt:not([open]) summary i::after{content:"　展開"}
+.dbt .tw{margin:10px 0 6px}
+.flag{display:inline-block;font-size:11px;border:1px solid;border-radius:2px;padding:0 5px;margin-left:6px;line-height:17px;vertical-align:1px}
+.flag.m{color:#7D5F1E;border-color:#D9C79E}
+.flag.p{color:#9E4330;border-color:#E2BFB4}
+.rel{color:var(--teal);font-size:12.5px}
+.dbt-v{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:22px;margin:14px 0 6px;align-items:start}
+.dbt-v .dg-shot{max-height:250px;object-fit:cover;object-position:top left}
+.dbt-v figure{margin:0}
+.dbt-v figcaption{font-size:12px;color:var(--muted);margin-top:6px;line-height:1.6}
+.dbt-i{margin:0;display:grid;grid-template-columns:84px minmax(0,1fr);gap:8px 12px;font-size:13.5px;align-items:start}
+.dbt-i dt{color:var(--muted);font-size:12.5px;padding-top:2px;letter-spacing:.04em}
+.dbt-i dd{margin:0}
+.dbt h4{font:600 14px/1.5 var(--serif);margin:16px 0 4px;letter-spacing:.06em}
+.dbt-s table{font-size:12.5px}
+.dbt-s td{white-space:nowrap;max-width:220px;overflow:hidden;text-overflow:ellipsis}
+.dbt-s th{font-size:11.5px}
+.dbt-s td.pv{color:#B2AA9C}
+footer{text-align:center;font-size:13px;color:var(--muted);padding:10px 18px 40px;letter-spacing:.06em}
+@media (max-width:640px){
+  .hero{padding:44px 18px 32px}
+  .hero .in{grid-template-columns:1fr}
+  .hero .seal{grid-row:auto;width:48px;height:48px;font-size:24px;margin:0 0 18px}
+  .sec{padding:24px 18px;margin:14px 0}
+  .sec h2{font-size:21px;gap:12px}
+  .lead{font-size:15.5px}
+  .crow{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"lab val" "trk trk";column-gap:10px;font-size:14px;padding-top:6px}
+  .crow .lab{grid-area:lab}
+  .crow .val{grid-area:val;text-align:right;font-size:12.5px}
+  .crow .lab br,.crow .val br{display:none}
+  .crow .lab .small,.crow .val .pay{margin-left:6px}
+  .crow .track{grid-area:trk;height:26px}
+  .crow.axis{padding-top:0}
+  .crow.axis .track{height:20px}
+  .bar{top:6px}.span{top:7px}.seg{top:12px}.dot,.dia{top:7px}
+  .axis .tk{font-size:11px}
+  table{font-size:13.5px}
+  th,td{padding:8px 9px}
+  .dbt summary{grid-template-columns:1fr auto}
+  .dbt summary code{grid-column:1/-1;order:-1}
+  .dbt summary span{grid-column:1/-1}
+  .dbt-v{grid-template-columns:1fr;gap:14px}
+  .dbt-i{grid-template-columns:72px minmax(0,1fr)}
+}
+@media (min-width:641px){ td > b:first-child{white-space:nowrap} }
+@media print{
+  .toc,.btns,details.data{display:none}
+  body{background:#fff}
+  .sec{border:0;padding:0;break-inside:auto}
+  .chart,.tw,tr{break-inside:avoid}
+}
+</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@500;600&display=swap">
+</head>
+<body>
+<header class="hero"><div class="in">
+  <div class="seal" aria-hidden="true">企</div>
+  <small>活動企劃公司 · 2026 年 12 月彙整</small>
+  <h1>營運總彙整</h1>
+  <p>活動企劃 × 場地經營 × 資源整合 × 活動執行。從定位、團隊、外部資源庫、跟期、物資成本、權限到財務，一頁看完整個公司怎麼運作。</p>
+  <div class="btns"><a class="btn" href="../">打開營運系統 →</a><a class="btn ghost" href="#database">資料庫結構</a><a class="btn ghost" href="#guides">圖文版（可分享）</a></div>
+</div></header>
+
+<nav class="toc" aria-label="目錄"><div class="in">
+  <a href="#overview">一頁看懂</a><a href="#flow">流程架構</a><a href="#position">定位與業務</a><a href="#now">現況與決策</a><a href="#team">組織團隊</a><a href="#vendors">外部資源庫</a><a href="#phases">活動跟期</a><a href="#supplies">物資與成本</a><a href="#staff">員工與權限</a><a href="#rundown">流程表與行事曆</a><a href="#finance">財務</a><a href="#system">營運系統</a><a href="#screens">操作畫面</a><a href="#database">資料庫結構</a><a href="#todo">下一步</a><a href="#guides">圖文版</a>
+</div></nav>
+
+<noscript><p style="text-align:center;padding:20px">這個頁面需要開啟 JavaScript 才能顯示完整內容。</p></noscript>
+
+<main>
+<section class="sec" id="overview">
+  <h2><span class="no">01</span>一頁看懂</h2>
+  <p class="lead">公司從抓周空間轉型為活動企劃公司，採「3 人核心團隊＋外部合作廠商」的輕資產模式。每月固定成本 <b id="ovFixed"></b> 元，只做抓周約要 <b id="ovBeZz"></b> 場才打平，只做企業活動約 <b id="ovBeBiz"></b> 場。</p>
+  <div class="kpis" id="ovKpis"></div>
+  <p class="muted small">文中金額都是初期編列預算用的估算區間，不是正式報價；實際以廠商報價與自家帳目為準。</p>
+</section>
+
+<section class="sec" id="flow">
+  <h2><span class="no">02</span>營運流程架構</h2>
+  <p class="lead">一場活動從客戶詢問到結案月報，走 8 個階段：每個階段有人負責、在系統的某一頁填資料、寫進某幾張資料表，錢在三個節點進來。下面四張圖從不同角度看同一件事。</p>
+  <h3>營運流程圖</h3>
+  <p class="muted small">客戶確認報價才簽約；籌備期四件事同時進行，再一起定案。紅色「收」是收款節點。</p>
+  <div id="flowChart"></div>
+  <h3>每個階段誰做什麼</h3>
+  <p class="muted small">客戶在做什麼、我們誰負責、在系統哪一頁、寫進哪張資料表、收多少錢。點截圖可以放大，點表名跳到那張表的說明。</p>
+  <div id="flowLanes"></div>
+  <h3>系統架構</h3>
+  <p class="muted small">同事用手機或電腦打開網站，伺服器先確認是誰、能看什麼，再讀寫資料庫。還沒接資料庫時是單機模式，之後可以一鍵搬進資料庫。</p>
+  <div id="flowArch"></div>
+  <h3>一場活動的錢怎麼算</h3>
+  <p class="muted small" id="flowMoneyNote"></p>
+  <div id="flowMoney"></div>
+</section>
+
+<section class="sec" id="position">
+  <h2><span class="no">03</span>公司定位與業務線</h2>
+  <p class="lead">已有實體空間和抓周客源，不必從零開始：原本的空間同時是活動基地、樣品間、客戶入口和營收來源。接到活動再從外部資源庫調配廠商與人力，不先養大量員工。</p>
+  <div id="posRoles"></div>
+  <div id="posLines"></div>
+</section>
+
+<section class="sec" id="now">
+  <h2><span class="no">04</span>現況與經營決策</h2>
+  <p class="lead">2026 年 12 月 17 日討論後定案：先搭配自己的場地，專心做抓周和性別派對，最多再加生日派對。主持、攝影找外部合作；細碎的溝通統籌先由負責人跑順，再交給熟悉的夥伴，負責人的時間留給談案和定方案。</p>
+  <h3>先做哪些活動</h3>
+  <div id="nowFocus"></div>
+  <div class="note">性別派對的客人，下一場通常就是抓周。新增活動時一起建好客戶資料，之後就能再聯繫。</div>
+  <h3>現在怎麼營運</h3>
+  <div id="nowOps"></div>
+  <h3>服務怎麼設計</h3>
+  <ul class="list">
+    <li><b>快速發包：</b>要有一條馬上能發包的管道，客人給一張參考圖，後面全部搞定。</li>
+    <li><b>攝影做成加購：</b>攝影師好找但費用較高，讓客人自己選要不要。</li>
+    <li><b>賺整合服務的錢：</b>主持、攝影、佈置由合作夥伴做，我們賺整合的差價。毛利比較高，投入的時間也比較多。</li>
+    <li><b>分工：</b>前期負責人自己跑順，之後交給熟悉的夥伴專做溝通統籌；現場人力補 PT，把夥伴騰出來。</li>
+    <li><b>給客人的方案說明：</b>付訂金後才給（很多詢問只是打聽價格），讓客人清楚方案包含什麼、活動前的流程，比較安心。</li>
+    <li><b>市場行情：</b>Threads 上看到的抓周全包方案 16,000 元，含物資、場地、攝影師、抓周主持人，只有固定選項。</li>
+  </ul>
+  <h3>照片與肖像權</h3>
+  <ul class="list">
+    <li>攝影師先把照片交給店家，店家再交給客人；店家可以先挑照片做宣傳。</li>
+    <li>沒簽肖像權同意的照片不能公開使用；客人想拍但不簽，照片只交給客人。</li>
+    <li>親友不用一個一個確認：挑關鍵畫面，親友盡量不要拍得太清楚，主要放媽媽和小孩。</li>
+    <li>系統：每場活動記下客人同意到哪裡；照片牆、給客人的方案頁只放可以公開的照片。</li>
+  </ul>
+  <h3>庫存盤點</h3>
+  <ul class="list">
+    <li>文書工作是門市最大的卡關：店裡隨時有客人，表單太多同仁會受不了。</li>
+    <li>盤點排在比較閒的時段，由固定的人做；頻率（每月、每週或活動前）還沒定。</li>
+    <li>好處是不會在活動前一兩天才發現東西不夠。</li>
+    <li>系統：「快速盤點」一張表填完一次更新；進貨拍收據，品項、數量、單價自動填好再核對。</li>
+  </ul>
+  <h3>對系統的需求</h3>
+  <div id="nowAsks"></div>
+</section>
+
+<section class="sec" id="team">
+  <h2><span class="no">05</span>組織與團隊</h2>
+  <p class="lead">六個職能部門不等於六組人：初期只聘 2 位正職，加上老闆共 3 人，其餘依活動規模外包或調配。訂單穩定前不先拉高人事成本。</p>
+  <div id="teamDept"></div>
+  <div id="teamThree"></div>
+  <div id="teamSalary"></div>
+</section>
+
+<section class="sec" id="vendors">
+  <h2><span class="no">06</span>外部資源庫</h2>
+  <p class="lead">資源庫分 12 類、目標 <b id="vdTarget"></b> 家（組），每個重要類別至少 2 家可互相替代。先補齊抓周最常用的主持、攝影、佈置、餐飲，再慢慢擴充。</p>
+  <div id="vdCats"></div>
+  <h3>每一家廠商要記錄的 14 個欄位</h3>
+  <div id="vdFields"></div>
+  <div class="note">對外售價減合作價格就是毛利。例：攝影對外 6,000 元、合作價 4,000 元，毛利 2,000 元（33%）。</div>
+  <h3>建立資源庫的順序</h3>
+  <ol class="list">
+    <li><b>列名單：</b>每類先找 3–5 家，記下聯絡方式與服務區域。</li>
+    <li><b>詢價比價：</b>拿到合作價格、作品集、付款與取消條款。</li>
+    <li><b>小場試合作：</b>先從抓周、生日等小活動開始。</li>
+    <li><b>結案評分：</b>每場結束打 1–5 分，累計合作次數。</li>
+    <li><b>每季更新：</b>淘汰評分低的，補上備援廠商。</li>
+  </ol>
+  <h3>外包費用參考（單次預估）</h3>
+  <div id="vdPrice"></div>
+  <h3>誰來統籌：自己、員工，還是請主持人當總窗口</h3>
+  <p>目前不請總統籌：場地和餐點是自己的，佈置有合作窗口，缺的是主持和攝影，先請合作主持人協助這兩項。之後要把活動做到更完整（氣球、攝影、各種細節都有人盯），才需要決定細碎的統籌由誰做。</p>
+  <div id="vdCoord"></div>
+  <p class="muted small">業界做法：和這位主持人配合的一間場地只出場地，外燴、佈置、攝影都交給主持人統籌。場地向客人收一個總價，主持人每場另收 2,000 元統籌費。</p>
+  <h4 class="calc-h">加做統籌，至少要多收多少</h4>
+  <div class="formula">至少多收 ＝ 統籌成本 ÷（1 − 毛利率）</div>
+  <div class="calc" id="coordCalc">
+    <label>每場統籌要花<span><input type="number" id="cH" value="2" min="0" step="0.5" inputmode="decimal"> 小時</span></label>
+    <label>員工每小時成本<span><input type="number" id="cW" value="200" min="0" step="10" inputmode="numeric"> 元</span></label>
+    <label>負責人每小時的價值<span><input type="number" id="cO" value="600" min="0" step="50" inputmode="numeric"> 元</span></label>
+    <label>想留的毛利率<span><input type="number" id="cM" value="30" min="0" max="90" step="5" inputmode="numeric"> %</span></label>
+  </div>
+  <div id="coordOut"></div>
+  <p class="muted small">預設值：每場溝通約 1～2 小時（取 2 小時）；員工以月薪 35,000 元 ÷ 176 小時 ≈ 200 元；負責人的時間價值請自己估。負責人自己做還有算不進來的成本：時間被綁住，沒辦法談新案子。</p>
+</section>
+
+<section class="sec" id="phases">
+  <h2><span class="no">07</span>活動企劃跟期</h2>
+  <p class="lead">每一場活動從詢問到結案走 <b id="phCount"></b> 個階段、<b id="phTasks"></b> 件工作，D 是活動日。大型活動從 D-60 開始；抓周、生日派對等小型活動從 D-30 開始，系統會按比例壓縮期限。</p>
+  <div id="phChart"></div>
+  <div id="phTable"></div>
+  <div class="note">每一場都不能省的四份紀錄：物資清單、流程表、佈置照片、結案成本結算。少了任何一份，月底就算不出這個月賺多少。</div>
+</section>
+
+<section class="sec" id="supplies">
+  <h2><span class="no">08</span>物資與成本控制</h2>
+  <p class="lead">系統內建 <b id="spCount"></b> 項物資，每一項記單價、庫存和安全量。活動出貨時自動扣消耗品，並把當時單價鎖進這場活動，之後物資漲價也不會改到舊帳。</p>
+  <ul class="list">
+    <li><b>消耗品</b>（原子筆、氣球、紙杯）用多少算多少錢，算進這場活動的成本。</li>
+    <li><b>重複使用品</b>（抓周道具組、麥克風、拱門架）只記用了哪些，不算進單場成本。</li>
+    <li>庫存低於安全量會出現在總覽的補貨清單；系統也會算出未來 30 天活動需要的數量。</li>
+  </ul>
+  <div id="spTable"></div>
+  <p class="muted small" id="spExample"></p>
+  <h3>7 個活動範本</h3>
+  <p>開新活動時一鍵帶入物資、流程表、人力與報價。成本含外包廠商、臨時人力和消耗品，不含正職薪資（已算在每月固定成本）。</p>
+  <div id="tplTable"></div>
+</section>
+
+<section class="sec" id="staff">
+  <h2><span class="no">09</span>員工資料與權限</h2>
+  <p class="lead">每位員工要填 <b id="stCount"></b> 個欄位，其中 <b id="stReq"></b> 個列入完成度。系統分 7 種角色，各模組可設「可改／可看／看不到」，另有「看金額」「看個資」兩個開關；限制由伺服器把關，不只是畫面藏起來。</p>
+  <h3>基本資料（同事之間看得到，排班和聯絡用）</h3>
+  <div id="stBase"></div>
+  <h3>個資與薪資（只有本人、負責人、行政會計看得到）</h3>
+  <div id="stPriv"></div>
+  <h3>預設權限表</h3>
+  <p class="muted small">負責人可在系統「權限」頁調整。<span class="chip e">可改</span> 可新增、修改　<span class="chip v">可看</span> 只能看　<span class="chip x">—</span> 看不到</p>
+  <div id="stPerms"></div>
+  <h3>固定規則</h3>
+  <ul class="list">
+    <li>每個人都能看、能改自己的資料，但不能改自己的角色、職稱、部門。</li>
+    <li>看不到金額的人存檔時，報價成本原封不動保留，不會被洗掉。</li>
+    <li>看不到金額的人不能刪除有金額的資料（活動、廠商、物資、範本、進貨）。</li>
+    <li>負責人永遠有全部權限，也只有負責人能改權限表、動負責人的帳號。</li>
+    <li>離職同事改成停用，原本的登入立即失效，資料保留。</li>
+  </ul>
+</section>
+
+<section class="sec" id="rundown">
+  <h2><span class="no">10</span>流程表與行事曆</h2>
+  <p class="lead">流程表在「確認定案」階段（D-14～D-7）定稿，活動前一天發給主持、攝影、接待與執行人員。系統裡每一場活動有自己的流程表，可列印成工作單。</p>
+  <h3>抓周派對當天流程表範例</h3>
+  <div id="rdTable"></div>
+  <h3>行事曆</h3>
+  <p>三種東西放在同一個月曆，可各自開關：</p>
+  <ul class="list">
+    <li><b>活動：</b>每一場活動依日期、時間、地點排上去，點進去就是活動頁。</li>
+    <li><b>行程：</b><span id="rdKinds"></span>，可填地點、參加的同事和相關活動。</li>
+    <li><b>跟期工作：</b>跟期工作依期限出現在當天，總覽另列出 7 天內要做的事，可直接打勾。</li>
+  </ul>
+  <p class="muted small">看得到行事曆的人都看得到活動排程；行程只有「行事曆可改」的角色（負責人、企劃 PM、業務）能新增與修改。</p>
+</section>
+
+<section class="sec" id="finance">
+  <h2><span class="no">11</span>財務</h2>
+  <p class="lead">開辦一次性花 <b id="fnOnce"></b> 元，之後每月固定成本 <b id="fnFixed"></b> 元（不含老闆薪資）。前提是已有場地、基本裝潢及抓周設備；若已有公司，先評估增加營業項目。</p>
+  <div id="fnOnceChart"></div>
+  <p class="muted small">政府規費不高：名稱預查 300 元，資本額 400 萬元以內的公司設立登記費 1,000 元，其餘主要是會計師及代辦費用。</p>
+  <div id="fnFixedChart"></div>
+  <h3>損益兩平：一個月要辦幾場</h3>
+  <div class="formula">每月需要場數 ＝ 每月固定成本 ÷ 每場平均毛利</div>
+  <div id="fnBe"></div>
+  <p>抓周是穩定的基本盤，但要靠場數；企業活動毛利高，少幾場就能補上缺口。系統月報會用每場實際成本算出這個月的毛利、扣掉固定成本後的淨利，以及還差幾場打平。</p>
+  <h3>第一年三個階段</h3>
+  <div id="fnStages"></div>
+</section>
+
+<section class="sec" id="system">
+  <h2><span class="no">12</span>營運系統</h2>
+  <p class="lead">系統已上線：<a href="../">打開營運系統</a>。手機、電腦都能用，可「加到主畫面」當 App。</p>
+  <div class="note" id="sysStatus">正在確認系統是否已接上資料庫…</div>
+  <div id="sysPages"></div>
+  <h3>接上資料庫，變成全公司共用</h3>
+  <ol class="list">
+    <li>Vercel 的 gpt-ai-assistant 專案（網址 ikigai-tw.vercel.app 就是這個專案）→ Storage → 連接 Upstash Redis，環境要勾選 <b>Production</b>。</li>
+    <li>Settings → Environment Variables 新增 <code>EVENT_SETUP_KEY</code>（只有你知道的開通碼）；照片要放 Vercel Blob 再加 <code>BLOB_READ_WRITE_TOKEN</code>。</li>
+    <li>Deployments → 最上面標 <b>Production</b>、<b>Current</b> 的那一筆 → ⋯ → Redeploy，等到 Ready。標 Preview 的那種重新部署不會換掉正式網站。</li>
+    <li>打開系統，輸入開通碼、公司名稱、你的名字和 4–8 位數 PIN。可先載入示範資料試用，之後在設定一鍵清除。</li>
+    <li>在員工資料新增同事、設 PIN；同事用名字＋PIN 登入。</li>
+  </ol>
+  <p class="muted small">沒設開通碼的話，接上資料庫後第一個打開系統的人就會成為負責人。</p>
+</section>
+
+<section class="sec" id="screens">
+  <h2><span class="no">13</span>系統操作畫面</h2>
+  <p class="lead">照一場活動的順序，系統每一頁長這樣（示範資料）。點圖片可以放大；圖下面的標籤是這一頁會寫進的資料表。</p>
+  <div id="scrGallery"></div>
+</section>
+
+<section class="sec" id="database">
+  <h2><span class="no">14</span>資料庫結構</h2>
+  <p class="lead">系統裡的資料可以攤成 <b id="dbCount"></b> 張表、共 <b id="dbCols"></b> 個欄位。每一列都有編號，表和表之間用編號串起來（例如「活動」的客戶編號指向「客戶」），之後要搬進任何資料庫、Google 試算表、Airtable 或 Notion 都能直接匯入。</p>
+  <div class="note">在系統的「設定 → 資料匯出」按「下載全部資料表（ZIP）」，會拿到這 <span id="dbCount2"></span> 張表的 CSV 檔，加上一份欄位說明。匯出只含你看得到的部分：看不到金額的人，不會拿到金額表與金額欄位。</div>
+  <div class="kpis" id="dbKpis"></div>
+  <h3>資料表關係圖</h3>
+  <p class="muted small">箭頭從「記著編號的表」指向「被記的那張表」。點任一張表，跳到它在系統裡的畫面、上下游和範例資料。</p>
+  <div id="dbEr"></div>
+  <h3>主檔與明細怎麼串</h3>
+  <p class="muted small">左邊是主檔，右邊是記著它編號的表。刪改主檔前先看這張，就知道會牽動哪些資料。</p>
+  <div id="dbRel"></div>
+  <h3>每一張表的欄位</h3>
+  <p class="muted small">點表名展開：每張表都有系統畫面、哪個階段會寫、上下游、三筆示範資料和全部欄位。<span class="flag m">金額</span> 要有「看金額」權限　<span class="flag p">個資</span> 要有「看個資」權限　<span class="rel">→</span> 指向另一張表的編號</p>
+  <div id="dbTables"></div>
+</section>
+
+<section class="sec" id="todo">
+  <h2><span class="no">15</span>下一步待辦</h2>
+  <p class="lead">最先做的是接上資料庫，其他事情才能全公司一起記在系統裡。勾選會記在這台裝置上。</p>
+  <ul class="todo" id="todoList"></ul>
+</section>
+
+<section class="sec" id="guides">
+  <h2><span class="no">16</span>圖文版</h2>
+  <p class="lead">五張長圖文，每張寬 1080px，手機打開可以直接截圖或長按存圖分享。</p>
+  <div class="cards">
+    <a class="card" href="resources.html"><div class="ico" style="background:var(--teal)">外</div><div><b>外部資源庫</b><span>12 類合作資源、目標數量、廠商資料卡欄位、備援原則、外包費用</span></div></a>
+    <a class="card" href="timeline.html"><div class="ico" style="background:#9E4330">跟</div><div><b>活動企劃跟期</b><span>8 個階段、每一步要填的資料、收款節點、當天流程表</span></div></a>
+    <a class="card" href="team.html"><div class="ico" style="background:var(--teal)">團</div><div><b>團隊、部門與權限</b><span>六大部門、核心團隊薪資、初期分工、權限表、員工資料</span></div></a>
+    <a class="card" href="flow.html"><div class="ico" style="background:var(--gold)">流</div><div><b>營運流程與系統架構</b><span>流程圖、每個階段誰做什麼、系統畫面、架構圖、資料表關係圖、金流</span></div></a>
+    <a class="card" href="blueprint.html"><div class="ico" style="background:#2B2926">總</div><div><b>公司建置總彙整</b><span>定位、四大業務、開辦費、固定成本、損益兩平、成長路線</span></div></a>
+  </div>
+</section>
+</main>
+<footer>金額皆為估算區間、非正式報價 · 物資、範本、跟期與權限直接讀取營運系統的設定 · <a href="../">回到營運系統</a></footer>
+
+<script src="../js/core.js"></script>
+<script src="../js/seed.js"></script>
+<script src="../js/tables.js"></script>
+<script src="../js/diagrams.js"></script>
+<script>
+(function () {
+  const E = window.EOS;
+  if (!E || !E.seedSupplies) return;
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const nt = (v) => Number(v).toLocaleString('en-US');
+  const put = (id, html) => { const el = $(id); if (el) el.innerHTML = html; };
+  // 表格：head = 欄名，rows = 每列（已處理好的 HTML），cls = 每欄的 class（n 靠右數字、c 置中）
+  const table = (head, rows, cls = [], foot) => `<div class="tw"><table><thead><tr>${head.map((h, i) => `<th class="${cls[i] || ''}">${h}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c, i) => `<td class="${cls[i] || ''}">${c}</td>`).join('')}</tr>`).join('')}</tbody>${foot ? `<tfoot><tr>${foot.map((c, i) => `<td class="${cls[i] || ''}">${c}</td>`).join('')}</tr></tfoot>` : ''}</table></div>`;
+
+  /* ---------- 營運規劃（不在系統裡的部分） ---------- */
+  const ROLES_SPACE = [['活動基地', '辦小型活動、備料、放道具'], ['展示場地', '佈置好的實景就是樣品間，客人來看就懂'], ['客戶入口', '抓周客人是第一批客戶，再延伸到生日、家庭、企業活動'], ['營收來源', '場地出租、課程、異業合作']];
+  const LINES = [
+    ['親子家庭', '抓周、收涎、性別揭曉、生日派對、親子聚會、家庭紀念日、兒童課程', ['tpl-zz', 'tpl-zz-plus', 'tpl-bday']],
+    ['企業商業', '品牌發表、開幕、VIP 活動、企業家庭日、員工團建、尾牙春酒、記者會', ['tpl-family-day', 'tpl-launch']],
+    ['私人客製', '求婚、訂婚、婚禮派對、周年紀念、驚喜派對、私人晚宴、主題聚會', ['tpl-propose']],
+    ['場地及異業合作', '場地出租、攝影棚、講座、手作課、品牌快閃、產品體驗、親子品牌合作', ['tpl-rent']],
+  ];
+  const DEPT = [['業務開發部', '客戶開發、需求訪談、報價成交', '老闆兼任'], ['活動企劃部', '創意提案、預算、流程、時程', '企劃 PM 1 人'], ['執行營運部', '場地管理、廠商協調、活動場控', '執行場控 1 人'], ['品牌行銷部', 'IG、Threads、短影音、廣告、LINE', '兼任或外包'], ['設計製作部', '主視覺、背板、氣球、道具', '外包'], ['行政管理部', '合約、收款、記帳、採購', '兼任或外包']];
+  const THREE = [['老闆（營運負責人）', '業務開發、報價成交、品牌方向與社群把關、收款記帳（或外包）、看月報定價格'], ['企劃 PM（正職）', '需求訪談、企劃提案、預算與報價明細、流程表、跟期進度、對接設計與行銷外包'], ['執行場控（正職）', '場地管理與佈置、廠商協調、物資庫存、活動當天場控、撤場清點、拍佈置照']];
+  const SALARY = [
+    { role: '活動企劃／PM', low: 38000, high: 45000, need: '必須' }, { role: '活動執行／場地管理', low: 33000, high: 38000, need: '必須' },
+    { role: '業務開發', low: 35000, high: 45000, need: '第二階段，另加獎金' }, { role: '平面設計師', low: 33000, high: 45000, need: '可外包' },
+    { role: '社群行銷', low: 32000, high: 40000, need: '可外包' }, { role: '行政會計', low: 32000, high: 36000, need: '可外包' },
+  ];
+  const VENDOR_FIELDS = [['基本聯絡', '名稱、類別、聯絡人、電話／LINE、服務區域'], ['價格', '合作價格（成本）、對外售價'], ['合作條件', '付款方式、取消條款'], ['品質紀錄', '作品集連結、評分 1–5、合作次數、備註'], ['風險控管', '備援廠商']];
+  const ONCE = [
+    { item: '活動道具及設備補充', low: 30000, high: 80000 }, { item: '音響、麥克風、燈光', low: 20000, high: 60000 }, { item: '收納及場地優化', low: 20000, high: 60000 },
+    { item: '官方網站及預約系統', low: 15000, high: 50000 }, { item: '初期行銷宣傳', low: 20000, high: 50000 }, { item: '品牌定位及 LOGO 設計', low: 10000, high: 30000 },
+    { item: '品牌形象攝影', low: 10000, high: 25000 }, { item: '公司設立或登記調整', low: 8000, high: 20000 }, { item: '保險初期預算', low: 5000, high: 20000 }, { item: '合約及行政文件', low: 5000, high: 15000 },
+  ];
+  const BE = [['只做抓周', 8000], ['只做企業活動', 30000]];
+  const STAGES = [['第 1–3 個月', '穩住本業', '抓周＋親子派對做穩；建外部資源庫（每類至少 2 家）；整理方案與報價；每一場都用系統記物資與成本'], ['第 4–6 個月', '往外接案', '接企業／品牌小型活動；補業務開發人員；累積作品集與照片牆；穩定合作廠商名單'], ['第 7–12 個月', '擴大營收', '場地出租、攝影棚；異業合作、品牌快閃；親子課程、手作課；看月報調整價格與方案']];
+  const PAGES = [['總覽', '本月場次、營收、毛利、離損益兩平還差多少；接下來 30 天的活動；7 天內要跟的工作；該補貨的物資'], ['行事曆', '活動、行程、跟期工作的月曆與當天清單'], ['活動', '一場一頁：需求單、報價成本、物資清單、廠商人力、流程表、跟期、佈置照片、列印工作單'], ['客戶', '辦過哪些活動、總共花多少、我們賺多少、還有多少沒收'], ['外部資源庫', '12 類廠商、各類達成家數與備援、成本售價毛利、合作次數'], ['物資庫存', '庫存、安全量、進貨、盤點、每月用量'], ['活動範本', '7 個方案的預設物資、流程、人力與報價'], ['月報', '每月營收、成本結構、毛利、淨利、12 個月走勢、客戶排行，可匯出 CSV'], ['照片牆', '所有活動的佈置照片，可依類型篩選'], ['員工資料／權限', '員工資料與完成度；各角色的權限表'], ['公司藍圖', '定位、業務線、部門、薪資、開辦費、固定成本、成長路線'], ['設定', '公司資料、每月固定成本、備份還原、匯出、示範資料']];
+  const TODO = ['Vercel 接上 Upstash Redis（勾選 Production）、設定 EVENT_SETUP_KEY，重新部署', '開通系統，建立同事帳號與 PIN，請每位同事填完自己的資料', '在設定把每月固定成本改成實際數字', '主持、攝影、佈置、餐飲各找 2 家廠商，輸入外部資源庫', '盤點現有物資，把庫存、單價、安全量改成實際數字', '確認抓周、生日派對方案價格，調整活動範本', '確認公司登記：已有公司就評估增加營業項目', '每場活動結案做成本結算、上傳佈置照片、幫廠商評分', '每月看一次月報：營收、成本、毛利、還差幾場打平',
+    '12/21（一）前：確定主持、攝影、佈置等合作夥伴的價格', '用合作價格做出新的配套方案（原本只有場地＋buffet），做成方案網頁，再把細節放進活動範本',
+    '調查市場上抓周、派對全包方案的價格', '決定細碎統籌由誰做：自己、配員工，或請主持人當總窗口（每場 2,000 元）', '決定庫存盤點的頻率和負責的人'];
+  /* 04 現況與經營決策：2026-12-17 討論 */
+  const FOCUS = [['抓周、性別派對', '主力', '原本就熟悉。媽媽客群花錢心情愉快、要求相對少，也不用寫結案報告'], ['生日派對', '可以加', '同一群客人，流程相近'],
+    ['場外小型派對', '下一步', '和主持人配合穩定後，可以接不在自己場地辦的小型派對'],
+    ['企業活動、團建、企業內訓', '先不接', '預算緊、要求多，常改好幾版又回到第一版，還要寫報告；遇到颱風延期，善後很花人力']];
+  const OPS = [['自己有的', '場地、餐點（buffet）；場地佈置有固定合作窗口。原本的方案只有「場地＋buffet」的價格'], ['缺的', '主持、攝影：先請合作主持人協助'],
+    ['同時在跑', '包場活動、餐盒、一般外送'], ['交接方式', 'LINE 群組加上店內外送本（週曆）；同仁看日期，自己往前推 3～5 天準備。流程都有，只是還沒線上化'],
+    ['活動流程', '詢問 → 報價 → 收訂金 → 定案準備 → 活動執行，和系統的 8 個階段一樣，只是比較精簡；人力也是這樣安排'],
+    ['收款', '訂金請客人轉帳（約 2,000 元），尾款活動當天現場付現金或刷卡'], ['每場溝通', '每場約 1～2 小時把細節談好，中間客人還會來回詢問；每個假日都有活動']];
+  const ASKS = [['需求單欄位自己調整', '已完成', '活動的「需求單」按「調整欄位」：改名稱、換類型（單選、複選、是／否…）、上下移、刪掉，例如加一題「要不要投影回憶影片」；可以存回範本，範本頁也能直接改'],
+    ['一鍵複製到 LINE 交接群組', '已完成', '活動頁右上「複製到 LINE」：需求單、當天流程、廠商整理成一段文字（不含金額），按一下複製，或直接用 LINE 傳到群組'],
+    ['拍照自動填入', '已完成', '物資庫存的「拍收據進貨」：一張收據一次登記很多樣，AI 讀出品項、數量、單價；「快速盤點」：拍架上照片先讓 AI 數一遍。存之前都由人核對；AI 要接上資料庫並登入才會開'],
+    ['肖像權標記', '已完成', '活動的「概要」或「照片」選：還沒問／同意公開／可以公開但不露臉／不公開。照片牆預設只放可以公開的；跟期「簽約收訂」多一件「問客人照片能不能公開」'],
+    ['給客人看的方案頁', '已完成', '活動頁右上「給客人的方案頁」：產生一個連結，客人不用登入就能看方案內容、付款、活動前要一起確認的事、當天流程。價格、流程、需求、照片要不要放可以勾；照片只放客人同意公開的'],
+    ['LINE 預約資料', '暫緩', '先分開：客人在 LINE 填的資料，確認成訂單後再輸入系統，之後再考慮串接'], ['新增活動時一起建客戶', '已完成', '新增活動時填新客戶，會自動建進客戶資料']];
+  const COORD = [['主持人只做主持', '只負責主持', '主持費（抓周／派對參考 2,500～5,000）'], ['主持人兼總窗口', '主持之外，幫忙統籌氣球佈置、攝影等其他外包', '主持費＋每場 2,000 統籌費']];
+
+  /* ---------- 系統裡的資料 ---------- */
+  const supplies = E.seedSupplies();
+  const templates = E.seedTemplates();
+  const settings = E.defaultSettings('');
+  const fixed = settings.fin.fixed;
+  const fixedSum = E.sum(fixed, (x) => x.amount);
+  const perms = E.defaultPerms();
+  const db = { supplies };
+  const tplMoney = (t) => E.money(E.fromTemplate(t, { date: E.addDays(E.today(), 60) }), db);
+  const tplById = (id) => templates.find((t) => t.id === id);
+  const taskCount = E.sum(E.PHASES, (p) => p.tasks.length);
+  const vendorTarget = E.sum(E.VENDOR_CATS, (c) => c.target);
+  const onceLow = E.sum(ONCE, (r) => r.low); const onceHigh = E.sum(ONCE, (r) => r.high);
+  const beOf = (m) => Math.ceil(fixedSum / m);
+
+  /* ---------- 圖（HTML 畫，手機也看得清楚） ---------- */
+  const pctOf = (lo, hi) => (v) => ((v - lo) / (hi - lo)) * 100;
+  const grid = (ticks, P) => ticks.map((v) => `<i class="g" style="left:${P(v)}%"></i>`).join('');
+  const axisRow = (ticks, P, fmt, on) => `<div class="crow axis" aria-hidden="true"><span></span><div class="track">${ticks.map((v) => `<span class="tk${on === v ? ' on' : ''}" style="left:${P(v)}%">${fmt(v)}</span>`).join('')}</div><span></span></div>`;
+  const dataTable = (head, rows, cls) => `<details class="data"><summary>看數字表</summary>${table(head, rows, cls)}</details>`;
+  function rangeChart(o) {
+    const P = pctOf(o.min, o.max);
+    return `<figure class="chart" style="margin:16px 0" role="figure" aria-label="${esc(o.title)}"><h4>${esc(o.title)}</h4><p class="sub">${o.sub}</p>${axisRow(o.ticks, P, o.tick)}${o.rows.map((r) => { const hot = o.hot(r); const tip = esc(`${o.name(r)}：${nt(r.low)}～${nt(r.high)} 元${o.unit || ''}`); return `<div class="crow${hot ? ' hot' : ''}"><span class="lab">${esc(o.name(r))}${o.note ? `<br><span class="muted small">${esc(o.note(r))}</span>` : ''}</span><div class="track">${grid(o.ticks, P)}<i class="seg${hot ? ' hot' : ''}" style="left:${P(r.low)}%;width:${P(r.high) - P(r.low)}%" title="${tip}"></i><i class="dot${hot ? ' hot' : ''}" style="left:${P((r.low + r.high) / 2)}%" title="${tip}"></i></div><span class="val">${hot ? '<b>' : ''}${nt(r.low)}～${nt(r.high)}${hot ? '</b>' : ''}</span></div>`; }).join('')}${o.table || ''}</figure>`;
+  }
+
+  /* 01 一頁看懂 */
+  put('ovFixed', nt(fixedSum)); put('ovBeZz', beOf(8000)); put('ovBeBiz', beOf(30000));
+  put('ovKpis', [
+    ['4 條', '業務線：親子、企業、私人、場地合作'], ['3 人', '老闆＋2 位正職，6 個職能部門兼任'], [`12 類・${vendorTarget} 家`, '外部資源庫目標，每類至少 2 家備援'],
+    [`${E.PHASES.length} 階段・${taskCount} 件`, '活動跟期，大型 D-60、小型 D-30 開始'], [`${nt(onceLow / 1000)}k～${nt(onceHigh / 1000)}k`, '一次性開辦費（元）'],
+    [`${nt(fixedSum)}`, '每月固定成本（元，不含老闆薪資）'], [`${beOf(8000)} 場／月`, '只做抓周的損益兩平'], [`${beOf(30000)} 場／月`, '只做企業活動的損益兩平'],
+  ].map(([b, s]) => `<div class="kpi"><b>${b}</b><span>${s}</span></div>`).join(''));
+
+  /* 02 定位 */
+  put('posRoles', table(['空間的角色', '怎麼用'], ROLES_SPACE.map(([a, b]) => [`<b>${a}</b>`, b])));
+  put('posLines', table(['業務線', '活動內容', '系統內建範本'], LINES.map(([n, d, ids]) => [`<b>${n}</b>`, d, ids.map((id) => esc((tplById(id) || {}).name || '')).join('<br>')])));
+
+  /* 04 現況與經營決策 */
+  put('nowFocus', table(['活動類型', '現在', '原因'], FOCUS.map(([a, b, c]) => [`<b>${a}</b>`, `<span class="chip ${b === '主力' ? 'e' : b === '先不接' ? 'x' : 'v'}">${b}</span>`, c]), ['', 'nw', '']));
+  put('nowOps', table(['項目', '現在的做法'], OPS.map(([a, b]) => [`<b>${a}</b>`, b]), ['nw', '']));
+  put('nowAsks', table(['需求', '狀態', '在系統哪裡'], ASKS.map(([a, b, c]) => [`<b>${a}</b>`, `<span class="chip ${b === '已完成' ? 'e' : 'v'}">${b}</span>`, c]), ['', 'nw', '']));
+
+  /* 03 組織 */
+  put('teamDept', table(['部門', '負責事項', '初期配置'], DEPT.map(([a, b, c]) => [`<b>${a}</b>`, b, c])));
+  put('teamThree', table(['初期 3 人', '主要負責'], THREE.map(([a, b]) => [`<b>${a}</b>`, b])));
+  const must = SALARY.filter((r) => r.need === '必須');
+  put('teamSalary', rangeChart({
+    title: `初期兩位正職月薪合計 ${nt(E.sum(must, (r) => r.low))}～${nt(E.sum(must, (r) => r.high))} 元`,
+    sub: '台中活動企劃職缺月薪行情；<b style="color:var(--accent)">藍色</b>＝必聘職位。營運負責人薪資自行設定，未列入。',
+    rows: SALARY, min: 30000, max: 46000, ticks: [30000, 34000, 38000, 42000, 46000], tick: (v) => `${v / 1000}k`,
+    hot: (r) => r.need === '必須', name: (r) => r.role, note: (r) => r.need, unit: '／月',
+    table: dataTable(['職位', '每月薪資（元）', '優先程度'], [['營運負責人', '自行設定', '必須'], ...SALARY.map((r) => [esc(r.role), `${nt(r.low)}～${nt(r.high)}`, esc(r.need)])], ['', 'n', '']),
+  }));
+
+  /* 04 外部資源庫 */
+  put('vdTarget', vendorTarget);
+  put('vdCats', table(['#', '類別', '合作對象', '目標數量'], E.VENDOR_CATS.map((c, i) => [i + 1, `<b>${esc(c.name)}</b>`, esc(c.who), `${c.target} ${esc(c.unit)}`]), ['c', '', '', 'n'], ['', '合計', '', `${vendorTarget} 家（組）`]));
+  put('vdFields', table(['分組', '欄位'], VENDOR_FIELDS.map(([a, b]) => [`<b>${a}</b>`, b])));
+  put('vdPrice', table(['項目', '單次預估（元）', '類別'], E.PRICE_REF.map((p) => [esc(p.item), esc(p.range), esc(E.vcat(p.cat).name)]), ['', 'n', '']));
+
+  put('vdCoord', table(['合作方式', '主持人做什麼', '費用（元）'], COORD.map(([a, b, c]) => [`<b>${a}</b>`, b, c])));
+  function coordCalc() {
+    const v = (id) => Math.max(0, Number($(id).value) || 0);
+    const h = v('cH'); const m = Math.min(v('cM'), 90) / 100;
+    const rows = [['主持人當總窗口', 2000, '每場統籌費'], ['配一位員工', h * v('cW'), `${h} 小時 × ${nt(v('cW'))} 元`], ['負責人自己', h * v('cO'), `${h} 小時 × ${nt(v('cO'))} 元`]];
+    put('coordOut', table(['誰來做', '成本（元）', '至少多收（元）'], rows.map(([a, c, d]) => [`<b>${a}</b><br><span class="muted small">${d}</span>`, nt(Math.round(c)), `<b>${nt(Math.ceil(c / (1 - m) / 10) * 10)}</b>`]), ['', 'n', 'n']));
+  }
+  $('coordCalc').addEventListener('input', coordCalc);
+  coordCalc();
+
+  /* 05 跟期 */
+  put('phCount', E.PHASES.length); put('phTasks', taskCount);
+  const dlab = (v) => (v < 0 ? `D${v}` : v === 0 ? 'D-Day' : `D+${v}`);
+  const dtick = (v) => (v < 0 ? `D${v}` : v === 0 ? 'D' : `D+${v}`);
+  const PP = pctOf(-60, 10); const pticks = [-60, -50, -40, -30, -20, -10, 0, 10];
+  put('phChart', `<figure class="chart" style="margin:16px 0" role="figure" aria-label="大型活動 D-60 開始跟，D-30 前簽約收訂"><h4>大型活動 D-60 開始跟，D-30 前簽約收訂</h4><p class="sub">${E.PHASES.length} 個階段，D＝活動日；<b style="color:var(--accent)">藍色虛線</b>＝D-30，抓周等小型活動從這裡開始。粗體是收款節點。</p>${axisRow(pticks, PP, dtick, -30)}${E.PHASES.map((p) => {
+    const pay = p.tasks.find((t) => t.startsWith('收'));
+    const one = p.from === p.to;
+    const range = one ? dlab(p.from) : `${dlab(p.from)}～${dlab(p.to)}`;
+    const shape = one ? `<i class="dia" style="left:${PP(p.from)}%" title="${esc(p.name)}：${range}"></i>` : `<i class="span" style="left:${PP(p.from)}%;width:${PP(p.to) - PP(p.from)}%" title="${esc(p.name)}：${range}"></i>`;
+    return `<div class="crow"><span class="lab">${p.n} ${esc(p.name)}</span><div class="track">${grid(pticks, PP)}<i class="mark" style="left:${PP(-30)}%"></i>${shape}</div><span class="val">${range}${pay ? `<br><b class="pay">${esc(pay)}</b>` : ''}</span></div>`;
+  }).join('')}</figure>`);
+  put('phTable', table(['#', '階段', '時間', '要做的事', '要填的資料'], E.PHASES.map((p) => [p.n, `<b>${esc(p.name)}</b>`, p.from === p.to ? 'D-Day' : `${dlab(p.from)}～${dlab(p.to)}`, esc(p.tasks.join('、')), esc(p.fill)]), ['c', '', 'nw', '', '']));
+
+  /* 06 物資與範本 */
+  put('spCount', supplies.length);
+  put('spTable', table(['分類', '消耗品（單價，元）', '重複使用品'], E.SUPPLY_CATS.map((cat) => {
+    const list = supplies.filter((s) => s.cat === cat);
+    const use = list.filter((s) => s.kind === '消耗');
+    const keep = list.filter((s) => s.kind !== '消耗');
+    return [`<b>${esc(cat)}</b>`, use.length ? use.map((s) => `${esc(s.name)} ${nt(s.fin.unitCost)}`).join('、') : '—', keep.length ? keep.map((s) => esc(s.name)).join('、') : '—'];
+  })));
+  const zz = tplById('tpl-zz');
+  if (zz) {
+    const m = tplMoney(zz);
+    const line = (sid) => { const l = (zz.supplies || []).find((x) => x.sid === sid); const s = supplies.find((x) => x.id === sid); return l && s ? `${s.name} ${l.qty} ${s.unit}（${nt(l.qty * s.fin.unitCost)} 元）` : ''; };
+    put('spExample', `以「${esc(zz.name)}」為例，一場帶 ${zz.supplies.length} 項物資：${[line('s-pen'), line('s-balloon'), line('s-cup')].filter(Boolean).join('、')}等，消耗品合計 ${nt(m.supply)} 元。單價可在系統「物資庫存」改成實際進貨價。`);
+  }
+  const tpls = templates.map((t) => ({ t, m: tplMoney(t) })).sort((a, b) => b.m.revenue - a.m.revenue);
+  put('tplTable', table(['範本', '提前開始', '活動時數', '標準報價', '成本', '毛利', '毛利率'], tpls.map(({ t, m }) => [`<b>${esc(t.name)}</b>`, `D-${t.lead}`, `${t.hours} 小時`, nt(m.revenue), nt(m.cost), nt(m.profit), `${((m.profit / m.revenue) * 100).toFixed(1)}%`]), ['', 'c', 'c', 'n', 'n', 'n', 'n']));
+
+  /* 07 員工與權限 */
+  const isReq = (f, priv) => (priv ? !!f.req : (f.req || ['line', 'skills'].includes(f.k)));
+  const mgr = ['title', 'dept', 'empType', 'hireDate'];
+  const fieldRows = (list, priv) => list.slice().sort((a, b) => isReq(b, priv) - isReq(a, priv)).map((f) => [`<b>${esc(f.label)}</b>`, esc([f.opts && f.opts.length ? f.opts.join('、') : '', !priv && mgr.includes(f.k) ? '由主管設定' : ''].filter(Boolean).join('；')), isReq(f, priv) ? '<span class="chip req">要填</span>' : '']);
+  put('stCount', E.STAFF_FIELDS.base.length + E.STAFF_FIELDS.priv.length);
+  put('stReq', E.STAFF_FIELDS.base.filter((f) => isReq(f, false)).length + E.STAFF_FIELDS.priv.filter((f) => isReq(f, true)).length);
+  put('stBase', table(['欄位', '選項', '列入完成度'], fieldRows(E.STAFF_FIELDS.base, false), ['', '', 'c']));
+  put('stPriv', table(['欄位', '選項', '列入完成度'], fieldRows(E.STAFF_FIELDS.priv, true), ['', '', 'c']));
+  const lv = (v) => (v === 2 ? '<span class="chip e">可改</span>' : v === 1 ? '<span class="chip v">可看</span>' : '<span class="chip x">—</span>');
+  const yes = (b) => (b ? '<span class="chip e">是</span>' : '<span class="chip x">—</span>');
+  put('stPerms', table(['模組', ...E.ROLES.map((r) => esc(r.name))], [
+    ...E.MODULES.map((mod) => [`<b>${esc(mod.name)}</b>${mod.sub ? `<br><span class="muted small">${esc(mod.sub)}</span>` : ''}`, ...E.ROLES.map((r) => lv(perms[r.k].m[mod.k]))]),
+    ['<b>看金額</b><br><span class="muted small">報價、成本、廠商價格、物資單價、利潤、月報</span>', ...E.ROLES.map((r) => yes(perms[r.k].money))],
+    ['<b>看別人的個資</b><br><span class="muted small">身分證、生日、住址、薪資、帳戶</span>', ...E.ROLES.map((r) => yes(perms[r.k].priv))],
+  ], ['', ...E.ROLES.map(() => 'c')]));
+
+  /* 08 流程表與行事曆 */
+  if (zz) put('rdTable', table(['時間', '內容', '負責'], zz.rundown.map((r) => [`<b>${esc(r.t)}</b>`, esc(r.what), esc(r.who)]), ['c', '', '']));
+  put('rdKinds', esc(E.SCHEDULE_KINDS.map((k) => k.k).join('、')));
+
+  /* 09 財務 */
+  put('fnOnce', `${nt(onceLow)}～${nt(onceHigh)}`); put('fnFixed', nt(fixedSum));
+  const top3 = E.sum(ONCE.slice(0, 3), (r) => r.high);
+  put('fnOnceChart', rangeChart({
+    title: `開辦費 ${nt(onceLow)}～${nt(onceHigh)} 元，道具、音響燈光、收納三項佔上限近一半`,
+    sub: `點＝區間中間，線＝低～高估算；<b style="color:var(--accent)">藍色</b>三項上限合計 ${nt(top3)} 元。`,
+    rows: ONCE, min: 0, max: 80000, ticks: [0, 20000, 40000, 60000, 80000], tick: (v) => (v ? `${v / 10000} 萬` : '0'),
+    hot: (r) => ONCE.indexOf(r) < 3, name: (r) => r.item,
+    table: dataTable(['項目', '預估費用（元）'], ONCE.map((r) => [esc(r.item), `${nt(r.low)}～${nt(r.high)}`]), ['', 'n']),
+  }));
+  const rows = fixed.slice().sort((a, b) => b.amount - a.amount);
+  const peak = rows[0].amount;
+  const hr = (x) => /人事/.test(x.name);
+  const hrSum = E.sum(rows.filter(hr), (x) => x.amount);
+  put('fnFixedChart', `<figure class="chart" style="margin:16px 0" role="figure" aria-label="人事佔每月固定成本約 ${Math.round((hrSum / fixedSum) * 100)}%"><h4>人事佔每月固定成本約 ${Math.round((hrSum / fixedSum) * 100)}%</h4><p class="sub">合計 ${nt(fixedSum)} 元／月，不含老闆薪資；<b style="color:var(--accent)">藍色</b>＝人事相關 ${nt(hrSum)} 元。</p>${rows.map((x) => {
+    const hot = hr(x); const pct = Math.round((x.amount / fixedSum) * 100);
+    return `<div class="crow${hot ? ' hot' : ''}"><span class="lab">${esc(x.name.replace(/（.*）/, ''))}</span><div class="track"><i class="base"></i><i class="bar${hot ? ' hot' : ''}" style="left:0;width:${(x.amount / peak) * 100}%" title="${esc(x.name)}：${nt(x.amount)} 元（${pct}%）"></i></div><span class="val">${hot ? '<b>' : ''}${nt(x.amount)} 元 · ${pct}%${hot ? '</b>' : ''}</span></div>`;
+  }).join('')}${dataTable(['項目', '每月（元）', '占比'], rows.map((x) => [esc(x.name), nt(x.amount), `${Math.round((x.amount / fixedSum) * 100)}%`]), ['', 'n', 'n'])}</figure>`);
+  const combo = 10 * BE[0][1] + 2 * BE[1][1];
+  put('fnBe', table(['情境', '每場毛利（估）', '每月需要'], [
+    ...BE.map(([n, m]) => [`<b>${n}</b>`, `約 ${nt(m)} 元`, `${nt(fixedSum)} ÷ ${nt(m)} ≈ ${(fixedSum / m).toFixed(1)} → <b>約 ${beOf(m)} 場</b>`]),
+    ['<b>組合：抓周 10 場＋企業活動 2 場</b>', `${nt(10 * BE[0][1])}＋${nt(2 * BE[1][1])} 元`, `${nt(combo)} 元${combo >= fixedSum ? '，<b>已打平</b>' : '，還差 ' + nt(fixedSum - combo) + ' 元'}`],
+  ], ['', 'n', '']));
+  put('fnStages', table(['時間', '目標', '要做的事'], STAGES.map(([a, b, c]) => [`<b>${a}</b>`, b, c]), ['nw', 'nw', '']));
+
+  /* 10 營運系統 */
+  put('sysPages', table(['頁面', '用途'], PAGES.map(([a, b]) => [`<b>${a}</b>`, b])));
+  fetch('../api/config', { headers: { Accept: 'application/json' } }).then((r) => r.json().then((d) => ({ ok: r.ok, d }))).then(({ ok, d }) => {
+    if (E.D) put('flowArch', E.D.arch({ db: ok ? 'ok' : 'none' }));
+    const el = $('sysStatus');
+    if (!el) return;
+    if (ok && d.ready) el.innerHTML = `系統已接上資料庫，全公司共用中${d.company ? `（${esc(d.company)}）` : ''}。同事用名字＋PIN 登入。`;
+    else if (ok) el.innerHTML = '系統已接上資料庫，還沒開通：打開營運系統，輸入公司名稱、負責人名字和 PIN 就能開始。';
+    else el.innerHTML = '系統目前是<b>單機模式</b>：還沒接上資料庫，資料只存在每台裝置的瀏覽器裡，同事之間不共用。照下面的步驟接上資料庫後，就會變成全公司共用。';
+  }).catch(() => { const el = $('sysStatus'); if (el) el.textContent = '暫時無法確認系統狀態，請直接打開營運系統查看。'; });
+
+  /* 02 營運流程架構、12 系統操作畫面：圖都來自 diagrams.js，系統裡的公司藍圖也用同一份 */
+  const demoDb = { supplies: E.seedSupplies(), templates: E.seedTemplates(), settings: E.defaultSettings(), ...E.demoData() };
+  if (E.D) {
+    const D = E.D;
+    const href = (k) => `#t-${k}`;
+    put('flowChart', D.flow());
+    put('flowLanes', D.lanes({ img: 'img/', href }));
+    put('flowArch', D.arch({}));
+    const ev = demoDb.events.find((e) => e.id === 'e15') || demoDb.events.find((e) => e.fin);
+    const month = E.today().slice(0, 7);
+    const mr = E.monthReport(demoDb, month);
+    if (ev) {
+      put('flowMoneyNote', `用示範資料「${esc(ev.title)}」算一次給你看；最後一列是示範資料 ${Number(month.slice(5))} 月 ${mr.count} 場的加總。系統裡每一場、每個月都這樣自動算。`);
+      put('flowMoney', D.money({ m: E.money(ev, demoDb), month: mr }));
+    }
+    put('scrGallery', D.gallery({ img: 'img/', href }));
+    D.zoom();
+  }
+
+  /* 13 資料庫結構：和系統匯出用的是同一份定義 */
+  if (E.TABLES) {
+    const T = E.TABLES;
+    const pad = (i) => String(i + 1).padStart(2, '0');
+    const allCols = T.flatMap((t) => t.cols);
+    const moneyT = T.filter((t) => t.money).length;
+    const moneyC = T.filter((t) => !t.money).reduce((n, t) => n + t.cols.filter((c) => c.money).length, 0);
+    const privC = allCols.filter((c) => c.priv).length;
+    const links = T.flatMap((t) => t.cols.filter((c) => /^→/.test(c.note || '')).map((c) => ({ from: t, col: c, to: c.note.replace(/^→\s*/, '').split('.')[0] })));
+    put('dbCount', T.length); put('dbCount2', T.length); put('dbCols', allCols.length);
+    put('dbKpis', [[`${T.length} 張`, '資料表'], [`${links.length} 條`, '表與表之間的連結'], [`${moneyT} 張＋${moneyC} 欄`, '金額表與金額欄位'], [`${privC} 欄`, '個資欄位（員工）']].map(([b, sp]) => `<div class="kpi"><b>${b}</b><span>${sp}</span></div>`).join(''));
+    const masters = T.filter((t) => links.some((l) => l.to === t.name));
+    put('dbRel', table(['主檔', '連到它的表（欄位）'], masters.map((m) => [`<b>${esc(m.name)}</b><br><span class="muted small">${esc(m.key)}</span>`,
+      links.filter((l) => l.to === m.name).map((l) => `${esc(l.from.name)}<span class="muted small">（${esc(l.col.label)}）</span>`).join('、')])));
+    const flags = (c) => `${c.money ? '<span class="flag m">金額</span>' : ''}${c.priv ? '<span class="flag p">個資</span>' : ''}`;
+    const D = E.D;
+    const href = (k) => `#t-${k}`;
+    if (D) put('dbEr', D.er({ href }));
+    // 三筆示範資料：個資欄位不顯示
+    const sample = {};
+    try {
+      E.buildTables(demoDb, { money: true, priv: true }).forEach((t) => { sample[t.key] = t.rows.slice(0, 3); });
+    } catch (e) { /* 範例算不出來就不放 */ }
+    const cell = (v, c) => (c.priv ? '<td class="pv">（個資）</td>' : `<td title="${esc(v)}">${esc(String(v).slice(0, 40))}</td>`);
+    const sampleTable = (t) => {
+      const rows = sample[t.key] || [];
+      if (!rows.length) return '<p class="muted small">示範資料裡沒有這張表的資料。</p>';
+      return `<div class="tw dbt-s"><table><thead><tr>${t.cols.map((c) => `<th>${esc(c.label)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((v, j) => cell(v, t.cols[j])).join('')}</tr>`).join('')}</tbody></table></div>`;
+    };
+    const visual = (t) => (D ? `<div class="dbt-v"><figure>${D.tableShot('img/', t.key)}<figcaption>系統畫面（示範資料）・點圖放大</figcaption></figure>
+      <dl class="dbt-i"><dt>在系統哪裡</dt><dd>${esc((D.WHERE[t.key] || [])[1] || '')}</dd><dt>哪個階段寫</dt><dd>${D.tablePhases(t.key)}</dd><dt>上下游</dt><dd>${D.tableLinks(t.key, { href })}</dd></dl></div>` : '');
+    put('dbTables', T.map((t, i) => `<details class="dbt" id="t-${esc(t.key)}"><summary><code>${pad(i)}_${esc(t.key)}</code><b>${esc(t.name)}${t.money ? '<span class="flag m">金額表</span>' : ''}</b><i>${t.cols.length} 欄</i><span>${esc(t.desc)}</span></summary>
+      ${visual(t)}<h4>三筆示範資料</h4>${sampleTable(t)}<h4>全部欄位</h4>${
+      table(['欄位', '代號', '類型', '說明'], t.cols.map((c) => [`<b>${esc(c.label)}</b>${flags(c)}`, `<code>${esc(c.k)}</code>`, esc(c.type), /^→/.test(c.note || '') ? `<span class="rel">${esc(c.note)}</span>` : esc(c.note || '')]), ['', '', 'nw', ''])}</details>`).join(''));
+    // 從關係圖或別的地方點進來（#t-表代號）：打開那張表再捲過去
+    const openHash = () => {
+      const m = /^#t-([a-z_]+)$/.exec(location.hash);
+      const d = m && document.getElementById(`t-${m[1]}`);
+      if (!d) return;
+      d.open = true;
+      requestAnimationFrame(() => d.scrollIntoView({ block: 'start' }));
+    };
+    window.addEventListener('hashchange', openHash);
+    openHash();
+  }
+
+  /* 14 待辦（勾選記在這台裝置） */
+  const KEY = 'eos:handbook:todo';
+  let done = {};
+  try { done = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { done = {}; }
+  put('todoList', TODO.map((t, i) => `<li class="${done[i] ? 'done' : ''}"><input type="checkbox" id="td${i}" data-i="${i}"${done[i] ? ' checked' : ''}><label for="td${i}"><span>${esc(t)}</span></label></li>`).join(''));
+  $('todoList').addEventListener('change', (e) => {
+    const i = e.target.dataset.i;
+    if (i == null) return;
+    done[i] = e.target.checked;
+    e.target.closest('li').classList.toggle('done', e.target.checked);
+    try { localStorage.setItem(KEY, JSON.stringify(done)); } catch (err) { /* 私密瀏覽不能存，就不存 */ }
+  });
+
+  /* 目錄：捲到哪一段就亮哪一段 */
+  const links = [...document.querySelectorAll('.toc a')];
+  const secs = links.map((a) => document.querySelector(a.getAttribute('href'))).filter(Boolean);
+  if ('IntersectionObserver' in window) {
+    const io = new IntersectionObserver((ents) => {
+      ents.forEach((en) => {
+        if (!en.isIntersecting) return;
+        links.forEach((a) => {
+          const on = a.getAttribute('href') === `#${en.target.id}`;
+          a.classList.toggle('on', on);
+          if (!on) return;
+          // 亮起來的那一格看不到時，才把目錄橫向捲到它在中間
+          const box = a.parentNode; const br = box.getBoundingClientRect(); const ar = a.getBoundingClientRect();
+          if (ar.left < br.left + 8 || ar.right > br.right - 8) box.scrollTo({ left: box.scrollLeft + (ar.left - br.left) - (br.width - ar.width) / 2, behavior: 'smooth' });
+        });
+      });
+    }, { rootMargin: '-45% 0px -50% 0px' });
+    secs.forEach((s) => io.observe(s));
+  }
+}());
+</script>
+</body>
+</html>

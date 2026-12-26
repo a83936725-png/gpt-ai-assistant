@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1080">
+<title>外部資源庫｜活動企劃公司圖文 01</title>
+<style>
+:root{--cream:#F5F2EB;--coral:#B9533A;--coral-d:#9E4330;--teal:#2E4C6D;--teal-d:#243D59;--gold:#A57F2C;--ink:#2B2926;--muted:#7A736A;--line:#E4DED2;--teal-soft:#E7ECF1;--coral-soft:#F5E6E0;--gold-soft:#F4ECDA;--gray-soft:#F0ECE3}
+*{box-sizing:border-box;margin:0;padding:0}
+html{background:#E9E4DA}
+body{font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;color:var(--ink);background:var(--cream);width:1080px;margin:0 auto;line-height:1.55;font-size:21px;-webkit-font-smoothing:antialiased}
+.hero{position:relative;overflow:hidden;color:#fff;padding:68px 64px 60px}
+.hero-teal{background:var(--teal)}
+.hero-coral{background:var(--coral-d)}
+.hero-ink{background:#2B2926}
+.hero::before{content:"";position:absolute;right:-130px;top:-140px;width:440px;height:440px;border-radius:50%;background:var(--coral);opacity:.95}
+.hero-coral::before{background:var(--teal)}
+.hero::after{content:"";position:absolute;right:110px;top:180px;width:170px;height:170px;border-radius:50%;background:var(--gold)}
+.confetti{position:absolute;inset:0;background-image:radial-gradient(circle,rgba(255,255,255,.22) 3px,transparent 4px);background-size:44px 44px;pointer-events:none}
+.hero>*{position:relative;z-index:1}
+.kicker{display:inline-block;font-size:19px;letter-spacing:.14em;background:rgba(255,255,255,.16);padding:6px 18px;border-radius:3px;font-weight:700}
+.hero h1{font-size:88px;line-height:1.12;font-weight:700;margin:22px 0 12px;letter-spacing:.03em}
+.hero .lead{font-size:27px;max-width:710px;font-weight:500}
+.chips{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:38px}
+.chip{background:#fff;color:var(--ink);border-radius:6px;padding:16px 20px}
+.chip b{display:block;font-size:40px;line-height:1.15;color:var(--coral);font-weight:700;white-space:nowrap}
+.chip span{font-size:18px;color:var(--muted);font-weight:700}
+main{padding:8px 56px 20px}
+.sec{margin-top:58px}
+.sec-h{display:flex;align-items:center;gap:18px;margin-bottom:24px}
+.sec-h .num{flex:none;width:58px;height:58px;border-radius:6px;background:var(--coral);color:#fff;font-weight:700;font-size:30px;display:grid;place-items:center;transform:none}
+.sec-h h2{font-size:38px;font-weight:700;color:var(--teal);letter-spacing:.02em;line-height:1.25}
+.sec-h .sub{margin-left:auto;flex:none;font-size:18px;color:var(--muted);font-weight:700;background:#fff;border:1px solid var(--line);padding:6px 16px;border-radius:3px}
+.card{background:#fff;border-radius:6px;padding:24px 26px}
+.grid{display:grid;gap:18px}
+.g2{grid-template-columns:repeat(2,1fr)}.g3{grid-template-columns:repeat(3,1fr)}.g4{grid-template-columns:repeat(4,1fr)}.g5{grid-template-columns:repeat(5,1fr)}
+.note{font-size:17px;color:var(--muted);margin-top:14px}
+.tag{display:inline-block;font-size:16px;font-weight:600;padding:3px 12px;border-radius:3px;background:var(--teal-soft);color:var(--teal);white-space:nowrap;line-height:1.5}
+.tag.coral{background:var(--coral-soft);color:#9E4330}
+.tag.gold{background:var(--gold-soft);color:#7D5F1E}
+.tag.gray{background:var(--gray-soft);color:#7A7066}
+.tag.ink{background:var(--ink);color:#fff}
+.ico{flex:none;width:60px;height:60px;border-radius:6px;display:grid;place-items:center;font-size:32px;line-height:1}
+.bg-coral{background:var(--coral-soft)}.bg-teal{background:var(--teal-soft)}.bg-gold{background:var(--gold-soft)}.bg-gray{background:var(--gray-soft)}
+table{width:100%;border-collapse:separate;border-spacing:0;font-size:20px;background:#fff;border-radius:6px;overflow:hidden}
+th,td{padding:12px 18px;text-align:left;border-bottom:1.5px solid var(--line);vertical-align:middle}
+th{background:var(--teal);color:#fff;font-weight:600;font-size:19px}
+tr:last-child td{border-bottom:none}
+tbody tr:nth-child(even) td{background:#FFFEFB}
+.num-r{text-align:right;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+.foot{margin-top:60px;background:var(--ink);color:#EFEAE0;padding:30px 56px;font-size:17px;display:flex;justify-content:space-between;align-items:center;gap:20px}
+.foot b{color:var(--gold)}
+.callout{display:flex;gap:16px;align-items:flex-start;background:var(--gold-soft);border:1px solid var(--gold);border-radius:6px;padding:20px 24px;margin-top:18px;font-size:19px}
+.callout .ico{width:48px;height:48px;font-size:26px;background:#fff;border-radius:6px}
+
+.res{position:relative;padding:22px 22px 18px}
+.res .no{position:absolute;right:20px;top:12px;font-size:46px;font-weight:700;color:#ECE6DA;line-height:1.2}
+.res h3{font-size:28px;margin-top:14px;font-weight:700;line-height:1.3}
+.res p{font-size:18px;color:var(--muted);margin-top:2px}
+.res .target{display:flex;align-items:center;gap:8px;margin-top:14px;padding-top:12px;border-top:2px dashed var(--line);min-height:62px}
+.res .target b{font-size:42px;font-weight:700;color:var(--ink);line-height:1}
+.res .target .u{font-size:19px;font-weight:600;color:var(--muted)}
+.res .dots{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto;width:100px;justify-content:flex-end}
+.res .dots i{width:14px;height:14px;border-radius:50%}
+.total{display:flex;align-items:center;gap:24px;background:var(--ink);color:#fff;border-radius:6px;padding:22px 30px;margin-top:18px}
+.total b{font-size:64px;font-weight:700;color:var(--gold);line-height:1}
+.total .t1{font-size:26px;font-weight:700}
+.total .t2{font-size:18px;opacity:.85}
+.vwrap{display:grid;grid-template-columns:540px 1fr;gap:20px;align-items:start}
+.vcard{padding:0;overflow:hidden}
+.vcard .vh{background:var(--teal);color:#fff;padding:16px 24px;display:flex;align-items:center;gap:12px;font-weight:700;font-size:22px}
+.vcard .vh .tag{margin-left:auto;background:rgba(255,255,255,.18);color:#fff}
+.vrow{display:grid;grid-template-columns:170px 1fr;gap:10px;padding:9px 24px;border-bottom:1.5px dashed var(--line);font-size:18px}
+.vrow:last-child{border-bottom:none}
+.vrow .k{color:var(--muted);font-weight:700}
+.vrow .v{font-weight:600}
+.c-coral{color:var(--coral-d);font-size:22px}.c-teal{color:var(--teal);font-size:22px}
+.stars{color:var(--gold);letter-spacing:2px}.stars.off{color:#E1DACD}
+.grp{display:flex;gap:16px;align-items:center;padding:16px 20px;margin-bottom:14px}
+.grp .ico{width:54px;height:54px;font-size:28px}
+.grp h4{font-size:22px;font-weight:700}
+.grp p{font-size:17px;color:var(--muted)}
+.formula{display:flex;align-items:center;justify-content:center;gap:16px;background:var(--gold-soft);border:1px solid var(--gold);border-radius:6px;padding:22px;margin-top:20px}
+.formula .term{background:#fff;border-radius:6px;padding:10px 22px;text-align:center}
+.formula .term small{display:block;font-size:16px;color:var(--muted);font-weight:700}
+.formula .term b{font-size:34px;font-weight:700}
+.formula .op{font-size:40px;font-weight:700;color:#7D5F1E}
+.backup{display:grid;grid-template-columns:1fr 120px 1fr;align-items:center;margin-bottom:20px}
+.vb{border-radius:6px;padding:26px;text-align:center;color:#fff}
+.vb .e{font-size:44px}
+.vb b{display:block;font-size:28px;font-weight:700}
+.vb span{font-size:17px;opacity:.9}
+.swap{text-align:center;font-size:54px;color:var(--gold);font-weight:700;line-height:1}
+.swap small{display:block;font-size:16px;color:var(--muted);font-weight:600;margin-top:4px}
+.why{display:flex;gap:14px;align-items:flex-start}
+.why h4{font-size:22px;font-weight:700;margin-bottom:4px}
+.why p{font-size:17px;color:var(--muted)}
+.cat{font-size:15px}
+.step{position:relative;text-align:center;padding:22px 14px}
+.step .sn{width:52px;height:52px;margin:0 auto 10px;border-radius:50%;background:var(--coral);color:#fff;display:grid;place-items:center;font-weight:700;font-size:26px}
+.step:nth-child(even) .sn{background:var(--teal)}
+.step h4{font-size:23px;font-weight:700}
+.step p{font-size:16px;color:var(--muted);margin-top:4px}
+.step:not(:last-child)::after{content:"▶";position:absolute;right:-16px;top:36px;color:var(--gold);font-size:18px;z-index:2}
+</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="wa.css">
+</head>
+<body>
+<header class="hero hero-teal"><div class="confetti"></div>
+  <div class="kicker">活動企劃公司 ・ 圖文彙整 01</div>
+  <h1>外部資源庫</h1>
+  <p class="lead">活動公司的核心競爭力，有很大一部分來自「廠商整合能力」。把合作夥伴整理成一個資料庫，接案、報價、找備援都更快。</p>
+  
+  <div class="chips"><div class="chip"><b>12 類</b><span>合作資源類別</span></div><div class="chip"><b>69</b><span>目標家數（組）</span></div><div class="chip"><b>≥ 2 家</b><span>每類至少備援</span></div><div class="chip"><b>14 欄</b><span>每家要記的資料</span></div></div>
+</header>
+<main>
+<section class="sec">
+  <div class="sec-h"><span class="num">1</span><h2>12 類合作資源與目標數量</h2><span class="sub">圓點＝目標家數</span></div>
+  <div class="grid g3">
+  <div class="card res">
+    <div class="no">01</div>
+    <div class="ico bg-coral">影</div>
+    <h3>影像團隊</h3>
+    <p>攝影師、錄影師、剪輯師</p>
+    <div class="target"><b>5</b><span class="u">組</span><span class="dots"><i style="background:var(--coral)"></i><i style="background:var(--coral)"></i><i style="background:var(--coral)"></i><i style="background:var(--coral)"></i><i style="background:var(--coral)"></i></span></div>
+  </div>
+  <div class="card res">
+    <div class="no">02</div>
+    <div class="ico bg-teal">主</div>
+    <h3>主持團隊</h3>
+    <p>抓周、婚禮、商業主持人</p>
+    <div class="target"><b>5</b><span class="u">位</span><span class="dots"><i style="background:var(--teal)"></i><i style="background:var(--teal)"></i><i style="background:var(--teal)"></i><i style="background:var(--teal)"></i><i style="background:var(--teal)"></i></span></div>
+  </div>
+  <div class="card res">
+    <div class="no">03</div>
+    <div class="ico bg-gold">飾</div>
+    <h3>場地佈置</h3>
+    <p>氣球、花藝、背板設計</p>
+    <div class="target"><b>5</b><span class="u">家</span><span class="dots"><i style="background:var(--gold)"></i><i style="background:var(--gold)"></i><i style="background:var(--gold)"></i><i style="background:var(--gold)"></i><i style="background:var(--gold)"></i></span></div>
+  </div>
+  <div class="card res">
+    <div class="no">04</div>
+    <div class="ico bg-coral">食</div>
+    <h3>餐飲資源</h3>
+    <p>外燴、甜點、蛋糕、餐車</p>
+    <div class="target"><b>5</b><span class="u">家</span><span class="dots"><i style="background:var(--coral)"></i><i style="background:var(--coral)"></i><i style="background:var(--coral)"></i><i style="background:var(--coral)"></i><i style="background:var(--coral)"></i></span></div>
+  </div>
+  <div class="card res">
+    <div class="no">05</div>
+    <div class="ico bg-teal">音</div>
+    <h3>硬體設備</h3>
+    <p>燈光、音響、舞台、LED</p>
+    <div class="target"><b>3</b><span class="u">家</span><span class="dots"><i style="background:var(--teal)"></i><i style="background:var(--teal)"></i><i style="background:var(--teal)"></i></span></div>
+  </div>
+  <div class="card res">
+    <div class="no">06</div>
+    <div class="ico bg-gold">演</div>
+    <h3>表演團隊</h3>
+    <p>魔術師、小丑、樂團、DJ</p>
+    <div class="target"><b>5</b><span class="u">組</span><span class="dots"><i style="background:var(--gold)"></i><i style="background:var(--gold)"></i><i style="background:var(--gold)"></i><i style="background:var(--gold)"></i><i style="background:var(--gold)"></i></span></div>
+  </div>
+  <div class="card res">
+    <div class="no">07</div>
+    <div class="ico bg-coral">人</div>
+    <h3>活動人力</h3>
+    <p>工讀生、接待、場控</p>
+    <div class="target"><b>10</b><span class="u">位</span><span class="dots"><i style="background:var(--coral)"></i><i style="background:var(--coral)"></i><i style="background:var(--coral)"></i><i style="background:var(--coral)"></i><i style="background:var(--coral)"></i><i style="background:var(--coral)"></i><i style="background:var(--coral)"></i><i style="background:var(--coral)"></i><i style="background:var(--coral)"></i><i style="background:var(--coral)"></i></span></div>
+  </div>
+  <div class="card res">
+    <div class="no">08</div>
+    <div class="ico bg-teal">印</div>
+    <h3>印刷製作</h3>
+    <p>海報、背板、客製禮品</p>
+    <div class="target"><b>3</b><span class="u">家</span><span class="dots"><i style="background:var(--teal)"></i><i style="background:var(--teal)"></i><i style="background:var(--teal)"></i></span></div>
+  </div>
+  <div class="card res">
+    <div class="no">09</div>
+    <div class="ico bg-gold">場</div>
+    <h3>場地資源</h3>
+    <p>飯店、餐廳、戶外場地</p>
+    <div class="target"><b>10</b><span class="u">家</span><span class="dots"><i style="background:var(--gold)"></i><i style="background:var(--gold)"></i><i style="background:var(--gold)"></i><i style="background:var(--gold)"></i><i style="background:var(--gold)"></i><i style="background:var(--gold)"></i><i style="background:var(--gold)"></i><i style="background:var(--gold)"></i><i style="background:var(--gold)"></i><i style="background:var(--gold)"></i></span></div>
+  </div>
+  <div class="card res">
+    <div class="no">10</div>
+    <div class="ico bg-coral">師</div>
+    <h3>課程師資</h3>
+    <p>親子老師、手作老師、講師</p>
+    <div class="target"><b>5</b><span class="u">位</span><span class="dots"><i style="background:var(--coral)"></i><i style="background:var(--coral)"></i><i style="background:var(--coral)"></i><i style="background:var(--coral)"></i><i style="background:var(--coral)"></i></span></div>
+  </div>
+  <div class="card res">
+    <div class="no">11</div>
+    <div class="ico bg-teal">宣</div>
+    <h3>宣傳資源</h3>
+    <p>KOL、KOC、媒體、社群</p>
+    <div class="target"><b>10</b><span class="u">組</span><span class="dots"><i style="background:var(--teal)"></i><i style="background:var(--teal)"></i><i style="background:var(--teal)"></i><i style="background:var(--teal)"></i><i style="background:var(--teal)"></i><i style="background:var(--teal)"></i><i style="background:var(--teal)"></i><i style="background:var(--teal)"></i><i style="background:var(--teal)"></i><i style="background:var(--teal)"></i></span></div>
+  </div>
+  <div class="card res">
+    <div class="no">12</div>
+    <div class="ico bg-gold">專</div>
+    <h3>專業支援</h3>
+    <p>保險、會計、法律顧問</p>
+    <div class="target"><b>3</b><span class="u">家</span><span class="dots"><i style="background:var(--gold)"></i><i style="background:var(--gold)"></i><i style="background:var(--gold)"></i></span></div>
+  </div>
+  </div>
+  <div class="total"><b>69</b><div><div class="t1">家（組）合作夥伴＝初期目標</div><div class="t2">不用一次到位：先把抓周、親子派對最常用的「主持、攝影、佈置、餐飲」補齊，再慢慢擴充。</div></div></div>
+</section>
+<section class="sec">
+  <div class="sec-h"><span class="num">2</span><h2>每一家廠商，都建一張資料卡</h2><span class="sub">14 個欄位</span></div>
+  <div class="vwrap">
+    <div class="card vcard">
+      <div class="vh">廠商資料卡<span class="tag">範例（虛構）</span></div>
+      <div class="vrow"><div class="k">名稱</div><div class="v">小樹影像工作室</div></div>
+      <div class="vrow"><div class="k">類別</div><div class="v"><span class="tag">影像團隊</span></div></div>
+      <div class="vrow"><div class="k">聯絡人</div><div class="v">林小姐</div></div>
+      <div class="vrow"><div class="k">電話/LINE</div><div class="v">09xx-xxx-xxx ／ @xiaoshu</div></div>
+      <div class="vrow"><div class="k">合作價格（成本）</div><div class="v"><b class="c-coral">4,000</b> ／場（2 小時）</div></div>
+      <div class="vrow"><div class="k">對外售價</div><div class="v"><b class="c-teal">6,000</b> ／場</div></div>
+      <div class="vrow"><div class="k">作品集連結</div><div class="v"><u>作品集網址</u></div></div>
+      <div class="vrow"><div class="k">服務區域</div><div class="v">台中、彰化</div></div>
+      <div class="vrow"><div class="k">付款方式</div><div class="v">活動後 7 天內匯款</div></div>
+      <div class="vrow"><div class="k">取消條款</div><div class="v">7 天前取消免費；3 天內取消收 50%</div></div>
+      <div class="vrow"><div class="k">備援廠商</div><div class="v">光點攝影（同類別第 2 家）</div></div>
+      <div class="vrow"><div class="k">評分（1–5）</div><div class="v"><span class="stars">★★★★</span><span class="stars off">★</span> 4 分</div></div>
+      <div class="vrow"><div class="k">合作次數</div><div class="v">6 次</div></div>
+      <div class="vrow"><div class="k">備註</div><div class="v">擅長抓拍小寶寶，交件快</div></div>
+    </div>
+    <div>
+      <div class="card grp"><div class="ico bg-teal">基</div><div><h4>基本聯絡</h4><p>名稱、類別、聯絡人、電話/LINE、服務區域</p></div></div>
+      <div class="card grp"><div class="ico bg-coral">價</div><div><h4>價格</h4><p>合作價格（成本）、對外售價</p></div></div>
+      <div class="card grp"><div class="ico bg-gold">合</div><div><h4>合作條件</h4><p>付款方式、取消條款</p></div></div>
+      <div class="card grp"><div class="ico bg-teal">品</div><div><h4>品質紀錄</h4><p>作品集連結、評分（1–5）、合作次數、備註</p></div></div>
+      <div class="card grp"><div class="ico bg-coral">風</div><div><h4>風險控管</h4><p>備援廠商</p></div></div>
+      <div class="callout" style="margin-top:4px"><div class="ico">注</div><div>「合作價格」是我們付給廠商的<b>成本</b>；「對外售價」是報給客人的價格。兩個都要記，才知道每一場賺多少。</div></div>
+    </div>
+  </div>
+  <div class="formula">
+    <div class="term"><small>對外售價</small><b style="color:var(--teal)">6,000</b></div>
+    <div class="op">−</div>
+    <div class="term"><small>合作價格（成本）</small><b style="color:var(--coral-d)">4,000</b></div>
+    <div class="op">=</div>
+    <div class="term"><small>我們的毛利</small><b>2,000</b></div>
+    <div class="op" style="font-size:24px">毛利率 33%</div>
+  </div>
+</section>
+<section class="sec">
+  <div class="sec-h"><span class="num">3</span><h2>備援原則：每個重要類別至少 2 家</h2><span class="sub">不被單一廠商綁住</span></div>
+  <div class="backup">
+    <div class="vb" style="background:var(--teal)"><div class="e">主</div><b>主力廠商 A</b><span>平常優先合作、價格最熟</span></div>
+    <div class="swap">⇄<small>可互相替代</small></div>
+    <div class="vb" style="background:var(--coral)"><div class="e">備</div><b>備援廠商 B</b><span>撞期、臨時狀況馬上補位</span></div>
+  </div>
+  <div class="grid g3">
+    <div class="card why"><div class="ico bg-coral">撞</div><div><h4>撞期不開天窗</h4><p>週末、尾牙季檔期滿，或廠商臨時生病，有人頂得上。</p></div></div>
+    <div class="card why"><div class="ico bg-teal">價</div><div><h4>價格有比較</h4><p>兩家以上才有比價基準，不會被單一供應商綁價。</p></div></div>
+    <div class="card why"><div class="ico bg-gold">品</div><div><h4>品質有保障</h4><p>結案評分＋合作次數，一眼看出誰最可靠。</p></div></div>
+  </div>
+</section>
+<section class="sec">
+  <div class="sec-h"><span class="num">4</span><h2>外包人員及廠商費用參考</h2><span class="sub">單次預估（元）</span></div>
+  <table>
+    <thead><tr><th style="width:42%">項目</th><th style="width:32%;text-align:right">單次預估</th><th>對應資源類別</th></tr></thead>
+    <tbody>
+    <tr><td><b>抓周／派對主持人</b></td><td class="num-r">2,500～5,000</td><td><span class="tag cat coral">主持團隊</span></td></tr>
+    <tr><td><b>商業活動主持人</b></td><td class="num-r">6,000～20,000</td><td><span class="tag cat coral">主持團隊</span></td></tr>
+    <tr><td><b>主持人兼總窗口統籌費</b><br><small>主持費另計・合作主持人報價</small></td><td class="num-r">2,000／場</td><td><span class="tag cat coral">主持團隊</span></td></tr>
+    <tr><td><b>平面攝影師</b></td><td class="num-r">3,000～8,000</td><td><span class="tag cat ">影像團隊</span></td></tr>
+    <tr><td><b>活動動態攝影</b></td><td class="num-r">6,000～15,000</td><td><span class="tag cat ">影像團隊</span></td></tr>
+    <tr><td><b>短影音剪輯</b></td><td class="num-r">1,500～4,000</td><td><span class="tag cat ">影像團隊</span></td></tr>
+    <tr><td><b>基礎氣球佈置</b></td><td class="num-r">3,000～8,000</td><td><span class="tag cat gold">場地佈置</span></td></tr>
+    <tr><td><b>客製主題佈置</b></td><td class="num-r">10,000～30,000</td><td><span class="tag cat gold">場地佈置</span></td></tr>
+    <tr><td><b>平面主視覺設計</b></td><td class="num-r">3,000～10,000</td><td><span class="tag cat gray">設計外包</span></td></tr>
+    <tr><td><b>活動工讀生</b></td><td class="num-r">220～300／小時</td><td><span class="tag cat coral">活動人力</span></td></tr>
+    <tr><td><b>專業場控人員</b></td><td class="num-r">3,000～6,000／天</td><td><span class="tag cat coral">活動人力</span></td></tr>
+    <tr><td><b>魔術／兒童表演</b></td><td class="num-r">4,000～15,000</td><td><span class="tag cat gold">表演團隊</span></td></tr>
+    <tr><td><b>外燴餐飲</b></td><td class="num-r">350～1,200／人</td><td><span class="tag cat ">餐飲資源</span></td></tr>
+    <tr><td><b>基礎燈光音響</b></td><td class="num-r">5,000～20,000</td><td><span class="tag cat ink">硬體設備</span></td></tr>
+    <tr><td><b>舞台及大型硬體</b></td><td class="num-r">20,000～100,000 以上</td><td><span class="tag cat ink">硬體設備</span></td></tr>
+    <tr><td><b>撤場及清潔</b></td><td class="num-r">1,500～5,000</td><td><span class="tag cat coral">活動人力</span></td></tr>
+    </tbody>
+  </table>
+  <p class="note">※ 除了標明「合作主持人報價」的統籌費，以上是初期編列預算用的估算區間，並非已取得的正式廠商報價；實際請以各廠商報價為準，並記進資料卡的「合作價格」。</p>
+</section>
+<section class="sec">
+  <div class="sec-h"><span class="num">5</span><h2>建立資源庫的 5 個步驟</h2></div>
+  <div class="grid g5">
+    <div class="card step"><div class="sn">1</div><h4>列名單</h4><p>每一類先找 3–5 家，記下聯絡方式與服務區域</p></div>
+    <div class="card step"><div class="sn">2</div><h4>詢價比價</h4><p>拿到合作價格、作品集、付款與取消條款</p></div>
+    <div class="card step"><div class="sn">3</div><h4>小場試合作</h4><p>先從抓周、生日等小活動合作看看</p></div>
+    <div class="card step"><div class="sn">4</div><h4>結案評分</h4><p>每場結束打 1–5 分，累計合作次數</p></div>
+    <div class="card step"><div class="sn">5</div><h4>每季更新</h4><p>淘汰評分低的、補上備援廠商</p></div>
+  </div>
+  <div class="callout"><div class="ico">注</div><div>系統的<b>「外部資源庫」</b>頁面就是這張資料卡：依類別整理每一家廠商的合作價格、對外售價與備援，看得出每一類有沒有達到目標數量。</div></div>
+</section>
+</main>
+<footer class="foot"><div>活動企劃 × 場地經營 × 資源整合 × 活動執行</div><div>金額皆為<b>估算區間、非正式報價</b> ・ 2026 年 12 月彙整</div></footer>
+</body>
+</html>

@@ -298,7 +298,7 @@ try {
   dlg = page.getByRole('dialog');
   await dlg.getByTestId('quote-preview').waitFor();
   dt = await dlg.innerText();
-  ok(dt.includes('新光貿易') && dt.includes('62,400') && dt.includes('做正式報價單'), '還沒做報價單的列：用表上的賣價排草稿（每公斤 65 × 960 kg），有「做正式報價單」');
+  ok(dt.includes('新光貿易') && dt.includes('33,800') && dt.includes('做正式報價單'), '還沒做報價單的列：用表上的賣價排草稿（每公斤 65 × 520 kg），有「做正式報價單」');
   await shot('quick-preview-draft');
   await dlg.getByRole('link', { name: /做正式報價單/ }).click();
   await page.waitForURL(/\/quotations\/new\?inquiry=/);

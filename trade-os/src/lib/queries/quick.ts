@@ -152,7 +152,8 @@ export async function quickSheet(opts: { month?: string; q?: string; showCost: b
     const totals = { pieces: r.pieces ?? 0, total_weight_kg: D(r.weight_kg).toFixed(3), total_cbm: cbm.toFixed(6), volume_cm3: r.item_count ? D(r.volume_cm3).toFixed(2) : cbm.mul(1_000_000).toFixed(2) };
     const ch = computeChargeable(totals, rules.get(r.transport_mode));
     r.charge_kg = ch.chargeable_weight_kg;
-    r.charge_by_volume = D(ch.volumetric_weight_kg).gt(D(r.weight_kg));
+    // 規則只照實重時，材積重再大也不算「依材積計」
+    r.charge_by_volume = D(ch.volumetric_weight_kg).gt(D(r.weight_kg)) && D(ch.chargeable_weight_kg).gt(D(r.weight_kg));
     delete r.volume_cm3;
   }
   return { rows, month };

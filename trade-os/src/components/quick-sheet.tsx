@@ -1171,7 +1171,7 @@ function RowEditor({ row, seed, onNext, suppliers, showCost, transportModes, rat
               <div className="mt-3 rounded-md border border-dashed border-slate-300 bg-slate-50/60 p-2.5">
                 <div className="mb-1.5 flex flex-wrap items-baseline gap-x-2 text-xs font-medium text-slate-600">
                   尺寸 / 材積 / 件數（選填）
-                  <span className="font-normal text-slate-400">填長寬高（公分）會自動算材積；材積重比貨重大時，依計費規則用材積重</span>
+                  <span className="font-normal text-slate-400">填長寬高（公分）會自動算材積；{ruleFor(null)?.chargeable_basis === 'actual' ? `「${f.transport_mode}」只照實重算，材積只是記錄、寫在報價上` : '材積重比貨重大時，依計費規則用材積重'}</span>
                   {!hasExtra && <button type="button" onClick={() => setMoreOpen(false)} className="ml-auto font-normal text-slate-500 hover:underline">收起</button>}
                 </div>
                 <DimsEditor dims={dims} setDims={setDims} />
@@ -1192,10 +1192,10 @@ function RowEditor({ row, seed, onNext, suppliers, showCost, transportModes, rat
             <span className="text-slate-400">
               （{!ruleFor(null)
                 ? `「${f.transport_mode}」沒有計費規則，用實重`
-                : D(sellCh.volumetric_weight_kg).gt(D(weightLive || 0))
+                : D(sellCh.volumetric_weight_kg).gt(D(weightLive || 0)) && D(sellCh.chargeable_weight_kg).gt(D(weightLive || 0))
                   ? `依「${sellCh.rule_name}」，材積重 ${num(sellCh.volumetric_weight_kg)} kg 比實重大`
                   : D(sellCh.chargeable_weight_kg).eq(D(weightLive || 0))
-                    ? `＝貨重，依「${sellCh.rule_name}」`
+                    ? `＝貨重，依「${sellCh.rule_name}」${ruleFor(null)?.chargeable_basis === 'actual' ? '只照實重，不算材積' : ''}`
                     : minKg && D(weightLive || 0).lt(D(minKg)) && D(sellCh.chargeable_weight_kg).eq(D(minKg))
                       ? `貨重 ${num(weightLive || 0)} kg 不到「${sellCh.rule_name}」的最低計費 ${num(minKg)} kg`
                       : `貨重 ${num(weightLive || 0)} kg，依「${sellCh.rule_name}」進位`}

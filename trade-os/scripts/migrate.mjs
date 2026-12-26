@@ -29,6 +29,8 @@ export async function migrate({ env = process.env, log = console.log } = {}) {
     return [];
   }
   const client = new pg.Client(cfg);
+  // 更新檔用 raise notice 寫的結果（例如改了幾條規則）印在部署紀錄裡，方便核對
+  client.on('notice', (n) => log(`[migrate]   ${n.message}`));
   await client.connect();
   const applied = [];
   try {

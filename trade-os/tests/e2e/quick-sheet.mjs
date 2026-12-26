@@ -153,7 +153,7 @@ try {
     check: async (f) => {
       ok(await f.getByText('✓ 比較便宜').isVisible(), '還沒存，填的時候就標出比較便宜的那家');
       const t = await f.innerText();
-      ok(t.includes('計費重量 350 kg') && t.includes('依「'), '海運依計費規則算計費重量（350 kg 實重比材積重 300 kg 大）');
+      ok(t.includes('計費重量 350 kg') && t.includes('依「'), '海運依計費規則算計費重量：只照實重 350 kg');
       ok(t.includes('× 計費 350 kg ≈ NT$19,250') && t.includes('× 計費 350 kg ≈ NT$18,200') && t.includes('× 計費 350 kg ≈ NT$24,500'), '每公斤單價 × 計費重量，馬上看到約合總金額');
       ok(await f.getByRole('list', { name: '價差' }).innerText().then((x) => x.includes('比小小多 NT$18/kg')), '賣價旁邊直接看到價差：比小小多 NT$18/kg');
     },
@@ -178,16 +178,16 @@ try {
     check: async (f) => {
       ok(await f.getByLabel('材積 CBM').inputValue() === '0.96' && await f.getByLabel('件數', { exact: true }).last().inputValue() === '8', '填長寬高、件數 → 材積 0.96、件數 8 自動算好');
       const t = await f.innerText();
-      ok(t.includes('計費重量 960 kg') && t.includes('材積重 960 kg 比實重大'), '材積重 960 kg 比實重 520 kg 大 → 用 960 kg 計費');
+      ok(t.includes('計費重量 520 kg') && t.includes('只照實重，不算材積') && !t.includes('比實重大'), '材積 0.96 CBM 也照實重 520 kg 計費（海運、海快只照實重）');
     },
     shot: 'quick-add-dims',
   });
   const t2 = await rowOf('布料').innerText();
   ok(t2.includes('520 KG / 0.96 CBM') && t2.includes('60×40×50 cm ×8') && t2.includes('出口'), '表上看得到長寬高尺寸：60×40×50 cm ×8');
-  ok(t2.includes('RMB 10/kg') && t2.includes('≈ RMB 9,600') && t2.includes('≈ NT$43,200') && t2.includes('NT$48/kg') && t2.includes('≈ NT$46,080'),
-    '范范報人民幣每公斤 10，另外顯示約合 RMB 9,600 ≈ NT$43,200；幣別不混在一起');
+  ok(t2.includes('RMB 10/kg') && t2.includes('≈ RMB 5,200') && t2.includes('≈ NT$23,400') && t2.includes('NT$48/kg') && t2.includes('≈ NT$24,960'),
+    '范范報人民幣每公斤 10，另外顯示約合 RMB 5,200 ≈ NT$23,400；幣別不混在一起');
   ok(await isCheaper('布料', FAN), '換算台幣後比較：范范（約 NT$45/kg）比小小（NT$48/kg）便宜');
-  ok(t2.includes('NT$65/kg') && t2.includes('≈ NT$62,400') && t2.includes('價差 +NT$20/kg'), '賣價 NT$65/kg ≈ NT$62,400，價差 +NT$20/kg');
+  ok(t2.includes('NT$65/kg') && t2.includes('≈ NT$33,800') && t2.includes('價差 +NT$20/kg'), '賣價 NT$65/kg ≈ NT$33,800，價差 +NT$20/kg');
   await addRow({ customer: '大成五金', product: '塑膠外殼', kg: '80', cbm: '0.06', dir: '進口', sellFixed: true, sell: '900' });
   ok(await cell('塑膠外殼', FAN).innerText() === '—' && await cell('塑膠外殼', XIAO).innerText() === '—', '還沒有價格的那家顯示「—」');
   ok((await cell('塑膠外殼', SELL).innerText()).replace(/\s+/g, ' ') === 'NT$900 整筆', '賣價也可以選「整筆」');
@@ -195,7 +195,7 @@ try {
     customer: '大成五金', product: '電子零件', pickup: '今天', kg: '120', cbm: '0.08', dir: '進口', mode: '海快', fan: ['900', null, null, '整筆'], xiao: ['6'], eta: '+3 天', sell: '10',
     check: async (f) => {
       const t = await f.innerText();
-      ok(t.includes('依「海快預設（待確認）」') && t.includes('計費重量 120 kg'), '海快照海運的算法（1 CBM＝1000 kg）：0.08 CBM 折 80 kg，比實重 120 kg 小 → 用 120 kg');
+      ok(t.includes('依「海快預設（待確認）」') && t.includes('計費重量 120 kg'), '海快照海運的算法（只照實重）：計費重量 120 kg');
     },
   });
   const t4 = await rowOf('電子零件').innerText();
@@ -467,7 +467,7 @@ try {
   await lineBox.waitFor();
   const lt = await lineBox.inputValue();
   ok(lt.includes('新光貿易 您好') && lt.includes('品名：布料') && lt.includes('出口・海運') && lt.includes('尺寸：60×40×50 cm ×8'), '給客戶的文字：品名、出口・海運、長寬高尺寸');
-  ok(lt.includes('運費：NT$65/kg') && lt.includes('計費重量 960 kg（依材積計），合計約 NT$62,400'), '運費寫一公斤多少錢，再附計費重量和合計');
+  ok(lt.includes('運費：NT$65/kg') && lt.includes('計費重量 520 kg，合計約 NT$33,800') && !lt.includes('依材積計'), '運費寫一公斤多少錢，再附計費重量和合計（只照實重，不寫「依材積計」）');
   ok(!/范范|小小|RMB|NT\$48|NT\$45/.test(lt), '文字裡沒有廠商名稱、沒有成本');
   await shot('line-copy');
   await btn(page, '複製文字').click();
@@ -593,32 +593,45 @@ try {
   console.log('14. 計費規則改了：還沒報價、沒成交的「每公斤」價格自動重算');
   const xiaoNow = () => psql(`select charge_qty::numeric(10,0) || ' ' || estimated_total || ' ' || coalesce(notes, '') from supplier_quotes where inquiry_id = '${elecId}' and supplier_id = '${xiaoId}' and superseded_at is null and deleted_at is null`);
   const sellNow = () => psql(`select sell_price from inquiries where id = '${elecId}'`);
-  // 模擬系統更新改了計費規則：材積直接改成 0.3 CBM（照海運算 0.3 × 1000 = 300 kg，比實重 150 kg 大），價格還是 150 kg 算的
+  const flag = (reason) => psql(`insert into system_settings (key, value) values ('rules_recalc', '{"modes":["海快"],"reason":"${reason}"}') on conflict (key) do update set value = excluded.value`);
+  // 海快只照實重：材積填 0.3 CBM 也還是 150 kg
   psql(`update inquiries set bulk_cbm = 0.3 where id = '${elecId}'`);
-  psql(`insert into system_settings (key, value) values ('rules_recalc', '{"modes":["海快"],"reason":"測試：海快照海運算"}') on conflict (key) do update set value = excluded.value`);
+  // 模擬以前的規則（實重、材積重取大：0.3 × 1000 = 300 kg）算好的價格
+  psql(`update charge_rules set chargeable_basis = 'max' where transport_mode = '海快' and deleted_at is null`);
+  flag('測試：海快照材積算');
   await page.goto(`${BASE}/quick`);
   await rowOf('電子零件').waitFor();
-  ok(xiaoNow() === '300 1800.00 測試：海快照海運算，依新的計費重量重算', `系統更新改了規則 → 打開報價表時重算：小小 6 × 300 kg = 1,800，另存新版本（${xiaoNow()}）`);
-  ok(sellNow() === '3000.00', '賣價 10 × 300 kg = 3,000 一起重算');
-  ok(psql("select count(*) from system_settings where key = 'rules_recalc'") === '0' && psql("select count(*) from audit_logs where summary like '測試：海快照海運算：重算%'") === '1', '只重算一次，操作紀錄有寫');
+  ok(xiaoNow() === '300 1800.00 測試：海快照材積算，依新的計費重量重算' && sellNow() === '3000.00', `（模擬以前「實重、材積重取大」）重算成 300 kg：小小 6 × 300 = 1,800、賣價 3,000（${xiaoNow()}）`);
+  // 這次的系統更新：海運、海快改成只照實重 → 還沒報價、沒成交的自動重算回 150 kg
+  psql(`update charge_rules set chargeable_basis = 'actual' where transport_mode = '海快' and deleted_at is null`);
+  flag('測試：海快只照實重');
+  await page.goto(`${BASE}/quick`);
+  await rowOf('電子零件').waitFor();
+  ok(xiaoNow() === '150 900.00 測試：海快只照實重，依新的計費重量重算' && sellNow() === '1500.00', `系統更新改成只照實重 → 打開報價表時重算回 150 kg：小小 900、賣價 1,500，另存新版本（${xiaoNow()}）`);
+  ok(psql("select count(*) from system_settings where key = 'rules_recalc'") === '0' && psql("select count(*) from audit_logs where summary like '測試：海快只照實重：重算%'") === '1', '只重算一次，操作紀錄有寫');
   const t14 = await rowOf('電子零件').innerText();
-  ok(t14.includes('≈ NT$1,800') && t14.includes('≈ NT$3,000'), '表上的約合金額跟著更新');
+  ok(t14.includes('≈ NT$900') && t14.includes('≈ NT$1,500'), '表上的約合金額跟著更新');
   await page.goto(`${BASE}/settings/rules`);
   const seaX = page.locator('tbody tr', { hasText: '海快預設' }).first();
   const seaXText = await seaX.innerText();
-  ok(seaXText.includes('CBM × 1000') && seaXText.includes('照海運的算法') && seaXText.includes('待確認'), '計費規則多了「海快預設」：跟海運一樣 1 CBM＝1000 kg，跟海運一樣是待確認');
+  ok(seaXText.includes('只用實際重量') && seaXText.includes('照海運的算法') && seaXText.includes('待確認'), '計費規則「海快預設」：只用實際重量、照海運的算法、待確認');
+  ok((await page.locator('tbody tr', { hasText: '海運預設' }).first().innerText()).includes('只用實際重量') && (await page.locator('tbody tr', { hasText: '快遞預設' }).first().innerText()).includes('實重與材積重取大'),
+    '海運也是只用實際重量；快遞照舊（實重與材積重取大）');
   await shot('rules-sea-express');
-  const setFactor = async (v) => {
+  const editRule = async (fn) => {
     await btn(seaX, '編輯').click();
     const dlg = page.getByRole('dialog');
-    await dlg.getByLabel('CBM 係數').fill(v);
+    await fn(dlg);
     await btn(dlg, '儲存').click();
     await dlg.waitFor({ state: 'detached' });
   };
-  await setFactor('600');
-  ok(xiaoNow().startsWith('180 1080.00') && sellNow() === '1800.00', `在計費規則把海快改成 1 CBM＝600 kg → 0.3 × 600 = 180 kg：小小 1,080、賣價 1,800 自動重算（${xiaoNow()}）`);
-  await setFactor('1000');
-  ok(xiaoNow().startsWith('300 1800.00') && sellNow() === '3000.00', '改回 1000 → 又回到 300 kg');
+  const basis = (label) => (dlg) => dlg.getByRole('radiogroup', { name: '計費重量取法' }).getByRole('radio', { name: label }).click();
+  await editRule(basis('實重與材積重取大'));
+  ok(xiaoNow().startsWith('300 1800.00') && sellNow() === '3000.00', `在計費規則把海快改成「實重與材積重取大」→ 0.3 CBM × 1000 = 300 kg：小小 1,800、賣價 3,000 自動重算（${xiaoNow()}）`);
+  await editRule((dlg) => dlg.getByLabel('CBM 係數').fill('600'));
+  ok(xiaoNow().startsWith('180 1080.00') && sellNow() === '1800.00', `再把 1 CBM 改成 600 kg → 0.3 × 600 = 180 kg：小小 1,080、賣價 1,800（${xiaoNow()}）`);
+  await editRule(async (dlg) => { await dlg.getByLabel('CBM 係數').fill('1000'); await basis('只用實際重量')(dlg); });
+  ok(xiaoNow().startsWith('150 900.00') && sellNow() === '1500.00', '改回「只用實際重量」→ 又回到 150 kg');
 
   console.log('15. 價差太低的提醒（只提醒，不擋）');
   // 電子零件：賣價 NT$10/kg、小小 NT$6/kg → 每公斤只多 NT$4（預設至少要多 NT$10/kg、毛利率 15%）

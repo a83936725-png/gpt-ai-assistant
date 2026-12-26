@@ -447,13 +447,11 @@ try {
   let wn = await wNote.innerText();
   ok(wn.includes('讀到總重 312.5 kg') && wn.includes('已經填進貨重') && wn.includes('合計列「毛重(KG)」') && await wf.getByLabel('貨重 KG').inputValue() === '312.5',
     `選了明細表 PDF → 自動讀出總重 312.5 kg（合計列的毛重），貨重空白所以直接填進去（${wn.replace(/\n/g, ' ')}）`);
-  ok((await wf.innerText()).includes('計費重量 312.5 kg'), '填進去的貨重馬上用來算計費重量');
-  ok(wn.includes('明細表材積 1.5 CBM（合計列「體積(CBM)」）沒有自動填') && wn.includes('計費重量會從 312.5 kg 變 1,500 kg') && await wf.getByLabel('材積 CBM').count() === 0 && !wn.includes('件數'),
-    '也讀到材積 1.5 CBM：但海運規則是「實重、材積重取大」，填了計費重量會變 1,500 kg → 不自動填，寫清楚會變多少；表上只有「數量」沒有箱數 → 件數不亂填');
-  await shot(page, 'doc-cbm-held');
-  await btn(wNote, '填材積 1.5 CBM').click();
-  ok(await wf.getByLabel('材積 CBM').inputValue() === '1.5' && (await wNote.innerText()).includes('材積 1.5 CBM跟填的一樣') && (await wf.innerText()).includes('計費重量 1,500 kg'),
-    '按「填材積 1.5 CBM」才填進去，計費重量跟著變 1,500 kg');
+  ok(wn.includes('也讀到材積 1.5 CBM（合計列「體積(CBM)」），已經填進') && await wf.getByLabel('材積 CBM').inputValue() === '1.5' && !wn.includes('件數'),
+    '也讀到材積 1.5 CBM，一起填好；表上只有「數量」沒有箱數 → 件數不亂填');
+  const wt = await wf.innerText();
+  ok(wt.includes('計費重量 312.5 kg') && wt.includes('只照實重，不算材積') && wt.includes('只照實重算，材積只是記錄'),
+    '海運只照實重：填了 1.5 CBM，計費重量還是 312.5 kg（不會變 1,500 kg），畫面寫「只照實重，不算材積」');
   await shot(page, 'doc-weight-filled');
   await btn(wf, '改用 290 kg（合計列「淨重(KG)」）').click();
   ok(await wf.getByLabel('貨重 KG').inputValue() === '290', '也讀到淨重 290 kg：按「改用 290 kg」就換成淨重');
@@ -506,8 +504,30 @@ try {
   const csvNote = await sNote.innerText();
   ok(csvNote.includes('讀到總重 500 kg') && csvNote.includes('也讀到材積 0.3 CBM（合計列「體積(CBM)」）、件數 10 件（合計列「箱數」），已經填進')
     && await sf.getByLabel('材積 CBM').inputValue() === '0.3' && await sf.getByPlaceholder('總件數').inputValue() === '10' && (await sf.innerText()).includes('計費重量 500 kg'),
-    'CSV 明細表：總重 500 kg、材積 0.3 CBM、件數 10 件一起填好（材積重比貨重小，計費重量還是 500 kg，所以材積直接填）');
+    'CSV 明細表：總重 500 kg、材積 0.3 CBM、件數 10 件一起填好');
   await btn(sf, '取消').click();
+  // 如果有人在「系統設定 → 計費規則」把海運改回「實重與材積重取大」：材積會讓運費變多 → 不自動填，寫清楚會變多少
+  psql("update charge_rules set chargeable_basis = 'max' where transport_mode = '海運' and deleted_at is null");
+  await page.goto(`${BASE}/quick`);
+  await btn(page, '新增一列').first().click();
+  const hf = page.locator('form').filter({ has: btn(page, '儲存') }).first();
+  await hf.waitFor();
+  await fill(hf, '客戶', '測試讀總重貿易');
+  await fill(hf, '品名', '測試取大');
+  await hf.getByRole('radiogroup', { name: '運輸方式' }).getByRole('radio', { name: '海運' }).click();
+  await hf.getByLabel('選明細表檔案').setInputFiles({ name: 'test-list.pdf', mimeType: 'application/pdf', buffer: LIST_PDF });
+  const hNote = hf.getByRole('note', { name: '明細表總重' });
+  await hNote.waitFor({ timeout: 30_000 });
+  const hn = await hNote.innerText();
+  ok(hn.includes('明細表材積 1.5 CBM（合計列「體積(CBM)」）沒有自動填') && hn.includes('計費重量會從 312.5 kg 變 1,500 kg') && await hf.getByLabel('材積 CBM').count() === 0
+    && await hf.getByLabel('貨重 KG').inputValue() === '312.5',
+    '（規則改成「實重與材積重取大」時）填了材積計費重量會變 1,500 kg → 材積不自動填，寫清楚會變多少；貨重照填');
+  await shot(page, 'doc-cbm-held');
+  await btn(hNote, '填材積 1.5 CBM').click();
+  ok(await hf.getByLabel('材積 CBM').inputValue() === '1.5' && (await hNote.innerText()).includes('材積 1.5 CBM跟填的一樣') && (await hf.innerText()).includes('計費重量 1,500 kg'),
+    '按「填材積 1.5 CBM」才填進去，計費重量跟著變 1,500 kg');
+  await btn(hf, '取消').click();
+  psql("update charge_rules set chargeable_basis = 'actual' where transport_mode = '海運' and deleted_at is null");
   // 手機：選明細表 → 提示和「改成」按鈕排得下、按得到
   const ph2 = await browser.newContext({ locale: 'zh-TW', timezoneId: 'Asia/Taipei', viewport: { width: 375, height: 740 }, isMobile: true, hasTouch: true });
   await ph2.addCookies(await ctx.cookies());

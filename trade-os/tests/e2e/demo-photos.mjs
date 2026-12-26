@@ -127,7 +127,7 @@ try {
   ok(['示範-01', '（示範）大成五金', '（示範）新光貿易', 'RMB 10/kg', 'US$1.6/kg', '≈ NT$10,616', '40×30×30 cm ×12'].every((t) => demoText.includes(t)),
     '表上看得到示範資料：每公斤價格、人民幣、美元換算台幣、長寬高尺寸');
   const hw = await sheet().locator('tbody tr', { hasText: '示範-' }).filter({ hasText: '五金零件' }).first().innerText();
-  ok(hw.includes('NT$50/kg') && hw.includes('≈ NT$21,600') && hw.includes('NT$70/kg') && hw.includes('≈ NT$30,240'), '示範五金零件：材積重 432 kg 比實重大，用 432 kg 算（50 × 432、賣價 70 × 432）');
+  ok(hw.includes('NT$50/kg') && hw.includes('≈ NT$17,500') && hw.includes('NT$70/kg') && hw.includes('≈ NT$24,500'), '示範五金零件：海運只照實重 350 kg 算（50 × 350、賣價 70 × 350），材積 0.432 CBM 不算進去');
   ok(await rowOf('機械配件').locator('td').nth(6).innerText().then((t) => t.startsWith('✓')), '范范每公斤 US$1.6（約 NT$10,616，用預設匯率 33.175）比小小整筆 NT$11,000 便宜 → 打勾');
   ok(await sheet().getByRole('link', { name: /^看照片 示範照片/ }).count() === 3, '示範照片顯示在表上');
   const demoImg = await page.request.get(`${BASE}${await sheet().getByRole('link', { name: '看照片 示範照片-五金零件.jpg' }).getAttribute('href')}`);

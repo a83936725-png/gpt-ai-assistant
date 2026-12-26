@@ -141,7 +141,7 @@ try {
   await inside(page, f.getByLabel('小小 價格'), '小小 價格');
   await inside(page, f.getByLabel('賣價', { exact: true }), '賣價');
   const et = await f.innerText();
-  ok(et.includes('計費重量 432 kg') && et.includes('NT$22,464') && et.includes('NT$30,240'), '手機上一樣即時算好：計費重量 432 kg、小小約 NT$22,464、賣價約 NT$30,240');
+  ok(et.includes('計費重量 350 kg') && et.includes('NT$18,200') && et.includes('NT$24,500'), '手機上一樣即時算好：海運只照實重，計費重量 350 kg、小小約 NT$18,200、賣價約 NT$24,500');
   await f.getByLabel('范范 價格').scrollIntoViewIfNeeded();
   await shot(page, 'new-row-prices');
   await saveVisible(page, '新增一列');
@@ -181,8 +181,8 @@ try {
   await page.reload();
   await settle(page);
   const c2 = await card('布料').innerText();
-  ok(c2.includes('RMB 10/kg') && c2.includes('≈ NT$47,645') && c2.includes('回覆截圖') && c2.includes('出口') && c2.includes('海快'),
-    '卡片：RMB 10/kg 約合 NT$47,645（海快照海運算：0.96 CBM 折 960 kg，比實重 520 kg 大）、回覆截圖');
+  ok(c2.includes('RMB 10/kg') && c2.includes('≈ NT$25,808') && c2.includes('回覆截圖') && c2.includes('出口') && c2.includes('海快'),
+    '卡片：RMB 10/kg 約合 NT$25,808（海快照海運算、只照實重：10 × 520 kg × 4.963）、回覆截圖');
 
   console.log('4. 點卡片修改');
   await card('五金零件').click();
@@ -204,7 +204,7 @@ try {
   await inside(page, dlg.getByRole('button', { name: '複製文字' }), '「複製文字」按鈕');
   await inside(page, dlg.getByRole('link', { name: '用 LINE 傳' }), '「用 LINE 傳」按鈕');
   const lt = await box.inputValue();
-  ok(lt.includes('運費：NT$70/kg') && lt.includes('計費重量 432 kg（依材積計）') && !/范范|小小/.test(lt), '文字有每公斤賣價、計費重量，沒有廠商和成本');
+  ok(lt.includes('運費：NT$70/kg') && lt.includes('計費重量 350 kg，') && !lt.includes('依材積計') && !/范范|小小/.test(lt), '文字有每公斤賣價、計費重量，沒有廠商和成本');
   await shot(page, 'line-copy');
   await btn(dlg, '複製文字').click();
   await dlg.getByText('已複製').waitFor();

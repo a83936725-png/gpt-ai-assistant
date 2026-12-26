@@ -194,8 +194,10 @@ export function useTouchDevice() {
   return touch;
 }
 
-export function FileUploader({ refs, category = 'photo', label = '上傳照片', accept = 'image/*,application/pdf' }: {
+export function FileUploader({ refs, category = 'photo', label = '上傳照片', accept = 'image/*,application/pdf', onPicked }: {
   refs: Record<string, string>; category?: string; label?: string; accept?: string;
+  /** 選好檔案時（開始上傳前）通知，例如明細表要順便讀總重 */
+  onPicked?: (files: File[]) => void;
 }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
@@ -207,6 +209,7 @@ export function FileUploader({ refs, category = 'photo', label = '上傳照片',
   const upload = async (files: FileList | File[] | null) => {
     const list = Array.from(files ?? []);
     if (!list.length) return;
+    onPicked?.(list);
     setError(null);
     const failed: string[] = [];
     for (let i = 0; i < list.length; i += 1) {

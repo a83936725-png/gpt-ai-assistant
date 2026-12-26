@@ -920,6 +920,33 @@ function RowEditor({ row, seed, onNext, suppliers, showCost, transportModes, rat
   const hasItems = (row?.item_count ?? 0) > 0;
   const recentCustomers = customers.slice(0, 6).map((c) => c.name);
 
+  // 傳明細表 → 讀出總重：貨重還空著就填進去；已經填了就不蓋掉，只給「改成 …」按鈕
+  const [docRead, setDocRead] = useState<DocRead | null>(null);
+  const weightRef = useRef(f.bulk_weight_kg);
+  weightRef.current = f.bulk_weight_kg;
+  const readSeq = useRef(0);
+  const readDoc = async (src: { file: File } | { id: string; name: string }) => {
+    const name = 'file' in src ? src.file.name : src.name;
+    const seq = ++readSeq.current;
+    setDocRead({ name, state: 'reading' });
+    const fd = new FormData();
+    if ('file' in src) fd.append('file', src.file); else fd.append('attachment_id', src.id);
+    let j: { best?: CargoWeight | null; others?: CargoWeight[]; error?: string } = {};
+    try {
+      const res = await fetch('/api/cargo-list', { method: 'POST', body: fd });
+      j = await res.json().catch(() => ({ error: '讀取失敗' }));
+    } catch {
+      j = { error: '連線失敗，請檢查網路' };
+    }
+    if (seq !== readSeq.current) return;
+    if (!j.best) { setDocRead({ name, state: 'done', best: null, others: [], error: j.error }); return; }
+    const now = weightRef.current.trim();
+    const filled = !now;
+    if (filled) setF((p) => ({ ...p, bulk_weight_kg: j.best!.kg }));
+    setDocRead({ name, state: 'done', best: j.best, others: j.others ?? [], filled });
+  };
+  const applyDocWeight = (kg: string) => { setF((p) => ({ ...p, bulk_weight_kg: kg })); setDocRead((d) => (d && d.state === 'done' ? { ...d, filled: true, picked: kg } : d)); };
+
   // 即時試算：尺寸 → 材積、件數；計費重量（依計費規則）
   const dt = hasItems ? null : dimsTotals(dims);
   const cbmLive = hasItems ? row?.cbm ?? '' : dt ? dt.cbm : f.bulk_cbm;
@@ -1116,8 +1143,9 @@ function RowEditor({ row, seed, onNext, suppliers, showCost, transportModes, rat
           <>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
               <div className="w-44"><UnitInput label="貨重 KG" unit="KG" mode="decimal" big placeholder="例如 266.8" value={f.bulk_weight_kg} onChange={(v) => set('bulk_weight_kg', v)} /></div>
-              <span className="text-xs text-slate-500">貨物明細（尺寸、照片）不用打，有出貨電子檔就傳在下面「貨物照片／明細表」。</span>
+              <span className="text-xs text-slate-500">貨物明細（尺寸、照片）不用打，有出貨電子檔就傳在下面「貨物照片／明細表」，系統會讀出總重。</span>
             </div>
+            {docRead && <DocWeightNote d={docRead} current={f.bulk_weight_kg} onUse={applyDocWeight} onClose={() => { readSeq.current++; setDocRead(null); }} />}
             {showMore ? (
               <div className="mt-3 rounded-md border border-dashed border-slate-300 bg-slate-50/60 p-2.5">
                 <div className="mb-1.5 flex flex-wrap items-baseline gap-x-2 text-xs font-medium text-slate-600">
@@ -1232,7 +1260,7 @@ function RowEditor({ row, seed, onNext, suppliers, showCost, transportModes, rat
         <LastPrices list={lastPrices} onApply={applyLast} />
       </div>
 
-      <RowPhotos row={row} files={files} setFiles={setFiles} />
+      <RowPhotos row={row} files={files} setFiles={setFiles} onDoc={hasItems ? undefined : readDoc} />
 
       <details className="rounded-md border border-slate-200 bg-white px-3 py-2" open={!!row?.notes || (!row && !!f.notes)}>
         <summary className="cursor-pointer text-sm text-slate-500">更多（詢價來源、備註）</summary>
@@ -1396,11 +1424,58 @@ const DOC_ACCEPT = 'application/pdf,.pdf,.xlsx,.xls,application/vnd.openxmlforma
 const isImageFile = (f: File) => f.type.startsWith('image/') || /\.(heic|heif)$/i.test(f.name);
 const isDocFile = (f: File) => /\.(pdf|xlsx|xls)$/i.test(f.name) || f.type === 'application/pdf' || f.type.includes('spreadsheet') || f.type === 'application/vnd.ms-excel';
 
-function RowPhotos({ row, files, setFiles }: { row: QuickRow | null; files: File[]; setFiles: (f: File[]) => void }) {
+interface CargoWeight { kg: string; how: string }
+type DocRead = { name: string; state: 'reading' }
+  | { name: string; state: 'done'; best: CargoWeight | null; others: CargoWeight[]; error?: string; filled?: boolean; picked?: string };
+
+/** 明細表讀到的總重：填進去了／跟貨重不一樣（給「改成」按鈕）／讀不到 */
+function DocWeightNote({ d, current, onUse, onClose }: { d: DocRead; current: string; onUse: (kg: string) => void; onClose: () => void }) {
+  const box = 'mt-2 flex items-start gap-2 rounded-md border px-2.5 py-2 text-xs';
+  const x = <button type="button" aria-label="關掉明細表提示" onClick={onClose} className="ml-auto shrink-0 rounded p-0.5 text-slate-400 hover:text-slate-700"><X size={13} /></button>;
+  if (d.state === 'reading') return <div role="status" className={cn(box, 'border-slate-200 bg-slate-50 text-slate-600')}>正在讀「{d.name}」的總重…{x}</div>;
+  if (!d.best) {
+    return <div role="note" aria-label="明細表總重" className={cn(box, 'border-slate-200 bg-slate-50 text-slate-600')}><span>「{d.name}」讀不到總重：{d.error ?? '找不到「合計」列或重量欄'}{d.error ? '' : '，請看檔案手動填貨重'}。</span>{x}</div>;
+  }
+  const same = !!current.trim() && /^\d+(\.\d+)?$/.test(current.trim()) && D(current.trim()).eq(D(d.best.kg));
+  const opts = [d.best, ...d.others].filter((o) => !(current.trim() && /^\d+(\.\d+)?$/.test(current.trim()) && D(current.trim()).eq(D(o.kg))));
+  return (
+    <div role="note" aria-label="明細表總重" className={cn(box, same ? 'border-green-200 bg-green-50 text-green-900' : 'border-amber-300 bg-amber-50 text-amber-900')}>
+      <div className="min-w-0 space-y-1">
+        <div>
+          {same
+            ? <>✓ 從「{d.name}」讀到總重 <b>{num(d.best.kg)} kg</b>{d.filled && !d.picked ? '，已經填進貨重' : '，跟貨重一樣'}（{d.best.how}）。{d.filled && !d.picked ? '請核對一下。' : ''}</>
+            : <>⚠ 「{d.name}」讀到總重 <b>{num(d.best.kg)} kg</b>（{d.best.how}），跟你填的 {current.trim() ? `${num(current.trim())} kg` : '（空白）'} 不一樣。</>}
+        </div>
+        {opts.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {opts.map((o) => (
+              <button key={o.kg} type="button" onClick={() => onUse(o.kg)} title={o.how}
+                className="inline-flex h-7 items-center rounded-full border border-current/30 bg-white px-2.5 font-medium hover:bg-white/70">
+                {o === d.best ? `改成 ${num(o.kg)} kg` : `改用 ${num(o.kg)} kg（${o.how}）`}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      {x}
+    </div>
+  );
+}
+
+function RowPhotos({ row, files, setFiles, onDoc }: {
+  row: QuickRow | null; files: File[]; setFiles: (f: File[]) => void;
+  /** 選了明細表檔案（或按「讀總重」）→ 讀出總重 */
+  onDoc?: (src: { file: File } | { id: string; name: string }) => void;
+}) {
   const touch = useTouchDevice();
   const previews = useMemo(() => files.map((f) => (isImageFile(f) ? URL.createObjectURL(f) : '')), [files]);
   useEffect(() => () => previews.forEach((u) => u && URL.revokeObjectURL(u)), [previews]);
-  const add = (list: FileList | null, docs = false) => setFiles([...files, ...Array.from(list ?? []).filter((f) => (docs ? isDocFile(f) || isImageFile(f) : isImageFile(f)))]);
+  const readFirstDoc = (list: File[]) => { const d = list.find((f) => !isImageFile(f)); if (d && onDoc) onDoc({ file: d }); };
+  const add = (list: FileList | null, docs = false) => {
+    const picked = Array.from(list ?? []).filter((f) => (docs ? isDocFile(f) || isImageFile(f) : isImageFile(f)));
+    setFiles([...files, ...picked]);
+    if (docs) readFirstDoc(picked);
+  };
   const box = 'block h-20 w-20 overflow-hidden rounded-md border border-slate-200 bg-slate-50';
   const chip = 'inline-flex h-8 max-w-[14rem] items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 pl-2 pr-7 text-xs text-slate-700';
   const nImg = files.filter(isImageFile).length;
@@ -1417,6 +1492,8 @@ function RowPhotos({ row, files, setFiles }: { row: QuickRow | null; files: File
                 <FileText size={14} aria-hidden className="shrink-0 text-red-600" /><span className="truncate">{d.file_name}</span>
               </a>
               <DeletePhoto id={d.id} name={d.file_name} what="檔案" />
+              {onDoc && <button type="button" onClick={() => onDoc({ id: d.id, name: d.file_name })} aria-label={`讀總重 ${d.file_name}`}
+                className="ml-1 h-8 rounded-md px-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50">讀總重</button>}
             </span>
           ))}
           {!row && files.map((f, i) => (isImageFile(f) ? null : (
@@ -1448,7 +1525,7 @@ function RowPhotos({ row, files, setFiles }: { row: QuickRow | null; files: File
           {row ? (
             <div className="flex flex-wrap gap-1.5">
               <FileUploader refs={{ inquiry_id: row.id }} category="photo" label="上傳照片" accept="image/*" />
-              <FileUploader refs={{ inquiry_id: row.id }} category="document" label="上傳明細表（PDF／Excel）" accept={DOC_ACCEPT} />
+              <FileUploader refs={{ inquiry_id: row.id }} category="document" label="上傳明細表（PDF／Excel）" accept={DOC_ACCEPT} onPicked={readFirstDoc} />
             </div>
           ) : (
             <div className="flex flex-wrap gap-1.5">

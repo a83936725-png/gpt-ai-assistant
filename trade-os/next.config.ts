@@ -2,8 +2,8 @@ import path from 'path';
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
-  // 資料庫驅動與 Excel 函式庫只在伺服器端執行
-  serverExternalPackages: ['pg', 'exceljs', 'bcryptjs', 'nodemailer'],
+  // 資料庫驅動、Excel 與 PDF 函式庫只在伺服器端執行
+  serverExternalPackages: ['pg', 'exceljs', 'bcryptjs', 'nodemailer', 'unpdf'],
   poweredByHeader: false,
   agentRules: false,
   experimental: { agentUpgrade: false },

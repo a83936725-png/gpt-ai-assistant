@@ -5,6 +5,7 @@
  * - 搜尋：% 不會變成「全部」、編號不用打 -；報表起訖日填反會自動對調；中文 404
  * - 客戶請款單；只填貨重就能算運費，貨物明細表（出貨電子檔）直接上傳
  * - 日常：抓台銀匯率（確認才存）、重複提醒、每列有字的按鈕＋「更多」、手機清單卡片、行事曆清單
+ * - 傳明細表（PDF／Excel）自動讀出總重：空白就填、已填就給「改成」按鈕、讀不到說清楚
  *
  * 用法（請先重設「本機」資料庫並啟動伺服器，不要開 DEMO_AUTOSEED）：
  *   台銀匯率用本機假資料：伺服器啟動時加 BOT_RATES_URL=http://127.0.0.1:4599/day（這支測試會在 4599 開假網站）
@@ -273,7 +274,7 @@ try {
   ok(qt.includes('× 計費 266.8 kg ≈ NT$14,674') && qt.includes('× 計費 266.8 kg ≈ NT$18,676'), '運費＝每公斤 × 貨重：范范 55 × 266.8 = NT$14,674、賣價 70 × 266.8 = NT$18,676');
   const PDF = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
   await qf.getByLabel('選明細表檔案').setInputFiles({ name: 'cargo-list.pdf', mimeType: 'application/pdf', buffer: PDF });
-  ok(await qf.getByText('cargo-list.pdf').isVisible() && await qf.getByText('按「儲存」後會自動上傳這 1 個檔案').isVisible(), '選了明細表 PDF：先列出來，按儲存才上傳');
+  ok(await qf.getByText('cargo-list.pdf', { exact: true }).isVisible() && await qf.getByText('按「儲存」後會自動上傳這 1 個檔案').isVisible(), '選了明細表 PDF：先列出來，按儲存才上傳');
   await shot(page, 'weight-only-new-row');
   await btn(qf, '儲存').click();
   await qf.waitFor({ state: 'detached' });
@@ -410,6 +411,79 @@ try {
   ok((await agenda.innerText()).includes('今天') && await noSide(), '手機行事曆：一天一天往下列（今天一定在），不用在小格子裡找');
   await mp.screenshot({ path: path.join(OUT, `${String(++n).padStart(2, '0')}-calendar-phone.png`) });
   await ph.close();
+
+  console.log('10. 傳明細表自動讀出總重（測試用假明細表）');
+  // 中文 PDF：用瀏覽器把表格印成 PDF（字型會嵌進去，跟一般出貨電子檔一樣）
+  const pdfMaker = await ctx.newPage();
+  await pdfMaker.setContent(`<html><body style="font-family:sans-serif;font-size:12px"><h3>測試貨物明細表</h3>
+    <table border="1" cellspacing="0" cellpadding="6"><tr><th>序號</th><th>品名</th><th>數量</th><th>毛重(KG)</th><th>淨重(KG)</th><th>體積(CBM)</th></tr>
+    <tr><td>1</td><td>測試杯子</td><td>100</td><td>150.25</td><td>140</td><td>0.8</td></tr>
+    <tr><td>2</td><td>測試盤子</td><td>60</td><td>162.25</td><td>150</td><td>0.7</td></tr>
+    <tr><td>合計</td><td></td><td>160</td><td>312.5</td><td>290</td><td>1.5</td></tr></table></body></html>`);
+  const LIST_PDF = await pdfMaker.pdf({ format: 'A4' });
+  const SCAN_PDF = await (async () => { await pdfMaker.setContent('<html><body><div style="width:200px;height:120px;background:#ccc"></div></body></html>'); return pdfMaker.pdf({ format: 'A4' }); })();
+  await pdfMaker.close();
+  const ExcelJS = require('exceljs');
+  const wbx = new ExcelJS.Workbook();
+  const wsx = wbx.addWorksheet('明細');
+  wsx.addRow(['品名', '箱數', '總毛重(KG)']);
+  wsx.addRow(['測試杯子', 5, 150.25]);
+  wsx.addRow(['測試盤子', 5, 162.25]);
+  wsx.addRow(['合計', 10, { formula: 'SUM(C2:C3)', result: 312.5 }]);
+  const LIST_XLSX = Buffer.from(await wbx.xlsx.writeBuffer());
+  const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+  await page.goto(`${BASE}/quick`);
+  await btn(page, '新增一列').first().click();
+  const wf = page.locator('form').filter({ has: btn(page, '儲存') }).first();
+  await wf.waitFor();
+  await fill(wf, '客戶', '測試讀總重貿易');
+  await fill(wf, '品名', '測試雜貨');
+  await wf.getByRole('radiogroup', { name: '運輸方式' }).getByRole('radio', { name: '海運' }).click();
+  const wNote = wf.getByRole('note', { name: '明細表總重' });
+  await wf.getByLabel('選明細表檔案').setInputFiles({ name: 'test-list.pdf', mimeType: 'application/pdf', buffer: LIST_PDF });
+  await wNote.waitFor({ timeout: 30_000 });
+  let wn = await wNote.innerText();
+  ok(wn.includes('讀到總重 312.5 kg') && wn.includes('已經填進貨重') && wn.includes('合計列「毛重(KG)」') && await wf.getByLabel('貨重 KG').inputValue() === '312.5',
+    `選了明細表 PDF → 自動讀出總重 312.5 kg（合計列的毛重），貨重空白所以直接填進去（${wn.replace(/\n/g, ' ')}）`);
+  ok((await wf.innerText()).includes('計費重量 312.5 kg'), '填進去的貨重馬上用來算計費重量');
+  await shot(page, 'doc-weight-filled');
+  await btn(wf, '改用 290 kg（合計列「淨重(KG)」）').click();
+  ok(await wf.getByLabel('貨重 KG').inputValue() === '290', '也讀到淨重 290 kg：按「改用 290 kg」就換成淨重');
+  await btn(wf, '改成 312.5 kg').click();
+  ok(await wf.getByLabel('貨重 KG').inputValue() === '312.5', '按「改成 312.5 kg」換回毛重');
+  // 已經自己填了貨重：不會被蓋掉
+  await wf.getByLabel('貨重 KG').fill('300');
+  await wf.getByLabel('選明細表檔案').setInputFiles({ name: 'test-list.xlsx', mimeType: XLSX_MIME, buffer: LIST_XLSX });
+  await wNote.getByText('test-list.xlsx', { exact: false }).waitFor({ timeout: 30_000 });
+  wn = await wNote.innerText();
+  ok(wn.includes('讀到總重 312.5 kg') && wn.includes('跟你填的 300 kg 不一樣') && await wf.getByLabel('貨重 KG').inputValue() === '300',
+    'Excel 明細表也讀得到（合計是公式）；已經填了 300 kg → 不會蓋掉，提醒「跟你填的不一樣」');
+  await shot(page, 'doc-weight-differs');
+  await btn(wf, '改成 312.5 kg').click();
+  ok(await wf.getByLabel('貨重 KG').inputValue() === '312.5' && (await wNote.innerText()).includes('跟貨重一樣'), '按「改成 312.5 kg」才換');
+  await btn(wf, '儲存').click();
+  await wf.waitFor({ state: 'detached' });
+  ok(psql("select bulk_weight_kg from inquiries where product_name = '測試雜貨'") === '312.500'
+    && psql("select count(*) from cargo_attachments a join inquiries i on i.id = a.inquiry_id where i.product_name = '測試雜貨' and a.category = 'document' and a.deleted_at is null") === '2',
+    '儲存：貨重 312.5 kg，兩個明細表都存成這筆的文件');
+  // 已經存好的明細表：按「讀總重」
+  await page.locator('table tbody tr', { hasText: '測試雜貨' }).first().locator('td').nth(1).click();
+  const ef = page.locator('form').filter({ has: btn(page, '儲存') }).first();
+  await btn(ef, '讀總重 test-list.pdf').click();
+  const eNote = ef.getByRole('note', { name: '明細表總重' });
+  await eNote.waitFor({ timeout: 30_000 });
+  ok((await eNote.innerText()).includes('跟貨重一樣'), '已經上傳的明細表旁邊有「讀總重」：讀出來跟貨重一樣就打勾');
+  // 掃描的 PDF：讀不到就說清楚
+  await btn(ef, '取消').click();
+  await btn(page, '新增一列').first().click();
+  const sf = page.locator('form').filter({ has: btn(page, '儲存') }).first();
+  await sf.getByLabel('選明細表檔案').setInputFiles({ name: 'scan.pdf', mimeType: 'application/pdf', buffer: SCAN_PDF });
+  const sNote = sf.getByRole('note', { name: '明細表總重' });
+  await sNote.waitFor({ timeout: 30_000 });
+  ok((await sNote.innerText()).includes('讀不到總重') && (await sNote.innerText()).includes('掃描') && await sf.getByLabel('貨重 KG').inputValue() === '',
+    '掃描的 PDF（沒有文字）：說「讀不到總重」，貨重留空讓你自己填');
+  await btn(sf, '取消').click();
 
   ok(errors.length === 0, `沒有伺服器錯誤${errors.length ? `：${errors.join('；')}` : ''}`);
   console.log('\n全部通過');

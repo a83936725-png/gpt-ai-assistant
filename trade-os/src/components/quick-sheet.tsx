@@ -920,10 +920,9 @@ function RowEditor({ row, seed, onNext, suppliers, showCost, transportModes, rat
   const hasItems = (row?.item_count ?? 0) > 0;
   const recentCustomers = customers.slice(0, 6).map((c) => c.name);
 
-  // 傳明細表 → 讀出總重：貨重還空著就填進去；已經填了就不蓋掉，只給「改成 …」按鈕
+  // 傳明細表 → 讀出總重（順便材積、件數）：還空著就填進去；已經填了就不蓋掉，只給「改成 …」按鈕
   const [docRead, setDocRead] = useState<DocRead | null>(null);
-  const weightRef = useRef(f.bulk_weight_kg);
-  weightRef.current = f.bulk_weight_kg;
+  const curRef = useRef({ kg: f.bulk_weight_kg, cbm: f.bulk_cbm, pieces: f.bulk_pieces, dims: false, charge: (kg: string, _cbm: string) => kg });
   const readSeq = useRef(0);
   const readDoc = async (src: { file: File } | { id: string; name: string }) => {
     const name = 'file' in src ? src.file.name : src.name;
@@ -931,7 +930,7 @@ function RowEditor({ row, seed, onNext, suppliers, showCost, transportModes, rat
     setDocRead({ name, state: 'reading' });
     const fd = new FormData();
     if ('file' in src) fd.append('file', src.file); else fd.append('attachment_id', src.id);
-    let j: { best?: CargoWeight | null; others?: CargoWeight[]; error?: string } = {};
+    let j: { best?: CargoWeight | null; others?: CargoWeight[]; cbm?: DocMeasure | null; pieces?: DocMeasure | null; error?: string } = {};
     try {
       const res = await fetch('/api/cargo-list', { method: 'POST', body: fd });
       j = await res.json().catch(() => ({ error: '讀取失敗' }));
@@ -939,13 +938,29 @@ function RowEditor({ row, seed, onNext, suppliers, showCost, transportModes, rat
       j = { error: '連線失敗，請檢查網路' };
     }
     if (seq !== readSeq.current) return;
-    if (!j.best) { setDocRead({ name, state: 'done', best: null, others: [], error: j.error }); return; }
-    const now = weightRef.current.trim();
-    const filled = !now;
-    if (filled) setF((p) => ({ ...p, bulk_weight_kg: j.best!.kg }));
-    setDocRead({ name, state: 'done', best: j.best, others: j.others ?? [], filled });
+    const cur = curRef.current;
+    const best = j.best ?? null;
+    const cbm = j.cbm ?? null;
+    const pieces = j.pieces ?? null;
+    const filled = !!best && !cur.kg.trim();
+    // 有填尺寸的話材積、件數是用尺寸算的，不另外填
+    let cbmFilled = !!cbm && !cur.dims && !cur.cbm.trim();
+    const piecesFilled = !!pieces && !cur.dims && !cur.pieces.trim();
+    // 填了材積會讓計費重量變大（材積重比貨重大）→ 運費會跟著變，不自動填，讓業務自己決定
+    let cbmHeld: { from: string; to: string } | undefined;
+    if (cbmFilled) {
+      const kgAfter = filled ? best!.kg : cur.kg;
+      const from = cur.charge(kgAfter, '0');
+      const to = cur.charge(kgAfter, cbm!.v);
+      if (D(to).gt(D(from))) { cbmFilled = false; cbmHeld = { from, to }; }
+    }
+    if (filled || cbmFilled || piecesFilled) {
+      setF((p) => ({ ...p, ...(filled ? { bulk_weight_kg: best!.kg } : {}), ...(cbmFilled ? { bulk_cbm: cbm!.v } : {}), ...(piecesFilled ? { bulk_pieces: pieces!.v } : {}) }));
+    }
+    setDocRead({ name, state: 'done', best, others: j.others ?? [], cbm, pieces, error: best ? undefined : j.error, filled, cbmFilled, piecesFilled, cbmHeld });
   };
   const applyDocWeight = (kg: string) => { setF((p) => ({ ...p, bulk_weight_kg: kg })); setDocRead((d) => (d && d.state === 'done' ? { ...d, filled: true, picked: kg } : d)); };
+  const applyDocExtra = (k: 'bulk_cbm' | 'bulk_pieces', v: string) => setF((p) => ({ ...p, [k]: v }));
 
   // 即時試算：尺寸 → 材積、件數；計費重量（依計費規則）
   const dt = hasItems ? null : dimsTotals(dims);
@@ -962,6 +977,11 @@ function RowEditor({ row, seed, onNext, suppliers, showCost, transportModes, rat
   const hasExtra = dims.some((d) => d.l.trim() || d.w.trim() || d.h.trim() || d.qty.trim()) || !!f.bulk_cbm?.trim() || !!f.bulk_pieces?.trim();
   const [moreOpen, setMoreOpen] = useState(false);
   const showMore = hasExtra || moreOpen;
+  curRef.current = {
+    kg: f.bulk_weight_kg, cbm: f.bulk_cbm, pieces: f.bulk_pieces, dims: !!dt,
+    // 照賣價的計費規則算計費重量（看填了材積會不會變）
+    charge: (kg: string, cbm: string) => computeChargeable({ pieces: 0, total_weight_kg: D(kg).toFixed(3), total_cbm: D(cbm).toFixed(6), volume_cm3: D(cbm).mul(1_000_000).toFixed(2) }, ruleFor(null)).chargeable_weight_kg,
+  };
   const liveCost = (sid: string): (CostLike & { kg: string }) | null => {
     const c = costs[sid];
     if (!c?.amount.trim()) return null;
@@ -1143,9 +1163,10 @@ function RowEditor({ row, seed, onNext, suppliers, showCost, transportModes, rat
           <>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
               <div className="w-44"><UnitInput label="貨重 KG" unit="KG" mode="decimal" big placeholder="例如 266.8" value={f.bulk_weight_kg} onChange={(v) => set('bulk_weight_kg', v)} /></div>
-              <span className="text-xs text-slate-500">貨物明細（尺寸、照片）不用打，有出貨電子檔就傳在下面「貨物照片／明細表」，系統會讀出總重。</span>
+              <span className="text-xs text-slate-500">貨物明細（尺寸、照片）不用打，有出貨電子檔就傳在下面「貨物照片／明細表」，系統會讀出總重、材積、件數。</span>
             </div>
-            {docRead && <DocWeightNote d={docRead} current={f.bulk_weight_kg} onUse={applyDocWeight} onClose={() => { readSeq.current++; setDocRead(null); }} />}
+            {docRead && <DocWeightNote d={docRead} current={f.bulk_weight_kg} onUse={applyDocWeight} onClose={() => { readSeq.current++; setDocRead(null); }}
+              extra={{ cbm: f.bulk_cbm, pieces: f.bulk_pieces, dims: dt ? { cbm: String(dt.cbm), pieces: dt.pieces } : null }} onUseExtra={applyDocExtra} />}
             {showMore ? (
               <div className="mt-3 rounded-md border border-dashed border-slate-300 bg-slate-50/60 p-2.5">
                 <div className="mb-1.5 flex flex-wrap items-baseline gap-x-2 text-xs font-medium text-slate-600">
@@ -1420,26 +1441,88 @@ function ReplyShots({ name, cost, files, setFiles, hasAmount }: {
 
 /** 編輯列裡的「貨物照片／明細表」：已存的列直接上傳／刪除；新增的列先選檔案，儲存後自動上傳。
  *  明細表（出貨電子檔 PDF／Excel）傳上來就好，不用一件件打尺寸。 */
-const DOC_ACCEPT = 'application/pdf,.pdf,.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel';
+const DOC_ACCEPT = 'application/pdf,.pdf,.xlsx,.xls,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel';
 const isImageFile = (f: File) => f.type.startsWith('image/') || /\.(heic|heif)$/i.test(f.name);
-const isDocFile = (f: File) => /\.(pdf|xlsx|xls)$/i.test(f.name) || f.type === 'application/pdf' || f.type.includes('spreadsheet') || f.type === 'application/vnd.ms-excel';
+const isDocFile = (f: File) => /\.(pdf|xlsx|xls|csv)$/i.test(f.name) || f.type === 'application/pdf' || f.type.includes('spreadsheet') || f.type === 'application/vnd.ms-excel' || f.type === 'text/csv';
 
 interface CargoWeight { kg: string; how: string }
+interface DocMeasure { v: string; how: string }
 type DocRead = { name: string; state: 'reading' }
-  | { name: string; state: 'done'; best: CargoWeight | null; others: CargoWeight[]; error?: string; filled?: boolean; picked?: string };
+  | {
+    name: string; state: 'done'; best: CargoWeight | null; others: CargoWeight[]; error?: string; filled?: boolean; picked?: string;
+    cbm?: DocMeasure | null; pieces?: DocMeasure | null; cbmFilled?: boolean; piecesFilled?: boolean;
+    /** 材積沒自動填：填了計費重量會從 from 變 to */
+    cbmHeld?: { from: string; to: string };
+  };
+const sameNum = (a: string, b: string) => /^\d+(\.\d+)?$/.test(a.trim()) && /^\d+(\.\d+)?$/.test(b.trim()) && D(a.trim()).eq(D(b.trim()));
 
 /** 明細表讀到的總重：填進去了／跟貨重不一樣（給「改成」按鈕）／讀不到 */
-function DocWeightNote({ d, current, onUse, onClose }: { d: DocRead; current: string; onUse: (kg: string) => void; onClose: () => void }) {
+function DocWeightNote({ d, current, onUse, onClose, extra, onUseExtra }: {
+  d: DocRead; current: string; onUse: (kg: string) => void; onClose: () => void;
+  /** 目前填的材積、件數；有填尺寸的話是尺寸算出來的（dims） */
+  extra: { cbm: string; pieces: string; dims: { cbm: string; pieces: number } | null };
+  onUseExtra: (k: 'bulk_cbm' | 'bulk_pieces', v: string) => void;
+}) {
   const box = 'mt-2 flex items-start gap-2 rounded-md border px-2.5 py-2 text-xs';
+  const chip = 'inline-flex h-9 items-center rounded-full border border-current/30 bg-white px-3 font-medium hover:bg-white/70 sm:h-7 sm:px-2.5';
   const x = <button type="button" aria-label="關掉明細表提示" onClick={onClose} className="-m-1 ml-auto shrink-0 rounded p-2 text-slate-400 hover:text-slate-700 sm:m-0 sm:p-0.5"><X size={14} /></button>;
-  if (d.state === 'reading') return <div role="status" className={cn(box, 'border-slate-200 bg-slate-50 text-slate-600')}>正在讀「{d.name}」的總重…{x}</div>;
+  if (d.state === 'reading') return <div role="status" className={cn(box, 'border-slate-200 bg-slate-50 text-slate-600')}>正在讀「{d.name}」的總重、材積、件數…{x}</div>;
+
+  // 材積、件數（有讀到才講）
+  type ExLine = { key: 'cbm' | 'pieces'; label: string; shown: string; state: 'filled' | 'same' | 'differs' | 'dims' | 'held'; how: string; field: 'bulk_cbm' | 'bulk_pieces'; v: string; now?: string; fromDims?: string };
+  const ex = ([['cbm', '材積', 'CBM', 'bulk_cbm'], ['pieces', '件數', '件', 'bulk_pieces']] as const).flatMap<ExLine>(([key, label, unit, field]) => {
+    const m = d[key];
+    if (!m) return [];
+    const now = key === 'cbm' ? extra.cbm : extra.pieces;
+    const fromDims = extra.dims ? String(key === 'cbm' ? extra.dims.cbm : extra.dims.pieces) : null;
+    const filled = key === 'cbm' ? d.cbmFilled : d.piecesFilled;
+    const shown = `${num(m.v, 4)} ${unit}`;
+    if (fromDims != null) return [{ key, label, shown, state: sameNum(fromDims, m.v) ? 'same' : 'dims', how: m.how, fromDims, field, v: m.v }];
+    if (sameNum(now, m.v)) return [{ key, label, shown, state: filled ? 'filled' : 'same', how: m.how, field, v: m.v }];
+    if (key === 'cbm' && d.cbmHeld && !now.trim()) return [{ key, label, shown, state: 'held', how: m.how, field, v: m.v }];
+    return [{ key, label, shown, state: 'differs', how: m.how, now, field, v: m.v }];
+  });
+  const exFilled = ex.filter((e) => e.state === 'filled');
+  const exSame = ex.filter((e) => e.state === 'same');
+  const exDiff = ex.filter((e) => e.state === 'differs');
+  const exDims = ex.filter((e) => e.state === 'dims');
+  const exHeld = ex.filter((e) => e.state === 'held');
+  const extraLines = ex.length > 0 && (
+    <div className="space-y-1">
+      {exFilled.length > 0 && <div>也讀到{exFilled.map((e) => `${e.label} ${e.shown}（${e.how}）`).join('、')}，已經填進「尺寸／材積／件數」，請核對。</div>}
+      {exSame.length > 0 && <div>✓ {exSame.map((e) => `${e.label} ${e.shown}`).join('、')}跟填的一樣。</div>}
+      {exHeld.map((e) => (
+        <div key={e.key} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span>明細表{e.label} {e.shown}（{e.how}）<b>沒有自動填</b>：照現在的計費規則，填了材積，計費重量會從 {num(d.cbmHeld!.from)} kg 變 {num(d.cbmHeld!.to)} kg（材積重比貨重大），運費會跟著變。</span>
+          <button type="button" className={chip} onClick={() => onUseExtra(e.field, e.v)}>填材積 {e.shown}</button>
+        </div>
+      ))}
+      {exDims.map((e) => <div key={e.key}>明細表寫{e.label} {e.shown}（{e.how}），現在是用你填的尺寸算 {num(e.fromDims!, 4)}，沒有改。</div>)}
+      {exDiff.map((e) => (
+        <div key={e.key} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span>⚠ 明細表{e.label} {e.shown}（{e.how}），跟你填的 {e.now?.trim() ? e.now.trim() : '（空白）'} 不一樣。</span>
+          <button type="button" className={chip} onClick={() => onUseExtra(e.field, e.v)}>{e.label}改成 {e.shown}</button>
+        </div>
+      ))}
+    </div>
+  );
+  const extraWarn = exDiff.length > 0 || exHeld.length > 0;
+
   if (!d.best) {
-    return <div role="note" aria-label="明細表總重" className={cn(box, 'border-slate-200 bg-slate-50 text-slate-600')}><span>「{d.name}」讀不到總重：{d.error ?? '找不到「合計」列或重量欄'}{d.error ? '' : '，請看檔案手動填貨重'}。</span>{x}</div>;
+    return (
+      <div role="note" aria-label="明細表總重" className={cn(box, extraWarn ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-slate-200 bg-slate-50 text-slate-600')}>
+        <div className="min-w-0 space-y-1">
+          <div>「{d.name}」讀不到總重：{d.error ?? '找不到「合計」列或重量欄'}{d.error ? '' : '，請看檔案手動填貨重'}。</div>
+          {extraLines}
+        </div>
+        {x}
+      </div>
+    );
   }
-  const same = !!current.trim() && /^\d+(\.\d+)?$/.test(current.trim()) && D(current.trim()).eq(D(d.best.kg));
-  const opts = [d.best, ...d.others].filter((o) => !(current.trim() && /^\d+(\.\d+)?$/.test(current.trim()) && D(current.trim()).eq(D(o.kg))));
+  const same = sameNum(current, d.best.kg);
+  const opts = [d.best, ...d.others].filter((o) => !sameNum(current, o.kg));
   return (
-    <div role="note" aria-label="明細表總重" className={cn(box, same ? 'border-green-200 bg-green-50 text-green-900' : 'border-amber-300 bg-amber-50 text-amber-900')}>
+    <div role="note" aria-label="明細表總重" className={cn(box, same && !extraWarn ? 'border-green-200 bg-green-50 text-green-900' : 'border-amber-300 bg-amber-50 text-amber-900')}>
       <div className="min-w-0 space-y-1">
         <div>
           {same
@@ -1449,13 +1532,13 @@ function DocWeightNote({ d, current, onUse, onClose }: { d: DocRead; current: st
         {opts.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5">
             {opts.map((o) => (
-              <button key={o.kg} type="button" onClick={() => onUse(o.kg)} title={o.how}
-                className="inline-flex h-9 items-center rounded-full border border-current/30 bg-white px-3 font-medium hover:bg-white/70 sm:h-7 sm:px-2.5">
+              <button key={o.kg} type="button" onClick={() => onUse(o.kg)} title={o.how} className={chip}>
                 {o === d.best ? `改成 ${num(o.kg)} kg` : `改用 ${num(o.kg)} kg（${o.how}）`}
               </button>
             ))}
           </div>
         )}
+        {extraLines}
       </div>
       {x}
     </div>

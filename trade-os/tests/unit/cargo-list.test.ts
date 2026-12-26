@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cellNumber, findTotalWeight, pdfItemsToRows, textToRows, type Cell } from '@/lib/cargo-list';
+import { cellNumber, findTotalCbm, findTotalPieces, findTotalWeight, pdfItemsToRows, textToRows, type Cell } from '@/lib/cargo-list';
 
 // 全部是測試用的假資料
 const grid = (rows: (string | number | null)[][]): Cell[][] =>
@@ -168,5 +168,46 @@ describe('比較刁鑽的明細表', () => {
     ], { tol: 8 });
     expect(r.best).toMatchObject({ kg: '50', how: '合計列「重量(KG) 毛重」' });
     expect(r.others.map((o) => o.kg)).toEqual(['45']);
+  });
+});
+
+describe('順便讀材積（CBM）和件數（箱數）', () => {
+  const table = grid([
+    ['序號', '品名', '數量(PCS)', '箱數', '毛重(KG)', '體積(CBM)'],
+    [1, '測試杯子', 100, 5, 120.5, 0.6],
+    [2, '測試盤子', 50, 5, 146.3, 0.65],
+    ['合計', null, 150, 10, 266.8, 1.25],
+  ]);
+  it('合計列的「體積(CBM)」和「箱數」；數量(PCS) 不是件數', () => {
+    expect(findTotalCbm(table)).toMatchObject({ v: '1.25', how: '合計列「體積(CBM)」' });
+    expect(findTotalPieces(table)).toMatchObject({ v: '10', how: '合計列「箱數」' });
+  });
+  it('只有「數量／PCS」沒有箱數：不讀件數', () => {
+    expect(findTotalPieces(grid([['品名', '數量(PCS)', 'QTY'], ['A', 100, 100], ['合計', 100, 100]]))).toBeNull();
+  });
+  it('「材積(才)」是台灣的才、「材積」沒寫單位：都不讀，不換算', () => {
+    expect(findTotalCbm(grid([['品名', '材積(才)'], ['A', 21.2], ['合計', 21.2]]))).toBeNull();
+    expect(findTotalCbm(grid([['品名', '材積'], ['A', 21.2], ['合計', 21.2]]))).toBeNull();
+    expect(findTotalCbm(grid([['品名', 'MEAS.(CFT)'], ['A', 70], ['TOTAL', 70]]))).toBeNull();
+    expect(findTotalCbm(textToRows('總材積：35 才'))).toBeNull();
+  });
+  it('「材積(CBM)」有寫單位就讀；尺寸欄（60×40×50）不是材積', () => {
+    expect(findTotalCbm(grid([['品名', '尺寸(cm)', '材積(CBM)'], ['A', '60×40×50', 0.12], ['合計', null, 0.12]]))?.v).toBe('0.12');
+    expect(findTotalCbm(grid([['品名', '尺寸(CM)', '長', '寬', '高'], ['A', '60×40×50', 60, 40, 50], ['合計']]))).toBeNull();
+  });
+  it('文字：「TOTAL MEASUREMENT: 3.2 CBM」「共 10 箱」「TOTAL: TWENTY (20) CARTONS」', () => {
+    const rows = textToRows('PACKING LIST\nTOTAL: TWENTY (20) CARTONS ONLY\nTOTAL MEASUREMENT: 3.2 CBM');
+    expect(findTotalCbm(rows)?.v).toBe('3.2');
+    expect(findTotalPieces(rows)?.v).toBe('20');
+    const zh = textToRows('品名：測試雜貨\n共 10 箱，毛重 266.8KG，體積 1.2 立方米');
+    expect(findTotalPieces(zh)?.v).toBe('10');
+    expect(findTotalCbm(zh)?.v).toBe('1.2');
+  });
+  it('「每箱體積」× 箱數', () => {
+    expect(findTotalCbm(grid([['品名', '箱數', '每箱體積(CBM)'], ['A', 10, 0.05], ['B', 4, 0.1]]))).toMatchObject({ v: '0.9', how: '「每箱體積(CBM)」×「箱數」2 列加總' });
+  });
+  it('件數一定是整數；材積留到小數 4 位', () => {
+    expect(findTotalPieces(grid([['品名', '箱數'], ['A', '2.5'], ['合計', '2.5']]))).toBeNull();
+    expect(findTotalCbm(grid([['品名', 'CBM'], ['A', 0.123456], ['TOTAL', 0.123456]]))?.v).toBe('0.1235');
   });
 });

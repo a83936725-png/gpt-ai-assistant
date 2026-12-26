@@ -560,6 +560,15 @@ try {
   }
   const headHtml = await page.content();
   ok(headHtml.includes('rel="manifest"') && headHtml.includes('apple-touch-icon'), '網頁有連到 App 設定檔和 iPhone 圖示');
+  // 沒登入看得到的東西（App 說明、登入頁和它的程式）不能出現廠商名稱
+  const anonCtx = await browser.newContext();
+  const anon = anonCtx.request;
+  const loginHtml = await (await anon.get(`${BASE}/login`)).text();
+  const pubTexts = [JSON.stringify(mj), loginHtml];
+  for (const src of new Set(loginHtml.match(/\/_next\/static\/[^"']+\.js/g) ?? [])) pubTexts.push(await (await anon.get(`${BASE}${src}`)).text());
+  const leaks = pubTexts.filter((t) => /范范|小小/.test(t)).length;
+  ok(pubTexts.length > 3 && leaks === 0, `沒登入看得到的 App 說明、登入頁和它的 ${pubTexts.length - 2} 個程式檔都沒有廠商名稱（范范、小小）`);
+  await anonCtx.close();
 
   console.log('13. 還缺廠商價格的提醒（今日待辦、每天的 Email）');
   psql("update inquiries set inquiry_date = (now() at time zone 'Asia/Taipei')::date - 3 where product_name = '塑膠外殼'");

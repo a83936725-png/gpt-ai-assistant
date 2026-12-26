@@ -43,6 +43,7 @@ export async function POST(req: Request) {
     else if (mime === 'application/octet-stream' && /\.pdf$/i.test(name)) mime = 'application/pdf';
     else if (mime === 'application/octet-stream' && /\.xlsx$/i.test(name)) mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     else if (mime === 'application/octet-stream' && /\.xls$/i.test(name)) mime = 'application/vnd.ms-excel';
+    else if (mime === 'application/octet-stream' && /\.csv$/i.test(name)) mime = 'text/csv';
     const id = await tx(async (t) => {
       for (const [c, v] of Object.entries(refs)) {
         const ok = await t.one(`select 1 from ${TABLE[c as RefColumn]} where id = $1`, [v]);

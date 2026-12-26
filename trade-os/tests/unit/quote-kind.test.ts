@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_KIND_TEMPLATES, fclFreight, normalizeFreightDetail, normalizeKindTemplates, normalizeRateLines, rateLine, rateText, sameLines,
+  DEFAULT_KIND_TEMPLATES, cbmReminder, fclFreight, normalizeFreightDetail, normalizeKindTemplates, normalizeRateLines, rateLine, rateText, sameLines,
 } from '@/lib/quote-kind';
 
 describe('費率表（LOCAL CHARGE）', () => {
@@ -52,5 +52,34 @@ describe('散貨／整櫃範本', () => {
     const t = normalizeKindTemplates({ fcl: { title: 'LOCAL CHARGE', lines: [{ name: '文件費', price: '1500', unit: 'BL' }] } });
     expect(t.lcl).toEqual(DEFAULT_KIND_TEMPLATES.lcl);
     expect(t.fcl.lines.map(rateText)).toEqual(['NTD 1,500/BL']);
+  });
+});
+
+describe('散貨／整櫃缺材積提醒', () => {
+  it('散貨：計費數量是 0（沒有材積）→ 警告海運費會算成 0', () => {
+    const r = cbmReminder('lcl', 'per_cbm', '0.0000', '0');
+    expect(r?.level).toBe('warn');
+    expect(r?.text).toContain('海運費會算成 0');
+    expect(r?.text).toContain('還沒有材積');
+  });
+  it('散貨：貨有材積但計費數量被清空 → 警告並說出材積', () => {
+    expect(cbmReminder('lcl', 'per_cbm', '', '1.500000')?.text).toContain('這筆貨的材積是 1.5 CBM');
+  });
+  it('散貨：自己填了計費數量，但詢價沒有材積 → 只是小提示', () => {
+    expect(cbmReminder('lcl', 'per_cbm', '1.2', null)?.level).toBe('info');
+  });
+  it('散貨：有材積、有計費數量 → 不提醒', () => {
+    expect(cbmReminder('lcl', 'per_cbm', '1.5', '1.5')).toBeNull();
+  });
+  it('整櫃：沒有材積 → 警告；有材積 → 櫃型容量參考，貨少建議散貨', () => {
+    expect(cbmReminder('fcl', 'fixed', '1', '0')?.level).toBe('warn');
+    const small = cbmReminder('fcl', 'fixed', '1', '6.25');
+    expect(small).toMatchObject({ level: 'info' });
+    expect(small?.text).toContain('貨量 6.25 CBM');
+    expect(small?.text).toContain('散貨（併櫃）可能比較划算');
+    expect(cbmReminder('fcl', 'fixed', '1', '50')?.text).not.toContain('散貨');
+  });
+  it('小三通：不提醒', () => {
+    expect(cbmReminder('mini', 'per_kg', '0', '0')).toBeNull();
   });
 });

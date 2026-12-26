@@ -5,7 +5,8 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: '小三通管理系統',
     short_name: '小三通',
-    description: '進出口小三通管理系統：范范、小小比價、報價、出貨、請款',
+    // 沒登入也看得到（加到主畫面時會顯示）：不寫廠商名稱
+    description: '進出口小三通管理系統：比價、報價、出貨、請款',
     lang: 'zh-Hant-TW',
     start_url: '/',
     scope: '/',

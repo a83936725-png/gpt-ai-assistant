@@ -41,6 +41,8 @@ describe('讀檔案裡的總重', () => {
     if (r.ok) {
       expect(r.result.best).toMatchObject({ kg: '266.8', how: '合計列「毛重(KG)」' });
       expect(r.result.others[0]?.kg).toBe('250');
+      expect(r.result.cbm).toMatchObject({ v: '1.2', how: '合計列「體積(CBM)」' });
+      expect(r.result.pieces).toBeNull(); // 只有「數量」，沒有箱數
     }
   });
   it('Excel：第一張工作表沒有，第二張有', async () => {

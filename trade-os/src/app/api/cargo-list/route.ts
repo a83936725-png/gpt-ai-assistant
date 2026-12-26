@@ -10,7 +10,7 @@ export const runtime = 'nodejs';
 const MAX_BYTES = 4.5 * 1024 * 1024;
 
 /**
- * 讀貨物明細表的總重量（只讀，不存檔、不改資料）。
+ * 讀貨物明細表的總重量，順便讀材積、件數（只讀，不存檔、不改資料）。
  * 傳 file（剛選的檔案）或 attachment_id（已經上傳的明細表）。
  */
 export async function POST(req: Request) {
@@ -39,7 +39,8 @@ export async function POST(req: Request) {
     }
     const r = await readCargoWeight(data, name, mime);
     if (!r.ok) return json({ error: r.error }, 200);
-    return json({ kind: r.kind, best: r.result.best, others: r.result.others });
+    const m = (x: { v: string; how: string } | null) => (x ? { v: x.v, how: x.how } : null);
+    return json({ kind: r.kind, best: r.result.best, others: r.result.others, cbm: m(r.result.cbm), pieces: m(r.result.pieces) });
   } catch (err) {
     console.error('[cargo-list]', err);
     return json({ error: '讀取失敗，請手動填貨重' }, 500);

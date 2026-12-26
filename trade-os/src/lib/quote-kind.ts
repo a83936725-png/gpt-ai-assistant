@@ -143,3 +143,35 @@ export function rateText(l: RateLine): string {
 /** 費率表比對（看是不是還沒改過的範本） */
 export const sameLines = (a: RateLine[], b: RateLine[]) =>
   a.length === b.length && a.every((x, i) => rateText(x) === rateText(b[i]) && x.name === b[i].name);
+
+/**
+ * 散貨／整櫃缺材積提醒（只提醒，不擋存檔）。
+ * - 散貨：海運費＝每 CBM 單價 × 計費數量；沒有材積時計費數量是 0，海運費會算成 0 → 一定要講。
+ * - 整櫃：沒有材積就不知道要幾個櫃；有材積就給櫃型容量參考（不幫忙選櫃）。
+ */
+export function cbmReminder(kind: QuoteKind, pricingMethod: string, chargeQty: string, cargoCbm: string | number | null | undefined):
+  { level: 'warn' | 'info'; text: string } | null {
+  const pos = (v: unknown) => { try { return D(v as string).gt(0); } catch { return false; } };
+  const cbm = pos(cargoCbm) ? D(cargoCbm as string).toDecimalPlaces(4).toString() : null;
+  const fill = '回快速報價表那一列填材積（傳明細表也會自動讀出來）';
+  if (kind === 'lcl') {
+    if (pricingMethod === 'per_cbm' && !pos(chargeQty)) {
+      return {
+        level: 'warn',
+        text: cbm
+          ? `散貨照材積（CBM）收海運費，「計費數量」是 0，海運費會算成 0。這筆貨的材積是 ${cbm} CBM。`
+          : `散貨照材積（CBM）收海運費，這筆詢價還沒有材積，「計費數量」是 0，海運費會算成 0。請在「計費數量」填 CBM，或${fill}。`,
+      };
+    }
+    if (!cbm) return { level: 'info', text: '這筆詢價沒有材積：海運費照你填的計費數量算，報價單「貨物」那行的材積會是 0。' };
+    return null;
+  }
+  if (kind === 'fcl') {
+    if (!cbm) return { level: 'warn', text: `整櫃：這筆詢價還沒有材積，不知道貨量要用幾個櫃。請先跟客戶確認貨量，或${fill}。` };
+    return {
+      level: 'info',
+      text: `貨量 ${cbm} CBM。參考：20' 約裝 25–28 CBM、40' 約 55–58 CBM、40'HQ 約 65–68 CBM${D(cbm).lt(15) ? '；貨不多，散貨（併櫃）可能比較划算' : ''}。`,
+    };
+  }
+  return null;
+}

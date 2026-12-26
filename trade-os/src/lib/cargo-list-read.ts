@@ -1,13 +1,19 @@
 import 'server-only';
-import { findTotalWeight, pdfItemsToRows, textToRows, type Cell, type WeightResult } from './cargo-list';
+import { findTotalCbm, findTotalPieces, findTotalWeight, pdfItemsToRows, textToRows, type Cell, type MeasureFind, type WeightResult } from './cargo-list';
 
-export type ReadOutcome = { ok: true; kind: 'pdf' | 'excel' | 'csv'; result: WeightResult } | { ok: false; error: string };
+export interface CargoListResult extends WeightResult { cbm: MeasureFind | null; pieces: MeasureFind | null }
+export type ReadOutcome = { ok: true; kind: 'pdf' | 'excel' | 'csv'; result: CargoListResult } | { ok: false; error: string };
+
+/** 一張表：總重、材積、件數一起找 */
+function readRows(rows: Cell[][], tol = 0): CargoListResult {
+  return { ...findTotalWeight(rows, { tol }), cbm: findTotalCbm(rows, { tol }), pieces: findTotalPieces(rows, { tol }) };
+}
 
 const MAX_PAGES = 20;
 const MAX_SHEETS = 5;
 const MAX_ROWS = 3000;
 
-/** 讀貨物明細表（PDF／Excel .xlsx／CSV）裡的總重量。只讀，不存檔。 */
+/** 讀貨物明細表（PDF／Excel .xlsx／CSV）裡的總重量（順便讀材積、件數）。只讀，不存檔。 */
 export async function readCargoWeight(data: Buffer, name: string, mime: string): Promise<ReadOutcome> {
   const head = data.subarray(0, 8);
   const isPdf = head.subarray(0, 5).toString('latin1') === '%PDF-';
@@ -19,7 +25,7 @@ export async function readCargoWeight(data: Buffer, name: string, mime: string):
     if (isOle && (/\.xls$/i.test(name) || mime === 'application/vnd.ms-excel')) {
       return { ok: false, error: '舊版 Excel（.xls）讀不到。請在 Excel「另存新檔」成 .xlsx，或直接手動填貨重' };
     }
-    if (/\.(csv|txt)$/i.test(name) || /^text\//.test(mime)) return { ok: true, kind: 'csv', result: findTotalWeight(textToRows(decodeText(data)).slice(0, MAX_ROWS)) };
+    if (/\.(csv|txt)$/i.test(name) || /^text\//.test(mime)) return { ok: true, kind: 'csv', result: readRows(textToRows(decodeText(data)).slice(0, MAX_ROWS)) };
     if (mime.startsWith('image/')) return { ok: false, error: '照片讀不到文字，請看照片手動填貨重' };
     return { ok: false, error: '這種檔案讀不到總重（可以讀 PDF、Excel .xlsx、CSV），請手動填貨重' };
   } catch (e) {
@@ -58,7 +64,7 @@ async function readPdf(data: Buffer): Promise<ReadOutcome> {
   }
   await pdf.cleanup?.().catch?.(() => {});
   if (!items.some((i) => i.str.trim())) return { ok: false, error: '這個 PDF 是掃描的圖片，讀不到文字，請看檔案手動填貨重' };
-  return { ok: true, kind: 'pdf', result: findTotalWeight(pdfItemsToRows(items).slice(0, MAX_ROWS), { tol: 8 }) };
+  return { ok: true, kind: 'pdf', result: readRows(pdfItemsToRows(items).slice(0, MAX_ROWS), 8) };
 }
 
 function cellText(v: unknown): string {
@@ -79,7 +85,9 @@ async function readXlsx(data: Buffer): Promise<ReadOutcome> {
   const ExcelJS = (await import('exceljs')).default;
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(data as unknown as ArrayBuffer);
-  let best: WeightResult = { best: null, others: [] };
+  let best: CargoListResult = { best: null, others: [], cbm: null, pieces: null };
+  const better = (a: MeasureFind | null, b: MeasureFind | null) => (b && (!a || b.rank > a.rank) ? b : a);
+  let cbm: MeasureFind | null = null; let pieces: MeasureFind | null = null;
   for (const ws of wb.worksheets.slice(0, MAX_SHEETS)) {
     const rows: Cell[][] = [];
     // 合併儲存格：只算左上那格，寬度涵蓋整個合併範圍（兩行表頭「重量(KG)」跨在「毛重｜淨重」上面）
@@ -95,8 +103,10 @@ async function readXlsx(data: Buffer): Promise<ReadOutcome> {
       });
       if (cells.length) rows.push(cells);
     });
-    const r = findTotalWeight(rows);
+    const r = readRows(rows);
     if (r.best && (!best.best || r.best.rank > best.best.rank)) best = r;
+    cbm = better(cbm, r.cbm); pieces = better(pieces, r.pieces);
   }
-  return { ok: true, kind: 'excel', result: best };
+  // 材積、件數：總重那一張有就用那一張的，沒有才用別張的
+  return { ok: true, kind: 'excel', result: { ...best, cbm: best.cbm ?? cbm, pieces: best.pieces ?? pieces } };
 }

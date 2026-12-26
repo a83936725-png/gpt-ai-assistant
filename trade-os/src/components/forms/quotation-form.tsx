@@ -18,7 +18,7 @@ import { CURRENCY_OPTIONS, DateQuick, Segmented } from '@/components/quick';
 import { QuotePreviewCard } from '@/components/quote-preview';
 import { QUOTE_LAYOUTS, withLayout, type QuoteBrand, type QuoteStyle } from '@/lib/quote-style';
 import {
-  QUOTE_KINDS, defaultContainers, fclFreight, isKind, normalizeFreightDetail, normalizeRateLines, sameLines,
+  QUOTE_KINDS, cbmReminder, defaultContainers, fclFreight, isKind, normalizeFreightDetail, normalizeRateLines, sameLines,
   type FreightDetail, type KindTemplate, type QuoteKind, type RateLine,
 } from '@/lib/quote-kind';
 import { ContainerRates, RateCard, SeaDetailFields, TermChips, cleanLines, withKeys, type RateLineForm } from '@/components/forms/quote-kind-fields';
@@ -119,6 +119,9 @@ export function QuotationForm({
   const costInSales = selected && rateOk ? convert(selected.estimated_total, selected.exchange_rate, f.exchange_rate) : null;
   const subtotal = D(priced.freight).add(D(priced.extra_total)).toFixed(2);
   const unitLabel = PRICING_UNITS[f.pricing_method];
+  // 散貨／整櫃缺材積提醒（只提醒，不擋存檔）
+  const cbmNote = cbmReminder(kind, f.pricing_method, f.charge_qty, previewBase.total_cbm);
+  const suggestCbm = suggest.per_cbm && D(suggest.per_cbm).gt(0) ? D(suggest.per_cbm).toString() : null;
 
   /* ── 一鍵套用 ── */
   const rateFor = (cur: string, fallback?: string) => (cur === 'TWD' ? '1' : (rates[cur] ?? fallback ?? ''));
@@ -320,6 +323,15 @@ export function QuotationForm({
                 : kind === 'lcl' ? '散貨：海運費每 CBM 報價，LOCAL CHARGE 帶入散貨範本（併櫃費、換單費、LSS…），數字都可以改。'
                   : '小三通：依公斤／材積／件數報價。'}右邊即時預覽；顏色、標題按預覽上方的「樣式」。
             </p>
+            {cbmNote && (
+              <div role="note" aria-label="材積提醒"
+                className={cn('flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-md px-2.5 py-2 text-xs', cbmNote.level === 'warn' ? 'border border-amber-300 bg-amber-50 text-amber-900' : 'bg-slate-50 text-slate-600')}>
+                <span className="min-w-0">{cbmNote.level === 'warn' ? '⚠ ' : ''}{cbmNote.text}</span>
+                {cbmNote.level === 'warn' && kind === 'lcl' && (suggestCbm
+                  ? <button type="button" className={chip(false)} onClick={() => setF((p) => ({ ...p, charge_qty: suggestCbm }))}>計費數量填 {suggestCbm} CBM</button>
+                  : <button type="button" className={chip(false)} onClick={() => { const el = document.getElementById('quote-charge-qty'); el?.scrollIntoView({ block: 'center' }); el?.focus({ preventScroll: true }); }}>去填計費數量</button>)}
+              </div>
+            )}
           </div>
           {/* ⚡ 一鍵套用 */}
           <Card>
@@ -404,7 +416,7 @@ export function QuotationForm({
                 <Segmented name="計費方式" options={Object.entries(PRICING_METHODS)} value={f.pricing_method} onChange={(x) => setF({ ...f, pricing_method: x, charge_qty: suggest[x] ?? f.charge_qty })} />
               </Field>
               <Field label={`計費數量（${unitLabel}）`} required hint={`系統建議：${suggest[f.pricing_method] ?? '—'}`}>
-                <Input inputMode="decimal" value={f.charge_qty} disabled={f.pricing_method === 'fixed'} onChange={set('charge_qty')} />
+                <Input id="quote-charge-qty" inputMode="decimal" value={f.charge_qty} disabled={f.pricing_method === 'fixed'} onChange={set('charge_qty')} />
               </Field>
               <Field label={f.pricing_method === 'fixed' ? '固定價格' : `銷售單價（每 ${unitLabel}）`} required>
                 <Input inputMode="decimal" value={f.unit_price} onChange={set('unit_price')} />
@@ -550,6 +562,7 @@ export function QuotationForm({
       <div className="sticky bottom-0 z-10 mt-4 flex flex-wrap items-center gap-2 border-t border-slate-200 bg-white/95 px-1 py-3 backdrop-blur">
         <div className="mr-auto">
           <div className="text-[11px] text-slate-500">報價總金額{kind === 'fcl' && !D(priced.total).gt(0) ? '（只報每櫃價格；填櫃數才會算總金額）' : ''}</div>
+          {cbmNote?.level === 'warn' && <div className="text-[11px] font-medium text-amber-700">{kind === 'lcl' ? '⚠ 還沒有材積，海運費算成 0' : '⚠ 還沒有材積，請確認要幾個櫃'}</div>}
           <div className="text-lg font-bold tabular-nums text-blue-700">{fmtMoney(priced.total, f.currency)}
             {f.currency !== 'TWD' && rateOk && <span className="ml-2 text-xs font-normal text-slate-500">約 TWD {fmtMoney(toTwd(priced.total, f.exchange_rate))}</span>}
           </div>

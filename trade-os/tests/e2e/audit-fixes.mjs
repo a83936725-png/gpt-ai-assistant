@@ -5,7 +5,8 @@
  * - 搜尋：% 不會變成「全部」、編號不用打 -；報表起訖日填反會自動對調；中文 404
  * - 客戶請款單；只填貨重就能算運費，貨物明細表（出貨電子檔）直接上傳
  * - 日常：抓台銀匯率（確認才存）、重複提醒、每列有字的按鈕＋「更多」、手機清單卡片、行事曆清單
- * - 傳明細表（PDF／Excel）自動讀出總重：空白就填、已填就給「改成」按鈕、讀不到說清楚
+ * - 傳明細表（PDF／Excel）自動讀出總重（順便材積、件數）：空白就填、已填就給「改成」按鈕、讀不到說清楚
+ * - 散貨／整櫃報價單缺材積提醒（散貨沒材積海運費會變 0；整櫃給櫃型容量參考）
  *
  * 用法（請先重設「本機」資料庫並啟動伺服器，不要開 DEMO_AUTOSEED）：
  *   台銀匯率用本機假資料：伺服器啟動時加 BOT_RATES_URL=http://127.0.0.1:4599/day（這支測試會在 4599 開假網站）
@@ -447,6 +448,12 @@ try {
   ok(wn.includes('讀到總重 312.5 kg') && wn.includes('已經填進貨重') && wn.includes('合計列「毛重(KG)」') && await wf.getByLabel('貨重 KG').inputValue() === '312.5',
     `選了明細表 PDF → 自動讀出總重 312.5 kg（合計列的毛重），貨重空白所以直接填進去（${wn.replace(/\n/g, ' ')}）`);
   ok((await wf.innerText()).includes('計費重量 312.5 kg'), '填進去的貨重馬上用來算計費重量');
+  ok(wn.includes('明細表材積 1.5 CBM（合計列「體積(CBM)」）沒有自動填') && wn.includes('計費重量會從 312.5 kg 變 1,500 kg') && await wf.getByLabel('材積 CBM').count() === 0 && !wn.includes('件數'),
+    '也讀到材積 1.5 CBM：但海運規則是「實重、材積重取大」，填了計費重量會變 1,500 kg → 不自動填，寫清楚會變多少；表上只有「數量」沒有箱數 → 件數不亂填');
+  await shot(page, 'doc-cbm-held');
+  await btn(wNote, '填材積 1.5 CBM').click();
+  ok(await wf.getByLabel('材積 CBM').inputValue() === '1.5' && (await wNote.innerText()).includes('材積 1.5 CBM跟填的一樣') && (await wf.innerText()).includes('計費重量 1,500 kg'),
+    '按「填材積 1.5 CBM」才填進去，計費重量跟著變 1,500 kg');
   await shot(page, 'doc-weight-filled');
   await btn(wf, '改用 290 kg（合計列「淨重(KG)」）').click();
   ok(await wf.getByLabel('貨重 KG').inputValue() === '290', '也讀到淨重 290 kg：按「改用 290 kg」就換成淨重');
@@ -459,21 +466,31 @@ try {
   wn = await wNote.innerText();
   ok(wn.includes('讀到總重 312.5 kg') && wn.includes('跟你填的 300 kg 不一樣') && await wf.getByLabel('貨重 KG').inputValue() === '300',
     'Excel 明細表也讀得到（合計是公式）；已經填了 300 kg → 不會蓋掉，提醒「跟你填的不一樣」');
+  ok(wn.includes('也讀到件數 10 件（合計列「箱數」）') && await wf.getByPlaceholder('總件數').inputValue() === '10' && await wf.getByLabel('材積 CBM').inputValue() === '1.5',
+    'Excel 有「箱數」→ 件數 10 件填進去；這張沒有材積，剛剛的 1.5 CBM 不動');
   await shot(page, 'doc-weight-differs');
   await btn(wf, '改成 312.5 kg').click();
   ok(await wf.getByLabel('貨重 KG').inputValue() === '312.5' && (await wNote.innerText()).includes('跟貨重一樣'), '按「改成 312.5 kg」才換');
   await btn(wf, '儲存').click();
   await wf.waitFor({ state: 'detached' });
-  ok(psql("select bulk_weight_kg from inquiries where product_name = '測試雜貨'") === '312.500'
+  ok(psql("select bulk_weight_kg || '|' || bulk_cbm::numeric(10,2) || '|' || bulk_pieces from inquiries where product_name = '測試雜貨'") === '312.500|1.50|10'
     && psql("select count(*) from cargo_attachments a join inquiries i on i.id = a.inquiry_id where i.product_name = '測試雜貨' and a.category = 'document' and a.deleted_at is null") === '2',
-    '儲存：貨重 312.5 kg，兩個明細表都存成這筆的文件');
+    '儲存：貨重 312.5 kg、材積 1.5 CBM、件數 10 件，兩個明細表都存成這筆的文件');
   // 已經存好的明細表：按「讀總重」
   await page.locator('table tbody tr', { hasText: '測試雜貨' }).first().locator('td').nth(1).click();
   const ef = page.locator('form').filter({ has: btn(page, '儲存') }).first();
   await btn(ef, '讀總重 test-list.pdf').click();
   const eNote = ef.getByRole('note', { name: '明細表總重' });
   await eNote.waitFor({ timeout: 30_000 });
-  ok((await eNote.innerText()).includes('跟貨重一樣'), '已經上傳的明細表旁邊有「讀總重」：讀出來跟貨重一樣就打勾');
+  ok((await eNote.innerText()).includes('跟貨重一樣') && (await eNote.innerText()).includes('材積 1.5 CBM跟填的一樣'), '已經上傳的明細表旁邊有「讀總重」：讀出來跟貨重、材積一樣就打勾');
+  // 材積填得不一樣：不會蓋掉，給「材積改成」按鈕
+  await ef.getByLabel('材積 CBM').fill('2');
+  await btn(ef, '讀總重 test-list.pdf').click();
+  await eNote.getByText('跟你填的 2 不一樣').waitFor({ timeout: 30_000 });
+  ok(await ef.getByLabel('材積 CBM').inputValue() === '2', '材積已經填了 2 → 不會被蓋掉，提醒「跟你填的 2 不一樣」');
+  await shot(page, 'doc-cbm-differs');
+  await btn(eNote, '材積改成 1.5 CBM').click();
+  ok(await ef.getByLabel('材積 CBM').inputValue() === '1.5', '按「材積改成 1.5 CBM」才換');
   // 掃描的 PDF：讀不到就說清楚
   await btn(ef, '取消').click();
   await btn(page, '新增一列').first().click();
@@ -483,6 +500,13 @@ try {
   await sNote.waitFor({ timeout: 30_000 });
   ok((await sNote.innerText()).includes('讀不到總重') && (await sNote.innerText()).includes('掃描') && await sf.getByLabel('貨重 KG').inputValue() === '',
     '掃描的 PDF（沒有文字）：說「讀不到總重」，貨重留空讓你自己填');
+  // CSV：材積 0.3 CBM（材積重 300 kg 比貨重 500 kg 小，計費重量不變）→ 直接填
+  await sf.getByLabel('選明細表檔案').setInputFiles({ name: 'list.csv', mimeType: 'text/csv', buffer: Buffer.from('品名,箱數,毛重(KG),體積(CBM)\n測試A,6,300,0.2\n測試B,4,200,0.1\n合計,10,500,0.3\n') });
+  await sNote.getByText('list.csv', { exact: false }).waitFor({ timeout: 30_000 });
+  const csvNote = await sNote.innerText();
+  ok(csvNote.includes('讀到總重 500 kg') && csvNote.includes('也讀到材積 0.3 CBM（合計列「體積(CBM)」）、件數 10 件（合計列「箱數」），已經填進')
+    && await sf.getByLabel('材積 CBM').inputValue() === '0.3' && await sf.getByPlaceholder('總件數').inputValue() === '10' && (await sf.innerText()).includes('計費重量 500 kg'),
+    'CSV 明細表：總重 500 kg、材積 0.3 CBM、件數 10 件一起填好（材積重比貨重小，計費重量還是 500 kg，所以材積直接填）');
   await btn(sf, '取消').click();
   // 手機：選明細表 → 提示和「改成」按鈕排得下、按得到
   const ph2 = await browser.newContext({ locale: 'zh-TW', timezoneId: 'Asia/Taipei', viewport: { width: 375, height: 740 }, isMobile: true, hasTouch: true });
@@ -507,6 +531,51 @@ try {
   await fix.tap();
   ok(await mf.getByLabel('貨重 KG').inputValue() === '312.5', '手機上點「改成 312.5 kg」就換');
   await ph2.close();
+
+  console.log('11. 散貨／整櫃報價單：沒有材積要提醒');
+  await page.goto(`${BASE}/quick`);
+  await btn(page, '新增一列').first().click();
+  const nf = page.locator('form').filter({ has: btn(page, '儲存') }).first();
+  await nf.waitFor();
+  await fill(nf, '客戶', '測試讀總重貿易');
+  await fill(nf, '品名', '測試沒材積');
+  await nf.getByRole('radiogroup', { name: '運輸方式' }).getByRole('radio', { name: '海運' }).click();
+  await nf.getByLabel('貨重 KG').fill('100');
+  await btn(nf, '儲存').click();
+  await nf.waitFor({ state: 'detached' });
+  const noCbmId = psql("select id from inquiries where product_name = '測試沒材積'");
+  const withCbmId = psql("select id from inquiries where product_name = '測試雜貨'");
+  await page.goto(`${BASE}/quotations/new?inquiry=${noCbmId}`);
+  const kinds = page.getByRole('radiogroup', { name: '報價類型' });
+  await kinds.waitFor();
+  const cbmNote = page.getByRole('note', { name: '材積提醒' });
+  ok(await cbmNote.count() === 0, '小三通（照公斤報價）：不會跳材積提醒');
+  await kinds.getByRole('radio', { name: '散貨（LCL）' }).click();
+  await cbmNote.waitFor();
+  let cn2 = await cbmNote.innerText();
+  ok(cn2.includes('還沒有材積') && cn2.includes('海運費會算成 0') && (await page.innerText('body')).includes('還沒有材積，海運費算成 0'),
+    `選散貨、這筆沒有材積：提醒「海運費會算成 0」，下面總金額旁邊也有 ⚠（${cn2.replace(/\n/g, ' ').slice(0, 60)}…）`);
+  await shot(page, 'quote-lcl-no-cbm');
+  await btn(cbmNote, '去填計費數量').click();
+  ok(await page.evaluate(() => document.activeElement?.id) === 'quote-charge-qty', '按「去填計費數量」直接跳到計費數量欄');
+  await page.locator('#quote-charge-qty').fill('1.2');
+  await cbmNote.getByText('海運費照你填的計費數量算').waitFor();
+  ok(!(await page.innerText('body')).includes('還沒有材積，海運費算成 0'), '自己填了計費數量 1.2 → 警告變成小提示，總金額旁的 ⚠ 消失（存檔照樣可以存）');
+  await kinds.getByRole('radio', { name: '整櫃（FCL）' }).click();
+  await cbmNote.getByText('整櫃：這筆詢價還沒有材積').waitFor();
+  ok((await page.innerText('body')).includes('還沒有材積，請確認要幾個櫃'), '選整櫃、沒有材積：提醒先確認要用幾個櫃');
+  // 有材積的那一筆（明細表讀到 1.5 CBM）
+  await page.goto(`${BASE}/quotations/new?inquiry=${withCbmId}`);
+  await kinds.waitFor();
+  await kinds.getByRole('radio', { name: '散貨（LCL）' }).click();
+  await page.locator('#quote-charge-qty').waitFor();
+  ok(await cbmNote.count() === 0 && await page.locator('#quote-charge-qty').inputValue() === '1.5000', '有材積的那筆選散貨：計費數量自動是 1.5 CBM，不提醒');
+  await kinds.getByRole('radio', { name: '整櫃（FCL）' }).click();
+  await cbmNote.waitFor();
+  cn2 = await cbmNote.innerText();
+  ok(cn2.includes('貨量 1.5 CBM') && cn2.includes("20' 約裝 25–28 CBM") && cn2.includes('散貨（併櫃）可能比較划算') && !(await page.innerText('body')).includes('還沒有材積'),
+    '有材積的那筆選整櫃：顯示貨量和各櫃型大約裝多少（只是參考，不幫忙選櫃）；貨只有 1.5 CBM → 提醒散貨可能比較划算');
+  await shot(page, 'quote-fcl-cbm');
 
   ok(errors.length === 0, `沒有伺服器錯誤${errors.length ? `：${errors.join('；')}` : ''}`);
   console.log('\n全部通過');

@@ -1,4 +1,5 @@
 import { D } from './calc';
+type Dec = ReturnType<typeof D>;
 
 /**
  * 從貨物明細表（出貨電子檔）讀出總重量。
@@ -179,6 +180,156 @@ export function findTotalWeight(rows: Cell[][], opts: { tol?: number } = {}): We
   }
   return { best, others };
 }
+
+// ───────────── 材積（CBM）和件數（箱數） ─────────────
+// 只讀很確定的：材積要是立方米（CBM／m³）；寫「才」「材數」「CFT」的（台灣的才、立方英尺）不換算、不讀。
+// 件數是「箱數／件數／CTNS／PKGS」這種包裝數，不是貨品的「數量／PCS」。
+
+export interface MeasureFind { v: string; how: string; rank: number }
+
+const CBM_UNIT = /^(?:cbm|m3|m³|立方米?|方)$/i;
+const NOT_CBM_UNIT = /才|材數|材数|cft|cu\.?\s*ft|ft3|ft³|立方英尺|立方呎/i;
+const PKG_UNIT = /^(?:箱|件|包|板|托|捆|卷|ctns?|cartons?|pkgs?|packages?|plts?|pallets?|bales?|rolls?)\.?$/i;
+
+function cbmNumber(text: string): string | null {
+  const t = normText(text).replace(/(\d),(?=\d{3}\b)/g, '$1');
+  const m = /^(?:約|约|≈|~)?\s*(\d+(?:\.\d+)?)\s*([a-z³\u4e00-\u9fff]*)\.?$/i.exec(t);
+  if (!m || (m[2] && !CBM_UNIT.test(m[2]))) return null;
+  return m[1];
+}
+function pkgNumber(text: string): string | null {
+  const t = normText(text).replace(/(\d),(?=\d{3}\b)/g, '$1');
+  const m = /^(\d+)\s*([a-z\u4e00-\u9fff]*\.?)$/i.exec(t);
+  if (!m || (m[2] && !PKG_UNIT.test(m[2]))) return null;
+  return m[1];
+}
+const cbmClamp = (v: Dec) => (v.gt(0) && v.lte(5000) ? v.toDecimalPlaces(4).toString() : null);
+const pkgClamp = (v: Dec) => (v.gt(0) && v.lte(100_000) && v.isInteger() ? v.toString() : null);
+
+interface MHead { cell: Cell; score: number; unit: boolean; label: string }
+interface MeasureSpec {
+  head: (t: string) => { score: number; unit: boolean } | null;
+  value: (text: string) => string | null;
+  clamp: (v: Dec) => string | null;
+  /** 文字：[規則, 是不是「總」的] */
+  labels: [RegExp, boolean][];
+  /** 合計那一行裡帶單位的數字 */
+  inTotalLine: RegExp;
+  /** 「每箱體積」要乘箱數 */
+  perPkg?: boolean;
+}
+
+const CBM_SPEC: MeasureSpec = {
+  head: (t) => {
+    if (t.length > 40 || NOT_CBM_UNIT.test(t) || /尺寸|規格|规格|size|dimension|長|长|寬|宽|高|重|weight|\bkgs?\b|價|价|price|金額|金额|amount/i.test(t)) return null;
+    const unitWord = /\bcbm\b|\bm3\b|m³|立方米/i.test(t);
+    // 「材積」沒寫單位：台灣常常是「才」，不讀
+    if (!unitWord && !/體積|体积|meas|volume|立方/i.test(t)) return null;
+    return { score: 1 + (/總|总|total/i.test(t) ? 2 : 0), unit: /單|单|每|\bper\b|@|\/\s*(?:ctn|箱|件|pc|pcs|個|个)/i.test(t) };
+  },
+  value: cbmNumber,
+  clamp: cbmClamp,
+  labels: [
+    [/(總體積|总体积|總材積|总材积|體積合計|体积合计|材積合計|材积合计|總立方|总立方|total[ \t]*(?:measurement|meas\.?|volume|cbm))[ \t]*(?:\((?:cbm|m3|m³)\))?[ \t]*[:：=]?[ \t]*(?:約|约)?[ \t]*(\d[\d,]*(?:\.\d+)?)[ \t]*(cbm|m3|m³|立方米?)/gi, true],
+    [/(體積|体积|材積|材积|measurement|meas\.?|volume)[ \t]*(?:\((?:cbm|m3|m³)\))?[ \t]*[:：=]?[ \t]*(?:約|约)?[ \t]*(\d[\d,]*(?:\.\d+)?)[ \t]*(cbm|m3|m³|立方米?)/gi, false],
+  ],
+  inTotalLine: /(\d[\d,]*(?:\.\d+)?)[ \t]*(?:cbm|m3|m³|立方米)(?![a-z])/gi,
+  perPkg: true,
+};
+
+const PKG_SPEC: MeasureSpec = {
+  head: (t) => {
+    if (t.length > 30 || /重|weight|體積|体积|cbm|價|价|price|金額|金额|單|单|每|\bper\b/i.test(t)) return null;
+    if (/箱數|箱数|包數|包数|板數|板数|托數|托数|\bctns?\b|cartons?|\bpkgs?\b|packages?|\bplts?\b|pallets?/i.test(t)) return { score: 2, unit: false };
+    if (/件數|件数/.test(t)) return { score: 1, unit: false };
+    return null;
+  },
+  value: pkgNumber,
+  clamp: pkgClamp,
+  labels: [
+    [/(總件數|总件数|總箱數|总箱数|總包數|总包数|件數合計|件数合计|箱數合計|箱数合计|total[ \t]*(?:no\.?[ \t]*of[ \t]*)?(?:ctns|cartons|packages|pkgs|pallets))[ \t]*[:：=]?[ \t]*(\d[\d,]*)(?![\d.])/gi, true],
+  ],
+  inTotalLine: /(?<![\d.])(\d[\d,]*)\)?[ \t]*(?:箱|件|包|板|托|ctns?\b|cartons?\b|pkgs?\b|packages?\b|plts?\b|pallets?\b)/gi,
+};
+
+const TOTAL_LINE = /合\s*計|合\s*计|總\s*計|总\s*计|共|\btotal\b|\bttl\b/i;
+
+function findMeasure(rows: Cell[][], spec: MeasureSpec, tol: number): MeasureFind | null {
+  const found: MeasureFind[] = [];
+  const add = (v: string | null, how: string, rank: number) => { if (v) found.push({ v, how, rank }); };
+  const num = (s: string) => { try { return spec.clamp(D(s.replace(/,/g, ''))); } catch { return null; } };
+
+  // 表頭（最上面那一列有這種欄位的）
+  let heads: MHead[] = []; let headRow = -1;
+  for (let r = 0; r < rows.length && !heads.length; r++) {
+    heads = rows[r].flatMap((c) => { const t = normText(c.text); const h = t && !cellNumber(t) && !TOTAL.test(t) ? spec.head(t) : null; return h ? [{ cell: c, label: t, ...h }] : []; });
+    if (heads.length) headRow = r;
+  }
+  const totalRows = rows.map((row, i) => ({ row, i })).filter(({ row, i }) => i > headRow && row.some((c) => !cellNumber(c.text) && TOTAL.test(normText(c.text))));
+  const isSub = (row: Cell[]) => row.some((c) => SUBTOTAL.test(normText(c.text)));
+  const grand = totalRows.filter(({ row }) => !isSub(row));
+  const totalOrder = [...grand].reverse().concat([...totalRows.filter(({ row }) => isSub(row))].reverse());
+  const at = (h: Cell, row: Cell[]) => {
+    let best: { v: string; d: number } | null = null;
+    for (const c of row) {
+      const v = spec.value(c.text);
+      if (!v || !(c.x1 > h.x0 - tol && c.x0 < h.x1 + tol)) continue;
+      const d = Math.abs(center(c) - center(h));
+      if (!best || d < best.d) best = { v, d };
+    }
+    return best?.v ?? null;
+  };
+  const ranked = [...heads].sort((a, b) => b.score - a.score);
+  for (const h of ranked) {
+    if (h.unit) continue;
+    for (const t of totalOrder) {
+      const v = at(h.cell, t.row);
+      if (v) { add(num(v), `合計列「${h.label}」`, 10 + h.score - (isSub(t.row) ? 1 : 0)); break; }
+    }
+  }
+  // 文字
+  const lines = rows.map((r) => r.map((c) => normText(c.text)).join(' '));
+  const text = lines.join('\n');
+  for (const [re, total] of spec.labels) {
+    const ms = [...text.matchAll(re)].map((m) => ({ m, v: num(m[2]) }));
+    const perItem = !total && new Set(ms.map((x) => x.v)).size > 1;
+    for (const { m, v } of ms) add(v, `文字「${normText(m[0])}」`, total ? 9.5 : perItem ? 2 : 9);
+  }
+  for (const line of lines) {
+    if (!TOTAL_LINE.test(line) || SUBTOTAL.test(line)) continue;
+    const ms = [...line.matchAll(spec.inTotalLine)];
+    if (ms.length === 1) add(num(ms[0][1]), `合計「${normText(ms[0][0])}」`, 6);
+  }
+  // 每一列加總
+  const end = grand.length ? grand[0].i : rows.length;
+  const totalIdx = new Set(totalRows.map((t) => t.i));
+  const dataRows = rows.slice(headRow + 1, end).filter((_, k) => !totalIdx.has(headRow + 1 + k));
+  for (const h of ranked) {
+    if (h.unit) continue;
+    const vals = dataRows.map((row) => at(h.cell, row)).filter((v): v is string => !!v);
+    if (vals.length) add(num(vals.reduce((s, v) => s.plus(D(v)), D(0)).toString()), `「${h.label}」欄 ${vals.length} 列加總`, 3 + h.score / 10);
+  }
+  if (spec.perPkg) {
+    const pkg = rows.slice(Math.max(0, headRow - 1), headRow + 2).flat().filter((c) => PKG_SPEC.head(normText(c.text)));
+    for (const h of ranked) {
+      if (!h.unit || pkg.length !== 1) continue;
+      let sum = D(0); let k = 0;
+      for (const row of dataRows) {
+        const v = at(h.cell, row);
+        const q = pkgNumber(row.find((c) => c.x1 > pkg[0].x0 - tol && c.x0 < pkg[0].x1 + tol && pkgNumber(c.text))?.text ?? '');
+        if (v && q) { sum = sum.plus(D(v).mul(D(q))); k++; }
+      }
+      if (k) add(num(sum.toString()), `「${h.label}」×「${normText(pkg[0].text)}」${k} 列加總`, 2);
+    }
+  }
+  found.sort((a, b) => b.rank - a.rank);
+  return found[0] ?? null;
+}
+
+/** 明細表的總材積（立方米）；讀不到就 null */
+export const findTotalCbm = (rows: Cell[][], opts: { tol?: number } = {}) => findMeasure(rows, CBM_SPEC, opts.tol ?? 0);
+/** 明細表的總件數（箱數）；讀不到就 null */
+export const findTotalPieces = (rows: Cell[][], opts: { tol?: number } = {}) => findMeasure(rows, PKG_SPEC, opts.tol ?? 0);
 
 /** 純文字（CSV、TXT）切成格子：逗號／Tab 分隔，x 用欄號 */
 export function textToRows(text: string): Cell[][] {

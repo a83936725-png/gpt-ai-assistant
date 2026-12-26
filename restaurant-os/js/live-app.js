@@ -136,7 +136,9 @@
       return { msg, ...(await this.session()) };
     },
     async restore(obj) {
-      if (!L.validate(obj)) throw new Error('這不是這個系統的備份檔');
+      const bad = L.checkBackup(obj);
+      if (bad) throw new Error(`這不是這個系統的備份檔，或檔案不完整（${bad}），沒有還原`);
+      delete obj.demo;
       const cur = this.load();
       const tempPins = [];
       await Promise.all(obj.staff.map(async (s) => {
@@ -303,6 +305,8 @@
     async act(type, arg) { return this.keep(await this.req('action', { type, arg })); },
     lineCode() { return this.req('line/code', {}); }, // LINE 綁定碼（10 分鐘內有效）
     restore(obj) { return this.req('restore', { state: obj }); },
+    backups() { return this.req('backups'); }, // 伺服器上的自動備份（老闆）
+    restoreBak(key, pin) { return this.req('backups/restore', { key, pin }); },
     wipe(pin) { return this.req('wipe', { pin }); },
     // 登出：先清掉這台裝置的登入，再請伺服器讓這個 token 失效；沒網路送不出去就記下來，下次連上時補送
     logout() {
@@ -598,6 +602,15 @@
     openModal(`<h2>臨時 PIN（只顯示這一次）</h2><p class="note">每個人一組，請抄下來私下交給本人；他第一次登入要改成自己的 PIN。關掉這個視窗後就看不到了，忘記的話到「人員」幫他重設。</p>
       <div class="scroll"><table><thead><tr><th>姓名</th><th>職稱</th><th class="n">臨時 PIN</th></tr></thead><tbody>${list.map((t) => `<tr><td>${esc(t.name)}</td><td>${esc(t.title || '')}</td><td class="n"><b>${esc(t.pin)}</b></td></tr>`).join('')}</tbody></table></div>
       <div class="acts"><button class="btn p" data-act="close">我抄好了</button></div>`);
+  }
+  // 自動備份清單：時間、為什麼留的、大小；按「還原到這一份」要再輸入 PIN
+  const BAKWHY = { daily: '每天', restore: '還原備份檔之前', undo: '從自動備份還原之前', wipe: '清除之前' };
+  function bakModal(list) {
+    const when = (ts) => { const c = L.clock(ts); return `${L.md(c.date)} ${OS.hm(c.min)}`; };
+    const size = (n) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+    openModal(`<h2>自動備份</h2><p class="note">伺服器每天第一次有人操作時自動留一份（留 7 天）；還原、清除之前也會各留一份（留 30 天）。還原到某一份之前，現在的資料也會先留一份，所以還原錯了還能再換回來。</p>
+      ${list.length ? `<div class="scroll"><table><thead><tr><th>時間</th><th>為什麼留的</th><th class="n">大小</th><th></th></tr></thead><tbody>${list.map((b) => `<tr><td>${when(b.at)}</td><td>${esc(BAKWHY[b.why] || b.why)}</td><td class="n">${size(b.size || 0)}</td><td><button class="btn sm" data-act="bakRestore" data-key="${esc(b.key)}" data-when="${when(b.at)}">還原到這一份</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">還沒有自動備份：明天第一次有人操作後就會有。</p>'}
+      <div class="acts"><button class="btn" data-act="close">關閉</button></div>`);
   }
   function take(res) {
     if (res.tempPins && res.tempPins.length) setTimeout(() => tempPinsModal(res.tempPins), 60);
@@ -1132,8 +1145,16 @@
         toast('備份已下載（不含 PIN）');
         break;
       }
+      case 'baks': api.backups().then((j) => bakModal(j.list || [])).catch((err) => toast(err.message)); break;
+      case 'bakRestore': {
+        if (!sure(`會把這家店換回 ${d.when} 的資料（之後的打卡、日結、班表都會不見；換之前現在的資料會先留一份）。確定嗎？`)) return;
+        const pin = window.prompt('請輸入你的 PIN 確認');
+        if (!pin) return;
+        api.restoreBak(d.key, pin).then((res) => { closeModal(); take(res); render(); toast(`已換回 ${d.when} 的資料`); }).catch((err) => toast(err.message));
+        break;
+      }
       case 'wipe': {
-        if (!sure('會刪除這家店的全部資料（員工、班表、打卡、日結），而且不能復原。確定嗎？')) return;
+        if (!sure(api.mode === 'server' ? '會刪除這家店的全部資料（員工、班表、打卡、日結）。清除前伺服器會留一份備份 30 天，但要找負責系統的人才救得回來。確定嗎？' : '會刪除這家店的全部資料（員工、班表、打卡、日結），而且不能復原。確定嗎？')) return;
         const pin = api.mode === 'server' ? window.prompt('請輸入你的 PIN 確認') : '';
         if (api.mode === 'server' && !pin) return;
         api.wipe(pin).then(async () => { await logout(); toast('資料已清除'); }).catch((err) => toast(err.message));

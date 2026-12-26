@@ -7,7 +7,9 @@
  *                    只讀 ros:fast:<店>（存檔和完整檢查時寫入，2 分鐘過期），不讀整家店
  *   POST /action   → {type, arg}：打卡、任務、排班、請假換班、叫貨、盤點、日結……權限在 live.js 判斷
  *   POST /restore  → 老闆用備份檔還原（PIN 沿用；新出現的人給隨機臨時 PIN，只在回應裡出現一次）
- *   POST /wipe     → 老闆輸入 PIN 後清除全部資料
+ *   GET  /backups  → 老闆：伺服器上的自動備份（每天第一次存檔時一份留 7 天；還原、清除、從自動備份還原之前各一份留 30 天）
+ *   POST /backups/restore → {key, pin}：老闆輸入 PIN，把這家店換回那一份（換之前先備份現在的）
+ *   POST /wipe     → 老闆輸入 PIN 後清除全部資料（清除前先備份，30 天內可以找負責系統的人救回來，見 docs/LIVE.md）
  *   POST /upgrade  → 老闆輸入 PIN：單店改成加盟連鎖（這家店變成第一家直營店，老闆同時是總部管理）
  *   POST /reviews/sync → 店長或客服同事：用 Google Places API 抓這家店的評論，交給客服同事、算公關風險（live-reviews.js）
  *   POST /reviews/find → 店長、老闆：用店名找 Google 的 Place ID
@@ -43,6 +45,9 @@ import {
 
 const KEY = 'ros:state';
 const CKEY = 'ros:chain'; // 加盟連鎖的總部資料
+// 自動備份：ros:bak:<店>:<時間>-<版本> 是那時候整份資料（含 PIN 雜湊，跟資料庫裡一樣），清單在 ros:baks:<店>（新的在前）。
+// 每天第一次存檔時一份（daily，留 7 份）；還原、清除、從自動備份還原之前各一份（留 10 份）；每份都有到期時間，清單漏刪也會自己消失
+const BAK = { daily: { keep: 7, days: 8 }, other: { keep: 10, days: 30 } };
 const RKEY = 'ros:revs'; // 各店的資料版本（總部同步時先比這個，沒變就不用讀每一家店）
 const LOCK = 'ros:lock';
 const TTL = 30 * 86400;
@@ -147,6 +152,31 @@ export function createRestaurantRouter({
     await store.setJson(stKey(id), st);
     await store.hsetJson(RKEY, id, st.rev || 0);
     await store.setJson(fastKey(id), st.rev || 0, R.fastSec, now());
+    // 每天第一次存檔：留一份每日備份（存不了只記警告，不影響這次的操作）
+    try {
+      if (await store.claimOnce(`ros:bakday:${id}:${L.clock(now()).date}`, 2 * 86400, now())) await backup(id, st, 'daily');
+    } catch (e) { warn(`門市 ${id} 每日備份失敗`, e && e.message); }
+  }
+  // 備份一家店（id：門市代號，總部是 hq）。why：daily、restore、wipe、undo
+  const baksKey = (id) => `ros:baks:${id}`;
+  async function backup(id, st, why) {
+    if (!st) return null;
+    const at = now();
+    const rule = why === 'daily' ? BAK.daily : BAK.other;
+    const key = `ros:bak:${id}:${at}-${st.rev || 0}`;
+    const size = Buffer.byteLength(JSON.stringify(st));
+    await store.setJson(key, st, rule.days * 86400, now());
+    const all = ((await store.getJson(baksKey(id), now())) || []).filter((b) => b && b.key !== key && b.at > at - (b.why === 'daily' ? BAK.daily : BAK.other).days * 86400e3);
+    all.unshift({
+      key, at, why, rev: st.rev || 0, size, name: st.store ? st.store.name : st.brand || '',
+    });
+    const keep = [];
+    const drop = [];
+    const n = { daily: 0, other: 0 };
+    all.forEach((b) => { const k = b.why === 'daily' ? 'daily' : 'other'; n[k] += 1; (n[k] <= BAK[k].keep ? keep : drop).push(b); });
+    await store.setJson(baksKey(id), keep, BAK.other.days * 86400, now());
+    await Promise.all(drop.map((b) => store.del(b.key)));
+    return key;
   }
   const persist = (meta, at, st) => saveSt(at || 's1', st);
   // 一家店的資料（排程、LINE 用，不經過登入）：{ meta, at, st, epoch }；找不到回 null
@@ -946,9 +976,17 @@ export function createRestaurantRouter({
     if (meta) throw new HttpError(409, '加盟連鎖不能用單店的備份檔還原（會蓋掉總部的對帳、巡店和 SOP 紀錄）');
     if (s.role !== 'owner') throw new HttpError(403, '只有老闆可以還原備份');
     const obj = req.body && req.body.state;
-    if (!L.validate(obj)) throw new HttpError(400, '這不是這個系統的備份檔');
+    const bad = L.checkBackup(obj);
+    if (bad) throw new HttpError(400, `這不是這個系統的備份檔，或檔案不完整（${bad}），沒有還原`);
+    delete obj.demo; // 試用模式下載的範例資料：還原成正式資料
+    const { out, given } = await replaceWith(obj, s, 'restore');
+    res.json({ ...session(out, s.id), tempPins: given });
+  }));
+
+  // 把單店換成 obj（備份檔或自動備份）：換之前先備份現在的；PIN 沿用現在的帳號，新出現的人給隨機臨時 PIN
+  async function replaceWith(obj, s, why) {
     // 備份裡新出現的人：每人一組隨機臨時 PIN（明碼只在這次回應裡給老闆看一次）
-    const pool = await tempPins(Math.min(obj.staff.length, 200));
+    const pool = await tempPins(Math.min(obj.staff.filter((x) => x.active).length, 200));
     const given = [];
     const out = await locked(async () => {
       const cur = await load();
@@ -972,9 +1010,35 @@ export function createRestaurantRouter({
       obj.epoch = cur ? cur.epoch : crypto.randomBytes(9).toString('base64url');
       obj.rev = (cur ? cur.rev : 0) + 1;
       try { L.derive(obj, s.id, now()); } catch (e) { throw new HttpError(400, '備份檔內容有問題，沒有還原'); }
+      // 安全網：現在的資料先存一份，存不了就不換
+      await backup('s1', cur, why);
       await saveSt('s1', obj);
       return obj;
     });
+    return { out, given };
+  }
+
+  // 自動備份清單（老闆）
+  router.get('/backups', h(async (req, res) => {
+    const { s, meta } = await auth(req);
+    if (meta) throw new HttpError(409, '加盟連鎖的自動備份請聯絡負責系統的人還原');
+    if (s.role !== 'owner') throw new HttpError(403, '只有老闆可以看自動備份');
+    const list = (await store.getJson(baksKey('s1'), now())) || [];
+    res.json({ list: list.map((b) => ({ key: b.key, at: b.at, why: b.why, rev: b.rev, size: b.size })) });
+  }));
+  // 從自動備份還原：老闆再輸入一次 PIN
+  router.post('/backups/restore', h(async (req, res) => {
+    const { s, meta } = await auth(req);
+    if (meta) throw new HttpError(409, '加盟連鎖的自動備份請聯絡負責系統的人還原');
+    if (s.role !== 'owner') throw new HttpError(403, '只有老闆可以還原');
+    await limit(`bakrestore:${s.id}`, 5, 600);
+    const b = req.body || {};
+    if (!(await verifyPassword(String(b.pin || '').slice(0, 8), s.pin))) throw new HttpError(403, 'PIN 不對');
+    const list = (await store.getJson(baksKey('s1'), now())) || [];
+    const hit = list.find((x) => x.key === String(b.key || ''));
+    const obj = hit ? await store.getJson(hit.key, now()) : null;
+    if (!obj) throw new HttpError(404, '找不到這份備份（可能已經過期）');
+    const { out, given } = await replaceWith(obj, s, 'undo');
     res.json({ ...session(out, s.id), tempPins: given });
   }));
 
@@ -990,6 +1054,9 @@ export function createRestaurantRouter({
       await locked(async () => {
         const cur = await loadMeta();
         if (!cur || cur.epoch !== a.meta.epoch) return;
+        // 安全網：總部和每一家店先各存一份（存不了就不清）
+        await backup('hq', cur, 'wipe');
+        await Promise.all(cur.stores.map(async (s) => backup(s.id, await loadSt(s.id), 'wipe')));
         await Promise.all(cur.stores.map((s) => Promise.all([store.del(stKey(s.id)), store.del(fastKey(s.id))])));
         await store.del(RKEY);
         await store.del(CKEY);
@@ -1003,7 +1070,10 @@ export function createRestaurantRouter({
     if (!(await verifyPassword(pin, s.pin))) throw new HttpError(403, 'PIN 不對');
     await locked(async () => {
       const cur = await load();
-      if (cur && cur.epoch === st.epoch) await Promise.all([store.del(KEY), store.del(RKEY), store.del(fastKey('s1'))]);
+      if (cur && cur.epoch === st.epoch) {
+        await backup('s1', cur, 'wipe'); // 安全網：存不了就不清
+        await Promise.all([store.del(KEY), store.del(RKEY), store.del(fastKey('s1'))]);
+      }
     });
     res.json({ ok: true });
   }));

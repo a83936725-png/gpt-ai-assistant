@@ -259,7 +259,7 @@
       <section class="pn"><h2>資料<span class="r">${esc(OS.lapp ? OS.lapp.where() : '')}</span></h2>
         ${st.demo ? '<p class="note">試用模式：範例資料只存在這台裝置，不會影響正式資料。要從頭再來，按上方試用列的「重設」。</p><div class="mt" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="export">下載範例資料</button><button class="btn" data-act="demoExit">離開試用</button></div>'
     : `<p class="note">${OS.lapp && OS.lapp.mode === 'server' ? '資料存在伺服器，全店的手機看到的是同一份。' : '單機模式：資料只存在這台裝置的瀏覽器。要讓全店手機共用，請部署到伺服器（見說明文件）。'}</p>
-        <div class="mt" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="export">下載備份</button>${owner ? '<label class="btn">還原備份<input type="file" id="restore" accept="application/json" hidden></label>' : ''}<a class="btn" href="?demo=1">開啟試用模式（範例店）</a></div>
+        <div class="mt" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="export">下載備份</button>${owner ? '<label class="btn">還原備份<input type="file" id="restore" accept="application/json" hidden></label>' : ''}${owner && OS.lapp && OS.lapp.mode === 'server' && !OS.lapp.chain ? '<button class="btn" data-act="baks">自動備份</button>' : ''}<a class="btn" href="?demo=1">開啟試用模式（範例店）</a></div>
         ${owner ? '<p class="mt"><button class="btn" data-act="wipe">清除全部資料、重新開始</button></p>' : ''}`}</section>
     </div>
     ${OS.hq ? OS.hq.modeCard(st, D, OS.lapp && OS.lapp.chain, !!st.demo || !!(OS.lapp && OS.lapp.mode === 'demo')) : ''}

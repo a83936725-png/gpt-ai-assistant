@@ -267,6 +267,23 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: `$
   ok(/150,000/.test(await owner.locator('#fixed h2').innerText()), '固定成本合計更新');
   ok((await owner.locator('.plr').count()) === 8, '老闆的損益有 8 列（含固定成本、淨利）');
   await shot(owner, '08b-owner-finance');
+  // 自動備份：開通那天伺服器留了一份；還原要 PIN，PIN 錯就不換
+  await owner.goto(`${url}#settings`);
+  await owner.locator('main [data-act=baks]').click();
+  await owner.waitForSelector('#modal [data-act=bakRestore]');
+  ok(/每天/.test(await owner.locator('#modal').innerText()), '自動備份清單有每天的那一份');
+  await shot(owner, '08c-owner-backups');
+  const dlg = (d) => (d.type() === 'prompt' ? d.accept('000000') : d.accept());
+  owner.on('dialog', dlg);
+  const bakTry = owner.waitForResponse((r) => /\/api\/backups\/restore$/.test(r.url()));
+  await owner.locator('#modal [data-act=bakRestore]').first().click();
+  ok((await bakTry).status() === 403, '從自動備份還原：PIN 錯不換');
+  owner.off('dialog', dlg);
+  await owner.waitForTimeout(80);
+  ok(/PIN 不對/.test(await toast(owner)), 'PIN 錯時提示');
+  ok(/外帶餐盒/.test(await owner.evaluate(() => JSON.stringify(window.OS.lS.exp))), 'PIN 錯時資料沒變');
+  ok(await owner.locator('#modal [data-act=bakRestore]').count() > 0, 'PIN 錯時清單還開著，可以再試');
+  await owner.locator('#modal [data-act=close]').click();
   // 建議：依資料算出來；採用後移到「已處理」，放回又出現；店長也看得到老闆採用的
   await owner.goto(`${url}#advice`);
   await owner.waitForSelector('main .adv, main .empty');

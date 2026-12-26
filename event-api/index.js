@@ -6,11 +6,14 @@
  *   PUT    /rec/:col/:id  → 新增或修改一筆（rev 不一樣＝別人剛改過 → 409 並附上最新版本）
  *   DELETE /rec/:col/:id  → 刪除一筆
  *   POST   /stock         → 庫存加減 {moves:[{sid, delta}]}（活動扣消耗品、進貨、盤點），一次做完
- *   POST   /photo         → 上傳一張照片（瀏覽器先縮好的 JPEG），回傳網址；有 Vercel Blob 就放 Blob，沒有就放資料庫
+ *   POST   /photo         → 上傳一張照片（瀏覽器先縮好的 JPEG），回傳網址；有 Vercel Blob 就放 Blob（Blob 暫時不能用就改放資料庫），沒有就放資料庫
  *   GET    /img/:id       → 放在資料庫的照片
  *   POST   /scan          → 拍照自動填入：{mode:'buy'|'count', image:'data:image/jpeg;base64,…'} → AI 讀收據／數架上的物資，
  *                            回傳 {from, date, items:[{sid, name, qty, unitCost}]}（只是幫忙填，存不存由人決定）
  *   POST   /pin           → 改自己的 PIN；POST /staff-pin → 負責人／行政會計幫同事設 PIN（同事要重新登入）
+ *   GET    /start         → 首頁「開始使用清單」：我的 PIN 是不是太好猜、有沒有訂閱行事曆
+ *   GET    /cal           → 我的行事曆訂閱連結；POST /cal {mode:''|'renew'|'off', scope:'mine'|'all', tasks} 開啟／換新／關閉
+ *   GET    /cal/<token>.ics → 手機行事曆來抓（不用登入，連結就是鑰匙）：活動、預約、行程（可選跟期工作），照這個人的權限
  *   GET    /backup、POST /restore、POST /demo → 只有負責人：備份、還原、載入或清除示範資料
  *   POST   /invite        → 負責人／行政會計：產生邀請連結 {role, name} → {token}（7 天、只能用一次；邀請負責人只有負責人能做）；
  *                            {mode:'link', id} 再拿一次同一個邀請的連結；{mode:'off', id} 取消
@@ -49,6 +52,7 @@ import { storeFromEnv, databaseEnvNames } from '../mom-api/store.js';
 import {
   hashPassword, verifyPassword, makeSigner, ipBucket, safeEqual, DUMMY_HASH, cleanText,
 } from '../mom-api/auth.js';
+import { buildIcs } from './ics.js';
 
 const META = 'eos:meta';
 const SETTINGS = 'eos:settings';
@@ -236,6 +240,27 @@ export function createEventRouter({
     if (!PIN.test(p)) throw new HttpError(400, 'PIN 要 4–8 位數字');
     return p;
   };
+  // PIN 太好猜（0000、1234、1111…）：首頁的「開始使用清單」會提醒改掉。不擋，只提醒。
+  // 結果記在 eos:pinw（跟著 PIN 的雜湊走：PIN 一改，舊的結果自動作廢）
+  const PINW = 'eos:pinw';
+  const COMMON_PINS = ['1122', '1212', '2580', '0852', '1314', '5201314', '1314520', '520520', '112233', '121212', '123123', '147258', '147369', '159753'];
+  const weakPin = (pin) => {
+    const p = String(pin);
+    const d = Array.from(p).map(Number);
+    const step = d.slice(1).map((x, i) => x - d[i]);
+    return /^(\d)\1+$/.test(p) || step.every((x) => x === 1) || step.every((x) => x === -1) || COMMON_PINS.includes(p);
+  };
+  const pinPrint = (hash) => crypto.createHash('sha256').update(String(hash)).digest('hex').slice(0, 16);
+  const notePin = (sid, hash, pin) => store.hsetJson(PINW, sid, { f: pinPrint(hash), weak: weakPin(pin) });
+  // 這次上線之前設的 PIN 不知道是什麼：拿最常見的幾組試一次（一組約 0.1 秒），結果記起來，以後不用再試
+  const TRY_PINS = ['0000', '1234', '1111', '123456', '000000', '8888', '6666', '5678'];
+  async function pinIsWeak(sid, auth) {
+    const c = await store.hgetJson(PINW, sid);
+    if (c && c.f === pinPrint(auth.hash)) return !!c.weak;
+    const weak = await TRY_PINS.reduce((p, pin) => p.then((hit) => hit || verifyPassword(pin, auth.hash)), Promise.resolve(false));
+    await store.hsetJson(PINW, sid, { f: pinPrint(auth.hash), weak });
+    return weak;
+  }
   const all = async (c) => Object.values(await store.hgetAllJson(col(c)));
   const perms = async () => plain(EOS.normPerms(((await store.getJson(SETTINGS)) || {}).perms));
 
@@ -352,6 +377,7 @@ export function createEventRouter({
         });
       }
       await store.hsetJson(AUTH, 'st-owner', { hash, tv: 1 });
+      await notePin('st-owner', hash, pin);
       await store.setJson(META, m);
       return m;
     });
@@ -369,6 +395,7 @@ export function createEventRouter({
     const ok = await verifyPassword(String(b.pin || ''), (a && a.hash) || DUMMY_HASH);
     if (!s || !a || !ok) throw new HttpError(401, a || !s ? '名字或 PIN 不對' : '這位同事還沒有設定 PIN，請負責人到「員工資料」幫他設定');
     if (s.active === false) throw new HttpError(403, '這個帳號已經停用');
+    await notePin(sid, a.hash, b.pin);
     res.json({ ok: true, token: await issue(sid, a.tv || 1, meta), me: sid });
   }));
 
@@ -379,7 +406,9 @@ export function createEventRouter({
     if (!(await verifyPassword(String(b.old || ''), a.auth.hash))) throw new HttpError(403, '原本的 PIN 不對');
     const pin = pinOf(b.pin);
     const tv = (a.auth.tv || 1) + 1;
-    await store.hsetJson(AUTH, a.viewer.id, { hash: await hashPassword(pin), tv });
+    const hash = await hashPassword(pin);
+    await store.hsetJson(AUTH, a.viewer.id, { hash, tv });
+    await notePin(a.viewer.id, hash, pin);
     res.json({ ok: true, token: await issue(a.viewer.id, tv, a.meta) });
   }));
 
@@ -392,7 +421,9 @@ export function createEventRouter({
     if (s.role === 'owner' && a.viewer.role !== 'owner') throw new HttpError(403, '負責人的 PIN 只有負責人自己能改');
     const pin = pinOf(b.pin);
     const old = await store.hgetJson(AUTH, s.id);
-    await store.hsetJson(AUTH, s.id, { hash: await hashPassword(pin), tv: ((old && old.tv) || 0) + 1 });
+    const hash = await hashPassword(pin);
+    await store.hsetJson(AUTH, s.id, { hash, tv: ((old && old.tv) || 0) + 1 });
+    await notePin(s.id, hash, pin);
     res.json({ ok: true });
   }));
 
@@ -534,6 +565,7 @@ export function createEventRouter({
         ...row, role: v.role, rev: 1, createdAt: t, updatedAt: t, updatedBy: id, invitedBy: v.by || '',
       });
       await store.hsetJson(AUTH, id, { hash, tv: 1 });
+      await notePin(id, hash, pin);
       await store.hsetJson(INVITES, v.id, { ...v, used: now(), usedBy: id });
       let m = meta;
       if (owner && co) {
@@ -827,16 +859,23 @@ export function createEventRouter({
     await limit(`photo:${a.viewer.id}`, 300, 3600);
     const id = crypto.randomBytes(16).toString('hex');
     const ext = type.split('/')[1].replace('jpeg', 'jpg');
-    let url;
+    let url = '';
     if (blobToken || putBlob) {
-      const put = putBlob || (await import('@vercel/blob')).put;
-      ({ url } = await put(`event-os/${id}.${ext}`, buf, { access: 'public', contentType: type, token: blobToken }));
-    } else {
-      if (buf.length > 1.5e6) throw new HttpError(413, '照片太大了（沒有接 Vercel Blob 時一張最多 1.5MB）');
+      // 照片放雲端照片空間（Vercel Blob）；萬一那邊暫時出問題，就先存在資料庫，照片不會傳不上去
+      try {
+        const put = putBlob || (await import('@vercel/blob')).put;
+        ({ url } = await put(`event-os/${id}.${ext}`, buf, { access: 'public', contentType: type, token: blobToken }));
+      } catch (e) {
+        if (env.NODE_ENV !== 'test') console.error('[event-api] blob', e && e.message);
+        url = '';
+      }
+    }
+    if (!url) {
+      if (buf.length > 1.5e6) throw new HttpError(413, '照片太大了（存在資料庫時一張最多 1.5MB）');
       await store.setJson(`eos:img:${id}`, { type, b64: buf.toString('base64') });
       url = `/event-os/api/img/${id}`;
     }
-    res.status(201).json({ ok: true, url });
+    res.status(201).json({ ok: true, url, where: url.startsWith('/') ? 'db' : 'blob' });
   }));
   /* ---------- 拍照自動填入（收據進貨、架上盤點） ---------- */
   router.post('/scan', h(async (req, res) => {
@@ -878,6 +917,80 @@ export function createEventRouter({
     res.set('Content-Type', img.type);
     res.set('Cache-Control', 'public, max-age=31536000, immutable');
     res.send(Buffer.from(img.b64, 'base64'));
+  }));
+
+  // 行事曆訂閱：eos:cal 記每個人的鑰匙（下面「行事曆訂閱」那段會用）
+  const CAL = 'eos:cal';
+  const CAL_TTL = 10 * 365 * 86400;
+  /* ---------- 開始使用清單：首頁要知道的兩件事（我的 PIN 好不好猜、有沒有訂閱行事曆） ---------- */
+  router.get('/start', h(async (req, res) => {
+    const a = await who(req);
+    await limit(`start:${a.viewer.id}`, 60, 3600);
+    const [weak, cal] = await Promise.all([pinIsWeak(a.viewer.id, a.auth), store.hgetJson(CAL, a.viewer.id)]);
+    res.json({ ok: true, weakPin: weak, cal: !!cal });
+  }));
+
+  /* ---------- 行事曆訂閱：每個人一條私人連結（.ics），手機行事曆訂閱後自己更新、自己提醒 ---------- */
+  // eos:cal 記每個人的鑰匙 k（換新連結＝換鑰匙，舊連結馬上失效）、要放哪些東西；
+  // 連結裡是簽過名的 token：{ s: 員工, k: 鑰匙, c: 這次開通的代號, u: 'cal' }。人停用、系統重新開通，連結就失效
+  const calView = async (sid, c, meta) => ({
+    scope: c.scope,
+    tasks: !!c.tasks,
+    at: c.at,
+    token: (await tokens()).issue({
+      s: sid, k: c.k, c: meta.epoch, u: 'cal',
+    }, CAL_TTL),
+  });
+  router.get('/cal', h(async (req, res) => {
+    const a = await who(req);
+    const c = await store.hgetJson(CAL, a.viewer.id);
+    res.json({ ok: true, cal: c ? await calView(a.viewer.id, c, a.meta) : null });
+  }));
+  router.post('/cal', h(async (req, res) => {
+    const a = await who(req);
+    const b = req.body || {};
+    await limit(`calset:${a.viewer.id}`, 30, 3600);
+    if (b.mode === 'off') {
+      await store.hdel(CAL, a.viewer.id);
+      res.json({ ok: true, cal: null });
+      return;
+    }
+    const old = await store.hgetJson(CAL, a.viewer.id);
+    const c = {
+      k: b.mode === 'renew' || !old ? crypto.randomBytes(12).toString('base64url') : old.k,
+      scope: ['all', 'mine'].includes(b.scope) ? b.scope : ((old && old.scope) || (['owner', 'admin'].includes(a.viewer.role) ? 'all' : 'mine')),
+      tasks: typeof b.tasks === 'boolean' ? b.tasks : !!(old && old.tasks),
+      at: b.mode === 'renew' || !old ? now() : old.at,
+    };
+    await store.hsetJson(CAL, a.viewer.id, c);
+    res.json({ ok: true, cal: await calView(a.viewer.id, c, a.meta) });
+  }));
+  // 手機行事曆來抓的（不用登入，靠連結裡的 token）：只放這個人現在的權限看得到的東西
+  router.get('/cal/:file', h(async (req, res) => {
+    await limit(`cal:${bucket(req)}`, 600, 3600);
+    const gone = () => { throw new HttpError(404, '這個行事曆連結已經失效，請到系統的「我的資料」重新拿一條'); };
+    const m = /^([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\.ics$/.exec(req.params.file || '');
+    const t = m ? (await tokens()).verify(m[1]) : null;
+    if (!t || t.u !== 'cal' || typeof t.s !== 'string') gone();
+    const meta = await store.getJson(META);
+    if (!meta || meta.epoch !== t.c) gone();
+    const [s, auth, c] = await Promise.all([store.hgetJson(col('staff'), t.s), store.hgetJson(AUTH, t.s), store.hgetJson(CAL, t.s)]);
+    if (!s || s.active === false || !auth || !c || !safeEqual(String(c.k), String(t.k || ''))) gone();
+    await limit(`cal-sid:${t.s}`, 240, 3600);
+    const a = {
+      viewer: { id: s.id, name: s.name, role: s.role }, staff: s, auth, meta, perms: await perms(),
+    };
+    const data = await view(a);
+    const company = ((data.settings && data.settings.company) || meta.company || '活動').slice(0, 30);
+    const proto = String(req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0];
+    const { ics } = buildIcs({
+      data, me: s.id, scope: c.scope, tasks: c.tasks, base: `${proto}://${req.get('host')}/event-os/`, name: `${company}｜${s.name}`, now: now(),
+    });
+    res.set('Content-Type', 'text/calendar; charset=utf-8');
+    res.set('Content-Disposition', 'inline; filename="calendar.ics"');
+    res.set('Cache-Control', 'private, max-age=300');
+    res.set('X-Robots-Tag', 'noindex');
+    res.send(ics);
   }));
 
   /* ---------- 加到手機主畫面：App 名稱用公司名稱、圖示是公司印章 ---------- */

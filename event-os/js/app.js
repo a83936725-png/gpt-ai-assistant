@@ -231,6 +231,7 @@
     document.body.classList.toggle('has-save', !!(UI.draft && UI.draft.dirty));
     UI.hydrate();
     if (UI.after) { const f = UI.after; UI.after = null; f(); }
+    if (UI.afterDraw) UI.afterDraw(page);
   };
   UI.acts.nav = () => document.body.classList.toggle('nav-open');
   // 手機抽屜：點選單裡的連結（包含現在這一頁）或點旁邊的暗處，都會收起來

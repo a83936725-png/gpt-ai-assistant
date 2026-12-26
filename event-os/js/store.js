@@ -37,7 +37,8 @@
     let data = null;
     try { data = await r.json(); } catch (e) { data = null; }
     if (!r.ok) {
-      if (r.status === 401 && tok) { localStorage.removeItem(LS_TOKEN); }
+      // 登入失效就清掉；但如果這段時間已經換了新的登入（例如剛改完 PIN），新的不能被清掉
+      if (r.status === 401 && tok && localStorage.getItem(LS_TOKEN) === tok) { localStorage.removeItem(LS_TOKEN); }
       throw new ApiError(r.status, (data && data.error) || `連線失敗（${r.status}）`, data);
     }
     return data;
@@ -393,6 +394,11 @@
     return (await api('backup')).data;
   };
   // 自動備份（雲端才有）：清單、現在備份一次、拿某一份的內容
+  // 開始使用清單：我的 PIN 是不是太好猜、有沒有訂閱行事曆
+  S.startInfo = () => api('start');
+  // 手機行事曆訂閱：拿連結、開啟／換新／關閉、改「放哪些」
+  S.calGet = async () => (await api('cal')).cal;
+  S.calSet = async (body) => (await api('cal', { method: 'POST', body })).cal;
   S.backups = async () => (await api('backups')).backups;
   S.backupNow = async () => (await api('backups', { method: 'POST', body: {} })).backup;
   S.backupGet = async (id) => (await api(`backups/${encodeURIComponent(id)}`)).data;

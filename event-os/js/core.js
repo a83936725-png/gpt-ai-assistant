@@ -381,7 +381,8 @@
   function phaseNow(ev, d = today()) {
     if (ev.status === 'closed') return { n: 9, name: '已結案' };
     if (ev.status === 'cancel') return { n: 0, name: '已取消' };
-    const open = (ev.tasks || []).filter((t) => !t.done).sort((a, b) => a.phase - b.phase);
+    // 只看有階段的工作（匯入或手動加的工作可能沒有階段，不能讓首頁壞掉）
+    const open = (ev.tasks || []).filter((t) => !t.done && PHASES[t.phase - 1]).sort((a, b) => a.phase - b.phase);
     if (open.length) return PHASES[open[0].phase - 1];
     const off = diffDays(d, ev.date);
     return PHASES.find((p) => off <= p.to) || PHASES[7];

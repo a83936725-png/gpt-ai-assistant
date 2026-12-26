@@ -60,6 +60,7 @@
     const rateDue = UI.rateDueList ? UI.rateDueList() : [];
     return `<div class="page-head"><div><h2>${hi}，${esc(S.me.name)}</h2><p class="muted">${esc(dateW(d))}　${esc(EOS.roleOf(S.me.role).name)}</p></div>
       <div class="actions">${canEv ? '<button class="primary" data-act="newEvent">＋ 新增活動</button>' : ''}${S.can('calendar', 2) ? `<button data-act="newSchedule" data-date="${d}">＋ 行程</button>` : ''}</div></div>
+      ${UI.startCard ? UI.startCard() : ''}
       ${fresh.length ? `<div class="note">客人剛填好問卷：${fresh.map((e) => `<a href="#" data-act="openForm" data-id="${esc(e.id)}">${esc(e.title)}</a>`).join('、')}　<a href="#/forms">到問卷 →</a></div>` : ''}
       ${freshSv.length ? `<div class="note${freshSv.some(EOS.surveyLow) ? ' warn' : ''}">客人填了滿意度：${freshSv.map((e) => `<a href="#/event/${esc(e.id)}">${esc(e.title)}</a> ${UI.starHtml(EOS.surveyOf(e).overall)}${EOS.surveyLow(e) ? '（要關心）' : ''}`).join('、')}　<a href="#/survey">到滿意度 →</a></div>` : ''}
       ${freshSg.length ? `<div class="note">客人線上確認了報價與合約：${freshSg.map((e) => `<a href="#/event/${esc(e.id)}/money">${esc(e.title)}</a>（${esc(e.sign.name)}）`).join('、')}</div>` : ''}

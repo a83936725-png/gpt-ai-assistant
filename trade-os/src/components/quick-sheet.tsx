@@ -57,33 +57,35 @@ function RowMore({ label, children }: { label: string; children: (close: () => v
   const [pos, setPos] = useState<{ top?: number; bottom?: number; right: number } | null>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
+  const open = !!pos;
   const close = () => setPos(null);
+  // 依按鈕位置放清單：下面放不下（最後幾列）就往上開；按鈕捲出畫面就收起來
+  const place = () => {
+    const b = btnRef.current?.getBoundingClientRect();
+    if (!b || b.bottom < 0 || b.top > window.innerHeight) return null;
+    const right = Math.max(8, window.innerWidth - b.right);
+    return window.innerHeight - b.bottom < 230 ? { bottom: window.innerHeight - b.top + 4, right } : { top: b.bottom + 4, right };
+  };
   useEffect(() => {
-    if (!pos) return;
-    // 不要捲動畫面（捲動會把清單關掉）
+    if (!open) return;
+    // 不要捲動畫面
     boxRef.current?.querySelector<HTMLElement>('a,button')?.focus({ preventScroll: true });
     const onDown = (e: MouseEvent) => { if (!boxRef.current?.contains(e.target as Node) && !btnRef.current?.contains(e.target as Node)) setPos(null); };
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { setPos(null); btnRef.current?.focus(); } };
-    const onMove = (e: Event) => { if (!boxRef.current?.contains(e.target as Node)) setPos(null); };
+    // 畫面捲動時清單跟著按鈕走（不是直接關掉，剛點開時的捲動才不會把它關掉）
+    const onMove = (e: Event) => { if (!boxRef.current?.contains(e.target as Node)) setPos(place()); };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
     window.addEventListener('scroll', onMove, true);
-    window.addEventListener('resize', close);
+    window.addEventListener('resize', onMove);
     return () => {
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey);
       window.removeEventListener('scroll', onMove, true);
-      window.removeEventListener('resize', close);
+      window.removeEventListener('resize', onMove);
     };
-  }, [pos]);
-  const toggle = () => {
-    if (pos) return setPos(null);
-    const b = btnRef.current?.getBoundingClientRect();
-    if (!b) return;
-    const right = Math.max(8, window.innerWidth - b.right);
-    // 下面放不下（最後幾列）就往上開
-    setPos(window.innerHeight - b.bottom < 230 ? { bottom: window.innerHeight - b.top + 4, right } : { top: b.bottom + 4, right });
-  };
+  }, [open]);
+  const toggle = () => setPos(pos ? null : place());
   return (
     <>
       <button ref={btnRef} type="button" aria-label={label} aria-expanded={!!pos} onClick={toggle}

@@ -4,6 +4,7 @@
  *   - 時間軸上的聲波（envelope 的 peak）
  * 前面三個是純函式；decodeAudio 只在瀏覽器裡用。
  */
+import { looksLikeMp4, mp4AudioToAdts } from './mp4audio.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
@@ -93,17 +94,60 @@ export function speechPhrases(db, step, {
   return out.map(([a, b]) => [Math.round(a * 1000) / 1000, Math.round(b * 1000) / 1000]);
 }
 
-/** 讀影片檔裡的聲音（降到 rate 取樣率省記憶體）；瀏覽器專用 */
+/** 瀏覽器最多只能把這麼大的檔案整支讀進記憶體（Chrome 超過 2 GB 會讀失敗） */
+export const WHOLE_FILE_MAX = 2 ** 31 - 1;
+
+/** 讀影片檔裡的聲音（降到 rate 取樣率省記憶體）；瀏覽器專用。
+ * MP4／MOV 只讀聲音那一軌（mp4audio.js），再大的檔案都可以；其他格式或讀不出來時，才把整支讀進來解碼。
+ * 確定沒有聲音時丟出 code = 'no-audio' 的錯誤；超過 2 GB 又讀不出聲音時，錯誤訊息會說原因。
+ */
 export async function decodeAudio(file, rate = 16000) {
   const Ctx = globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext;
   if (!Ctx) throw new Error('這個瀏覽器不能分析聲音');
-  const buf = await file.arrayBuffer();
-  const ctx = new Ctx(1, 1, rate);
-  const audio = await new Promise((resolve, reject) => {
+  const decode = (buf) => new Promise((resolve, reject) => {
+    const ctx = new Ctx(1, 1, rate);
     const p = ctx.decodeAudioData(buf, resolve, reject);
     if (p && p.then) p.then(resolve, reject);
   });
+  const read = async (offset, length) => new Uint8Array(await file.slice(offset, offset + length).arrayBuffer());
+
+  let why = null;
+  if (looksLikeMp4(await read(0, 16))) {
+    try {
+      const track = await mp4AudioToAdts(read, file.size);
+      const audio = await decode(track.adts.buffer);
+      // 解出來的長度要跟影片目錄寫的差不多，不然就是讀錯了，改用整支讀的方法
+      if (track.duration && Math.abs(audio.duration - track.duration) > Math.max(1, track.duration * 0.03)) throw new Error('聲音長度對不起來');
+      return shifted(audio, track.lead, track.skip);
+    } catch (err) {
+      if (err.code === 'no-audio') throw err;
+      why = err;
+    }
+  }
+  if (file.size > WHOLE_FILE_MAX) {
+    throw new Error(`檔案超過 2 GB，瀏覽器沒辦法整支讀進來${why && why.code !== 'no-samples' ? `，也沒辦法只讀聲音（${why.message}）` : '；MP4、MOV 才能只讀聲音那一軌'}`);
+  }
+  let audio;
+  try {
+    audio = await decode(await file.arrayBuffer());
+  } catch (err) {
+    throw Object.assign(new Error('這支影片沒有聲音，或聲音格式讀不了'), { code: 'no-audio' });
+  }
+  return shifted(audio, 0, 0);
+}
+
+/** 照影片的剪輯清單對齊：前面補 lead 秒空白、跳過開頭 skip 秒 */
+function shifted(audio, lead, skip) {
+  const r = audio.sampleRate;
+  const a = Math.round(skip * r);
+  const z = Math.round(lead * r);
   const channels = [];
-  for (let c = 0; c < audio.numberOfChannels; c += 1) channels.push(audio.getChannelData(c));
-  return { channels, rate: audio.sampleRate, duration: audio.duration };
+  for (let c = 0; c < audio.numberOfChannels; c += 1) {
+    const d = audio.getChannelData(c);
+    if (!a && !z) { channels.push(d); continue; }
+    const out = new Float32Array(z + Math.max(0, d.length - a));
+    out.set(d.subarray(a), z);
+    channels.push(out);
+  }
+  return { channels, rate: r, duration: channels[0] ? channels[0].length / r : 0 };
 }

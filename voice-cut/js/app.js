@@ -172,8 +172,10 @@ async function analyze(src) {
       src.pcm = { channels, rate };
       src.wave = envelope(channels, rate, 0.02);
       return src.wave;
-    }).catch(() => {
-      src.wave = { db: new Float32Array(0), peak: new Float32Array(0), step: 0.02, silent: true };
+    }).catch((err) => {
+      // 確定沒有聲音就安靜帶過；讀不出來（例如檔案太大）要記下原因，剪氣口、自動字幕會說
+      const error = err && err.code !== 'no-audio' ? err.message : '';
+      src.wave = { db: new Float32Array(0), peak: new Float32Array(0), step: 0.02, silent: true, error };
       return src.wave;
     });
   }
@@ -191,15 +193,18 @@ async function removeSilence(level) {
   try {
     let segs = P.segments;
     let silent = 0;
+    let unread = '';
     for (const src of usedVideos()) {
       // eslint-disable-next-line no-await-in-loop
       const wave = await analyze(src);
+      if (wave.error) unread = unread || wave.error;
       if (wave.silent || !wave.db.length) { silent += 1; continue; } // eslint-disable-line no-continue
       const th = autoThreshold(wave.db, L.bias);
       const ranges = findSilences(wave.db, wave.step, { threshold: th, minSilence: L.minSilence, pad: L.pad });
       segs = TL.removeSourceRanges(segs, src.id, ranges);
     }
     const cut = TL.total(P.segments) - TL.total(segs);
+    if (cut < 0.05 && unread) return { ok: false, msg: `讀不到影片的聲音：${unread}` };
     if (cut < 0.05) return { ok: true, msg: silent ? '這支影片沒有聲音，沒有可以剪的停頓' : '沒找到明顯沒講話的地方' };
     const n = Math.max(1, segs.length - P.segments.length);
     commit({ ...P, segments: segs });
@@ -221,6 +226,23 @@ async function okToDownload(why = '第一次用自動字幕') {
 /** 自動字幕：網站有辨識服務（例如 Groq）就送伺服器，沒有或失敗就在瀏覽器裡辨識 */
 async function autoCaptions() {
   if (inClaude) return { ok: false, msg: '自動字幕要在網站版用（這裡不能下載辨識模型），也可以用說的：「加字幕 …」' };
+
+  // 先找出哪裡有人講話；沒有的話就不用問要不要下載辨識模型
+  const jobs = [];
+  const segsNow = P.segments;
+  let unread = '';
+  for (const src of usedVideos()) {
+    setBusy('分析講話的段落…');
+    const wave = await analyze(src);
+    if (wave.error) unread = unread || wave.error;
+    if (wave.silent || !src.pcm) continue;
+    speechPhrases(wave.db, wave.step, { threshold: autoThreshold(wave.db) }).forEach(([a, b]) => {
+      if (TL.outputPieces(segsNow, src.id, a, b).length) jobs.push({ src, a, b });
+    });
+  }
+  setBusy(null);
+  if (!jobs.length) return { ok: false, msg: unread ? `讀不到影片的聲音：${unread}` : '沒聽到有人講話' };
+
   const status = await captionStatus();
   let useServer = !!status.transcribe;
   let pass = '';
@@ -233,18 +255,6 @@ async function autoCaptions() {
     if (!browserWhisperSupported()) return { ok: false, msg: '這個瀏覽器不能自己辨識字幕，可以用說的：「加字幕 …」' };
     if (!await okToDownload()) return { ok: false, msg: '沒有下載辨識模型。也可以用說的：「加字幕 …」' };
   }
-
-  const jobs = [];
-  const segsNow = P.segments;
-  for (const src of usedVideos()) {
-    setBusy('分析講話的段落…');
-    const wave = await analyze(src);
-    if (wave.silent || !src.pcm) continue;
-    speechPhrases(wave.db, wave.step, { threshold: autoThreshold(wave.db) }).forEach(([a, b]) => {
-      if (TL.outputPieces(segsNow, src.id, a, b).length) jobs.push({ src, a, b });
-    });
-  }
-  if (!jobs.length) { setBusy(null); return { ok: false, msg: '沒聽到有人講話' }; }
 
   const total = jobs.length;
   const made = [];

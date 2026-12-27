@@ -5,11 +5,15 @@ import { monthEnd, monthStart } from '../dates';
 import { AR_SELECT } from '../domain/accounting';
 import { SETTLEMENT_SELECT } from './settlements';
 
+export type CurrencyTotal = { currency: string; n: number; amount: string };
+/** 幣別順序：台幣、人民幣、美元 */
+const CUR_ORDER = (col: string) => `case ${col} when 'TWD' then 0 when 'CNY' then 1 when 'USD' then 2 else 3 end, ${col}`;
+
 export async function dashboardData(today: string, cost: boolean) {
   const m = today.slice(0, 7);
   const ms = monthStart(m);
   const me = monthEnd(m);
-  const [counts, ar, money, byCurrency, core, unsettled, unpaid] = await Promise.all([
+  const [counts, ar, money, byCurrency, costByCurrency, core, unsettled, unpaid] = await Promise.all([
     db.one<any>(
       `select
          (select count(*)::int from inquiries where deleted_at is null and inquiry_date between $1 and $2) as month_inquiries,
@@ -40,12 +44,24 @@ export async function dashboardData(today: string, cost: boolean) {
         where o.deleted_at is null and i.status <> 'cancelled' and sh.actual_ship_date between $1 and $2`,
       [ms, me],
     ),
-    db.q<any>(
-      `select r.currency, sum(r.amount) as amount from receivables r join orders o on o.id = r.order_id join inquiries i on i.id = o.inquiry_id
+    // 本月營收依幣別分開（不同幣別不相加；台幣排第一）
+    db.q<CurrencyTotal>(
+      `select r.currency, count(*)::int as n, sum(r.amount)::numeric(18,2)::text as amount
+         from receivables r join orders o on o.id = r.order_id join inquiries i on i.id = o.inquiry_id
          join shipments sh on sh.order_id = o.id
-        where r.deleted_at is null and o.deleted_at is null and i.status <> 'cancelled' and sh.actual_ship_date between $1 and $2 group by r.currency order by r.currency`,
+        where r.deleted_at is null and o.deleted_at is null and i.status <> 'cancelled' and sh.actual_ship_date between $1 and $2
+        group by r.currency order by ${CUR_ORDER('r.currency')}`,
       [ms, me],
     ),
+    // 本月成本也依幣別分開（只給看得到成本的人）
+    cost ? db.q<CurrencyTotal>(
+      `select p.currency, count(*)::int as n, sum(p.amount)::numeric(18,2)::text as amount
+         from payables p join orders o on o.id = p.order_id join inquiries i on i.id = o.inquiry_id
+         join shipments sh on sh.order_id = o.id
+        where p.deleted_at is null and o.deleted_at is null and i.status <> 'cancelled' and sh.actual_ship_date between $1 and $2
+        group by p.currency order by ${CUR_ORDER('p.currency')}`,
+      [ms, me],
+    ) : Promise.resolve([] as CurrencyTotal[]),
     cost ? db.q<any>('select id, name from suppliers where deleted_at is null and is_core order by sort_order, name') : Promise.resolve([]),
     cost ? db.q<any>(
       `select p.supplier_id, p.currency, count(*)::int as n, sum(p.amount) as amount
@@ -72,12 +88,14 @@ export async function dashboardData(today: string, cost: boolean) {
     counts,
     ar: { toBill: arBy(['to_bill']), billedUnpaid: arBy(['billed', 'partial', 'overdue']), overdue: arBy(['overdue']) },
     money: {
+      /** 換算台幣（依各筆應收、應付記錄的匯率）：只當參考，主要看分幣別的金額 */
       revenue_twd: revenue.toFixed(2),
-      cost_twd: D(money?.cost_twd).toFixed(2),
-      profit_twd: profit.toFixed(2),
-      margin: revenue.gt(0) ? profit.div(revenue).mul(100).toFixed(2) : null,
+      cost_twd: cost ? D(money?.cost_twd).toFixed(2) : null,
+      profit_twd: cost ? profit.toFixed(2) : null,
+      margin: cost && revenue.gt(0) ? profit.div(revenue).mul(100).toFixed(2) : null,
       n: money?.n ?? 0,
       byCurrency,
+      costByCurrency,
     },
     suppliers: core.map((s) => ({
       ...s,

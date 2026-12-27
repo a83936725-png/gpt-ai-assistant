@@ -70,6 +70,25 @@ function Amounts({ list, empty = '—' }: { list: { currency: string; outstandin
   return <>{list.map((x) => <div key={x.currency}>{fmtMoney(x.outstanding ?? x.amount ?? x.unpaid, x.currency)}</div>)}</>;
 }
 
+/** 本月營收／成本：每個幣別一行（不同幣別不相加）；有兩種以上幣別時，每行後面寫幾件 */
+function ByCurrency({ list, label }: { list: { currency: string; n: number; amount: string }[]; label: string }) {
+  if (!list.length) return <>0</>;
+  return (
+    <div role="list" aria-label={label} className={cn('space-y-0.5', list.length > 1 && 'text-lg')}>
+      {list.map((x) => (
+        <div key={x.currency} role="listitem" className="flex flex-wrap items-baseline gap-x-1.5">
+          <span>{fmtMoney(x.amount, x.currency)}</span>
+          {list.length > 1 && <span className="text-xs font-normal text-slate-500">{x.n} 件</span>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** 有外幣時才附「約合台幣」（照各筆記錄的匯率換算，只是參考） */
+const twdNote = (list: { currency: string }[], twd: string | null, n: number) =>
+  !list.length ? '本月尚無出貨' : list.some((x) => x.currency !== 'TWD') && twd != null ? `約合 ${fmtMoney(twd, 'TWD')}（照各筆匯率換算）` : `${n} 件出貨`;
+
 export default async function Dashboard({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
   const user = await requireUser();
   // 正式網站第一次由管理者打開時，自動放一次示範資料（清除後不會再放）
@@ -193,10 +212,12 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             value={<Amounts list={s.unsettled} empty="0" />}
             sub={s.unpaid.length ? <>已結帳未付：<Amounts list={s.unpaid} /></> : '已結帳的都已付清'} />
         ))}
-        <Stat label={`本月營收（${m}，台幣）`} tone="teal" value={fmtMoney(d.money.revenue_twd, 'TWD')} href={`/reports?r=monthly&from=${ms}&to=${me}`}
-          sub={d.money.byCurrency.length ? d.money.byCurrency.map((x: any) => fmtMoney(x.amount, x.currency)).join('、') : '本月尚無出貨'} />
-        {cost && <Stat label="本月成本（台幣）" value={fmtMoney(d.money.cost_twd, 'TWD')} href={`/reports?r=monthly&from=${ms}&to=${me}`} sub={`${d.money.n} 件出貨`} />}
-        {cost && <Stat label="本月毛利（台幣）" tone={D(d.money.profit_twd).lt(0) ? 'red' : 'green'} value={fmtMoney(d.money.profit_twd, 'TWD')} href={`/reports?r=monthly&from=${ms}&to=${me}`} sub={`毛利率 ${fmtPct(d.money.margin)}・依記錄匯率換算`} />}
+        <Stat label={`${Number(m.slice(5))} 月營收（分幣別）`} tone="teal" href={`/reports?r=monthly&from=${ms}&to=${me}`}
+          value={<ByCurrency list={d.money.byCurrency} label="本月營收各幣別" />} sub={twdNote(d.money.byCurrency, d.money.revenue_twd, d.money.n)} />
+        {cost && <Stat label={`${Number(m.slice(5))} 月成本（分幣別）`} href={`/reports?r=monthly&from=${ms}&to=${me}`}
+          value={<ByCurrency list={d.money.costByCurrency} label="本月成本各幣別" />} sub={twdNote(d.money.costByCurrency, d.money.cost_twd, d.money.n)} />}
+        {cost && <Stat label={`${Number(m.slice(5))} 月毛利（換算台幣）`} tone={D(d.money.profit_twd ?? 0).lt(0) ? 'red' : 'green'} value={fmtMoney(d.money.profit_twd, 'TWD')} href={`/reports?r=monthly&from=${ms}&to=${me}`}
+          sub={`毛利率 ${fmtPct(d.money.margin)}・照各筆匯率換算台幣`} />}
       </div>
 
       <div className="mb-4 grid gap-4 max-lg:contents lg:grid-cols-3">

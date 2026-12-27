@@ -7,6 +7,7 @@
  * - 日常：抓台銀匯率（確認才存）、重複提醒、每列有字的按鈕＋「更多」、手機清單卡片、行事曆清單
  * - 傳明細表（PDF／Excel）自動讀出總重（順便材積、件數）：空白就填、已填就給「改成」按鈕、讀不到說清楚
  * - 散貨／整櫃報價單缺材積提醒（散貨沒材積海運費會變 0；整櫃給櫃型容量參考）
+ * - 首頁本月營收、成本分幣別（不同幣別不相加；有外幣才附「約合台幣」參考）
  *
  * 用法（請先重設「本機」資料庫並啟動伺服器，不要開 DEMO_AUTOSEED）：
  *   台銀匯率用本機假資料：伺服器啟動時加 BOT_RATES_URL=http://127.0.0.1:4599/day（這支測試會在 4599 開假網站）
@@ -596,6 +597,86 @@ try {
   ok(cn2.includes('貨量 1.5 CBM') && cn2.includes("20' 約裝 25–28 CBM") && cn2.includes('散貨（併櫃）可能比較划算') && !(await page.innerText('body')).includes('還沒有材積'),
     '有材積的那筆選整櫃：顯示貨量和各櫃型大約裝多少（只是參考，不幫忙選櫃）；貨只有 1.5 CBM → 提醒散貨可能比較划算');
   await shot(page, 'quote-fcl-cbm');
+
+  console.log('12. 首頁：本月營收、成本分幣別（不同幣別不相加）');
+  // 再成交、出貨一筆外幣的：示範的布料，賣價改成美元每公斤 2、選范范（人民幣成本）
+  await page.goto(`${BASE}/quick`);
+  await page.locator('table tbody tr', { hasText: '布料' }).first().locator('td').nth(1).click();
+  const bf = page.locator('form').filter({ has: btn(page, '儲存') }).first();
+  await bf.getByRole('radiogroup', { name: '賣價幣別' }).getByRole('radio', { name: 'USD' }).click();
+  await bf.getByLabel('賣價', { exact: true }).fill('2');
+  await btn(bf, '儲存').click();
+  await bf.waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: /^客戶答應了 .*布料$/ }).first().click();
+  const dealUsd = page.getByRole('dialog');
+  await dealUsd.getByRole('radiogroup', { name: '合作廠商' }).getByRole('radio', { name: '范范' }).click();
+  await btn(dealUsd, '確認成交').click();
+  await dealUsd.getByText('✓ 已成交，成交案件').waitFor();
+  await dealUsd.getByRole('link', { name: '看成交案件（出貨、請款）' }).click();
+  await page.waitForURL(/\/orders\/[0-9a-f-]{36}/);
+  await page.getByLabel('實際出貨日期').fill(today());
+  await btn(page, '儲存出貨資料').click();
+  await page.getByText('下一步：開請款單', { exact: false }).waitFor();
+  const mon = today().slice(0, 7);
+  const sumBy = (table) => psql(`select coalesce(string_agg(currency || '|' || amount, ',' order by case currency when 'TWD' then 0 when 'CNY' then 1 else 2 end), '')
+      from (select x.currency, sum(x.amount)::numeric(18,2) as amount from ${table} x join orders o on o.id = x.order_id join inquiries i on i.id = o.inquiry_id
+              join shipments sh on sh.order_id = o.id
+             where x.deleted_at is null and o.deleted_at is null and i.status <> 'cancelled'
+               and sh.actual_ship_date between date '${mon}-01' and (date '${mon}-01' + interval '1 month' - interval '1 day')::date group by x.currency) t`)
+    .split(',').filter(Boolean).map((v) => v.split('|'));
+  const fmt = ([cur, amt]) => {
+    const whole = Number(amt) === Math.trunc(Number(amt));
+    const dp = cur === 'TWD' && whole ? 0 : 2;
+    return `${cur} ${Number(amt).toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp })}`;
+  };
+  const rev = sumBy('receivables');
+  const cst = sumBy('payables');
+  ok(rev.map((x) => x[0]).join(',') === 'TWD,USD' && cst.some((x) => x[0] === 'CNY') && cst.length >= 2,
+    `資料庫：本月營收有台幣和美元（${rev.map(fmt).join('、')}），成本有人民幣等 ${cst.length} 種幣別（${cst.map(fmt).join('、')}）`);
+  await page.goto(`${BASE}/`);
+  const revList = page.getByRole('list', { name: '本月營收各幣別' });
+  await revList.waitFor();
+  const revItems = await revList.getByRole('listitem').allInnerTexts();
+  ok(revItems.length === rev.length && rev.every((x, i) => revItems[i].replace(/\s+/g, ' ').startsWith(fmt(x))),
+    `首頁「本月營收」每個幣別一行，金額跟資料庫一樣、沒有加在一起：${revItems.map((t) => t.replace(/\s+/g, ' ')).join(' ／ ')}`);
+  ok(revItems.every((t) => /\d+ 件/.test(t)), '有兩種以上幣別時，每行後面寫幾件');
+  const revTile = page.locator('a', { has: revList });
+  const revTileText = await revTile.innerText();
+  ok(revTileText.includes(`${Number(mon.slice(5))} 月營收（分幣別）`) && revTileText.includes('約合 TWD') && revTileText.includes('照各筆匯率換算'),
+    '有外幣：下面小字寫「約合 TWD …（照各筆匯率換算）」，只是參考');
+  const cstItems = await page.getByRole('list', { name: '本月成本各幣別' }).getByRole('listitem').allInnerTexts();
+  ok(cstItems.length === cst.length && cst.every((x, i) => cstItems[i].replace(/\s+/g, ' ').startsWith(fmt(x))),
+    `「本月成本」也分幣別：${cstItems.map((t) => t.replace(/\s+/g, ' ')).join(' ／ ')}`);
+  const profitTile = page.locator('a', { hasText: '月毛利（換算台幣）' });
+  ok((await profitTile.innerText()).includes('照各筆匯率換算台幣') && (await profitTile.innerText()).includes('毛利率'),
+    '毛利要相減，只能換算台幣：標明「換算台幣」「照各筆匯率換算」');
+  await shot(page, 'home-revenue-by-currency');
+  // 不能看成本的業務：看得到營收（分幣別），看不到成本、毛利
+  const ctx5 = await newCtx();
+  const p5 = await ctx5.newPage();
+  wire(p5);
+  await p5.goto(`${BASE}/login`);
+  await login(p5, 'staff2', 'Staff1234x');
+  await p5.waitForURL((u) => u.pathname === '/');
+  await p5.getByRole('list', { name: '本月營收各幣別' }).waitFor();
+  const st = await mainText(p5);
+  ok(await p5.getByRole('list', { name: '本月營收各幣別' }).getByRole('listitem').count() === rev.length && !st.includes('月成本（分幣別）') && !st.includes('月毛利'),
+    '業務乙（不能看成本）：首頁看得到分幣別的營收，看不到成本和毛利');
+  await ctx5.close();
+  // 手機：格子排得下
+  const ph3 = await browser.newContext({ locale: 'zh-TW', timezoneId: 'Asia/Taipei', viewport: { width: 375, height: 740 }, isMobile: true, hasTouch: true });
+  await ph3.addCookies(await ctx.cookies());
+  const mh = await ph3.newPage();
+  wire(mh);
+  await mh.goto(`${BASE}/`);
+  const mRev = mh.getByRole('list', { name: '本月營收各幣別' });
+  await mRev.waitFor();
+  await mRev.scrollIntoViewIfNeeded();
+  const rb = await mh.locator('a', { has: mRev }).boundingBox();
+  ok(!!rb && rb.x >= 0 && rb.x + rb.width <= 375 + 1 && await mh.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+    '手機（375 寬）：營收格子放得下，不用左右滑');
+  await shot(mh, 'home-revenue-phone');
+  await ph3.close();
 
   ok(errors.length === 0, `沒有伺服器錯誤${errors.length ? `：${errors.join('；')}` : ''}`);
   console.log('\n全部通過');

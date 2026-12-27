@@ -306,6 +306,7 @@
     lineCode() { return this.req('line/code', {}); }, // LINE 綁定碼（10 分鐘內有效）
     restore(obj) { return this.req('restore', { state: obj }); },
     backups() { return this.req('backups'); }, // 伺服器上的自動備份（老闆）
+    arc(yms) { return this.req(`arc?m=${encodeURIComponent(yms.join(','))}`); }, // 分開存的舊月份每月紀錄（一次最多 12 個月）
     restoreBak(key, pin) { return this.req('backups/restore', { key, pin }); },
     wipe(pin) { return this.req('wipe', { pin }); },
     // 登出：先清掉這台裝置的登入，再請伺服器讓這個 token 失效；沒網路送不出去就記下來，下次連上時補送
@@ -624,6 +625,7 @@
     hq = null;
     st = res.state;
     me = res.me && res.me !== 'hq' ? res.me : me === 'hq' ? null : me;
+    if (V.arcAgain) V.arcAgain(st, me); // 已經讀回來的舊月份（紀錄下載、更早的薪資單）
     if (res.pinTemp && !pinAsked) { pinAsked = true; setTimeout(() => openModal(V.pinModal(st, L.derive(st, me), true)), 50); }
   }
   async function refreshCfg() { cfg = await api.config().catch(() => cfg); }
@@ -717,7 +719,11 @@
   }
   const sure = (msg) => window.confirm(msg);
   // 第二十二輪的畫面（live-plus-views.js）用的操作
-  const X = { run, m: (html) => openModal(html), close: () => closeModal(), toast, render, go, sure, get st() { return st; }, get D() { return D; } };
+  const X = {
+    run, m: (html) => openModal(html), close: () => closeModal(), toast, render, go, sure, get st() { return st; }, get D() { return D; },
+    arc: (yms) => (api && api.arc ? api.arc(yms) : Promise.resolve(null)), // 單機、試用模式沒有分開存的月份
+    get me() { return me; },
+  };
   // 一鍵排班的分析過程動畫（live-autoanim.js）：照這次排班的紀錄一步一步演
   // o.at：從員工習慣、數字說明回來，直接顯示演完的樣子、停在第幾步
   function autoAnim(o) {
@@ -1135,14 +1141,21 @@
       case 'taskSave': run('taskSave', { id: d.id || null, title: val('#tk-title'), due: +val('#tk-due'), area: val('#tk-area'), sop: val('#tk-sop'), today: !!($('#tk-today') && $('#tk-today').checked) }); break;
       case 'taskDel': if (sure('確定刪除這個任務？')) run('taskRemove', { id: d.id }); break;
       case 'export': {
-        const blob = new Blob([JSON.stringify(st, null, 1)], { type: 'application/json' });
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = `restaurant-backup-${D.now.date}.json`;
-        document.body.appendChild(a);
-        a.click();
-        setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
-        toast('備份已下載（不含 PIN）');
+        // 分開存的舊月份（每月紀錄）先讀回來，備份檔才是完整的 5 年
+        const cold = Object.keys((st && st.arcCold) || {});
+        const go2 = () => {
+          const blob = new Blob([JSON.stringify(st, null, 1)], { type: 'application/json' });
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = `restaurant-backup-${D.now.date}.json`;
+          document.body.appendChild(a);
+          a.click();
+          setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+          toast('備份已下載（不含 PIN）');
+        };
+        // 讀完還有缺的月份：不下載（少了舊月份的備份檔，拿去還原會把那幾個月弄丟）
+        const full = () => { const miss = cold.filter((ym) => !(st.arcHave && st.arcHave[ym])); if (miss.length) toast(`還有 ${miss.length} 個月的舊紀錄讀不到，這次沒有下載，請稍後再試`); else go2(); };
+        if (cold.length && V.arcLoad) { toast(`讀取舊月份的紀錄（${cold.length} 個月）…`); V.arcLoad(X, cold).then(full).catch((err) => toast(`舊月份讀不到，沒有下載：${err.message}`)); } else go2();
         break;
       }
       case 'baks': api.backups().then((j) => bakModal(j.list || [])).catch((err) => toast(err.message)); break;

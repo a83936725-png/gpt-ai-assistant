@@ -10,6 +10,8 @@
  *   GET  /backups  → 老闆：伺服器上的自動備份（每天第一次存檔時一份留 7 天；還原、清除、從自動備份還原之前各一份留 30 天）
  *   POST /backups/restore → {key, pin}：老闆輸入 PIN，把這家店換回那一份（換之前先備份現在的）
  *   POST /wipe     → 老闆輸入 PIN 後清除全部資料（清除前先備份，30 天內可以找負責系統的人救回來，見 docs/LIVE.md）
+ *   GET  /arc?m=YYYY-MM,YYYY-MM… → 讀回已經分開存的舊月份每月紀錄（一次最多 12 個月；照 L.visible 過濾，員工只拿到自己的）
+ *                  st.arcCold = { 'YYYY-MM': { n: 大小, s: [有紀錄的人] } }；員工拿到的只有自己有紀錄的月份
  *   POST /upgrade  → 老闆輸入 PIN：單店改成加盟連鎖（這家店變成第一家直營店，老闆同時是總部管理）
  *   POST /reviews/sync → 店長或客服同事：用 Google Places API 抓這家店的評論，交給客服同事、算公關風險（live-reviews.js）
  *   POST /reviews/find → 店長、老闆：用店名找 Google 的 Place ID
@@ -49,6 +51,13 @@ const CKEY = 'ros:chain'; // 加盟連鎖的總部資料
 // 每天第一次存檔時一份（daily，留 7 份）；還原、清除、從自動備份還原之前各一份（留 10 份）；每份都有到期時間，清單漏刪也會自己消失
 const BAK = { daily: { keep: 7, days: 8 }, other: { keep: 10, days: 30 } };
 const RKEY = 'ros:revs'; // 各店的資料版本（總部同步時先比這個，沒變就不用讀每一家店）
+// 每月紀錄分開存：L.ARC_HOT 個月以前的月份從那家店的資料搬到 ros:arc:<ns>（每個月一欄），月份清單和大小在 ros:arcix:<ns>，
+// 那家店的資料只留 st.arcNs（放哪裡）和 st.arcCold（有哪些月、各多大）。ns 每家店各自一個、跟著備份走：
+// 從備份還原時舊月份還找得到；清除資料後 30 天（跟清除前的備份一樣久）才真的刪（ros:arcgone，每天排程處理）
+const ARC = (ns) => `ros:arc:${ns}`;
+const ARCIX = (ns) => `ros:arcix:${ns}`;
+const ARCGONE = 'ros:arcgone';
+const NS_RE = /^[A-Za-z0-9_-]{8,24}$/;
 const LOCK = 'ros:lock';
 const TTL = 30 * 86400;
 const PIN = /^\d{6,8}$/; // 新設的 PIN（開通、改 PIN、店長或總部幫忙設）；登入時舊的 4–5 位數也收，但登入後要先改
@@ -153,7 +162,50 @@ export function createRestaurantRouter({
   // 自動同步時手上的版本跟它一樣，就只回「沒變」
   const fastKey = (id) => `ros:fast:${id}`;
   const kb = (n) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`);
+  // 每月紀錄：太舊的月份搬出去（先寫到 ros:arc，成功了才從主資料拿掉；中途失敗下次再搬，合併不會重複）；超過 5 年的刪掉
+  async function arcMove(id, st) {
+    const t = L.clock(now());
+    const hot = L.arcHotFrom(t.date);
+    const keep = L.arcKeepFrom(t.date);
+    const inline = L.arcMonths(st).filter((ym) => ym < hot);
+    const cold = st.arcCold && typeof st.arcCold === 'object' ? st.arcCold : {};
+    const prune = Object.keys(cold).filter((ym) => ym < keep);
+    if (!inline.length && !prune.length) return 0;
+    if (!NS_RE.test(st.arcNs || '')) st.arcNs = crypto.randomBytes(12).toString('base64url');
+    const ns = st.arcNs;
+    const move = inline.filter((ym) => ym >= keep);
+    if (move.length) {
+      const pk = L.arcPick(st, move);
+      const cur = await store.hmgetJson(ARC(ns), move);
+      const rows = move.map((ym, i) => [ym, L.arcMergePk(cur[i] || {}, pk[ym])]);
+      const sizes = rows.map(([ym, m]) => [ym, { n: Buffer.byteLength(JSON.stringify(m)), s: L.arcSids(m) }]); // 多大、有誰的紀錄
+      await store.hsetManyJson(ARC(ns), rows);
+      await store.hsetManyJson(ARCIX(ns), sizes);
+      st.arcCold = { ...cold, ...Object.fromEntries(sizes) };
+    }
+    L.arcDrop(st, inline); // 超過 5 年還在主資料裡的（例如舊的備份檔）直接拿掉，跟 L.recPrune 一樣
+    if (prune.length) {
+      await Promise.all(prune.map((ym) => Promise.all([store.hdel(ARC(ns), ym), store.hdel(ARCIX(ns), ym)])));
+      st.arcCold = { ...(st.arcCold || cold) };
+      prune.forEach((ym) => { delete st.arcCold[ym]; });
+    }
+    if (move.length) warn(`門市 ${id} 的每月紀錄 ${move.join('、')} 分開存`);
+    return move.length;
+  }
+  // 從備份還原後：月份清單以 ros:arcix 為準（備份之後才搬出去的月份也找得到）；這個 ns 不用再刪
+  async function arcSync(st) {
+    delete st.arcHave; // 瀏覽器讀回舊月份時的記號
+    if (!NS_RE.test(st.arcNs || '')) { delete st.arcNs; delete st.arcCold; return; }
+    const ix = await store.hgetAllJson(ARCIX(st.arcNs));
+    st.arcCold = Object.fromEntries(Object.entries(ix || {}).filter(([ym, v]) => /^\d{4}-\d{2}$/.test(ym) && v && Number.isFinite(+v.n)).map(([ym, v]) => [ym, { n: +v.n, s: Array.isArray(v.s) ? v.s.map(String) : [] }]));
+    await store.hdel(ARCGONE, st.arcNs);
+  }
+  // 清除資料：舊月份 30 天後才刪（這段時間內從清除前的備份還原，舊月份還在）
+  async function arcForget(st) {
+    if (st && NS_RE.test(st.arcNs || '')) await store.hsetJson(ARCGONE, st.arcNs, now() + BAK.other.days * 86400e3);
+  }
   async function saveSt(id, st) {
+    try { await arcMove(id, st); } catch (e) { warn(`門市 ${id} 每月紀錄分開存失敗（這次先留在原處）`, e && e.message); }
     let size = Buffer.byteLength(JSON.stringify(st));
     if (size > R.stateSoft) {
       const before = size;
@@ -199,6 +251,18 @@ export function createRestaurantRouter({
     const meta = await loadMeta();
     if (meta) return meta.stores.map((x) => x.id);
     return (await load()) ? ['s1'] : [];
+  }
+  async function arcGc() {
+    const gone = await store.hgetAllJson(ARCGONE);
+    const due = Object.entries(gone || {}).filter(([, at]) => +at <= now()).map(([ns]) => ns);
+    if (!due.length) return 0;
+    const ids = await storeIds();
+    const used = new Set((await Promise.all(ids.map((id) => loadSt(id)))).map((x) => x && x.arcNs).filter(Boolean));
+    await Promise.all(due.map(async (ns) => {
+      if (!used.has(ns)) await Promise.all([store.del(ARC(ns)), store.del(ARCIX(ns))]);
+      await store.hdel(ARCGONE, ns);
+    }));
+    return due.length;
   }
   // 同一時間只有一個寫入：拿不到鎖就等一下再試
   async function locked(fn) {
@@ -415,7 +479,8 @@ export function createRestaurantRouter({
 
   router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
   const small = express.json({ limit: '20kb' });
-  const big = express.json({ limit: '1mb' }); // 還原備份
+  // 還原備份：下載的備份檔包含分開存的 5 年每月紀錄，會比 1 MB 大；Vercel 一次請求最多 4.5 MB
+  const big = express.json({ limit: '4mb' });
   const act = express.json({ limit: '300kb' }); // 動作：匯入檔案一次最多 2,000 列
   const hook = express.json({ limit: '200kb', verify: (req, res, buf) => { req.rawBody = buf; } }); // LINE 簽章要原始內容
   const parsers = { '/restore': big, '/line/webhook': hook, '/action': act };
@@ -854,6 +919,7 @@ export function createRestaurantRouter({
         if (msg) did.push({ at: id, msg });
       }
     }
+    try { const n = await arcGc(); if (n) did.push({ at: 'arc', msg: `清除資料 30 天後刪掉 ${n} 家店的舊月份` }); } catch (e) { warn('舊月份清理失敗', e && e.message); }
     res.json({ ok: true, stores: ids.length, did });
   }));
 
@@ -1004,11 +1070,32 @@ export function createRestaurantRouter({
       try { L.derive(obj, s.id, now()); } catch (e) { throw new HttpError(400, '備份檔內容有問題，沒有還原'); }
       // 安全網：現在的資料先存一份，存不了就不換
       await backup('s1', cur, why);
+      await arcSync(obj);
+      // 換成另一份資料（下載的備份檔另外有一份完整的舊月份）：現在的舊月份 30 天後刪；這段時間內按「從自動備份還原」換回來還找得到
+      if (cur && cur.arcNs && cur.arcNs !== obj.arcNs) await arcForget(cur);
       await saveSt('s1', obj);
       return obj;
     });
     return { out, given };
   }
+
+  // 讀回分開存的舊月份（紀錄下載選到舊月份、看更早的薪資單、老闆下載備份）
+  router.get('/arc', h(async (req, res) => {
+    const a = await auth(req, true);
+    if (a.m) throw new HttpError(400, '總部沒有每月紀錄，請用門市的帳號');
+    await limit(`arc:${whoId(a)}`, 60, 600);
+    // 指定哪幾個月（不用起訖：中間有已經讀過的月份時，一段起訖可能超過 12 個月，多的會被切掉）
+    const want = String(req.query.m || '').split(',').filter(Boolean);
+    if (!want.length || want.length > 12 || want.some((m) => !/^\d{4}-\d{2}$/.test(m))) throw new HttpError(400, '月份不對（一次 1–12 個月，例如 2024-03）');
+    const yms = [...new Set(want)].filter((m) => a.st.arcCold && a.st.arcCold[m]).sort(); // 沒有的月份（例如超過 5 年刪掉了）不回
+    if (!yms.length || !NS_RE.test(a.st.arcNs || '')) { res.json({ yms: [], months: {} }); return; }
+    const got = await store.hmgetJson(ARC(a.st.arcNs), yms);
+    const full = { ...a.st };
+    L.ARC_KEYS.forEach((k) => { full[k] = JSON.parse(JSON.stringify(a.st[k] || {})); });
+    yms.forEach((m, i) => L.arcPut(full, m, got[i]));
+    const vis = L.visible(full, a.s.id, now()); // 跟主資料一樣的規則：員工只看得到自己的打卡、請假、薪資單，看不到進貨
+    res.json({ yms, months: L.arcPick(vis, yms) });
+  }));
 
   router.post('/restore', h(async (req, res) => {
     const { s, meta } = await auth(req);
@@ -1064,7 +1151,7 @@ export function createRestaurantRouter({
         if (!cur || cur.epoch !== a.meta.epoch) return;
         // 安全網：總部和每一家店先各存一份（存不了就不清）
         await backup('hq', cur, 'wipe');
-        await Promise.all(cur.stores.map(async (s) => backup(s.id, await loadSt(s.id), 'wipe')));
+        await Promise.all(cur.stores.map(async (s) => { const x = await loadSt(s.id); await backup(s.id, x, 'wipe'); await arcForget(x); }));
         await Promise.all(cur.stores.map((s) => Promise.all([store.del(stKey(s.id)), store.del(fastKey(s.id))])));
         await store.del(RKEY);
         await store.del(CKEY);
@@ -1080,6 +1167,7 @@ export function createRestaurantRouter({
       const cur = await load();
       if (cur && cur.epoch === st.epoch) {
         await backup('s1', cur, 'wipe'); // 安全網：存不了就不清
+        await arcForget(cur);
         await Promise.all([store.del(KEY), store.del(RKEY), store.del(fastKey('s1'))]);
       }
     });

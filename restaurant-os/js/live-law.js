@@ -72,6 +72,85 @@
     });
     if (st.train) st.train = st.train.filter((x) => x.date >= `${keep}-01`);
   };
+  /* 每月紀錄分開存（伺服器）：5 年的每月紀錄全放在一家店那一筆資料裡，每次存檔、同步都要整份讀寫，越久越慢，
+     最後會超過資料大小上限（存不進去）。伺服器把 L.ARC_HOT 個月以前的月份搬到另外的地方（restaurant-api 的 arcMove），
+     主資料只留最近的；要下載舊月份時再讀回來合併（GET /arc → L.arcPut）。下面是兩邊共用的月份工具。
+     月份包（一個月的每月紀錄）：{ attArc: {員工: 列}, lvArc: {員工: 列}, payArc: 工資清冊, posArc: 列, hygArc: {日: 值} } */
+  L.ARC_KEYS = ['attArc', 'lvArc', 'payArc', 'posArc', 'hygArc'];
+  L.ARC_HOT = 14; // 最近 14 個月留在主資料（工資清冊、自己的出勤紀錄選單是最近 12 個月，多留 2 個月）
+  L.arcHotFrom = (date) => ymOf(L.addMonths(date, -L.ARC_HOT));
+  L.arcKeepFrom = (date) => ymOf(L.addMonths(date, -12 * L.REC_YEARS));
+  const PER = { attArc: 1, lvArc: 1 }; // 先分員工、再分月份的
+  const jcopy = (x) => JSON.parse(JSON.stringify(x));
+  // 主資料裡有哪些月份
+  L.arcMonths = (st) => {
+    const s = new Set();
+    L.ARC_KEYS.forEach((k) => {
+      const o = st[k];
+      if (!o) return;
+      if (PER[k]) Object.values(o).forEach((p) => Object.keys(p || {}).forEach((ym) => s.add(ym)));
+      else Object.keys(o).forEach((ym) => s.add(ym));
+    });
+    return [...s].filter((ym) => /^\d{4}-\d{2}$/.test(ym)).sort();
+  };
+  // 拿出這些月份的月份包（複製，不改 st）：{ ym: 月份包 }
+  L.arcPick = (st, yms) => {
+    const out = {};
+    yms.forEach((ym) => {
+      const pk = {};
+      L.ARC_KEYS.forEach((k) => {
+        const o = st[k];
+        if (!o) return;
+        if (PER[k]) {
+          const m = {};
+          Object.entries(o).forEach(([sid, p]) => { if (p && p[ym]) m[sid] = jcopy(p[ym]); });
+          if (Object.keys(m).length) pk[k] = m;
+        } else if (o[ym] != null) pk[k] = jcopy(o[ym]);
+      });
+      out[ym] = pk;
+    });
+    return out;
+  };
+  // 從 st 拿掉這些月份
+  L.arcDrop = (st, yms) => {
+    const set = new Set(yms);
+    L.ARC_KEYS.forEach((k) => {
+      const o = st[k];
+      if (!o) return;
+      if (PER[k]) Object.keys(o).forEach((sid) => { Object.keys(o[sid] || {}).forEach((ym) => { if (set.has(ym)) delete o[sid][ym]; }); if (!Object.keys(o[sid] || {}).length) delete o[sid]; });
+      else Object.keys(o).forEach((ym) => { if (set.has(ym)) delete o[ym]; });
+    });
+  };
+  // 合併兩份同一個月的資料（重複合併也不會多出來）：
+  // 列（打卡、請假、進貨）照「一樣的列各有幾筆」取比較多的那份——同一天兩張一模一樣的進貨單是兩筆，不能併成一筆；
+  // 同一份資料合併兩次不會變兩倍。工資清冊留比較新關帳的那份；同一天的溫度留筆數多的
+  const rowsUnion = (a, b) => {
+    const n = new Map();
+    (a || []).forEach((r) => { const j = JSON.stringify(r); n.set(j, (n.get(j) || 0) + 1); });
+    const out = (a || []).slice();
+    (b || []).forEach((r) => { const j = JSON.stringify(r); const left = n.get(j) || 0; if (left > 0) n.set(j, left - 1); else out.push(r); });
+    return out;
+  };
+  const payNewer = (a, b) => { if (!a) return b; if (!b) return a; const t = (x) => `${x.at || ''}|${String(x.t || 0).padStart(5, '0')}`; return t(b) > t(a) ? b : a; };
+  const hygUnion = (a, b) => { const out = { ...(a || {}) }; Object.entries(b || {}).forEach(([d, v]) => { if (!out[d] || (Array.isArray(v) && v.length > out[d].length)) out[d] = v; }); return out; };
+  L.arcMergePk = (dst, src) => {
+    if (!src) return dst;
+    ['attArc', 'lvArc'].forEach((k) => { if (!src[k]) return; dst[k] = dst[k] || {}; Object.entries(src[k]).forEach(([sid, rows]) => { dst[k][sid] = rowsUnion(dst[k][sid], rows); }); });
+    if (src.posArc) dst.posArc = rowsUnion(dst.posArc, src.posArc);
+    if (src.payArc) dst.payArc = payNewer(dst.payArc, src.payArc);
+    if (src.hygArc) dst.hygArc = hygUnion(dst.hygArc, src.hygArc);
+    return dst;
+  };
+  // 這個月份包裡有誰的紀錄（打卡、請假、薪資單）：員工只看得到有自己紀錄的舊月份
+  L.arcSids = (pk) => [...new Set([...Object.keys((pk && pk.attArc) || {}), ...Object.keys((pk && pk.lvArc) || {}), ...((pk && pk.payArc && pk.payArc.rows) || []).map((r) => r.sid)])].filter(Boolean).sort();
+  // 把一個月的月份包合併回 st（下載舊月份、看更早的薪資單之前）
+  L.arcPut = (st, ym, pk) => {
+    if (!pk) return;
+    const cur = L.arcPick(st, [ym])[ym];
+    L.arcMergePk(cur, pk);
+    if (cur.attArc || cur.lvArc) ['attArc', 'lvArc'].forEach((k) => { if (!cur[k]) return; st[k] = st[k] || {}; Object.entries(cur[k]).forEach(([sid, rows]) => { st[k][sid] = st[k][sid] || {}; st[k][sid][ym] = rows; }); });
+    ['payArc', 'posArc', 'hygArc'].forEach((k) => { if (cur[k] != null) { st[k] = st[k] || {}; st[k][ym] = cur[k]; } });
+  };
   const csvQ = (v) => (v == null ? '' : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
   const csv = (rows) => `\ufeff${rows.map((r) => r.map(csvQ).join(',')).join('\n')}\n`;
   L.csv = csv;

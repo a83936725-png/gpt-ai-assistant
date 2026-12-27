@@ -27,6 +27,7 @@
 - 餐廳營運中樞：知識中心查不到的問題不再一題開一個任務，全部併進一個「補充 SOP」任務（同一題只算一次、記問了幾次和誰問的；沒做完的每天都在），店長在知識中心可以直接把問題寫成 SOP，寫好後自動從清單拿掉；店長 30 分鐘最多收到一則通知；同一個人 10 分鐘內重問不再記，每人每小時最多記 20 題
 - 餐廳營運中樞：營業日到凌晨 4:00 才換日：週五晚上做到週六 01:30 是同一筆週五的打卡（以前過了午夜就不能打下班卡）、週六 00:20 日結記在週五；班、補登下班、任務時間可以選到隔天 04:00（例如 22:00–隔天 02:00，算前一天的工時和間隔）。更新前已經記下的資料不搬動
 - 餐廳營運中樞：存檔前檢查資料大小，超過 3 MB 自動精簡舊的操作紀錄和通知並每天提醒老闆一次，超過 4 MB 不存並清楚說明（Vercel 一次回應最多 4.5 MB）；每 20 秒的自動同步沒變時只讀一個版本號，不再每台裝置每次讀整家店（Upstash 的流量和指令數省很多）；請假、打卡也加上合理的上限
+- 餐廳營運中樞：每月紀錄（出勤、請假、工資清冊、進貨、溫度，留 5 年）14 個月以前的月份分開存，每次同步、存檔不用整份讀寫 5 年的資料；「紀錄下載」選舊月份、員工「看更早的薪資單」、老闆「下載備份」時才讀回來（`GET /arc`，員工只拿到自己的）。還原備份檔上限從 1 MB 提高到 4 MB，含 5 年紀錄的備份檔才還原得回去
 - The mom-app API, like the restaurant API, only disables itself when it fails to load, instead of taking the LINE bot down with it
 - Errors no route handled get a short JSON answer without error details
 - `.env.example` lists every variable the code reads, including mom-app (`MOM_*`, `LINE_LOGIN_*`, `TWILIO_*`) and restaurant-os (`RESTAURANT_*`)

@@ -1468,6 +1468,7 @@
     const out = clone(st);
     const r = rankOf(st, me);
     delete out.epoch;
+    delete out.arcNs; // 舊月份存放的位置（伺服器內部用）；arcCold（有哪些舊月份）照給，畫面要知道能讀哪些月
     // LINE 綁定：只說有沒有綁，LINE 的使用者代號不給前端
     out.staff.forEach((s) => { s.hasPin = !!s.pin; delete s.pin; delete s.tv; s.line = !!s.line; if (r < 2 && s.id !== me) { s.wage = 0; ['email', 'hire', 'birth', 'hc', 'pe', 'insIn', 'salary', 'dep', 'pen6', 'guard', 'cert', 'left'].forEach((k) => delete s[k]); } });
     // 請假：員工看得到別人哪天請假（排班要用），看不到假別、原因、時數（病假、生理假是個人隱私）
@@ -1478,7 +1479,9 @@
       if (out.payArc) out.payArc = Object.fromEntries(Object.entries(out.payArc).map(([ym, v]) => [ym, { at: v.at, rows: v.rows.filter((x) => x.sid === me) }]).filter(([, v]) => v.rows.length));
       if (out.train) out.train = out.train.filter((x) => x.sids.includes(me)).map((x) => ({ ...x, sids: [me] }));
       delete out.posArc;
-    }
+      // 分開存的舊月份：只列有自己紀錄的月份（剛來的人不會看到「還有 44 個月」卻什麼都沒有），也不給大小
+      if (out.arcCold) out.arcCold = Object.fromEntries(Object.entries(out.arcCold).filter(([, v]) => v && Array.isArray(v.s) && v.s.includes(me)).map(([ym]) => [ym, 1]));
+    } else if (out.arcCold) out.arcCold = Object.fromEntries(Object.entries(out.arcCold).map(([ym, v]) => [ym, { n: (v && v.n) || 0 }])); // 店長以上：不用知道每個月有誰
     // 寄信紀錄：員工只看得到寄給自己的
     if (out.outbox && r < 2) out.outbox = out.outbox.filter((x) => x.to === me);
     if (r < 2) {

@@ -189,8 +189,8 @@ describe('操作手冊跟程式一致', () => {
     expect(html).not.toMatch(/(href|src)="https?:/); // 不連到別的網站（字型也用自己主機上的）
   });
 
-  test('營運中樞連得到手冊：教學頁、開通頁、登入頁', () => {
+  test('營運中樞連得到手冊：教學頁、開通頁、還不能開通的提醒、登入頁', () => {
     expect(fs.readFileSync(path.join(dir, 'live-plus-views.js'), 'utf8')).toMatch('href="manual.html"');
-    expect(fs.readFileSync(path.join(dir, 'live-app.js'), 'utf8').match(/href=\\?"manual\.html\\?"/g)).toHaveLength(2);
+    expect(fs.readFileSync(path.join(dir, 'live-app.js'), 'utf8').match(/href=\\?"manual\.html\\?"/g)).toHaveLength(3);
   });
 });

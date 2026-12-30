@@ -1,0 +1,60 @@
+# Production monitor: hourly health checks and a daily dependency audit (.github/monitor.mjs).
+# A failure opens one GitHub issue (labels monitor-health / monitor-audit); recovery comments and closes it.
+# This repo is public, so the production URL lives in the MONITOR_BASE secret and never shows in logs or issues.
+# Without the secret, one issue explains how to add it. Scheduled workflows only run on the default branch.
+name: Monitor
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+    - cron: '41 0 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: monitor-${{ github.event.schedule || 'manual' }}
+  cancel-in-progress: false
+
+jobs:
+  health:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '17 * * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/monitor.mjs
+          sparse-checkout-cone-mode: false
+      - run: node .github/monitor.mjs
+        env:
+          MONITOR_KIND: health
+          MONITOR_BASE: ${{ secrets.MONITOR_BASE }}
+          MONITOR_HIDE_URL: '1'
+          MONITOR_NEED_BASE: '1'
+          GITHUB_TOKEN: ${{ github.token }}
+          # Restaurant /health reads one tiny key (1 command), never the whole store
+          MONITOR_CHECKS: >-
+            [{"name":"LINE 助理","path":"/","json":{"status":"OK"}},
+             {"name":"餐廳資料庫","path":"/restaurant-os/api/health","json":{"ok":true,"persistent":true}},
+             {"name":"餐廳網頁","path":"/restaurant-os/","text":"餐廳營運中樞"},
+             {"name":"易家做媽媽網頁","path":"/mom-app/","text":"易家做媽媽"}]
+
+  audit:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '41 0 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            .github/monitor.mjs
+            package.json
+            package-lock.json
+          sparse-checkout-cone-mode: false
+      - run: node .github/monitor.mjs
+        env:
+          MONITOR_KIND: audit
+          GITHUB_TOKEN: ${{ github.token }}

@@ -93,8 +93,8 @@ const csv = (rows) => Buffer.from(`﻿${rows.map((r) => r.join(',')).join('\r\n'
   await page.waitForSelector('[data-form=setup]');
   await page.fill('#su-store', '日日麵飯館 信義店');
   await page.fill('#su-name', '林老闆');
-  await page.fill('#su-pin', '5678');
-  await page.fill('#su-pin2', '5678');
+  await page.fill('#su-pin', '567800');
+  await page.fill('#su-pin2', '567800');
   await page.locator('#su-sample').uncheck();
   await page.locator('[data-form=setup] button[type=submit]').click();
   await page.waitForSelector('#nav a');
@@ -121,10 +121,10 @@ const csv = (rows) => Buffer.from(`﻿${rows.map((r) => r.join(',')).join('\r\n'
   await fromGuide(page, 'staff');
   await page.waitForSelector('main [data-act=staffNew]');
   const people = [
-    { name: '王小美', title: '外場兼職', area: 'floor', ft: '0', pin: '2580' },
-    { name: '陳大廚', title: '廚師', area: 'kitchen', ft: '1', pin: '3690' },
-    { name: '林小芳', title: '外場兼職', area: 'floor', ft: '0', pin: '1470' },
-    { name: '張店長', title: '店長', area: 'manager', ft: '1', pin: '7410', role: 'manager' },
+    { name: '王小美', title: '外場兼職', area: 'floor', ft: '0', pin: '258000' },
+    { name: '陳大廚', title: '廚師', area: 'kitchen', ft: '1', pin: '369000' },
+    { name: '林小芳', title: '外場兼職', area: 'floor', ft: '0', pin: '147000' },
+    { name: '張店長', title: '店長', area: 'manager', ft: '1', pin: '741000', role: 'manager' },
   ];
   for (const p of people) {
     await page.locator('main [data-act=staffNew]').first().click();
@@ -214,7 +214,7 @@ const csv = (rows) => Buffer.from(`﻿${rows.map((r) => r.join(',')).join('\r\n'
   ok(await done(page, 'survey'), '問卷打勾');
   await logout(page);
   // 員工：第一次登入改 PIN → 教學頁（員工版）→ 填問卷「想多排一點」→ 打卡、任務打勾
-  await login(page, url, '王小美', '2580', '8642');
+  await login(page, url, '王小美', '258000', '864200');
   await go(page, 'guide');
   const gs = await guide(page);
   ok(gs.some((x) => x.k === 'pin' && x.done) && gs.some((x) => x.k === 'avail' && !x.done), '員工的教學：PIN 改好了、問卷還沒填');
@@ -234,7 +234,7 @@ const csv = (rows) => Buffer.from(`﻿${rows.map((r) => r.join(',')).join('\r\n'
   await shot(page, 'f05-staff-today', false);
   await logout(page);
   // 老闆：照問卷排班 → 發布
-  await login(page, url, '林老闆', '5678');
+  await login(page, url, '林老闆', '567800');
   await fromGuide(page, 'pub');
   await page.waitForSelector('main #survey [data-act=svRun]');
   ok(/照問卷排好/.test(await act(page, 'main #survey [data-act=svRun]')), '照問卷排班');

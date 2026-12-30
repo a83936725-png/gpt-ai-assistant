@@ -8,6 +8,8 @@
   const pad = (n) => String(n).padStart(2, '0');
 
   OS.hm = (m) => { const v = Math.floor(m); return `${pad(Math.floor(v / 60) % 24)}:${pad(v % 60)}`; };
+  // 營業日過了午夜的時間（≥ 1440，例如 1560）：需要分清楚的地方寫「隔天 02:00」
+  OS.hmd = (m) => (m >= 1440 ? `隔天 ${OS.hm(m)}` : OS.hm(m));
   // 千分位：toLocaleString 每次都要建一個格式器，很慢（產生試用資料時會呼叫上萬次）；結果一樣
   OS.group = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   OS.money = (n) => { const v = Math.round(n); return `NT$${OS.group(v === 0 ? 0 : v)}`; };

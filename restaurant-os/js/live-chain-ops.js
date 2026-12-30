@@ -599,7 +599,7 @@
     const role = C.HROLE[a.role] ? a.role : no('請選角色');
     let m = a.id ? meta.team.find((x) => x.id === a.id) : null;
     if (a.id && !m) no('找不到這位總部人員');
-    if (!m && !a.pinHash && !meta.demo) no('請給這位總部人員一組 PIN（4–8 位數字）');
+    if (!m && !a.pinHash && !meta.demo) no('請給這位總部人員一組 PIN（6–8 位數字）');
     if (meta.team.filter((x) => x.active !== false).length >= 20 && !m) no('總部人員最多 20 位');
     const stores = role === 'sup' && Array.isArray(a.stores) ? a.stores.map(String).filter((id) => meta.stores.some((s) => s.id === id)) : [];
     if (m && m.role === 'admin' && role !== 'admin' && meta.team.filter((x) => x.active !== false && x.role === 'admin').length < 2) no('至少要留一位總部管理');
@@ -624,7 +624,7 @@
   A.hqOwnerPin = (meta, states, a, now, ts, me) => {
     if (meta.demo) no('試用模式不用 PIN');
     const { s, st } = storeOf(meta, states, a.store, me);
-    if (!a.pinHash) no('請輸入臨時 PIN（4–8 位數字）');
+    if (!a.pinHash) no('請輸入臨時 PIN（6–8 位數字）');
     const o = ownerOf(st);
     Object.assign(o, { pin: a.pinHash, pinTemp: true, tv: (o.tv || 1) + 1 });
     L.logIt(st, now, '總部', `總部重設 ${o.name} 的 PIN`, ['臨時 PIN，第一次登入要改', '舊的登入全部失效']);

@@ -1,0 +1,47 @@
+# Restaurant hub end to end: a real server and real browsers (owner, manager, staff on phone, tablet and desktop).
+# Runs when the restaurant code or the shared store changes, and on demand from the Actions tab.
+name: Restaurant e2e
+
+on:
+  pull_request:
+    paths:
+      - 'restaurant-os/**'
+      - 'restaurant-api/**'
+      - 'mom-api/store.js'
+      - 'scripts/ros-build.cjs'
+      - '.github/workflows/e2e.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'restaurant-os/**'
+      - 'restaurant-api/**'
+      - 'mom-api/store.js'
+      - 'scripts/ros-build.cjs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Playwright is not a project dependency (only the e2e scripts use it); same version as the dev container
+      - run: npm install --no-save --no-audit --no-fund playwright@1.63.0
+      - run: npx playwright install --with-deps chromium
+      - name: End to end (2 at a time)
+        run: npm run ros:e2e
+        env:
+          JOBS: '2'

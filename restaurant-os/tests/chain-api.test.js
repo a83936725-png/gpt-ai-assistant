@@ -7,6 +7,7 @@ import axios from 'axios';
 import { createRestaurantRouter, loadEngine } from '../../restaurant-api/index.js';
 import { MemoryStore, RedisRestStore } from '../../mom-api/store.js';
 import { fakeRedis } from '../../mom-app/tests/fake-redis.js';
+import { claimSample, OWNER_PIN, STAFF_PIN } from './pins.js';
 
 const api = axios.create({ validateStatus: () => true, maxRedirects: 0 });
 const OS = loadEngine();
@@ -36,28 +37,29 @@ function flows(label, makeStore) {
         store: makeStore(), env: { NODE_ENV: 'test', RESTAURANT_AUTH_SECRET: 'r'.repeat(40) }, now: () => clock, OS,
       })));
       const r = await post('setup', {
-        store: '日日麵飯館 信義店', name: '林老闆', pin: '5678', sample: true,
+        store: '日日麵飯館 信義店', name: '林老闆', pin: OWNER_PIN, sample: true,
       });
       tok.owner = r.data.token;
+      await claimSample(post, r, { only: ['陳怡君', '王小美'] });
       (await api.get(`${base}/config`)).data.staff.forEach((s) => { ids[s.name] = s.id; });
-      tok.mei = (await post('login', { sid: ids['王小美'], pin: '1234' })).data.token;
-      tok.mgr = (await post('login', { sid: ids['陳怡君'], pin: '1234' })).data.token;
+      tok.mei = (await post('login', { sid: ids['王小美'], pin: STAFF_PIN })).data.token;
+      tok.mgr = (await post('login', { sid: ids['陳怡君'], pin: STAFF_PIN })).data.token;
     });
     afterAll(() => close(srv));
 
     test('升級：只有老闆、要 PIN 和品牌名稱；升級後這家店的資料一筆都沒少', async () => {
       const before = (await get('owner')).data.state;
-      expect((await post('upgrade', { brand: '日日麵飯館', pin: '1234' }, tok.mgr)).status).toBe(403);
+      expect((await post('upgrade', { brand: '日日麵飯館', pin: STAFF_PIN }, tok.mgr)).status).toBe(403);
       expect((await post('upgrade', { brand: '日日麵飯館', pin: '0000' }, tok.owner)).status).toBe(403);
-      expect((await post('upgrade', { brand: '', pin: '5678' }, tok.owner)).status).toBe(400);
-      const r = await post('upgrade', { brand: '日日麵飯館', short: '信義店', pin: '5678' }, tok.owner);
+      expect((await post('upgrade', { brand: '', pin: OWNER_PIN }, tok.owner)).status).toBe(400);
+      const r = await post('upgrade', { brand: '日日麵飯館', short: '信義店', pin: OWNER_PIN }, tok.owner);
       expect(r.status).toBe(200);
       expect(r.data.me).toBe('hq');
       expect(r.data.hq.role).toBe('admin');
       expect(r.data.hq.me.name).toBe('林老闆');
       expect(r.data.chain).toMatchObject({ brand: '日日麵飯館', at: 'hq' });
       tok.hq = r.data.token;
-      expect((await post('upgrade', { brand: 'x', pin: '5678' }, tok.owner)).status).toBe(409);
+      expect((await post('upgrade', { brand: 'x', pin: OWNER_PIN }, tok.owner)).status).toBe(409);
       // 原本的 token 還能用（＝第一家店）；資料都在，SOP 變成總部版本
       const after = await get('owner');
       expect(after.status).toBe(200);
@@ -81,14 +83,14 @@ function flows(label, makeStore) {
       expect(c.chain.stores[0].staff.length).toBeGreaterThan(3);
       expect(JSON.stringify(c)).not.toMatch(/scrypt|pin"|wage/);
       expect((await post('login', { at: 'hq', sid: 'h1', pin: '0000' })).status).toBe(401);
-      const r = await post('login', { at: 'hq', sid: 'h1', pin: '5678' });
+      const r = await post('login', { at: 'hq', sid: 'h1', pin: OWNER_PIN });
       expect(r.status).toBe(200);
       expect(r.data.hq.pages).toContain('hqTeam');
       expect(JSON.stringify(r.data)).not.toMatch(/scrypt/);
       // 門市員工不能登入總部；總部人員不能登入門市
-      expect((await post('login', { at: 'hq', sid: ids['王小美'], pin: '1234' })).status).toBe(401);
-      expect((await post('login', { at: 's1', sid: 'h1', pin: '5678' })).status).toBe(401);
-      expect((await post('login', { at: 's1', sid: ids['王小美'], pin: '1234' })).status).toBe(200);
+      expect((await post('login', { at: 'hq', sid: ids['王小美'], pin: STAFF_PIN })).status).toBe(401);
+      expect((await post('login', { at: 's1', sid: 'h1', pin: OWNER_PIN })).status).toBe(401);
+      expect((await post('login', { at: 's1', sid: ids['王小美'], pin: STAFF_PIN })).status).toBe(200);
     });
 
     test('總部同步：版本沒變只回一行；總部不能做門市的操作，門市不能做總部的操作', async () => {
@@ -108,22 +110,22 @@ function flows(label, makeStore) {
     test('開加盟店：要給加盟主臨時 PIN；加盟主第一次登入要改；食材照第一家直營店', async () => {
       expect((await act('hq', 'hqOpenStore', { short: '板橋店', type: 'fr', owner: '黃志明' })).status).toBe(400);
       const r = await act('hq', 'hqOpenStore', {
-        short: '板橋店', type: 'fr', owner: '黃志明', pin: '2580',
+        short: '板橋店', type: 'fr', owner: '黃志明', pin: '258000',
       });
       expect(r.status).toBe(200);
       expect(r.data.hq.meta.stores.map((s) => s.short)).toEqual(['信義店', '板橋店']);
       const c = (await api.get(`${base}/config`)).data;
       const s2 = c.chain.stores.find((s) => s.id === 's2');
       expect(s2.staff).toEqual([expect.objectContaining({ name: '黃志明', role: 'owner' })]);
-      const lg = await post('login', { at: 's2', sid: s2.staff[0].id, pin: '2580' });
+      const lg = await post('login', { at: 's2', sid: s2.staff[0].id, pin: '258000' });
       expect(lg.status).toBe(200);
       expect(lg.data.pinTemp).toBe(true);
       expect(lg.data.chain).toMatchObject({ at: 's2', stores: [{ id: 's2', type: 'fr' }] });
       tok.fr = lg.data.token;
-      const p = await act('fr', 'setPin', { pin: '1357' });
+      const p = await act('fr', 'setPin', { pin: '135700' });
       expect(p.status).toBe(200);
       tok.fr = p.data.token;
-      expect((await post('login', { at: 's2', sid: s2.staff[0].id, pin: '2580' })).status).toBe(401);
+      expect((await post('login', { at: 's2', sid: s2.staff[0].id, pin: '258000' })).status).toBe(401);
       const own = (await get('owner')).data.state;
       const fr = (await get('fr')).data.state;
       expect(fr.ing.map((i) => i.id)).toEqual(own.ing.map((i) => i.id));
@@ -134,24 +136,26 @@ function flows(label, makeStore) {
       expect((await get('owner')).data.state.store.name).toBe('日日麵飯館 信義店');
       // 加盟主新增員工
       const add = await act('fr', 'staffSave', {
-        name: '許雅雯', role: 'staff', title: '外場', wage: 190, pin: '4321',
+        name: '許雅雯', role: 'staff', title: '外場', wage: 190, pin: '432100',
       });
       expect(add.status).toBe(200);
       const sid = add.data.state.staff.find((x) => x.name === '許雅雯').id;
-      tok.frStaff = (await post('login', { at: 's2', sid, pin: '4321' })).data.token;
+      const li = await post('login', { at: 's2', sid, pin: '432100' });
+      expect(li.data.pinTemp).toBe(true);
+      tok.frStaff = (await post('action', { type: 'setPin', arg: { pin: '432155' } }, li.data.token)).data.token;
       expect(tok.frStaff).toBeTruthy();
     });
 
     test('總部人員：督導只看負責的門市、看不到對帳；中央廚房只有採購和 SOP', async () => {
       expect((await act('hq', 'hqTeam', { name: '吳督導', role: 'sup', stores: ['s2'] })).status).toBe(400); // 沒給 PIN
       expect((await act('hq', 'hqTeam', {
-        name: '吳督導', role: 'sup', stores: ['s2'], pin: '1111',
+        name: '吳督導', role: 'sup', stores: ['s2'], pin: '111100',
       })).status).toBe(200);
-      expect((await act('hq', 'hqTeam', { name: '陳師傅', role: 'ck', pin: '2222' })).status).toBe(200);
+      expect((await act('hq', 'hqTeam', { name: '陳師傅', role: 'ck', pin: '222200' })).status).toBe(200);
       const team = (await api.get(`${base}/config`)).data.chain.hq;
       const sup = team.find((m) => m.role === 'sup');
       const ck = team.find((m) => m.role === 'ck');
-      const s = await post('login', { at: 'hq', sid: sup.id, pin: '1111' });
+      const s = await post('login', { at: 'hq', sid: sup.id, pin: '111100' });
       expect(s.data.pinTemp).toBe(true);
       tok.sup = s.data.token;
       expect(s.data.hq.pages).toEqual(['hq', 'hqStores', 'hqAudit', 'hqLib']);
@@ -159,20 +163,25 @@ function flows(label, makeStore) {
       expect(s.data.hq.meta.stores.map((x) => x.id)).toEqual(['s2']);
       expect(s.data.chain.stores.map((x) => x.id)).toEqual(['s2']);
       expect(s.data.hq.dash.tot.roy).toBeNull();
-      expect((await act('sup', 'hqBill', { mon: '2026-11' })).status).toBe(400);
-      expect((await act('sup', 'hqAudit', { store: 's1', res: allOk() })).status).toBe(400); // 不是他負責的
-      const k = await post('login', { at: 'hq', sid: ck.id, pin: '2222' });
-      tok.ck = k.data.token;
-      expect(k.data.hq.pages).toEqual(['hqSupply', 'hqLib']);
-      expect(k.data.hq.dash).toBeUndefined();
-      expect(k.data.hq.supply).toBeTruthy();
+      // 還在用總部給的臨時 PIN：除了改 PIN 什麼都不能做
+      const no = await act('sup', 'hqAudit', { store: 's2', res: allOk() });
+      expect(no.status).toBe(403);
+      expect(no.data.code).toBe('pin_temp');
       // 督導改自己的 PIN：拿到新 token
-      const p = await act('sup', 'hqMyPin', { pin: '9999' });
+      const p = await act('sup', 'hqMyPin', { pin: '999900' });
       expect(p.status).toBe(200);
       expect(p.data.token).toBeTruthy();
       expect(p.data.pinTemp).toBe(false);
       expect((await get('sup')).status).toBe(401);
       tok.sup = p.data.token;
+      expect((await act('sup', 'hqBill', { mon: '2026-11' })).status).toBe(400);
+      expect((await act('sup', 'hqAudit', { store: 's1', res: allOk() })).status).toBe(400); // 不是他負責的
+      const k = await post('login', { at: 'hq', sid: ck.id, pin: '222200' });
+      expect(k.data.hq.pages).toEqual(['hqSupply', 'hqLib']);
+      expect(k.data.hq.dash).toBeUndefined();
+      expect(k.data.hq.supply).toBeTruthy();
+      tok.ck = (await post('action', { type: 'hqMyPin', arg: { pin: '222255' } }, k.data.token)).data.token;
+      expect(tok.ck).toBeTruthy();
     });
 
     test('巡店：督導評分 → 門市店長回報改善 → 督導確認結案', async () => {
@@ -242,7 +251,7 @@ function flows(label, makeStore) {
     });
 
     test('總部管理重設加盟主 PIN、停用督導：舊的登入立刻失效', async () => {
-      const r = await act('hq', 'hqOwnerPin', { store: 's2', pin: '8642' });
+      const r = await act('hq', 'hqOwnerPin', { store: 's2', pin: '864200' });
       expect(r.status).toBe(200);
       expect((await get('fr')).status).toBe(401);
       const team = (await get('hq')).data.hq.meta.team;
@@ -255,17 +264,17 @@ function flows(label, makeStore) {
     test('還原和清除：加盟連鎖不能用單店備份；只有總部管理、要 PIN，清除後全部重來', async () => {
       const own = (await get('owner')).data.state;
       expect((await post('restore', { state: own }, tok.owner)).status).toBe(409);
-      expect((await post('wipe', { pin: '5678' }, tok.owner)).status).toBe(403);
-      expect((await post('wipe', { pin: '2222' }, tok.ck)).status).toBe(403);
+      expect((await post('wipe', { pin: OWNER_PIN }, tok.owner)).status).toBe(403);
+      expect((await post('wipe', { pin: '222255' }, tok.ck)).status).toBe(403);
       expect((await post('wipe', { pin: '0000' }, tok.hq)).status).toBe(403);
-      expect((await post('wipe', { pin: '5678' }, tok.hq)).status).toBe(200);
+      expect((await post('wipe', { pin: OWNER_PIN }, tok.hq)).status).toBe(200);
       const c = (await api.get(`${base}/config`)).data;
       expect(c.ready).toBe(false);
       expect(c.chain).toBeUndefined();
       expect((await get('hq')).status).toBe(401);
       expect((await get('mei')).status).toBe(401);
       expect((await get('frStaff')).status).toBe(401);
-      expect((await post('setup', { store: '新店', name: '新老闆', pin: '1111' })).status).toBe(201);
+      expect((await post('setup', { store: '新店', name: '新老闆', pin: '111100' })).status).toBe(201);
     });
   });
 }

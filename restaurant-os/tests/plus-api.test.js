@@ -7,6 +7,7 @@ import express from 'express';
 import axios from 'axios';
 import { createRestaurantRouter, loadEngine } from '../../restaurant-api/index.js';
 import { MemoryStore } from '../../mom-api/store.js';
+import { claimSample, OWNER_PIN, STAFF_PIN } from './pins.js';
 
 const api = axios.create({ validateStatus: () => true, maxRedirects: 0, maxBodyLength: Infinity });
 const OS = loadEngine();
@@ -28,12 +29,14 @@ describe('匯入、問卷、行銷：伺服器', () => {
     S.post = (p, body, t) => api.post(`${base}/${p}`, body, auth(t));
     S.get = (p, t) => api.get(`${base}/${p}`, auth(t));
     S.tok = {};
-    S.tok.owner = (await S.post('setup', { store: '日日麵飯館 信義店', name: '林老闆', pin: '5678', sample: true })).data.token;
+    const su = await S.post('setup', { store: '日日麵飯館 信義店', name: '林老闆', pin: OWNER_PIN, sample: true });
+    S.tok.owner = su.data.token;
+    await claimSample(S.post, su, { only: ['陳怡君', '王小美', '張家豪'] });
     const ids = {};
     (await S.get('config')).data.staff.forEach((s) => { ids[s.name] = s.id; });
     S.ids = ids;
-    S.tok.mgr = (await S.post('login', { sid: ids['陳怡君'], pin: '1234' })).data.token;
-    S.tok.mei = (await S.post('login', { sid: ids['王小美'], pin: '1234' })).data.token;
+    S.tok.mgr = (await S.post('login', { sid: ids['陳怡君'], pin: STAFF_PIN })).data.token;
+    S.tok.mei = (await S.post('login', { sid: ids['王小美'], pin: STAFF_PIN })).data.token;
     S.act = (who, type, arg = {}) => S.post('action', { type, arg }, S.tok[who]);
   });
   afterAll(() => close(S.server));
@@ -95,7 +98,7 @@ describe('匯入、問卷、行銷：伺服器', () => {
     expect(mon).toBe('2026-12-14');
     const f = await S.act('mei', 'surveyFill', { mon, d: ['all', 'all', 'pm', 'all', 'all', 'off', 'all'], max: 20, note: '週六要回老家' });
     expect(f.status).toBe(200);
-    const kai = await S.post('login', { sid: S.ids['張家豪'], pin: '1234' });
+    const kai = await S.post('login', { sid: S.ids['張家豪'], pin: STAFF_PIN });
     const ks = (await S.get('state', kai.data.token)).data.state;
     expect(ks.survey[mon].ans[S.ids['王小美']]).toEqual({ d: ['all', 'all', 'pm', 'all', 'all', 'off', 'all'], max: 20 });
     const run = await S.act('mgr', 'surveyRun', { mon });

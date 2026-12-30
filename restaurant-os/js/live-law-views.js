@@ -23,6 +23,38 @@
   // 選哪個月：工資清冊看上個月、紀錄下載看這個月
   const payYm = (D) => (months(D, 12).includes(ui.payYm) ? ui.payYm : ymAdd(ymNow(D), -1));
   const recYm = (D) => (months(D, 60).includes(ui.recYm) ? ui.recYm : ymNow(D));
+  // 分開存的舊月份（伺服器把 14 個月以前的每月紀錄另外放）：要用時讀回來合併進目前的資料。
+  // AC：這個登入的人已經讀回來的月份（資料每 20 秒同步會換掉，換掉後再合併一次，不用重讀）
+  const AC = { who: '', m: {} };
+  const coldOf = (st, ym) => !!(st && st.arcCold && st.arcCold[ym]) && !(st.arcHave && st.arcHave[ym]);
+  V.arcLoad = async (X, yms) => {
+    const st = X.st;
+    const who = X.me || '';
+    if (AC.who !== who) { AC.who = who; AC.m = {}; }
+    const want = [...new Set(yms)].filter((ym) => coldOf(st, ym)).sort();
+    const need = want.filter((ym) => !AC.m[ym]);
+    for (let i = 0; i < need.length; i += 12) { // 一次最多 12 個月
+      const part = need.slice(i, i + 12);
+      const j = await X.arc(part); // eslint-disable-line no-await-in-loop
+      if (!j) break;
+      const got = new Set(j.yms || []);
+      part.forEach((ym) => { AC.m[ym] = got.has(ym) ? (j.months || {})[ym] || {} : {}; }); // 伺服器說沒有的（超過 5 年刪了）：當成空的，不要一直重讀
+    }
+    want.forEach((ym) => { if (AC.m[ym]) { L.arcPut(st, ym, AC.m[ym]); st.arcHave = st.arcHave || {}; st.arcHave[ym] = 1; } });
+    return want.length;
+  };
+  // 每 20 秒同步換掉資料後：已經讀回來的舊月份再合併回去（同一個人才用）
+  V.arcAgain = (st, who) => {
+    if (!st || AC.who !== who) return;
+    Object.keys(AC.m).forEach((ym) => { if (coldOf(st, ym)) { L.arcPut(st, ym, AC.m[ym]); st.arcHave = st.arcHave || {}; st.arcHave[ym] = 1; } });
+  };
+  // 先讀回舊月份再做（下載、看薪資單）；讀不到就說，不要下載一份空的
+  const withArc = (X, yms, then) => {
+    if (!yms.some((ym) => coldOf(X.st, ym))) { then(); return; }
+    X.toast('讀取舊月份的紀錄…');
+    V.arcLoad(X, yms).then(then).catch((err) => X.toast(`舊月份讀不到（${err.message}），請連上網路再試一次`));
+  };
+  const coldHint = (st, ym) => (coldOf(st, ym) ? `<p class="note" data-nowhy>${ymTxt(ym)}的紀錄跟最近的分開存，選這個月或按下載時會讀回來（要連網路）。</p>` : '');
 
   V.law = function law(st, D) {
     return D.mgr ? mgrView(st, D) : staffView(st, D);
@@ -116,7 +148,7 @@
     const rec = `<section class="pn mt" id="lawrec"><h2>紀錄下載<span class="r" data-nowhy>保存 5 年</span></h2>
       <div class="two"><label class="field">月份<select id="rec-ym" data-nowhy>${ymOpts(months(D, 60), rym)}</select></label><label class="field">出勤紀錄：誰<select id="rec-sid"><option value="">全部的人</option>${st.staff.filter((s) => s.role !== 'owner').map((s) => `<option value="${s.id}">${esc(s.name)}${s.active ? '' : '（已離職）'}</option>`).join('')}</select></label></div>
       <div class="bt mt"><button class="btn" data-act="recCsv" data-v="att">下載出勤紀錄</button><button class="btn" data-act="recCsv" data-v="temp">下載溫度紀錄</button><button class="btn" data-act="recCsv" data-v="pos">下載進貨紀錄</button></div>
-      <p class="note"><button class="lnk${tn.some((r) => L.tempBad(r.c, r.f).length) ? ' dn' : ''}" ${whyAttr('tempMon', rym)}>${ymTxt(rym)}溫度紀錄 ${tn.length} 筆</button></p>
+      ${coldOf(st, rym) ? coldHint(st, rym) : `<p class="note"><button class="lnk${tn.some((r) => L.tempBad(r.c, r.f).length) ? ' dn' : ''}" ${whyAttr('tempMon', rym)}>${ymTxt(rym)}溫度紀錄 ${tn.length} 筆</button></p>`}
       <p class="note" data-nowhy>出勤紀錄記到分鐘、保存 5 年，員工要副本時要給（勞基法第 30 條）；溫度、進貨（食材來源）紀錄保存 5 年（食品良好衛生規範準則、食品安全衛生管理法第 9 條）。超過 120 天的資料系統整理成每月紀錄，留滿 5 年才刪。</p></section>`;
 
     // 菜單標示
@@ -139,9 +171,11 @@
       ${r.items.length ? `<div class="list">${r.items.map((x) => `<div class="li"><span class="dot ${LV2[x.lvl] || 'info'}"></span><button class="m" ${whyAttr('staffLaw', me)}><b>${esc(x.t)}</b><p>${esc(x.sub)}</p></button></div>`).join('')}</div>` : `<p><button class="lnk" ${whyAttr('staffLaw', me)}>資料都齊了</button></p>`}
       <p class="note" data-nowhy>健康檢查、出生日期、加保日由店長登記；有變動請告訴店長。這些資料只有老闆、店長和你看得到。</p></section>` : '';
     const slips = Object.keys(st.payArc || {}).sort().reverse().map((ym) => [ym, (st.payArc[ym].rows || []).find((x) => x.sid === me)]).filter(([, x]) => x);
+    const older = Object.keys(st.arcCold || {}).filter((ym) => coldOf(st, ym));
+    const more = older.length ? `<div class="bt mt"><button class="btn" data-act="arcSlips">看更早的薪資單（還有 ${older.length} 個月）</button></div>` : '';
     const pay = `<section class="pn mt" id="lawslip"><h2>我的薪資單</h2>
       ${slips.length ? `<div class="list">${slips.map(([ym, x]) => `<div class="li"><span class="dot info"></span><button class="m" ${whyAttr('payRow', `${ym}|${me}`)}><b>${ymTxt(ym)}</b><p>應發 ${money(x.gross)}・扣除 ${money(x.ded)}・實發 ${money(x.net)}</p></button></div>`).join('')}</div>` : '<p class="note">店長關帳後，薪資單會出現在這裡，也會通知你。</p>'}
-      <p class="note" data-nowhy>點開看每一項怎麼算：本薪、加班、休息日、國定假日、請假，和勞健保、所得稅扣了多少。</p></section>`;
+      <p class="note" data-nowhy>點開看每一項怎麼算：本薪、加班、休息日、國定假日、請假，和勞健保、所得稅扣了多少。</p>${more}</section>`;
     const rym = recYm(D);
     const att = `<section class="pn mt" id="lawatt"><h2>我的出勤紀錄</h2>
       <div class="two"><label class="field">月份<select id="rec-ym" data-nowhy>${ymOpts(months(D, 12), rym)}</select></label><div class="field"><span>&nbsp;</span><button class="btn" data-act="recCsv" data-v="att">下載出勤紀錄</button></div></div>
@@ -207,7 +241,9 @@
     save(`工資清冊-${d.v}.csv`, L.payCsv(X.st, d.v, rows), 'text/csv');
     X.toast(`已下載 ${ymTxt(d.v)}工資清冊：${rows.length} 人`);
   };
+  A.arcSlips = (d, b, X) => withArc(X, Object.keys(X.st.arcCold || {}), () => { X.render(); X.toast('更早的薪資單已列出來'); });
   A.recCsv = (d, b, X) => {
+    if (coldOf(X.st, recYm(X.D))) { withArc(X, [recYm(X.D)], () => { X.render(); A.recCsv(d, b, X); }); return; }
     const st = X.st;
     const ym = recYm(X.D);
     const from = `${ym}-01`;
@@ -233,7 +269,7 @@
   const prevChange = V.onChange;
   V.onChange = (t, X) => {
     if (t.id === 'pay-ym') { ui.payYm = t.value; X.render(); return true; }
-    if (t.id === 'rec-ym') { ui.recYm = t.value; X.render(); return true; }
+    if (t.id === 'rec-ym') { ui.recYm = t.value; X.render(); if (coldOf(X.st, t.value)) withArc(X, [t.value], () => X.render()); return true; }
     return prevChange ? prevChange(t, X) : false;
   };
 }());

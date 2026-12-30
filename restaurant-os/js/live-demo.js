@@ -405,7 +405,7 @@
     const b = L.clock(toTs);
     for (let d = a.date; d <= b.date; d = L.addDays(d, 1)) {
       const lo = d === a.date ? a.min : -1;
-      const hi = d === b.date ? b.min : 24 * 60;
+      const hi = d === b.date ? b.min : 1440 + L.CUT; // 營業日到隔天凌晨 4:00
       const hk = (hooks || []).filter((h) => h.date === d).map((h) => ({ min: h.min, fn: () => h.fn(st, at(d, h.min)) }));
       const plan = dayPlan(st, d);
       (hk.length ? plan.concat(hk).sort((x, y) => x.min - y.min) : plan).forEach((e) => { if (e.min > lo && e.min <= hi) e.fn(); });

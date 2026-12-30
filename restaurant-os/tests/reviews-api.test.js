@@ -6,6 +6,7 @@ import express from 'express';
 import axios from 'axios';
 import { createRestaurantRouter, loadEngine } from '../../restaurant-api/index.js';
 import { MemoryStore } from '../../mom-api/store.js';
+import { claimSample, OWNER_PIN, STAFF_PIN } from './pins.js';
 
 const api = axios.create({ validateStatus: () => true, maxRedirects: 0 });
 const OS = loadEngine();
@@ -62,13 +63,15 @@ describe('Google 評論同步（伺服器）', () => {
   const act = (who, type, arg = {}) => post('action', { type, arg }, tok[who]);
   beforeAll(async () => {
     ({ server: srv, base } = await boot({ GOOGLE_PLACES_API_KEY: KEY }, G));
-    tok.owner = (await post('setup', {
-      store: '日日麵飯館 信義店', name: '林老闆', pin: '5678', sample: true,
-    })).data.token;
+    const su = await post('setup', {
+      store: '日日麵飯館 信義店', name: '林老闆', pin: OWNER_PIN, sample: true,
+    });
+    tok.owner = su.data.token;
+    await claimSample(post, su, { only: ['陳怡君', '王小美', '張家豪'] });
     (await api.get(`${base}/config`)).data.staff.forEach((s) => { ids[s.name] = s.id; });
-    tok.mgr = (await post('login', { sid: ids['陳怡君'], pin: '1234' })).data.token;
-    tok.mei = (await post('login', { sid: ids['王小美'], pin: '1234' })).data.token;
-    tok.kai = (await post('login', { sid: ids['張家豪'], pin: '1234' })).data.token;
+    tok.mgr = (await post('login', { sid: ids['陳怡君'], pin: STAFF_PIN })).data.token;
+    tok.mei = (await post('login', { sid: ids['王小美'], pin: STAFF_PIN })).data.token;
+    tok.kai = (await post('login', { sid: ids['張家豪'], pin: STAFF_PIN })).data.token;
   });
   afterAll(() => close(srv));
 
@@ -150,7 +153,7 @@ describe('沒有設定金鑰', () => {
   afterAll(() => close(srv));
   test('config google=false；同步回報要設定金鑰，不會連到 Google', async () => {
     expect((await api.get(`${base}/config`)).data.google).toBe(false);
-    const t = (await api.post(`${base}/setup`, { store: '測試店', name: '老闆', pin: '5678' })).data.token;
+    const t = (await api.post(`${base}/setup`, { store: '測試店', name: '老闆', pin: OWNER_PIN })).data.token;
     const r = await api.post(`${base}/reviews/sync`, {}, { headers: { Authorization: `Bearer ${t}` } });
     expect(r.status).toBe(400);
     expect(r.data.error).toMatch(/GOOGLE_PLACES_API_KEY/);

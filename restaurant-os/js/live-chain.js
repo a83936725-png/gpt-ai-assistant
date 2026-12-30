@@ -341,7 +341,7 @@
     const owner = plain(a.owner, 12);
     if (!owner) no(type === 'fr' ? '請填加盟主名字' : '請填這家店的負責人');
     if (meta.stores.length >= 12) no(meta.demo ? '試用版最多 12 家門市' : '最多 12 家門市');
-    if (!meta.demo && !a.pinHash) no(`請給${type === 'fr' ? '加盟主' : '負責人'}一組臨時 PIN（4–8 位數字），第一次登入要改`);
+    if (!meta.demo && !a.pinHash) no(`請給${type === 'fr' ? '加盟主' : '負責人'}一組臨時 PIN（6–8 位數字），第一次登入要改`);
     // 加盟資訊揭露（公平會「對於加盟業主經營行為之規範說明」第 3、4 點）：締約 10 天前書面提供加盟重要資訊、合約審閱至少 5 天
     const disc = type === 'fr' && L.isDate(a.disc) ? a.disc : '';
     const sign = type === 'fr' && L.isDate(a.sign) ? a.sign : '';

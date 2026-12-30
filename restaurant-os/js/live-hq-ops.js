@@ -233,7 +233,7 @@
     <div class="two"><label class="field">名字<input id="ht-name" maxlength="12" value="${esc(m ? m.name : '')}"></label><label class="field">職稱<input id="ht-title" maxlength="12" value="${esc(m ? m.title : '')}" placeholder="例如：營運督導"></label></div>
     <fieldset class="field"><legend>角色</legend><div class="filters">${Object.entries(C.HROLE).map(([k, v]) => `<label class="radio"><input type="radio" name="ht-role" value="${k}" ${role === k ? 'checked' : ''}><span><b>${v}</b><small>${esc(C.PERM_TABLE[['admin', 'sup', 'ck'].indexOf(k)].can)}</small></span></label>`).join('')}</div></fieldset>
     <fieldset class="field"><legend>督導負責的門市（不勾＝全部）</legend>${h.meta.stores.map((s) => `<label class="field chkrow"><input type="checkbox" data-ht-store="${esc(s.id)}" ${m && (m.stores || []).includes(s.id) ? 'checked' : ''}> ${esc(s.short)}</label>`).join('')}</fieldset>
-    ${demo || m ? '' : '<label class="field">PIN（4–8 位數字，第一次登入要改）<input id="ht-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password"></label>'}
+    ${demo || m ? '' : '<label class="field">PIN（6–8 位數字，第一次登入要改）<input id="ht-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password"></label>'}
     <div class="acts"><button class="btn" data-act="close">取消</button><button class="btn p" data-act="hqTeamSend">儲存</button></div>`;
   };
   H.ownerPinModal = (h, sid) => {
@@ -241,7 +241,7 @@
     if (!s) return '';
     return `<h2>重設 ${esc(s.short)} ${esc(s.owner)} 的 PIN</h2><p class="note">設一組臨時 PIN，用電話或當面告訴加盟主；第一次登入要改成自己的，原本在其他裝置上的登入會失效。</p>
     <input type="hidden" id="op-store" value="${esc(sid)}">
-    <label class="field">臨時 PIN（4–8 位數字）<input id="op-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password"></label>
+    <label class="field">臨時 PIN（6–8 位數字）<input id="op-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password"></label>
     <div class="acts"><button class="btn" data-act="close">取消</button><button class="btn p" data-act="hqOwnerPinSend">重設</button></div>`;
   };
 

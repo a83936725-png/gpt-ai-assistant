@@ -345,7 +345,8 @@
   V.cmpModal = function cmpModal(st, D) {
     const days = Array.from({ length: 8 }, (_, k) => L.addDays(D.now.date, -k));
     const t0 = Math.floor(D.now.min / 15) * 15;
-    const tOpts = (sel) => { let h = ''; for (let m = 0; m <= 23 * 60 + 45; m += 15) h += `<option value="${m}" ${m === sel ? 'selected' : ''}>${hm(m)}</option>`; return h; };
+    // 從凌晨 4:00（換日）排到隔天 03:45；過了午夜的存成營業日的分鐘（≥ 1440）
+    const tOpts = (sel) => { let h = ''; for (let m = L.CUT; m < 1440 + L.CUT; m += 15) h += `<option value="${m}" ${m === sel ? 'selected' : ''}>${OS.hmd(m)}</option>`; return h; };
     const mgrTo = L.active(st).filter((s) => s.role !== 'staff');
     return `<h2>登記客訴</h2><p class="note">先照客人的話記下來；處理和補償由店長決定。</p>
       <div class="two"><label class="field">從哪裡反映<select id="cp-ch">${Object.entries(L.CMP_CH).map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select></label><label class="field">類別<select id="cp-cat">${Object.entries(L.CMP_CAT).map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select></label></div>

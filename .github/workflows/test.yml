@@ -21,3 +21,14 @@ jobs:
       - run: npm ci
       - run: npx eslint .
       - run: npm test
+  audit:
+    # Production dependencies with high or critical advisories turn this job red (dev tools are not shipped).
+    # The versions are pinned with package.json "overrides": a regenerated lockfile once brought back an old cross-spawn.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm audit --omit=dev --audit-level=high

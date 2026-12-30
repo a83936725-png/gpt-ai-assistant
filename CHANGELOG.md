@@ -10,7 +10,7 @@
 - A malformed `x-vercel-ip-city` header, or GitHub being down for the status page, no longer ends the server process; async errors are logged instead
 - Hidden files next to mom-app and restaurant-os (tests, docs, `.md`) stay hidden when the path is percent-encoded
 - AI-made images under `/images` are served with `nosniff` and a sandboxing Content-Security-Policy
-- Dependencies: cross-spawn 7.1.2 (`npm audit --omit=dev`: 0 vulnerabilities); `.dockerignore` keeps `.env` and `.git` out of Docker images
+- Dependencies: axios 1.23.0 and cross-spawn 7.1.2, pinned with `overrides` (a regenerated lockfile had quietly brought back cross-spawn 7.0.6); `npm audit`: 0 vulnerabilities, dev tools included. CI now fails on high or critical advisories in production dependencies, and Dependabot opens one grouped minor/patch update a month; `.dockerignore` keeps `.env` and `.git` out of Docker images
 
 - 餐廳營運中樞: the server refuses everything but a PIN change while a temporary PIN is in use; sample staff and people new in a restore get random one-time 6-digit PINs (shown once, in the setup or restore answer) instead of 1234; `/config` no longer says it is a sample store; a client-sent `pinHash` is ignored; production setup requires `RESTAURANT_SETUP_KEY` and the page says which Vercel project to set it in
 - 餐廳營運中樞：伺服器每天第一次存檔時自動備份整家店（留 7 份），還原、清除、從自動備份還原之前也各留一份（留 10 份、30 天），存不了就不還原、不清除；老闆在「設定 → 資料 → 自動備份」輸入 PIN 就能換回前幾天的資料（換之前現在的也留一份）；備份檔還原前嚴格檢查形狀，說出哪裡不對

@@ -22,6 +22,10 @@
 
 ### Improvements
 
+- Monitoring: `.github/workflows/monitor.yml` checks production every hour (LINE assistant, restaurant database through the new `GET /restaurant-os/api/health`, which reads one tiny key instead of the whole store, and the restaurant and mom-app pages) and runs a production `npm audit` every day. A failure opens one GitHub issue, the same failure an hour later adds nothing, and recovery comments and closes it. The production URL comes from the `MONITOR_BASE` secret and never appears in logs or issues; until it is set, one issue explains how to add it
+- CI: the restaurant end-to-end suite (7 browser suites) runs on pull requests and pushes to main that touch restaurant code, two suites at a time
+- Restaurant: when a page redraw (the minute tick, a sync) lands inside the 1.6 s after 「去操作」 jumps to a section, the highlight stays instead of vanishing; a new jump drops the old highlight. This was the occasional e2e failure on 「勞健保 → 去操作」
+
 - 餐廳營運中樞: a phone that cannot reach the server shows 「連不上伺服器」 with a retry button instead of quietly switching to device-only mode; the footer shows the last successful sync and an offline marker
 - 餐廳營運中樞: labor-law estimates count consecutive work days across weeks (at most 6), pay overtime at ×1.34 for the first 2 hours and ×1.67 for hours 3–4, and warn about wages under NT$196/h
 - 餐廳營運中樞：知識中心查不到的問題不再一題開一個任務，全部併進一個「補充 SOP」任務（同一題只算一次、記問了幾次和誰問的；沒做完的每天都在），店長在知識中心可以直接把問題寫成 SOP，寫好後自動從清單拿掉；店長 30 分鐘最多收到一則通知；同一個人 10 分鐘內重問不再記，每人每小時最多記 20 題

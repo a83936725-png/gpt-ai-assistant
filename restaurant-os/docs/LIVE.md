@@ -69,6 +69,13 @@ https://你的網域/restaurant-os/
 - 在 Vercel 環境變數加 `CRON_SECRET`（16 字元以上的亂數），Vercel 呼叫時會自動帶 `Authorization: Bearer <CRON_SECRET>`，別人打這個網址會被擋。
 - 排程只在 Production 部署跑；在 Vercel 專案的「Cron Jobs」看得到執行紀錄。
 
+### 網站壞了誰會知道（監控）
+
+GitHub Actions（`.github/workflows/monitor.yml`）每小時打一次 `/restaurant-os/api/health`（只讀一個很小的鍵，1 個資料庫指令，不讀整家店）、餐廳和易家做媽媽的網頁、LINE 助理；每天檢查一次套件漏洞。有地方壞了會在 GitHub 開一張 issue，GitHub 會通知 repo 擁有者；同樣的問題不會每小時再通知一次，好了會自動留言、關掉。
+
+- 要先在 GitHub repo 的 **Settings → Secrets and variables → Actions** 新增 `MONITOR_BASE`，內容是正式網站的網址（有兩個以上用空白隔開）。這個 repo 是公開的，所以網址放在 secret，紀錄和 issue 都不會出現網址。沒設的話監控會開一張 issue 提醒怎麼設。
+- 排程只在 main 上跑；想馬上試一次：Actions →「Monitor」→「Run workflow」。
+
 ### 臨時缺人：問備用名單（先回先排）
 
 - 排班表上點一個班 →「問備用名單」（那個人臨時不能來）；請假 →「核准並問備用名單」；某天要多一個人 → 備用名單的「問中午／問晚上」。

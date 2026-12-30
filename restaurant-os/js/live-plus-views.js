@@ -649,8 +649,30 @@
     const none = $('#feat-none');
     if (none) none.hidden = any;
   };
+  // 正在閃的那一段：閃的 1.6 秒內畫面重畫（每分鐘換時間、同步到新資料）會換掉那個元素，閃一下就不見了；
+  // 重畫後由 V.spotAgain 補回去（不再捲動、不搶焦點）
+  let spotNow = null;
+  const spotEl = (id, a) => {
+    const main = document.querySelector('main');
+    const sec = id ? document.getElementById(id) : main;
+    if (!main || !sec || !main.contains(sec)) return null;
+    const q = window.CSS && CSS.escape ? CSS.escape(a || '') : a;
+    return (a && sec.querySelector(`[data-act="${q}"], #${q}`)) || sec;
+  };
+  V.spotStop = () => { spotNow = null; };
+  V.spotAgain = () => {
+    if (!spotNow) return;
+    const left = spotNow.until - Date.now();
+    const main = document.querySelector('main');
+    if (left <= 0 || !main || main.dataset.v !== spotNow.v) { spotNow = null; return; }
+    const el = spotEl(spotNow.id, spotNow.a);
+    if (!el || el.classList.contains('flash')) return;
+    el.classList.add('flash');
+    setTimeout(() => el.classList.remove('flash'), left);
+  };
   // 找到那一段（和那個按鈕）：捲過去、閃一下、按鈕拿到焦點。等換到 v 那一頁畫好才找；按鈕沒出現（要看當下的資料）就閃那一段
   V.spot = (id, a, v) => {
+    spotNow = null;
     let k = 0;
     const find = () => {
       const main = document.querySelector('main');
@@ -666,6 +688,9 @@
         el.scrollIntoView({ block: btn ? 'center' : 'start' });
         el.classList.add('flash');
         setTimeout(() => el.classList.remove('flash'), 1600);
+        spotNow = {
+          id, a: btn ? a : '', v: main.dataset.v, until: Date.now() + 1600,
+        };
         if (btn && btn.focus) btn.focus({ preventScroll: true });
         return;
       }
@@ -685,6 +710,7 @@
   V.acts = {
     // 換頁後捲到那一段，閃一下讓人看到
     goTo: (d, b, X) => {
+      V.spotStop(); // 上一次「去操作」還在閃：換頁重畫時不要再補回去
       X.go(d.v);
       if (d.id || d.a) V.spot(d.id || '', d.a || '', d.v);
     },

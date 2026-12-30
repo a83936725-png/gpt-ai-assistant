@@ -454,6 +454,7 @@
     renderNav(views);
     main.dataset.v = view; // 「去操作」等畫面換好才找按鈕
     main.innerHTML = `${storageNote()}${V[view](st, D)}<p class="foot"><span>資料在${esc(api.where())}・${hm(D.now.min)} 更新</span></p>`;
+    if (V.spotAgain) V.spotAgain(); // 「去操作」閃的那一段剛好遇到重畫：補回去
     // 正式版：打開評論頁時，上次同步超過 30 分鐘就自動抓一次（同一台裝置 30 分鐘最多試一次）
     const R = D.rev;
     if (view === 'rev' && api.mode === 'server' && cfg.google && R && R.show && R.cfg.place && (!ui.revAuto || Date.now() - ui.revAuto > 30 * 60e3)) {

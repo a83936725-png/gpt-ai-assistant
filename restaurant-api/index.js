@@ -1,5 +1,7 @@
 /* 餐廳營運中樞（正式營運版）的伺服器：全店共用一份資料，員工、店長、老闆各自用「名字＋PIN」登入。
  *   GET  /config   → 門市開通了沒、登入名單（只有名字、職稱、角色）；不說有沒有人還在用臨時 PIN
+ *   GET  /health   → 監控用（.github/workflows/monitor.yml 每小時打一次）：資料庫連得上就 200 { ok, persistent }，
+ *                    連不上 503；不用登入，只讀一個不存在的小鍵（1 個指令、0 位元組），不讀整家店
  *   POST /setup    → 第一次開通（建立門市與老闆）；之後一律 409。正式主機一定要開通碼（RESTAURANT_SETUP_KEY）
  *   POST /login    → {sid, pin} → token（30 天）。猜 PIN 的防護見下面 RULES
  *   POST /logout   → 這個 token 立刻失效；{all: true} → 這個人所有裝置的登入都失效
@@ -619,6 +621,17 @@ export function createRestaurantRouter({
   }
 
   router.get('/config', h(async (req, res) => { res.json(await config()); }));
+
+  router.get('/health', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      await store.getJson('ros:ping', now());
+      res.json({ ok: true, persistent: store.kind !== 'memory' });
+    } catch (e) {
+      console.warn('[ros] health:', e && e.message);
+      res.status(503).json({ ok: false, error: 'db' });
+    }
+  });
 
   router.post('/setup', h(async (req, res) => {
     await limit(`setup:${bucket(req)}`, 10, 3600);
